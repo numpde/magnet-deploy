@@ -1,0 +1,41 @@
+# @package _global_
+
+pretrain:
+  nmr_numeric_trafo:
+    phase: train
+    progress_log_every_samples: 10000
+    # NMR-only fitting path. This intentionally stops before molecule graph
+    # preprocessing and GRIMACE sampling: the fitted transform normalizes raw
+    # NMR source fields, not the subset that survives graph/decoder filters.
+    # Keep all spectra here; missing numeric values are ignored per field by
+    # the stats reducer rather than by dropping spectra or molecules.
+    transforms:
+      preprocess_nmr:
+        spectrum_filter:
+          if_missing_mhz: keep
+          if_missing_shift: keep
+          if_missing_integral: keep
+      memoize: { }
+
+dataset:
+  views:
+    train:
+      # Numeric normalization does not need the whole source table; a stable
+      # 10% train-phase hash sample is enough and keeps the memoized pretrain
+      # pass bounded.
+      subsample:
+        n: null
+        fraction: 0.1
+    val:
+      null
+    probe:
+      null
+
+loader:
+  views:
+    train:
+      null
+    val:
+      null
+    probe:
+      null

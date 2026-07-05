@@ -1,0 +1,32 @@
+# @package _global_
+
+trainer:
+  optimizers:
+    adamw:
+      algorithm: AdamW
+      # Optimizer-level `kw` becomes the PyTorch defaults for every parameter
+      # group. A group-specific `kw` below overrides only the keys it names.
+      kw:
+        lr: 0.0003
+        weight_decay: 0.01
+        betas: [ 0.9, 0.95 ]
+        eps: 1.0e-8
+        fused: true
+        foreach: false
+        capturable: true
+      groups:
+        node_slack_bank:
+          selector:
+            patterns: [ "node_slack_bank.*" ]
+          kw:
+            # This group still inherits AdamW betas/eps/fused/capturable from
+            # `adamw.kw`. Only LR and weight decay are changed here: slack
+            # prototypes should move more inertly than the rest of the model,
+            # and the concrete LR keeps that policy inspectable in checkpoints.
+            lr: 0.000003
+            weight_decay: 0.0
+        default:
+          selector:
+            # Every trainable parameter not claimed above lands here and uses
+            # `adamw.kw` unchanged: LR 3e-4, weight decay 1e-2, same betas/eps.
+            remaining: true

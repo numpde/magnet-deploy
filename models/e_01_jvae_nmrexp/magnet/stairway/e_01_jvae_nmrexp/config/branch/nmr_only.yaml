@@ -1,0 +1,19 @@
+# @package _global_
+
+objective:
+  terms:
+    gnn_grimace:
+      # `null` skips the term entirely; `0.0` would still encode/report it.
+      weight: null
+    gnn_prior:
+      weight: null
+    gnn_sigreg:
+      weight: null
+    gnn_posterior_stats:
+      weight: null
+    nmr_to_gnn_nodes:
+      weight: null
+    nmr_to_gnn_posterior:
+      weight: null
+    slack_node_regularization:
+      weight: null

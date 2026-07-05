@@ -1,0 +1,11 @@
+# @package _global_
+
+dataset:
+  views:
+    train:
+      subsample:
+        n: null
+
+    val:
+      subsample:
+        n: null

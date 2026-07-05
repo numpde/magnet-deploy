@@ -1,0 +1,21 @@
+# @package _global_
+
+trainer:
+  h2d_nonblocking: true
+  topology:
+    workers:
+      A: { device: cuda:0 }
+      B: { device: cuda:1 }
+    phases:
+      train: { worker: A }
+      val: { worker: B }
+      probe: { worker: B }
+
+loader:
+  views:
+    train:
+      pin_memory: true
+    val:
+      pin_memory: true
+    probe:
+      pin_memory: true

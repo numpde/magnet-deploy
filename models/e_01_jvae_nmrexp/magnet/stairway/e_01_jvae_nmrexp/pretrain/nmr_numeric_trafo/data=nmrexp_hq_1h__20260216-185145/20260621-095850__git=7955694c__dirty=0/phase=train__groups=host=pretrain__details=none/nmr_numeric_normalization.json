@@ -1,0 +1,231 @@
+{
+  "eps": 1e-06,
+  "field_order": [
+    "shift_lo",
+    "shift_hi",
+    "integral",
+    "mhz",
+    "j_vals"
+  ],
+  "fields": {
+    "integral": {
+      "center": [
+        2.1808378370917447
+      ],
+      "count": [
+        927361
+      ],
+      "max": [
+        110.0
+      ],
+      "mean": [
+        2.1808378370917447
+      ],
+      "min": [
+        0.0200042724609375
+      ],
+      "scale": [
+        2.0049507415031966
+      ],
+      "std": [
+        2.0049507415031966
+      ]
+    },
+    "j_vals": {
+      "center": [
+        3.9140729862762167,
+        0.5782268024844787,
+        0.06799596505820683,
+        0.004606338862289739,
+        0.0001299412433844533,
+        7.333477739521071e-06,
+        0.0,
+        0.0
+      ],
+      "count": [
+        927361,
+        927361,
+        927361,
+        927361,
+        927361,
+        927361,
+        927361,
+        927361
+      ],
+      "max": [
+        1222.0,
+        119.1875,
+        23.703125,
+        10.703125,
+        8.8984375,
+        6.80078125,
+        0.0,
+        0.0
+      ],
+      "mean": [
+        3.9140729862762167,
+        0.5782268024844787,
+        0.06799596505820683,
+        0.004606338862289739,
+        0.0001299412433844533,
+        7.333477739521071e-06,
+        0.0,
+        0.0
+      ],
+      "min": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        6.437710400126021,
+        1.9055329466477962,
+        0.5868841821672396,
+        0.1447870096504548,
+        0.026511542196830065,
+        0.00706210479448808,
+        1e-06,
+        1e-06
+      ],
+      "std": [
+        6.437710400126021,
+        1.9055329466477962,
+        0.5868841821672396,
+        0.1447870096504548,
+        0.026511542196830065,
+        0.00706210479448808,
+        0.0,
+        0.0
+      ]
+    },
+    "mhz": {
+      "center": [
+        433.1484490910818
+      ],
+      "count": [
+        915979
+      ],
+      "max": [
+        850.0
+      ],
+      "mean": [
+        433.1484490910818
+      ],
+      "min": [
+        80.0
+      ],
+      "scale": [
+        80.00317197297909
+      ],
+      "std": [
+        80.00317197297909
+      ]
+    },
+    "shift_hi": {
+      "center": [
+        5.3238969083995995
+      ],
+      "count": [
+        927361
+      ],
+      "max": [
+        77.25
+      ],
+      "mean": [
+        5.3238969083995995
+      ],
+      "min": [
+        -7.6796875
+      ],
+      "scale": [
+        2.4977215447239653
+      ],
+      "std": [
+        2.4977215447239653
+      ]
+    },
+    "shift_lo": {
+      "center": [
+        5.292809438054535
+      ],
+      "count": [
+        927361
+      ],
+      "max": [
+        77.25
+      ],
+      "mean": [
+        5.292809438054535
+      ],
+      "min": [
+        -8.84375
+      ],
+      "scale": [
+        2.503832102035036
+      ],
+      "std": [
+        2.503832102035036
+      ]
+    }
+  },
+  "kind": "nmr_numeric_trafo.v1",
+  "manifest": {
+    "args": {
+      "overrides": [
+        "host=pretrain"
+      ],
+      "phase": "train"
+    },
+    "created_at_utc": "2026-06-21T09:58:50.011212+00:00",
+    "data": {
+      "nmrexp_mtime_ns": 1771269038587316857,
+      "nmrexp_path": "/home/ra/repos/magnet/src/magnet/datasets/nmrexp_hq_1h/v1__hq_1h_exact/20260216-185145/by_smiles.parquet",
+      "nmrexp_relpath": "nmrexp_hq_1h/v1__hq_1h_exact/20260216-185145/by_smiles.parquet",
+      "nmrexp_size_bytes": 75843433
+    },
+    "git": {
+      "commit": "7955694c92160631204b1d9414e1bc25f47933b7",
+      "short": "7955694c",
+      "tracked_dirty": false,
+      "tracked_status": []
+    },
+    "output": {
+      "artifact": "nmr_numeric_normalization.json",
+      "directory": "/home/ra/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none",
+      "files": [
+        "run_config.yaml",
+        "nmr_numeric_normalization.json"
+      ]
+    },
+    "override_details": "none",
+    "override_groups": "host=pretrain"
+  },
+  "source": {
+    "overrides": [
+      "host=pretrain"
+    ],
+    "peak_rows_seen": 927361,
+    "phase": "train",
+    "samples_seen": 92367,
+    "spectra_seen": 108316
+  },
+  "summary": {
+    "artifact": "nmr_numeric_normalization.json",
+    "fields": [
+      "shift_lo",
+      "shift_hi",
+      "integral",
+      "mhz",
+      "j_vals"
+    ],
+    "output": "/home/ra/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none",
+    "peak_rows_seen": 927361,
+    "samples_seen": 92367,
+    "spectra_seen": 108316
+  }
+}

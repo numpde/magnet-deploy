@@ -1,0 +1,22 @@
+# @package _global_
+
+nmr_vocab:
+  path: nmrexp_hq_1h/v1__hq_1h_exact/20260216-185145/nuc_vocab.json
+
+nmr_selection:
+  spectra_policy:
+    1H: 1.0
+  model_nuc_id_by_label:
+    1H: 0
+
+dataset:
+  source:
+    nmrexp:
+      init:
+        path: nmrexp_hq_1h/v1__hq_1h_exact/20260216-185145/by_smiles.parquet
+
+model:
+  nmr_encoder:
+    nuc_vocab_size: 1
+    numeric_normalization:
+      path: stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none/nmr_numeric_normalization.json

@@ -1,0 +1,11 @@
+# @package _global_
+
+dataset:
+  views:
+    train:
+      subsample:
+        n: 500000
+
+    val:
+      subsample:
+        n: 50000

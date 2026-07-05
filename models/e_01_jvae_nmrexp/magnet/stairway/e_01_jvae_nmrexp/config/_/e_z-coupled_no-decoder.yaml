@@ -1,0 +1,180 @@
+# @package _global_
+
+# Coupled-encoder pretraining without decoder supervision.
+#
+# Both branches run through their encoders, shared node pooler, and Gaussian
+# posterior. The objective couples the two posterior distributions in z-space
+# and keeps SIGReg pressure on both the pre-pooler node tables and posterior
+# means. GRIMACE decoder losses are disabled, so the decoder is constructed but
+# receives no training signal from this override.
+
+run:
+  name: e_z-coupled_no-decoder
+
+model:
+  node_slots: 32
+
+  gnn_encoder:
+    hidden_dim: 64
+    num_layers: 3
+    dropout: 0.0625
+
+  nmr_encoder:
+    hidden_dim: 64
+    num_heads: 4
+    num_layers: 3
+    ffn_mult: 3
+    mult_embedding_dim: 4
+    nuc_embedding_dim: 4
+    solvent_embedding_dim: 4
+    dropout: 0.0
+
+  peak_to_atom:
+    hidden_dim: 64
+    node_dim: ${model.gnn_encoder.hidden_dim}
+    num_query_heads: 4
+    self_attn_num_kv_heads: 2
+    num_layers: 2
+    dropout: 0.0
+
+  gnn_node_centering:
+    mean_frac: 0.0
+
+  nmr_node_centering:
+    mean_frac: 0.0
+
+  node_pooler:
+    token_dim: ${model.gnn_encoder.hidden_dim}
+    input_slots: ${model.node_slots}
+    output_slots: 1
+    num_heads: 4
+    dropout: 0.0
+
+  node_slack_bank:
+    matching_width: ${model.node_slots}
+    signature_dim: ${model.gnn_encoder.hidden_dim}
+    choices_per_slot: 1
+
+  posterior:
+    input_dim: ${model.gnn_encoder.hidden_dim}
+    z_dim: 64
+
+objective:
+  terms:
+    # `weight: null` skips the term completely. This is stronger than `0.0`:
+    # zero-weight decoder terms still run for metrics and therefore require
+    # decoder batch tensors.
+    gnn_grimace:
+      weight: null
+
+    nmr_grimace:
+      weight: null
+
+    gnn_node_diversity:
+      weight: null
+
+    nmr_init_node_diversity:
+      weight: null
+
+    nmr_node_diversity:
+      weight: null
+
+    nmr_to_gnn_nodes:
+      weight: null
+
+    slack_node_regularization:
+      weight: null
+
+    gnn_prior:
+      weight: null
+
+    nmr_prior:
+      weight: null
+
+    # Posterior KL is directional (`KL(target || pred)`), so use both
+    # directions when neither encoder should be treated as the teacher.
+    nmr_to_gnn_posterior:
+      kind: posterior_kl
+      weight: 0.5
+      pred: id_nmr.posterior
+      target: id_gnn.posterior
+      reduction: mean_per_sample
+
+    gnn_to_nmr_posterior:
+      kind: posterior_kl
+      weight: 0.5
+      pred: id_gnn.posterior
+      target: id_nmr.posterior
+      reduction: mean_per_sample
+
+    # Node SIGReg regularizes the pre-pooler node tables. For graph nodes the
+    # adapter flattens only supported atom rows; for NMR nodes the dense
+    # peak-to-atom slots are all supported candidate rows.
+    gnn_sigreg:
+      kind: sigreg
+      weight: 0.3
+      target: id_gnn.nodes
+      input:
+        adapter: nodes_supported_flat
+        normalize_by: sample_count
+      sigreg:
+        geometry:
+          num_slices: 128
+          num_points: 17
+          t_max: 3.0
+          slice_chunk_size: 32
+        seed: null
+
+    nmr_sigreg:
+      kind: sigreg
+      weight: 0.3
+      target: id_nmr.nodes
+      input:
+        adapter: nodes_supported_flat
+        normalize_by: sample_count
+      sigreg:
+        geometry:
+          num_slices: 128
+          num_points: 17
+          t_max: 3.0
+          slice_chunk_size: 32
+        seed: null
+
+    # Latent SIGReg regularizes posterior means as `[B, z_dim]` batch vectors;
+    # it is separate from node SIGReg because the pooler/posterior can collapse
+    # even when pre-pooler node tables remain spread out.
+    gnn_latent_sigreg:
+      kind: sigreg
+      weight: 0.01
+      target: id_gnn.posterior.mu
+      input:
+        adapter: batch_vectors
+        normalize_by: sample_count
+      sigreg:
+        geometry:
+          num_slices: 128
+          num_points: 17
+          t_max: 3.0
+          slice_chunk_size: 32
+        seed: null
+
+    nmr_latent_sigreg:
+      kind: sigreg
+      weight: 0.01
+      target: id_nmr.posterior.mu
+      input:
+        adapter: batch_vectors
+        normalize_by: sample_count
+      sigreg:
+        geometry:
+          num_slices: 128
+          num_points: 17
+          t_max: 3.0
+          slice_chunk_size: 32
+        seed: null
+
+    gnn_posterior_stats:
+      weight: null
+
+    nmr_posterior_stats:
+      weight: null

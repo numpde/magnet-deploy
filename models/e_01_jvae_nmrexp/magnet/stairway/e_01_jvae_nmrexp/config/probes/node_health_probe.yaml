@@ -1,0 +1,5 @@
+# @package _global_
+
+probes:
+  node_health_probe:
+    enabled: true

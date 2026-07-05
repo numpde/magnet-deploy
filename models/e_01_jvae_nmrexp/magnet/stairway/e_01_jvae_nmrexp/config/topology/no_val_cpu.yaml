@@ -1,0 +1,11 @@
+# @package _global_
+
+trainer:
+  topology:
+    workers:
+      A: { device: cpu }
+    phases:
+      train: { worker: A }
+  best_metric_key: train/loss:avg
+  dag_progress_report_metrics:
+    - train/loss:avg

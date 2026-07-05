@@ -1,0 +1,14 @@
+# @package _global_
+
+dataset:
+  views:
+    train:
+      subsample:
+        n: 1024
+
+    val:
+      subsample:
+        n: 512
+
+trainer:
+  epochs: 2

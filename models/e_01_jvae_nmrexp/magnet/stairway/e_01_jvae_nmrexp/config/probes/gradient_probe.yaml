@@ -1,0 +1,5 @@
+# @package _global_
+
+probes:
+  gradient_probe:
+    enabled: true
