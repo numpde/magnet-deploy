@@ -2,8 +2,7 @@
 set -euo pipefail
 
 # Copy the e01 deployment code closure from the research repo into this deploy
-# model directory. Checkpoints are intentionally not copied here; they are a
-# separate artifact with their own versioning and storage policy.
+# model directory. Checkpoints are intentionally separate artifacts.
 SRC="${HOME}/repos/magnet/src/magnet"
 DST="${HOME}/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet"
 
@@ -12,8 +11,8 @@ if [[ ! -d "$SRC" ]]; then
     exit 1
 fi
 
-# Recreate the deploy-local package so removed research files cannot linger and
-# accidentally become part of the deployed runtime.
+# Start from an empty package so files removed from the research closure cannot
+# linger in deployment and hide missing-copy mistakes.
 echo "reset $DST"
 rm -rf "$DST"
 mkdir -p "$DST"
@@ -38,22 +37,48 @@ copy_dir() {
 copy_file "__init__.py"
 copy_dir "twig2"
 
-# e01 model code and config needed to instantiate a checkpoint-compatible model.
+# e01 model code and config needed to instantiate checkpoint-compatible models.
 copy_dir "stairway/e_01_jvae_nmrexp/model"
 copy_dir "stairway/e_01_jvae_nmrexp/config"
 
-# Input assembly boundary: molecule/NMR preprocessing plus the collator that
-# builds the batch shape consumed by SkyTowerModel.encode(...).
+# Input assembly boundary. The collator imports the NMR preprocessor, whose type
+# boundary imports the dataset row dataclasses; keep that small import chain
+# intact even when deployment provides rows from somewhere other than Polars.
 copy_file "stairway/e_01_jvae_nmrexp/data/batch_rows.py"
+copy_file "stairway/e_01_jvae_nmrexp/data/dataset.py"
+copy_file "stairway/e_01_jvae_nmrexp/data/diagnostics.py"
 copy_file "stairway/e_01_jvae_nmrexp/data/transform_preprocess_mol.py"
 copy_file "stairway/e_01_jvae_nmrexp/data/transform_preprocess_nmr.py"
 copy_file "stairway/e_01_jvae_nmrexp/dataloader/batch_contract.py"
 copy_file "stairway/e_01_jvae_nmrexp/dataloader/collator.py"
 
-# Repo-general runtime code imported by the model and input assembly boundary.
-copy_dir "mol"
-copy_dir "tokenizers"
-copy_dir "utils"
+# Dataset readers reached by the dataset row boundary above. These are copied so
+# imports remain honest; checkpoints and deploy callers may still bypass the
+# training dataset path entirely.
+copy_file "datasets_read/_lazy_dataset.py"
+copy_file "datasets_read/nmrexp.py"
+
+# Molecule graph runtime. Avoid copying reference/debug modules that pull in
+# undeployed legacy logging packages.
+copy_file "mol/__init__.py"
+copy_file "mol/mol_and_smiles.py"
+copy_file "mol/mol_graph_data.py"
+copy_file "mol/pyg_tools.py"
+
+# Tokenizer runtime for the GRIMACE inventory vocabulary and decoder-output law.
+copy_file "tokenizers/from_inventory.py"
+copy_file "tokenizers/output_token_contract.py"
+copy_file "tokenizers/special_token_ids.py"
+copy_file "tokenizers/special_tokens.py"
+
+# Repo-general utilities imported by the model, tokenizer, molecule, and input
+# assembly paths above.
+copy_file "utils/__init__.py"
+copy_file "utils/files.py"
+copy_file "utils/misc.py"
+copy_file "utils/shape.py"
+copy_file "utils/timing.py"
+copy_file "utils/torch.py"
 
 # Config-referenced tokenizer inventory. The decoder vocabulary must match the
 # training run; do not regenerate or substitute this file at deploy time.
