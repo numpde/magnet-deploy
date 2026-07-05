@@ -1,5 +1,0 @@
-# @package _global_
-
-trainer:
-  amp: true
-  amp_dtype: bf16

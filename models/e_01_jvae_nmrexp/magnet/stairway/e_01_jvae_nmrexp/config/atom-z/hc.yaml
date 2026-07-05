@@ -1,6 +1,0 @@
-# @package _global_
-
-model:
-  gnn_encoder:
-    # Keep only hydrogen and carbon atoms after full-graph message passing.
-    atom_z_filter: [1, 6]

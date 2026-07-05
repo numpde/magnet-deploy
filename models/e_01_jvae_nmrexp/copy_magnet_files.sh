@@ -37,9 +37,9 @@ copy_dir() {
 copy_file "__init__.py"
 copy_dir "twig2"
 
-# e01 model code and config needed to instantiate checkpoint-compatible models.
+# e01 model code needed to instantiate checkpoint-compatible models. The
+# resolved run config belongs with the checkpoint, not in this code closure.
 copy_dir "stairway/e_01_jvae_nmrexp/model"
-copy_dir "stairway/e_01_jvae_nmrexp/config"
 
 # Input assembly boundary. The collator imports the NMR preprocessor, whose type
 # boundary imports the dataset row dataclasses; keep that small import chain

@@ -1,6 +1,0 @@
-# @package _global_
-
-wandb:
-  enabled: true
-  project: e_01_jvae_nmrexp
-  run_name: ${now:%Y%m%d-%H%M%S}--${run.name}
