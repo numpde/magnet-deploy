@@ -666,6 +666,11 @@ Unicode control/format characters except LF and HT. URLs, attachments, images,
 SMILES, precomputed categorical ids, model settings, and instructions to use
 tools are not part of v1.
 
+Before JSON parsing, reject canonical input envelopes above 32,876 bytes: the
+108-byte empty envelope plus the worst case where every one of 16,384 accepted
+one-byte text characters requires one additional JSON escape byte. This bounds
+hostile parsing without weakening the authoritative post-parse UTF-8 limit.
+
 Parsing must reject duplicate JSON object keys, non-canonical input bytes,
 wrong schema/contract ids, fractional JSON numbers, and mismatches among feed
 facts, input response facts, decoded byte length, and SHA-256 fingerprint.
@@ -1229,7 +1234,7 @@ Slice 1, contract probe:
     compose/test.yml
     contracts/upstream/nmr_api_v1/manifest.json
     contracts/upstream/nmr_api_v1/schemas/*.json
-    contracts/generated/*.schema.json
+    contracts/generated/*.schema.json          when a release/tool consumes it
     contracts/vectors/attempt_keys.v1.json
     contracts/vectors/http_signatures.v1.json
     magnet_provider/__init__.py
@@ -1314,17 +1319,22 @@ protocols or coercing settings models.
 Public command surface
 ~~~~~~~~~~~~~~~~~~~~~~
 
-The host only orchestrates containers. Targets appear with their first consumer;
-slice 1 provides:
+The host only orchestrates containers. Targets appear with their first
+consumer. The implemented contract-foundation slice provides:
 
-    make contracts/write       render provider-owned generated schemas
-    make contracts/check       no-write generated checks and manifest hashes
+    make upstream-contracts/write NMR_API_V1_DIR=...  rewrite pinned projection
     make upstream-contracts/check NMR_API_V1_DIR=...  compare pinned projection
     make lock/write            regenerate requirements.lock from pyproject.toml
     make lock/check            networked no-write resolution and byte comparison
-    make check                 contracts, installed lock, and repository posture
-    make test/unit             networkless CPU unit and contract tests
-    make test                  contracts/check + check + unit
+    make check                 repository posture plus installed tests
+    make test/unit             networkless CPU unit tests
+    make test/contract         networkless exact-vector and projection tests
+    make test                  alias for the current aggregate
+
+Provider-owned `contracts/write` and `contracts/check` enter together when a
+release, external validator, or documentation lane first consumes a generated
+provider schema; the handwritten freeform parser does not justify a parallel
+unused schema artifact.
 
 Slice 2 adds:
 
