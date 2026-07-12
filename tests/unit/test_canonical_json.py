@@ -4,9 +4,11 @@ from decimal import Decimal
 import unittest
 
 from magnet_provider.canonical_json import (
+    CanonicalJsonDecodeError,
     CanonicalJsonTypeError,
     CanonicalJsonValueError,
     canonical_json_bytes,
+    parse_canonical_json_bytes,
 )
 
 
@@ -115,6 +117,91 @@ class CanonicalJsonBytesTests(unittest.TestCase):
             canonical_json_bytes(value)  # type: ignore[arg-type]
 
         self.assertNotIn("patient-secret", str(caught.exception))
+
+
+class ParseCanonicalJsonBytesTests(unittest.TestCase):
+    def test_round_trips_exact_canonical_vectors(self) -> None:
+        vectors = (
+            b"null",
+            b"true",
+            b"-12",
+            b'[{"a":"\xc3\xa9"},false]',
+            b'{"a":1,"z":[null]}',
+        )
+        for vector in vectors:
+            with self.subTest(vector=vector):
+                parsed = parse_canonical_json_bytes(vector)
+                self.assertEqual(canonical_json_bytes(parsed), vector)
+
+    def test_rejects_wrong_input_carrier(self) -> None:
+        for value in ("{}", bytearray(b"{}"), memoryview(b"{}")):
+            with self.subTest(value_type=type(value).__name__):
+                with self.assertRaisesRegex(CanonicalJsonDecodeError, "input_type"):
+                    parse_canonical_json_bytes(value)  # type: ignore[arg-type]
+
+    def test_rejects_ambiguous_or_non_json_tokens(self) -> None:
+        cases = {
+            b'{"a":1,"a":2}': "duplicate_key",
+            b'{"nested":{"secret":1,"secret":2}}': "duplicate_key",
+            b"1.0": "fractional_number",
+            b"1e0": "fractional_number",
+            b"NaN": "non_finite_number",
+            b"Infinity": "non_finite_number",
+            b"-Infinity": "non_finite_number",
+            b"": "invalid_json",
+            b"{": "invalid_json",
+            b"{} trailing": "invalid_json",
+            b"\xff": "invalid_utf8",
+        }
+        for value, reason in cases.items():
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(CanonicalJsonDecodeError, reason):
+                    parse_canonical_json_bytes(value)
+
+    def test_rejects_equivalent_but_noncanonical_spellings(self) -> None:
+        values = (
+            b" {}",
+            b"{}\n",
+            b'{"z":1,"a":2}',
+            b'{"value":"\\u00e9"}',
+            b'{"value":"\\/"}',
+            b'{"value":"\\ud83d\\ude00"}',
+            b"-0",
+            b"\xef\xbb\xbf{}",
+        )
+        for value in values:
+            with self.subTest(value=value):
+                with self.assertRaises(CanonicalJsonDecodeError):
+                    parse_canonical_json_bytes(value)
+
+    def test_duplicate_error_does_not_echo_sensitive_key(self) -> None:
+        value = b'{"patient-secret":1,"patient-secret":2}'
+
+        with self.assertRaises(CanonicalJsonDecodeError) as caught:
+            parse_canonical_json_bytes(value)
+
+        self.assertEqual(caught.exception.reason, "duplicate_key")
+        self.assertNotIn("patient-secret", str(caught.exception))
+
+    def test_decoder_failures_do_not_chain_input_bearing_exceptions(self) -> None:
+        for value in (b"\xffsecret", b'{"secret":'):
+            with self.subTest(value=value):
+                with self.assertRaises(CanonicalJsonDecodeError) as caught:
+                    parse_canonical_json_bytes(value)
+                self.assertIsNone(caught.exception.__cause__)
+                self.assertIsNone(caught.exception.__context__)
+
+    def test_normalizes_hostile_nesting_and_integer_capacity(self) -> None:
+        cases = (
+            (b"[" * 2000 + b"]" * 2000, "excessive_nesting"),
+            (b"9" * 5000, "integer_capacity"),
+        )
+        for value, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(CanonicalJsonDecodeError) as caught:
+                    parse_canonical_json_bytes(value)
+                self.assertEqual(caught.exception.reason, reason)
+                self.assertNotIn("999999", str(caught.exception))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 
 JsonScalar: TypeAlias = None | bool | int | str
@@ -16,6 +16,14 @@ class CanonicalJsonTypeError(TypeError):
 
 class CanonicalJsonValueError(ValueError):
     """A structurally supported value cannot be represented as UTF-8 JSON."""
+
+
+class CanonicalJsonDecodeError(ValueError):
+    """Untrusted bytes are not the provider's canonical JSON form."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(f"canonical JSON decode failed: {reason}")
 
 
 def canonical_json_bytes(value: JsonValue) -> bytes:
@@ -43,6 +51,99 @@ def canonical_json_bytes(value: JsonValue) -> bytes:
         # Python may reject otherwise valid integers above its configured digit
         # conversion capacity. Do not leak interpreter-specific exceptions.
         raise CanonicalJsonValueError("JSON value cannot be encoded canonically") from exc
+
+
+def parse_canonical_json_bytes(value: bytes) -> JsonValue:
+    """Parse exact canonical bytes without accepting equivalent spellings.
+
+    Raw byte size and schema shape belong to the calling contract. This layer
+    owns syntax ambiguity: duplicate names, fractional/non-finite numbers,
+    alternate escaping, whitespace, and noncanonical key order are rejected.
+    """
+
+    if type(value) is not bytes:
+        value = b""
+        raise CanonicalJsonDecodeError("input_type")
+    try:
+        text = value.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        text = None
+    if text is None:
+        value = b""
+        raise CanonicalJsonDecodeError("invalid_utf8")
+
+    parse_reason: str | None = None
+    parsed: object = None
+    try:
+        parsed = json.loads(
+            text,
+            object_pairs_hook=_object_without_duplicates,
+            parse_float=_reject_fractional_number,
+            parse_int=_parse_integer,
+            parse_constant=_reject_non_finite_number,
+        )
+    except _RejectedJsonToken as exc:
+        parse_reason = exc.reason
+    except RecursionError:
+        parse_reason = "excessive_nesting"
+    except json.JSONDecodeError:
+        parse_reason = "invalid_json"
+    if parse_reason is not None:
+        value = b""
+        text = ""
+        parsed = None
+        raise CanonicalJsonDecodeError(parse_reason)
+
+    validation_failed = False
+    try:
+        _validate(parsed, path="$", active_container_ids=set())
+        rendered = canonical_json_bytes(parsed)
+    except (CanonicalJsonTypeError, CanonicalJsonValueError):
+        validation_failed = True
+        rendered = b""
+    if validation_failed:
+        value = b""
+        text = ""
+        parsed = None
+        raise CanonicalJsonDecodeError("unsupported_value")
+    if rendered != value:
+        value = b""
+        text = ""
+        parsed = None
+        rendered = b""
+        raise CanonicalJsonDecodeError("noncanonical_bytes")
+    return cast(JsonValue, parsed)
+
+
+class _RejectedJsonToken(ValueError):
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
+
+
+def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    value: dict[str, object] = {}
+    for key, item in pairs:
+        if key in value:
+            # Object names may contain private input; expose only the reason.
+            raise _RejectedJsonToken("duplicate_key")
+        value[key] = item
+    return value
+
+
+def _reject_fractional_number(_value: str) -> None:
+    raise _RejectedJsonToken("fractional_number")
+
+
+def _reject_non_finite_number(_value: str) -> None:
+    raise _RejectedJsonToken("non_finite_number")
+
+
+def _parse_integer(value: str) -> int:
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise _RejectedJsonToken("integer_capacity") from exc
 
 
 def _validate(value: object, *, path: str, active_container_ids: set[int]) -> None:
@@ -101,9 +202,13 @@ def _enter_container(
 
 
 def _require_utf8_scalar_text(value: str, *, path: str) -> None:
+    invalid = False
     try:
         value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as exc:
+    except UnicodeEncodeError:
+        invalid = True
+    if invalid:
+        value = ""
         raise CanonicalJsonValueError(
             f"{path} contains text that is not valid UTF-8 scalar data"
-        ) from exc
+        )
