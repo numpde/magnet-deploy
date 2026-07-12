@@ -1,0 +1,22 @@
+# The service is both the check runner and the runtime proof target: checks
+# inspect effective kernel-visible posture in addition to reviewed source files.
+services:
+  repository-posture-checker:
+    build:
+      context: ..
+      dockerfile: containers/test/Dockerfile
+    image: magnet-deploy/repository-posture:local
+    user: "65532:65532"
+    init: true
+    network_mode: "none"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "0.5"
+    mem_limit: 128m
+    memswap_limit: 128m
+    tmpfs:
+      - /tmp:size=32m,mode=1777,noexec,nosuid,nodev

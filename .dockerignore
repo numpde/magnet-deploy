@@ -1,0 +1,20 @@
+# Deny by default. The posture image receives only the files it audits and the
+# checks it executes; model trees and unrelated dirty work never enter context.
+*
+
+!.dockerignore
+!Makefile
+!compose/
+!compose/test.yml
+!containers/
+!containers/test/
+!containers/test/Dockerfile
+!repository_checks/
+!repository_checks/**
+
+**/__pycache__
+**/*.py[cod]
+**/.env
+**/.env.*
+**/*.key
+**/*.pem

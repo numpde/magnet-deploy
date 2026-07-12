@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import unittest
+
+
+REVIEWED_ROOT = Path("/reviewed-root")
+
+
+class RuntimePostureTests(unittest.TestCase):
+    def test_runs_as_fixed_non_root_identity(self) -> None:
+        self.assertEqual(os.getuid(), 65532)
+        self.assertEqual(os.getgid(), 65532)
+
+    def test_root_is_read_only_and_tmp_is_writable(self) -> None:
+        root_mount = _mount_for("/")
+        self.assertIn("ro", root_mount.mount_options)
+
+        probe = Path("/tmp/repository-posture-write-probe")
+        probe.write_text("expected", encoding="ascii")
+        self.assertEqual(probe.read_text(encoding="ascii"), "expected")
+        probe.unlink()
+
+    def test_has_no_effective_linux_capabilities(self) -> None:
+        status = Path("/proc/self/status").read_text(encoding="ascii")
+        capability_line = next(
+            line for line in status.splitlines() if line.startswith("CapEff:")
+        )
+        self.assertEqual(int(capability_line.split()[1], 16), 0)
+
+    def test_kernel_enforces_no_new_privileges(self) -> None:
+        status = Path("/proc/self/status").read_text(encoding="ascii")
+        no_new_privs = next(
+            line for line in status.splitlines() if line.startswith("NoNewPrivs:")
+        )
+        self.assertEqual(no_new_privs.split()[1], "1")
+
+    def test_has_only_loopback_network_interface(self) -> None:
+        interfaces = {path.name for path in Path("/sys/class/net").iterdir()}
+        self.assertEqual(interfaces, {"lo"})
+
+    def test_tmp_is_a_hardened_writable_tmpfs(self) -> None:
+        tmp_mount = _mount_for("/tmp")
+        self.assertEqual(tmp_mount.fs_type, "tmpfs")
+        self.assertIn("rw", tmp_mount.mount_options)
+        self.assertTrue({"noexec", "nosuid", "nodev"} <= tmp_mount.all_options)
+
+    def test_cgroup_v2_enforces_resource_bounds(self) -> None:
+        cgroup = Path("/sys/fs/cgroup")
+        self.assertEqual((cgroup / "pids.max").read_text().strip(), "64")
+        self.assertEqual((cgroup / "memory.max").read_text().strip(), "134217728")
+        self.assertEqual((cgroup / "memory.swap.max").read_text().strip(), "0")
+        self.assertEqual((cgroup / "cpu.max").read_text().strip(), "50000 100000")
+
+
+class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_docker_context_is_deny_by_default(self) -> None:
+        lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
+        self.assertEqual(lines[0], "*")
+        allowed = {line for line in lines if line.startswith("!")}
+        self.assertEqual(
+            allowed,
+            {
+                "!.dockerignore",
+                "!Makefile",
+                "!compose/",
+                "!compose/test.yml",
+                "!containers/",
+                "!containers/test/",
+                "!containers/test/Dockerfile",
+                "!repository_checks/",
+                "!repository_checks/**",
+            },
+        )
+
+    def test_compose_declares_the_runtime_security_boundary(self) -> None:
+        compose = (REVIEWED_ROOT / "compose/test.yml").read_text(encoding="utf-8")
+        for required in (
+            'user: "65532:65532"',
+            'network_mode: "none"',
+            "read_only: true",
+            "cap_drop:",
+            "- ALL",
+            "- no-new-privileges:true",
+            "pids_limit: 64",
+            'cpus: "0.5"',
+            "mem_limit: 128m",
+            "memswap_limit: 128m",
+            "/tmp:size=32m,mode=1777,noexec,nosuid,nodev",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, compose)
+        for forbidden in ("privileged:", "network_mode: host", "/var/run/docker.sock"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, compose)
+
+    def test_dockerfile_pins_frontend_and_base_image_digests(self) -> None:
+        dockerfile = (
+            REVIEWED_ROOT / "containers/test/Dockerfile"
+        ).read_text(encoding="utf-8")
+        first_line = dockerfile.splitlines()[0]
+        self.assertIn("docker/dockerfile:1.7@sha256:", first_line)
+        from_line = next(
+            line for line in dockerfile.splitlines() if line.startswith("FROM ")
+        )
+        self.assertIn("@sha256:", from_line)
+        self.assertIn("USER 65532:65532", dockerfile)
+
+    def test_make_fixes_the_reviewed_compose_path_and_refuses_root(self) -> None:
+        makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
+        self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
+        self.assertIn("override NON_ROOT_GUARD", makefile)
+        self.assertIn("run --build --rm --no-deps repository-posture-checker", makefile)
+
+
+def _policy_lines(path: Path) -> list[str]:
+    return [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+class _Mount:
+    def __init__(
+        self,
+        *,
+        mount_options: frozenset[str],
+        fs_type: str,
+        super_options: frozenset[str],
+    ) -> None:
+        self.mount_options = mount_options
+        self.fs_type = fs_type
+        self.all_options = mount_options | super_options
+
+
+def _mount_for(mount_point: str) -> _Mount:
+    # mountinfo separates VFS mount flags from filesystem superblock flags;
+    # security posture may be enforced by either side, so retain both.
+    for line in Path("/proc/self/mountinfo").read_text(encoding="ascii").splitlines():
+        before, separator, after = line.partition(" - ")
+        if not separator:
+            raise AssertionError("invalid /proc/self/mountinfo row")
+        fields = before.split()
+        if fields[4] != mount_point:
+            continue
+        after_fields = after.split()
+        return _Mount(
+            mount_options=frozenset(fields[5].split(",")),
+            fs_type=after_fields[0],
+            super_options=frozenset(after_fields[2].split(",")),
+        )
+    raise AssertionError(f"missing mount point: {mount_point}")
+
+
+if __name__ == "__main__":
+    unittest.main()
