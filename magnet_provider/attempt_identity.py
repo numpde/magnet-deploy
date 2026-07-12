@@ -6,11 +6,11 @@ from hashlib import sha256
 import re
 
 from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.resource_ref import MAX_RESOURCE_REF_BYTES, is_bounded_resource_ref
 
 
 # Server A deliberately treats resource kinds as an extensible namespace. Keep
 # its envelope here without freezing today's kinds into provider identity.
-_RESOURCE_REF = re.compile(r"[a-z][a-z0-9_]*:[A-Za-z0-9_.-]+", re.ASCII)
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _DOMAIN = b"magnet.e01.provider_attempt.v1\0"
 _KEY_PREFIX = "magnet-e01.v1:"
@@ -18,7 +18,7 @@ _KEY_PREFIX = "magnet-e01.v1:"
 # Upstream stores resource refs as unbounded text. This provider-owned ceiling
 # bounds identity work and retained state without borrowing a transport-body
 # limit whose ownership and accounting differ.
-MAX_IDENTITY_RESOURCE_REF_BYTES = 1024
+MAX_IDENTITY_RESOURCE_REF_BYTES = MAX_RESOURCE_REF_BYTES
 
 
 def provider_attempt_key(
@@ -54,7 +54,7 @@ def provider_attempt_key(
 def _require_resource_ref(name: str, value: object) -> None:
     if type(value) is not str:
         raise TypeError(f"{name} must be an exact str")
-    if len(value) > MAX_IDENTITY_RESOURCE_REF_BYTES or _RESOURCE_REF.fullmatch(value) is None:
+    if not is_bounded_resource_ref(value):
         # The grammar is ASCII-only, so character and encoded-byte bounds are
         # identical. Never echo a potentially sensitive caller-owned ref.
         raise ValueError(

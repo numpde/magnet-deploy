@@ -509,9 +509,12 @@ Delivery slices
 
 1. Contract probe
 
-   Pin the nmr-api-v1 protocol revision. Decide and test the freeform contract,
-   accepted interpretation, result/failure envelopes, release fingerprint, and
-   deterministic attempt-key vectors. No polling, OpenAI, or GPU is required.
+   Pin the nmr-api-v1 protocol revision, then advance in independently audited
+   micro-capabilities. Completion requires the freeform contract, accepted
+   interpretation, result/failure envelopes, release fingerprint, and
+   deterministic attempt-key vectors; that list is a slice exit condition, not
+   a claim that gated scientific or release facts already exist. No polling,
+   OpenAI, or GPU is required.
 
 2. Run-once controller
 
@@ -591,9 +594,10 @@ code will parse that projection rather than hardcode a second copy.
 explicitly supplied sibling checkout and byte-compares a temporary tree; dirty
 or newer worktree files are irrelevant and the target never updates artifacts.
 
-The projection also includes reviewed RFC 9421 request-signing vectors for each
-route. Implement signing locally with cryptography; do not import the Django
-server package or duplicate server operation code.
+When signed HTTP becomes a current consumer, extend the projection with route
+facts and add reviewed RFC 9421 request-signing vectors for each route.
+Implement signing locally with cryptography; do not import the Django server
+package or duplicate server operation code.
 
 The reviewed upstream authorities at that revision are:
 
@@ -675,6 +679,19 @@ Parsing must reject duplicate JSON object keys, non-canonical input bytes,
 wrong schema/contract ids, fractional JSON numbers, and mismatches among feed
 facts, input response facts, decoded byte length, and SHA-256 fingerprint.
 These are protocol/input errors before the OpenAI call.
+
+The input-read response boundary first binds the feed and response Job,
+input-schema, byte-length, and fingerprint facts, strictly decodes canonical
+standard base64, and remeasures the decoded bytes. Its provider-owned response
+ceiling is 88,669 canonical bytes: the fixed response fields, a 1,024-byte Job
+ref, and base64 for a 65,536-byte upstream input ceiling. The latter mirrors the
+pinned public Job-create request ceiling in
+`~/repos/nmr-api-v1/nmr_api/public/routes.py`; because the canonical input is
+only part of that request, it admits every storable input without applying the
+narrower provider freeform limit early. The boundary checks only the decoded
+top-level input schema before start; the freeform contract is classified after
+start so malformed or oversized provider content still has a durable attempt
+outcome.
 
 Interpreter request and response
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1217,9 +1234,7 @@ Repository file map
 ~~~~~~~~~~~~~~~~~~~
 
 Grow the repository by delivery slice; do not scaffold the final module graph.
-The following paths are certain because slices 1 and 2 have current consumers.
-
-Slice 1, contract probe:
+The implemented contract-foundation tree is:
 
     .dockerignore
     .gitignore
@@ -1234,36 +1249,32 @@ Slice 1, contract probe:
     compose/test.yml
     contracts/upstream/nmr_api_v1/manifest.json
     contracts/upstream/nmr_api_v1/schemas/*.json
-    contracts/generated/*.schema.json          when a release/tool consumes it
     contracts/vectors/attempt_keys.v1.json
-    contracts/vectors/http_signatures.v1.json
     magnet_provider/__init__.py
     magnet_provider/canonical_json.py
     magnet_provider/contracts.py
-    magnet_provider/release.py
-    magnet_provider/signing.py
     magnet_provider/upstream_protocol.py
     magnet_provider/attempt_identity.py
+    magnet_provider/resource_ref.py
     repository_checks/__init__.py
     repository_checks/run_unittest.py
-    repository_checks/test_generated_artifact_posture.py
     repository_checks/test_container_posture.py
     repository_checks/test_dependency_lock.py
     repository_checks/test_unittest_runner.py
     tests/contract/test_protocol_projection.py
-    tests/contract/test_signing.py
     tests/contract/test_attempt_identity.py
     tests/unit/test_contracts.py
-    tests/unit/test_release.py
-    tests/fixtures/releases/<fixture-sha256>/provider-release.v1.json
+    tests/unit/test_upstream_protocol.py
 
 `magnet_provider/__init__.py` is an empty package marker, not a re-export
-catalog. `contracts.py` initially owns the related provider values, parsers, and
-schema rendering together; conceptual schema count alone does not justify a
-module per schema. `upstream_protocol.py` loads and validates the pinned external
-manifest but never copies Server A operation code. The slice-1 release is an
-explicit complete test fixture used to prove schema, digest, and binding laws;
-it does not occupy the production `releases/` namespace. Add
+catalog. `contracts.py` currently owns only the provider freeform value and
+parser. `upstream_protocol.py` currently owns only the input-read response and
+three-way feed/response/decoded-byte identity boundary; it does not yet load a
+generic manifest or copy Server A operation code. Add route loading, signing,
+`release.py`, HTTP signature vectors, generated provider schemas, and a release
+fixture only with their first runtime/release consumer. A future slice-1 release
+fixture is explicit and complete; it does not occupy the production `releases/`
+namespace. Add
 `releases/<actual-sha256>/provider-release.v1.json` only when all gated release
 facts exist. A release directory name is always the manifest's actual SHA-256,
 never a literal template directory.
@@ -1362,7 +1373,8 @@ Test ownership matrix
     test_protocol_projection.py              pinned schemas/limits/ids exact
     test_signing.py                          RFC 9421 route vectors and nonce use
     test_attempt_identity.py                 canonical exact vectors
-    test_freeform_contract.py                bytes, UTF-8, keys, controls
+    test_contracts.py                        freeform bytes, UTF-8, keys, controls
+    test_upstream_protocol.py                input-read identity and byte binding
     test_interpretation_contract.py          spans, decimals, unknowns, bounds
     test_semantic_policy.py                  labels, ids, ranges, ordering
     test_model_adapter.py                    one row, dtypes, J padding, no SMILES

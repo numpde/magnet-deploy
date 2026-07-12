@@ -6,6 +6,7 @@ import stat
 import unittest
 
 from magnet_provider.canonical_json import parse_canonical_json_bytes
+from magnet_provider.upstream_protocol import JOB_INPUT_READ_RESPONSE_SCHEMA_ID
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
@@ -109,6 +110,25 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             schema_ids.add(entry["schema_id"])
         self.assertEqual(len(schema_ids), 8)
+
+    def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:
+        raw = (
+            PROJECTION_ROOT / "schemas/job_input_read_response.v1.schema.json"
+        ).read_bytes()
+        schema = parse_canonical_json_bytes(raw[:-1])
+        self.assertEqual(schema["$id"], JOB_INPUT_READ_RESPONSE_SCHEMA_ID)
+        self.assertEqual(
+            set(schema["required"]),
+            {
+                "canonical_input_base64",
+                "input_byte_length",
+                "input_fingerprint",
+                "input_schema_id",
+                "job_ref",
+                "schema_id",
+            },
+        )
+        self.assertFalse(schema["additionalProperties"])
 
 
 if __name__ == "__main__":
