@@ -68,6 +68,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!requirements.lock",
                 "!magnet_provider/",
                 "!magnet_provider/**",
+                "!contracts/",
+                "!contracts/vectors/",
+                "!contracts/vectors/attempt_keys.v1.json",
                 "!tests/",
                 "!tests/**",
                 "!compose/",
@@ -85,6 +88,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         for required_exclusion in (
             "compose/*",
+            "contracts/*",
+            "contracts/vectors/*",
             "containers/*",
             "containers/test/*",
             "containers/lock/*",
@@ -168,8 +173,24 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("run --build --rm --no-deps --entrypoint python", makefile)
         self.assertIn("/test-suites/repository/run_unittest.py", makefile)
         self.assertIn("/test-suites/unit", makefile)
+        self.assertIn("/test-suites/contract", makefile)
+        self.assertIn("test/contract:", makefile)
+        self.assertIn(
+            "check: check/container-posture test/unit test/contract",
+            makefile,
+        )
         self.assertIn("override LOCK_COMPOSE_FILE := compose/lock.yml", makefile)
         self.assertEqual(makefile.count("$(LOCK_COMPOSE_CMD) run --build"), 2)
+
+        dockerfile = (
+            REVIEWED_ROOT / "containers/test/Dockerfile"
+        ).read_text(encoding="utf-8")
+        self.assertIn("tests/contract /test-suites/contract", dockerfile)
+        self.assertIn(
+            "contracts/vectors/attempt_keys.v1.json "
+            "/contracts/vectors/attempt_keys.v1.json",
+            dockerfile,
+        )
 
 
 def _policy_lines(path: Path) -> list[str]:

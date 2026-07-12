@@ -8,6 +8,11 @@
 !requirements.lock
 !magnet_provider/
 !magnet_provider/**
+!contracts/
+contracts/*
+!contracts/vectors/
+contracts/vectors/*
+!contracts/vectors/attempt_keys.v1.json
 !tests/
 !tests/**
 !compose/

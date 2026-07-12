@@ -282,6 +282,13 @@ Hash the UTF-8 canonical bytes with the domain separator and lowercase-hex
 encoding fixed in the normative baseline. Exact vectors make this an executable
 contract rather than an implementation choice.
 
+Provider and Job refs must match Server A's ASCII resource-ref envelope and are
+each limited here to 1,024 bytes. Server A currently stores these refs as
+unbounded text; this provider-owned defensive ceiling bounds identity work and
+retained state without pretending that a whole-request transport limit is a
+per-field upstream rule. Both fingerprints are exact lowercase
+`sha256:<64 hex>` strings.
+
 Time, process id, container id, GPU id, retry count, OpenAI request id, and random
 values never affect this key. A deliberate new provider attempt requires a new
 run generation or another explicit, reviewed identity input.

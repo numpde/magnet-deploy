@@ -14,7 +14,7 @@ override LOCK_COMPOSE_CMD := LOCK_UID="$$(id -u)" LOCK_GID="$$(id -g)" $(DOCKER_
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check check/container-posture test/unit check test
+.PHONY: help lock/write lock/check check/container-posture test/unit test/contract check test
 
 help:
 	@printf '%s\n' \
@@ -25,6 +25,7 @@ help:
 		'  make check                    Run the supported repository checks.' \
 		'  make check/container-posture  Build and audit the hardened CPU check lane.' \
 		'  make test/unit                Run installed-package unit tests without network.' \
+		'  make test/contract            Run installed-package contract tests without network.' \
 		'  make test                     Alias for make check at the current slice.'
 
 # Both lock lanes render through the same pinned service and temporary output.
@@ -58,6 +59,12 @@ test/unit:
 		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
 		/test-suites/unit
 
-check: check/container-posture test/unit
+test/contract:
+	@$(NON_ROOT_GUARD); \
+	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
+		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
+		/test-suites/contract
+
+check: check/container-posture test/unit test/contract
 
 test: check

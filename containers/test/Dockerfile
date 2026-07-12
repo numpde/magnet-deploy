@@ -24,6 +24,8 @@ RUN python -m pip install --no-index --no-deps --no-build-isolation . \
     && rm -rf /build
 
 COPY --chown=65532:65532 tests/unit /test-suites/unit
+COPY --chown=65532:65532 tests/contract /test-suites/contract
+COPY --chown=65532:65532 contracts/vectors/attempt_keys.v1.json /contracts/vectors/attempt_keys.v1.json
 COPY --chown=65532:65532 repository_checks /test-suites/repository
 COPY --chown=65532:65532 .dockerignore Makefile pyproject.toml requirements.lock /reviewed-root/
 COPY --chown=65532:65532 compose/test.yml /reviewed-root/compose/test.yml
