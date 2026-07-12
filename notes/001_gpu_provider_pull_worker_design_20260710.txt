@@ -1,0 +1,1410 @@
+GPU provider pull-runtime design
+================================
+
+Status: implementation specification; production gates remain explicit
+Date: 2026-07-10
+
+
+Purpose
+-------
+
+Turn magnet-deploy into an NMR API v1 provider for the copied
+e_01_jvae_nmrexp model. The provider runs on a separate GPU machine with no
+stable public address. It discovers work by polling Server A, interprets
+provider-agnostic freeform input according to this provider's policy, runs the
+model, and submits a result or failure.
+
+The first release is deliberately DB-less. Server A is the durable owner of
+Jobs, execution attempts, and results. Provider state exists only for the life
+of the controller process. This gives simple operation, but not transparent
+recovery of work that was in progress when the process stopped.
+
+The design keeps a few explicit boundaries so persistence, additional models,
+or more GPUs can be added later without changing the scientific contracts. It
+does not introduce those features now.
+
+
+Known external facts
+--------------------
+
+- Server A is implemented by `~/repos/nmr-api-v1`.
+- Provider identity is an admitted HTTP Message Signature principal, not an IP
+  address or deployment identity.
+- The current provider protocol is:
+
+    GET  /provider/v1/jobs?analysis_kind_ref=...&limit=...&cursor=...
+    GET  /provider/v1/jobs/{job_ref}/input?analysis_kind_ref=...
+    POST /provider/v1/execution-attempts/start
+    POST /provider/v1/execution-attempts/complete
+    POST /provider/v1/execution-attempts/fail
+
+  Route methods, paths, body/query limits, and schema ids are owned by
+  `~/repos/nmr-api-v1/nmr_api/provider/routes.py` and
+  `~/repos/nmr-api-v1/nmr_api/provider/schema_ids.py`.
+
+- The feed is repeatable discovery, not a queue, claim, lease, event log, or
+  durable cursor. Completing a Job does not remove it from the feed.
+- Server A attempt states are exactly in_progress, succeeded, and failed. It
+  permits multiple attempts and results for one Job and selects no winner.
+- Replaying start returns attempt state and receipt metadata. Replaying complete
+  requires the same result bytes; replaying fail requires the same failure
+  facts.
+- Server A exposes accepted results to actors authorized to read the parent Job
+  through
+  `GET /v1/jobs/{job_ref}/analysis-results` and
+  `GET /v1/jobs/{job_ref}/analysis-results/{analysis_result_ref}`. The list is
+  deterministically ordered for pagination. The pinned API exposes no winner,
+  current-result, or preferred-result operation or field. These public routes
+  do not grant the provider principal recovery access. The owning route, list,
+  and read sources are `~/repos/nmr-api-v1/nmr_api/public/routes.py`,
+  `~/repos/nmr-api-v1/nmr_api/operations/analysis_result_list.py`, and
+  `~/repos/nmr-api-v1/nmr_api/operations/analysis_result_read.py`.
+- The outer nmr.job.specification.v1 tree supports strings and integers, but not
+  fractional JSON numbers. Provider scientific decimals therefore use the
+  canonical decimal-string grammar fixed below.
+- The e01 model requires molecular formula atom counts and unassigned 1H NMR
+  peak annotations. It is not formula-free structure inference.
+- One model call handles one Job. num_return_sequences produces candidates for
+  that Job; it is not cross-Job batching.
+- The current checkpoint loading path uses torch.load(weights_only=False).
+  Checkpoint files are therefore trusted executable inputs.
+- The current copied token contract does not include ABORT. ABORT is outside
+  this provider release until a compatible model release defines it.
+
+These facts must be pinned by tests against an exact nmr-api-v1 protocol
+revision and an exact Magnet model release. This prose is not their source of
+truth.
+
+
+Architecture
+------------
+
+The runtime has three trust domains:
+
+controller
+  Owns the Server A signing key, protocol client, polling, deterministic
+  attempt identity, bounded in-memory AttemptContexts, scheduling, retries,
+  and terminal submission. It is the only writer of attempt state.
+
+interpreter
+  Owns the extraction prompt/adapter behavior and the OpenAI API credential. It
+  receives one bounded freeform request and returns one bounded proposal. The
+  controller-owned deterministic semantic policy alone accepts or rejects that
+  proposal. In v1 the interpreter makes one direct OpenAI Chat Completions call.
+  It has OpenAI-only egress and no Server A key, model bundle, or GPU.
+
+model runner
+  Owns one verified e01 model release and one explicit GPU. It receives only a
+  validated semantic input and returns a bounded generation observation. It
+  has no credentials and no external network access.
+
+Only the controller speaks to Server A. The interpreter and runners communicate
+with it through versioned, bounded local request/response IPC.
+
+  Server A
+      ^
+      | signed outbound HTTPS
+      |
+  controller
+      |                    |
+      | bounded IPC        | bounded IPC
+      v                    v
+  interpreter          persistent GPU runner(s)
+      |                    no network, no keys
+      v
+  OpenAI Chat Completions API
+
+The first deployment runs one controller for one provider principal and one
+run generation. Replacement must prove the old controller and its children are
+stopped. This is an operational fence, not a distributed lock.
+
+
+End-to-end workflow
+-------------------
+
+For one discovered Job, the controller:
+
+1. Fetches the canonical input envelope and validates only its Server A schema,
+   canonical bytes, and feed/input identity facts.
+2. Checks that the Job is in the immutable scope of this run generation.
+3. Derives a deterministic provider_attempt_key.
+4. Reserves admission and `(provider_ref, provider_attempt_key)` in the
+   AttemptContext map
+   synchronously, before any network await, so duplicate feed observations
+   cannot start concurrent local work.
+5. Calls start and verifies the returned Job, AnalysisKind, provider, and
+   attempt identity.
+6. Skips a terminal attempt and holds an existing in_progress attempt for
+   operator reconciliation without recomputing it.
+7. Discriminates the provider-owned freeform contract and either prepares an
+   `invalid_provider_input` failure or admits its bounded text.
+8. Sends the bounded freeform input to the interpreter.
+9. Treats the OpenAI response as untrusted, validates its schema and evidence, and
+   constructs an immutable accepted interpretation.
+10. Converts that semantic record to the exact e01 model input at the runner
+   boundary.
+11. Queues the request for one ready persistent runner.
+12. Validates the bounded runner response and prepares the exact canonical
+    result or failure body in memory.
+13. Submits that body until Server A acknowledges it or the live-process retry
+    budget is exhausted.
+
+The accepted interpretation and prepared terminal body remain in the
+AttemptContext for same-process retries. They are never regenerated merely
+because transport or a runner failed.
+
+
+Contracts and ownership
+-----------------------
+
+Keep these as separate types. Similar JSON shapes do not make them the same
+contract:
+
+1. Server A canonical input envelope and fingerprint.
+2. Provider-owned freeform payload.
+3. OpenAI extraction response.
+4. Accepted semantic interpretation and provenance.
+5. Runner/model input.
+6. Raw generation observation.
+7. Server A result or failure command.
+
+Each boundary has one versioned schema, parser, validator, serializer, and size
+limit. Conversion is explicit and one-way. Shared mechanics may be reused;
+scientific meanings may not be collapsed into a generic bag of fields.
+
+The copied Magnet package owns checkpoint-compatible model construction,
+tensor assembly, encoding, and generation. This repository owns the protocol,
+freeform and interpretation policy, orchestration, release identity, model
+adapter, result contract, containers, and operational behavior.
+
+
+Freeform interpretation
+-----------------------
+
+The provider, not Server A, owns the meaning of its accepted freeform input.
+That allows different providers to interpret the same provider-agnostic text
+differently and makes the interpretation policy part of the attributable
+provider result.
+
+The v1 contract is the bounded UTF-8 text envelope fixed in the normative
+baseline below. It has no URLs, files, images, tools, SMILES field, or hidden
+instructions. Extraction is limited to explicit formula counts and explicit
+unassigned 1H peaks. It does not infer missing chemistry or accept derived
+confidence as a substitute for source evidence.
+
+The OpenAI call performs extraction, not autonomous scientific execution. It
+has no tools and cannot choose a checkpoint, alter decode policy, submit to
+Server A, or declare a Job successful. Its response uses strict structured
+output and includes source-span evidence for extracted facts. A deterministic
+validator owns acceptance and may abstain or reject.
+
+Evidence offsets are half-open spans into the exact submitted UTF-8 text under
+one specified offset convention. Normalization must not make evidence point at
+a different string. Unknown fields, duplicate facts, non-finite numbers,
+unsupported units or vocabularies, non-1H nuclei, invalid ranges, and configured
+formula/peak/J limits are deterministic rejections.
+
+The interpretation policy is identified by an exact OpenAI model snapshot,
+prompt digest, output-schema version, decoding settings, postprocessor version,
+and semantic-validator version. A mutable model alias must not silently change
+the provider release.
+
+Within one live attempt there is exactly one non-streaming OpenAI call. Any
+timeout, disconnect, rate limit, refusal, empty content, or invalid structured
+output fails that attempt; v1 makes no automatic second call. Raw prompts,
+responses, and scientific input are not logged.
+
+Sending input to OpenAI is a release gate. Data classification, retention,
+training-use, region, deletion, and OpenAI terms must be approved before
+production use.
+
+
+Semantic and model boundaries
+-----------------------------
+
+The accepted interpretation is the exact provider-owned semantic schema fixed
+below. It preserves textual facts, source evidence, and canonical decimal
+strings above Magnet's tensor API rather than converting early to binary float.
+
+The runner adapter is the only layer that converts the semantic record into
+Magnet's ClientNmrInput/NmrInput representation and model numeric precision.
+Model-side tensor types must not leak into the OpenAI or Server A contracts.
+The adapter also owns release-specific label-to-id maps, finite/range checks,
+shift ordering, and the 1H nucleus mapping; the inference facade does not
+provide those semantic checks. It produces exactly one NmrInput row. SMILES is
+excluded because the current generate_from_nmr path does not use it.
+
+The runner returns an e01/GRIMACE generation observation, not a claim that a
+molecule is chemically valid or uniquely identified. Initially it contains
+only facts the facade actually supplies: bounded raw token ids, EOS-trimmed
+visible tokens, direct-concatenation text, candidate generation order, and
+model/decode identity. It does not invent confidence, rank, validity,
+deduplication, parsed molecules, or a termination reason. Those require an
+explicit implementation and a new result-schema version. A replacement model
+may preserve the semantic input contract while requiring a different output
+schema or AnalysisKind.
+
+
+Release and attempt identity
+----------------------------
+
+A provider release records enough immutable identity to reproduce or explain a
+result without introducing a release framework:
+
+- controller/interpreter/runner source revision or image digest;
+- pinned provider-protocol revision;
+- freeform, interpretation, semantic, IPC, and result schema versions;
+- prompt and deterministic-validator digests;
+- checkpoint and tokenizer/config artifact digests;
+- decode policy and relevant runtime compatibility facts.
+
+These facts live in one immutable, digest-addressed provider-release manifest.
+Startup recomputes its fingerprint and verifies every projected protocol,
+policy, model, schema, and decode artifact before readiness. Deployment config
+selects that fingerprint; it cannot override release-owned values.
+
+A run generation selects one provider release and one explicit Job scope. Code
+deployment alone must not authorize rerunning all historical feed entries.
+Cutoff/backfill policy remains a blocking operational decision before polling
+is enabled.
+
+For version 1, derive provider_attempt_key from canonical JSON containing:
+
+    {
+      "v": 1,
+      "provider_ref": ...,
+      "run_generation_fingerprint": ...,
+      "job_ref": ...,
+      "input_fingerprint": ...
+    }
+
+Hash the UTF-8 canonical bytes with the domain separator and lowercase-hex
+encoding fixed in the normative baseline. Exact vectors make this an executable
+contract rather than an implementation choice.
+
+Time, process id, container id, GPU id, retry count, OpenAI request id, and random
+values never affect this key. A deliberate new provider attempt requires a new
+run generation or another explicit, reviewed identity input.
+
+
+In-memory state and restart behavior
+------------------------------------
+
+One controller event loop is the sole mutator of an AttemptContext map. Async
+tasks and callbacks only enqueue correlated events; they never mutate contexts
+directly. An AttemptContext contains only bounded data needed to finish one
+live attempt:
+
+- canonical feed/input identity;
+- provider_attempt_key and server execution_attempt_ref;
+- accepted interpretation and provenance, when available;
+- runner correlation and retry counters;
+- exact prepared result or failure body, when available;
+- current phase and deadlines.
+
+Local phases deliberately use names distinct from Server A states:
+
+    start_pending
+      -> validating_input
+      -> interpreting
+      -> awaiting_runner
+      -> running
+      -> terminal_pending
+      -> acknowledged
+
+    held
+
+Server A envelope/identity drift is rejected before admission. Provider-owned
+freeform rejection originates only from validating_input; semantic rejection
+originates only from interpreting. Once terminal intent exists it cannot be
+replaced. Transitions are explicit and tested. Components return events; they
+do not mutate the context directly.
+
+All contexts disappear on exit, crash, reboot, or container replacement. On
+restart, start replay is authoritative:
+
+- succeeded or failed: skip;
+- in_progress: enter bounded, operator-visible held state and do no work;
+- absent/new: process under the current run-generation policy.
+
+Held keys are retained for the current process so ordinary polling does not
+replay them continuously. On another restart they will be rediscovered and
+held again. If the bounded hold capacity is exhausted, admission and polling
+stop visibly; the provider does not evict unresolved holds or pretend to be
+ready.
+
+A first-call replay of an old in_progress attempt atomically transfers from its
+temporary admission slot to `limits.replay_holds` when that pool has room. If
+the pool is full, it remains held in its admission slot, so the mandatory hold
+transition is always representable and discovery stops. A live context that
+becomes ambiguous always retains its original admission slot.
+
+This provider does not claim at-most-once OpenAI calls or GPU execution. Exact
+same-process terminal retries are possible because the prepared bytes remain
+in memory. After process loss, a terminal state can be observed and skipped,
+but the old terminal payload cannot be recovered locally.
+
+Explicit recomputation of an in_progress attempt is a later operator action,
+not automatic restart behavior. Its fencing, model-identity, OpenAI-cost, and
+audit policy must be decided before it exists.
+
+
+Async scheduling and runners
+----------------------------
+
+The controller is an asynchronous, task-driven service around one state-owning
+event loop. Network I/O, interpretation, runner IPC, deadlines, and retry
+timers produce correlated events. This is not an event-sourced system; events
+are ephemeral process messages.
+
+GPU runners are persistent containers in the production shape. The deployment
+supervisor is the sole owner of runner creation, replacement, and GPU
+assignment; the controller only schedules work and accepts distinct runner
+generations. Each runner loads one verified model release once, binds one
+configured GPU, processes one request at a time,
+and advertises readiness after startup and after each response. Never fork after
+CUDA initialization or share one model instance across worker threads.
+
+The controller owns one bounded FIFO of awaiting-runner contexts. Runners own no
+backlog and do not poll Server A. When a runner is ready, the controller sends
+one complete, immutable request. One runner has at most one in-flight request.
+Every IPC message carries protocol version, controller epoch, and a bounded
+payload. Connection-lifecycle messages carry runner identity/generation;
+context-bound run messages additionally carry request id and context id.
+Mismatched or stale messages are rejected.
+
+For v1, the admitted-context limit equals the configured runner count and
+counts start_pending, validating_input, interpreting, awaiting_runner, running,
+terminal_pending, and any held context that originated from that admission.
+Such a context retains its slot for process life, including after a mandatory
+transition to held. The FIFO consumes unused admission capacity; it has no
+independent configured limit. Rediscovered in_progress attempts use a separate
+bounded replay-hold pool. At either bound, the controller pauses discovery.
+
+Start with one runner and this same interface. Multiple runners are a
+configuration change only after single-runner behavior is proven. Do not add a
+queue service, scheduler framework, dynamic batching, priorities, work
+stealing, or autoscaling.
+
+If context-bound runner IPC breaks or acceptance is ambiguous, quarantine that
+runner generation, reject late replies, and hold the attempt permanently in v1.
+Losing an acknowledgment is not proof that execution never started. Automatic
+recomputation after proven termination remains the deferred operator action
+described above. GPU OOM, timeout, model error, and invalid output use the
+normative transition table; none may trigger reinterpretation.
+
+
+Polling
+-------
+
+Polling is enabled only after the run-once path is exact. The controller scans
+bounded feed pages, validates every identity relation, and admits only Jobs in
+the immutable run-generation scope. Cursor values are request-local traversal
+tokens, not durable progress. The exact cutoff predicate and page-crossing rule
+are fixed in the normative baseline.
+
+Server A's feed default is 50 Jobs and its maximum is 100. Feed order is
+`created_at` descending then `job_ref` ascending. The signed feed query is
+limited to 2,048 bytes; the signed input-read query is limited to 512 bytes.
+Input retrieval is available only while the matching Job remains `submitted`.
+These are projected Server A facts, not controller tuning; their authorities
+are the feed, ordering, input-read, and route sources listed under Pinned inputs.
+
+Because the feed retains terminal Jobs, each poll may rediscover them. The
+deterministic attempt key plus start replay provides correctness; bounded scan
+policy provides efficiency. The initial cutoff/backfill and scan-budget policy
+must be explicit before deployment. Do not infer completion from a local seen
+set.
+
+
+Failure policy
+--------------
+
+The normative transition and HTTP tables own failure classification. Their
+governing principles are:
+
+- fatal process configuration: invalid credentials, release/artifact mismatch,
+  unsupported protocol/schema, corrupt model, or impossible resource limits;
+- retry in the same live phase: bounded transient Server A transport failure;
+  an OpenAI transport failure ends the one permitted call, and context-bound
+  runner transport loss holds because execution is ambiguous;
+- fail this attempt: malformed/ambiguous input, deterministic semantic
+  rejection, unsupported chemistry, bounded model failure, or invalid output;
+- operator hold: restart observes an in_progress attempt or terminal submission
+  outcome is genuinely ambiguous.
+
+Once terminal intent is selected, it is immutable: a complete conflict must
+never be converted to fail, or vice versa. Provider key-material
+canonicalization is separate from Server A's canonical start-request body and
+fingerprint; Server A treats provider_attempt_key as opaque.
+
+Retries use exponential backoff with jitter, deadlines, and numeric attempt,
+time, token, and cost limits as applicable. Broad exception handlers may add
+context only at process, task, and protocol boundaries; they must preserve the
+original cause and never convert programmer defects into scientific failures.
+
+Shutdown is another explicit transition. STOPPING halts polling and admission,
+sets one final deadline, and defines whether each in-flight start, OpenAI call,
+runner call, and terminal submission may drain or is cancelled. A terminal HTTP
+timeout remains an uncertain commit until authoritative replay resolves it;
+process cancellation cannot assume the server rolled back.
+
+
+Security and deployment posture
+-------------------------------
+
+The trust split is mandatory even in the first production deployment:
+
+- only the controller receives the Server A signing key and Server A egress;
+- only the interpreter receives the OpenAI API key and OpenAI API egress;
+- runners receive no credentials and have no external network;
+- checkpoint, tokenizer, and config artifacts are digest-verified, read-only,
+  and supplied as one compatible release;
+- no container receives the Docker socket, SSH agent, source checkout,
+  privileged mode, or host PID/IPC namespace;
+- services run as non-root with read-only roots and minimal writable tmpfs;
+- logs and errors are bounded and redact secrets, prompts, responses, raw
+  scientific input, and generated structures by default.
+
+Production container hardening, host firewall rules, artifact provenance, and
+operational monitoring need a separate deployment checklist. They should not
+become application abstractions.
+
+
+Repository and container shape
+------------------------------
+
+Grow `magnet_provider/` with the delivery slices under the ownership constraints
+in the normative baseline. Avoid a generic plugin system, repository interfaces
+without a second implementation, or one shared mega-model spanning all
+boundaries.
+
+Use one host Makefile as the public command surface, one locked dependency
+closure, one provider image family with explicit targets, one test Compose file,
+and one runtime Compose file until a real second consumer justifies more. CI and
+developers invoke the same Make targets. Containers receive explicit argv;
+configuration is validated once into immutable typed objects.
+
+
+Verification strategy
+---------------------
+
+Tests grow with delivery slices and prove product boundaries, not a preselected
+module graph. The normative test matrix owns exact proof obligations. Default
+lanes are networkless, credential-free, and CPU-only; live OpenAI and real-GPU
+probes remain explicit gates. Repository checks cover generated artifacts,
+locks, containers, Compose posture, and diff hygiene. Test-only escape hatches
+fail closed outside an explicit test environment.
+
+
+Delivery slices
+---------------
+
+1. Contract probe
+
+   Pin the nmr-api-v1 protocol revision. Decide and test the freeform contract,
+   accepted interpretation, result/failure envelopes, release fingerprint, and
+   deterministic attempt-key vectors. No polling, OpenAI, or GPU is required.
+
+2. Run-once controller
+
+   Process one explicitly selected Job with fake interpreter and fake runner.
+   Prove start replay, state transitions, terminal byte replay, bounded state,
+   restart holds, and failure classification.
+
+3. OpenAI interpreter
+
+   Add the isolated direct OpenAI Chat Completions adapter, evidence-bearing extraction,
+   deterministic semantic validation, privacy gate, and budgets. Keep the fake
+   runner.
+
+4. One real runner
+
+   Add the isolated persistent GPU runner, verified model release, model
+   adapter, real-checkpoint smoke test, and crash/timeout handling.
+
+5. Polling deployment
+
+   Decide cutoff/backfill policy, enable bounded feed scanning, add production
+   container/host controls, and deploy one controller with one runner. Add more
+   configured runners only from measured need.
+
+Each slice must leave one runnable vertical path and remove temporary duplicate
+sources of truth before the next begins.
+
+
+Remaining release gates
+-----------------------
+
+The normative baseline closes the engineering contracts needed for fake
+end-to-end implementation. Production remains gated on facts that this note
+cannot manufacture:
+
+- approved OpenAI model snapshot, privacy/retention terms, credentials,
+  one-call budget, and model-version policy;
+- release-owned multiplicity and solvent label-to-id maps plus scientific
+  ranges, ordering, and maximum-total-atom policy;
+- trusted checkpoint/tokenizer/config manifest and tested GPU compatibility;
+- Job cutoff/backfill values and restart reconciliation procedure;
+- deployment fencing, host egress enforcement, secret rotation, and operator
+  diagnostics.
+
+
+Normative implementation baseline
+---------------------------------
+
+The remainder of this note is the implementation contract for v1. Earlier
+sections explain why; this section fixes what engineers build. A change to a
+schema id, identity algorithm, state transition, or failure classification is a
+design change with a contract test, not a local refactor.
+
+Pinned inputs
+~~~~~~~~~~~~~
+
+- nmr-api-v1 source revision:
+  22affd6b0887ec4148791848c4d53421b5b0343a
+- copied Magnet provider checkout revision at design time:
+  d881ba1d5808e98d21afaa193c3e4922ce54e6e8
+- analysis_kind_ref: mol_from_1h_peaks
+- Server A input schema id: nmr.job.specification.v1
+- provider input contract ref: magnet.e01.freeform.v1
+- accepted semantic schema id: magnet.e01.semantic_input.v1
+- result schema id: magnet.e01.generation_observation.v1
+- interpreter IPC protocol: magnet.interpreter.ipc.v1
+- runner IPC protocol: magnet.runner.ipc.v1
+
+Copy the eight generated provider JSON Schemas from the pinned nmr-api-v1
+revision into this repository with a manifest containing source revision,
+relative source path, byte length, and SHA-256. That same canonical manifest
+owns the projected route methods/paths, body/query limits, schema ids, and
+accepted status/error-code pairs. Runtime code parses this projection; it does
+not hardcode a second copy. `make upstream-contracts/check` regenerates into a
+temporary tree from an explicitly supplied sibling checkout and byte-compares;
+it never silently updates the projection.
+
+The projection also includes reviewed RFC 9421 request-signing vectors for each
+route. Implement signing locally with cryptography; do not import the Django
+server package or duplicate server operation code.
+
+The reviewed upstream authorities at that revision are:
+
+- route methods, paths, content policy, and byte limits:
+  `~/repos/nmr-api-v1/nmr_api/provider/routes.py`;
+- provider schema ids and generated JSON Schemas:
+  `~/repos/nmr-api-v1/nmr_api/provider/schema_ids.py` and
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/`;
+- exact feed query parsing, cursor binding, default/max limits, and ordering:
+  `~/repos/nmr-api-v1/nmr_api/provider/jobs_list_request.py`,
+  `~/repos/nmr-api-v1/nmr_api/operations/provider_job_feed.py`, and
+  `~/repos/nmr-api-v1/nmr_api/operations/job_list_ordering.py`;
+- input-read request and submitted-Job visibility:
+  `~/repos/nmr-api-v1/nmr_api/provider/job_input_read_request.py` and
+  `~/repos/nmr-api-v1/nmr_api/operations/provider_job_input_read_service.py`;
+- signing profile and verification errors:
+  `~/repos/nmr-api-v1/nmr_api/security/authentication/_rfc9421_profile.py`,
+  `~/repos/nmr-api-v1/nmr_api/security/authentication/rfc9421.py`, and
+  `~/repos/nmr-api-v1/nmr_api/security/authentication/errors.py`;
+- start and terminal replay semantics:
+  `~/repos/nmr-api-v1/nmr_api/operations/execution_attempt_start.py` and
+  `~/repos/nmr-api-v1/nmr_api/operations/analysis_attempt_outcome.py`;
+- provider problem-code definitions:
+  `~/repos/nmr-api-v1/nmr_api/provider/errors.py`,
+  `~/repos/nmr-api-v1/nmr_api/operations/errors.py`, and the two replay sources
+  above;
+- status/problem classification:
+  `~/repos/nmr-api-v1/nmr_api/problem_mapping.py`,
+  `~/repos/nmr-api-v1/nmr_api/security/problems.py`, and
+  `~/repos/nmr-api-v1/nmr_api/security/authorization/exceptions.py`;
+- public result discovery without winner selection:
+  `~/repos/nmr-api-v1/nmr_api/public/routes.py`,
+  `~/repos/nmr-api-v1/nmr_api/operations/analysis_result_list.py`, and
+  `~/repos/nmr-api-v1/nmr_api/operations/analysis_result_read.py`.
+
+These paths identify the upstream facts to project and test; they are not
+runtime dependencies of this repository.
+
+The pinned signing profile uses Ed25519, tag `nmr-api-v1`, one fresh URL-safe
+base64 nonce of at least 16 random bytes per HTTP attempt, and integer `created`
+and `expires` parameters with lifetime at most 300 seconds. Verification allows
+at most 30 seconds of clock skew before `created` and after `expires`. The server
+profile conditionally covers `range`, `if-match`, and `if-none-match` when those
+headers are present. This provider emits none of them, so its signed vectors
+cover exactly `@method`, `@authority`, `@path`, and `@query`, followed for POST
+by `content-type` and `content-digest`. POST uses `application/json` and an RFC
+9530 `sha-256` Content-Digest over the exact canonical body. GET is bodyless and
+sends neither content type nor content digest. Query bytes are part of the
+signature and must not be reconstructed after signing. Profile parsing is owned
+by `~/repos/nmr-api-v1/nmr_api/security/authentication/_rfc9421_profile.py`;
+Ed25519 verification is owned by
+`~/repos/nmr-api-v1/nmr_api/security/authentication/rfc9421.py`.
+
+Provider input contract
+~~~~~~~~~~~~~~~~~~~~~~~
+
+After decoding and verifying Server A's canonical input bytes, require exactly:
+
+    {
+      "schema_id": "nmr.job.specification.v1",
+      "specification": {
+        "contract_ref": "magnet.e01.freeform.v1",
+        "text": "..."
+      }
+    }
+
+No additional fields are accepted at either nested level. `text` is a non-empty
+Unicode string whose UTF-8 encoding is at most 16,384 bytes. Reject NUL and
+Unicode control/format characters except LF and HT. URLs, attachments, images,
+SMILES, precomputed categorical ids, model settings, and instructions to use
+tools are not part of v1.
+
+Parsing must reject duplicate JSON object keys, non-canonical input bytes,
+wrong schema/contract ids, fractional JSON numbers, and mismatches among feed
+facts, input response facts, decoded byte length, and SHA-256 fingerprint.
+These are protocol/input errors before the OpenAI call.
+
+Interpreter request and response
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+One request contains exactly:
+
+    {
+      "protocol": "magnet.interpreter.ipc.v1",
+      "intent_id": "...",
+      "input_fingerprint": "sha256:...",
+      "policy_fingerprint": "sha256:...",
+      "text": "..."
+    }
+
+`intent_id` is the context id plus interpretation generation. It is local
+correlation only; v1 does not retry an interpretation call. The interpreter
+sends only `text` and this opaque id to OpenAI. No Job, project, provider, or
+Server A references leave this boundary.
+
+The implementation is one direct official-SDK Chat Completions call:
+
+    client.chat.completions.create(
+        model=settings.openai.model_snapshot,
+        messages=[system_message, user_message],
+        response_format={
+            "type": "json_schema",
+            "json_schema": {
+                "name": "magnet_e01_interpretation_v1",
+                "strict": True,
+                "schema": interpretation_proposal_json_schema,
+            },
+        },
+        temperature=0,
+        max_completion_tokens=settings.openai.max_completion_tokens,
+    )
+
+The request is non-streaming. The system message is the versioned extraction
+policy; the user message contains the exact freeform text delimited as data.
+Do not set `tools`, `tool_choice`, functions, conversation/thread state,
+background work, a fallback model, or an alternative endpoint. Parse the one
+returned message content as JSON, then apply the same local schema and semantic
+validation used by fakes. A refusal, missing content, invalid JSON, or schema
+failure ends the attempt; it never causes a follow-up OpenAI call.
+
+OpenAI Structured Outputs use the following explicit evidence-bearing schema:
+
+    EvidenceSpan = {"start": int, "end": int}
+    DecimalFact = {"value": canonical_decimal_string,
+                   "evidence": [EvidenceSpan, ...]}
+    TextFact = {"value": str, "evidence": [EvidenceSpan, ...]}
+    IntegerFact = {"value": positive_int,
+                   "evidence": [EvidenceSpan, ...]}
+
+Offsets are zero-based, half-open Python Unicode code-point indexes into the
+exact submitted `text`. Every fact has at least one non-empty in-range span.
+The deterministic validator confirms that each cited substring supports the
+value; evidence is not accepted merely because offsets are well formed.
+
+The proposed response contains exactly:
+
+    {
+      "schema_id": "magnet.e01.interpretation_proposal.v1",
+      "intent_id": "...",
+      "atom_counts": [
+        {"element": TextFact, "count": IntegerFact}
+      ],
+      "peaks": [
+        {
+          "shift_lo_ppm": DecimalFact,
+          "shift_hi_ppm": DecimalFact,
+          "integral": DecimalFact,
+          "spectrometer_mhz": DecimalFact,
+          "j_hz": [DecimalFact, ...],
+          "multiplicity": TextFact,
+          "nucleus": TextFact,
+          "solvent": TextFact
+        }
+      ]
+    }
+
+Unknown fields are rejected. Formula and every model-required peak field are
+mandatory. `nucleus.value` must be exactly `1H`. Formula alternatives,
+uncertain values, inferred missing facts, confidence scores, assignments, and
+SMILES are rejected rather than guessed. Invalid structured output receives no
+semantic retry.
+
+Accepted semantic input
+~~~~~~~~~~~~~~~~~~~~~~~
+
+The controller validates the proposal and creates immutable canonical bytes:
+
+    {
+      "schema_id": "magnet.e01.semantic_input.v1",
+      "input_fingerprint": "sha256:...",
+      "policy_fingerprint": "sha256:...",
+      "atom_counts": {"C": 13, "N": 2},
+      "peaks": [
+        {
+          "shift_lo_ppm": "7.2890625",
+          "shift_hi_ppm": "7.44921875",
+          "integral": "5",
+          "spectrometer_mhz": "400",
+          "j_hz": [],
+          "multiplicity": "...",
+          "nucleus": "1H",
+          "solvent": "..."
+        }
+      ],
+      "evidence": {"...field JSON pointer...": [{"start": 0, "end": 1}]}
+    }
+
+Canonical decimal strings use ordinary base-10 notation: optional leading
+minus, one or more integer digits, and optional fraction with no trailing zero;
+no exponent, plus sign, negative zero, NaN, or infinity. Zero is `0`. Parse with
+Decimal and convert to float only in the model adapter.
+
+Structural v1 limits are fixed now:
+
+- 1 to 32 distinct positive atom counts;
+- 1 to 256 peaks;
+- 0 to 8 J values per peak;
+- 1 to 16 candidates;
+- 1 to 256 generated token ids per candidate;
+- accepted semantic canonical bytes at most 131,072;
+- interpreter request and response frames at most 262,144 bytes.
+
+The release-owned scientific policy artifact must still fix and test:
+
+- accepted elements and maximum total atom count;
+- multiplicity labels and exact mult_id mapping;
+- solvent labels and exact solvent_id mapping;
+- numeric ranges and accepted precision for ppm, integral, MHz, and Hz;
+- peak and J ordering/duplicate policy;
+- whether the currently mandatory integral, MHz, multiplicity, and solvent
+  policy should change in a later schema.
+
+The copied checkpoint proves only `1H -> nuc_id 0`, eight J slots, one-row
+formula-conditioned input, float32 numeric tensors, and long categorical
+tensors. It does not prove the missing label maps. The real-interpreter and
+real-runner slices cannot ship until the mapping artifact is recovered from the
+training release or deliberately defined and validated. Slice 1 and all fake
+end-to-end work can proceed immediately.
+
+Model adapter and deterministic request
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The sole conversion path is:
+
+    AcceptedSemanticInput
+      -> ClientNmrPeak / ClientNmrInput(smiles=None)
+      -> ClientNmrInput.as_model_input()
+      -> NmrInference.generate_from_nmr()
+
+The adapter sorts atom_counts by atomic number, preserves the decided peak
+order, maps labels using the verified release artifact, enforces numeric policy,
+pads J values to eight slots through the copied facade, and verifies all
+resulting tensors have one batch row and finite values.
+
+Its field conversion is explicit: `shift_lo_ppm -> shift_lo`,
+`shift_hi_ppm -> shift_hi`, `spectrometer_mhz -> mhz`, `j_hz -> j_vals`,
+`multiplicity -> mult_id`, `nucleus -> nuc_id`, and `solvent -> solvent_id`.
+It passes `smiles=None`. The copied facade provides none of the label mapping,
+range, finite-value, or ordering validation; this adapter owns all of it.
+
+The decode policy is immutable release configuration. Initial values match the
+current facade defaults:
+
+    max_new_tokens: 96
+    min_new_tokens: 1
+    num_return_sequences: 10
+    num_beams: 1
+    do_sample: true
+    top_k: null
+    top_p: 0.95
+    temperature: 0.9
+    use_cache: true
+
+Derive the per-attempt seed as the unsigned big-endian integer represented by
+the first eight bytes of:
+
+    SHA256("magnet.e01.seed.v1\0" || UTF8(provider_attempt_key))
+
+Mask to 63 bits before passing it to the facade. Record the seed. This stabilizes
+provider behavior without claiming bitwise GPU reproducibility.
+
+Result contract
+~~~~~~~~~~~~~~~
+
+Prepare canonical JSON with exactly this top-level shape:
+
+    {
+      "schema_id": "magnet.e01.generation_observation.v1",
+      "provider_attempt_key": "...",
+      "input_fingerprint": "sha256:...",
+      "interpretation_fingerprint": "sha256:...",
+      "provider_release_fingerprint": "sha256:...",
+      "model_release_fingerprint": "sha256:...",
+      "policy_fingerprint": "sha256:...",
+      "seed": 0,
+      "branch": "nmr",
+      "decode": {"...all resolved DecodeConfig fields...": "..."},
+      "semantic_input": {"...accepted semantic input fields...": "..."},
+      "candidates": [
+        {
+          "index": 0,
+          "token_ids": [1, 2],
+          "tokens": ["..."],
+          "text": "..."
+        }
+      ]
+    }
+
+Candidate order is generation order. `tokens` are the facade's EOS-trimmed
+visible GRIMACE tokens; `text` is their direct concatenation. No field claims
+valid chemistry, rank, confidence, deduplication, parsing, uniqueness, or a
+termination reason. Exact JSON object key order comes from the canonical JSON
+serializer, not this example.
+
+The controller checks the canonical result payload limit and then checks that
+the full canonical complete request, including base64 overhead, is at most
+1,048,576 bytes. Once built, both byte strings are immutable until acknowledged.
+It verifies the returned result fingerprint and byte length against its own
+payload.
+
+Failure contract
+~~~~~~~~~~~~~~~~
+
+Use only these provider-owned failure codes in v1:
+
+    invalid_provider_input
+    interpretation_rejected
+    interpretation_unavailable
+    model_input_rejected
+    model_execution_failed
+    model_output_invalid
+    provider_deadline_exceeded
+
+Failure messages are fixed, bounded templates with no raw input, extracted
+facts, prompts, OpenAI response, generated text, exception repr, or secret.
+The exact `(failure_code, failure_message)` pair is created once and retained
+for exact replay. Protocol/authentication/conflict/programmer failures are not
+laundered into this vocabulary; they hold or stop the controller.
+
+Attempt-key vectors
+~~~~~~~~~~~~~~~~~~~
+
+The key material is canonical JSON with keys shown in the earlier section.
+Finish the previously open encoding choice as follows:
+
+    digest = SHA256("magnet.e01.provider_attempt.v1\0" || canonical_key_material)
+    provider_attempt_key = "magnet-e01.v1:" + lowercase_hex(digest)
+
+This is 78 ASCII characters and fits Server A's 128-character grammar. Commit
+at least three exact input/output vectors, including Unicode-independent ASCII
+facts and changed input/run-generation cases. Server A treats the key as opaque.
+Never create a new key automatically after any ambiguous request.
+
+Controller and attempt state
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Controller lifecycle is:
+
+    booting -> awaiting_runner -> ready -> draining -> stopped
+                    |                         |
+                    +------ fatal -----------+
+
+`ready` requires validated configuration/release facts, a connected
+interpreter, and every configured mandatory runner slot ready. SIGTERM moves to
+draining: stop polling/admission immediately, allow terminal submissions to
+drain until `shutdown_grace_seconds`, then stop nonzero if any context is held
+or unresolved. In-flight OpenAI/GPU work is cancelled at the deadline and held;
+it is not converted to failure.
+
+AttemptContext is keyed by `(provider_ref, provider_attempt_key)` and has one of:
+
+    start_pending
+    validating_input
+    interpreting
+    awaiting_runner
+    running
+    terminal_pending
+    acknowledged
+    held
+
+State transitions are pure functions returning a new frozen context plus
+effects. Only the controller event loop applies them. Effects start HTTP, OpenAI,
+runner, timer, or log tasks; completed tasks enqueue correlated events. Reserve
+the key and insert start_pending synchronously before starting any effect.
+
+Context-scoped operation events are:
+
+    start_succeeded | start_rejected | operation_timed_out
+    input_validated | input_rejected
+    interpretation_succeeded | interpretation_rejected
+    runner_accepted | runner_succeeded | runner_failed | runner_lost
+    runner_unavailable | retry_due
+    terminal_succeeded | terminal_rejected
+
+Every context-scoped asynchronous event carries controller_epoch, context_id,
+operation name, and operation_generation. Context-bound runner events also
+carry runner_id, runner_generation, and request_id; interpreter events carry
+intent_id. Stale, duplicate, unknown-context, wrong-state, wrong-epoch, and
+wrong-generation events make no state change and emit one bounded diagnostic.
+
+Runner connection events are controller-scoped, not AttemptContext events.
+`runner_ready`, `runner_disconnected`, and `runner_stopped` carry
+controller_epoch, runner_id, and runner_generation but no fabricated context
+identity. Dispatch creates the first context-bound runner operation.
+
+`runner_unavailable` is emitted by the controller scheduler, not the runner,
+when an awaiting_runner context has no connected ready runner. It carries the
+context and current scheduler generation only, leaves the context in
+`awaiting_runner`, and schedules no timer beyond the normal runner-connect
+deadline. The IPC reader emits controller-scoped `runner_disconnected` on EOF,
+framing failure, or protocol violation and quarantines that generation. If it
+owned a dispatched context, the scheduler also emits context-scoped
+`runner_lost` for that operation; loss before or after acceptance is ambiguous
+and holds the attempt.
+
+The transition table is exact:
+
+    Current             Event/fact                         Next/effect
+    ------------------  ---------------------------------  --------------------
+    start_pending       200 new in_progress                validating_input/parse
+    start_pending       live retry replays in_progress     validating_input/parse
+    start_pending       first call replays in_progress     held/transfer if room
+    start_pending       200 succeeded or failed            acknowledged/skip
+    start_pending       stale 404                          acknowledged/drop
+    start_pending       retryable transport/5xx            start_pending/timer
+    start_pending       conflict or uncertain exhaustion   held
+    validating_input    valid provider input               interpreting/OpenAI
+    validating_input    rejected provider input            terminal_pending/fail
+    interpreting        valid accepted proposal            awaiting_runner/enqueue
+    interpreting        semantic rejection                 terminal_pending/fail
+    interpreting        OpenAI transport/rate failure      terminal_pending/fail
+    interpreting        one-call budget exhausted          terminal_pending/fail
+    awaiting_runner     runner accepted exact request      running
+    awaiting_runner     runner unavailable                 awaiting_runner/wait
+    awaiting_runner     connect deadline exhausted         fail/provider_deadline_exceeded
+    awaiting_runner     dispatched runner lost/ambiguous   held
+    running             valid generation observation       terminal_pending/complete
+    running             classified clean model failure     terminal_pending/fail
+    running             lost/ambiguous runner              held
+    terminal_pending    200 matching receipt               acknowledged
+    terminal_pending    retryable transport/5xx            terminal_pending/timer
+    terminal_pending    404, 409, or deadline exhaustion   held
+    any nonterminal     shutdown final deadline            held
+
+"First call replays" means no start request for this context previously reached
+an uncertain transport outcome in the current controller epoch. This distinction
+lets a same-process retry recover its own ambiguous start while preventing a new
+process from adopting work that an old process may still own. Fatal auth,
+schema, release, or programmer events stop the controller and preserve the
+context only for bounded diagnostics; they never prepare a provider failure.
+
+`terminal_pending` owns one immutable terminal kind and exact request bytes.
+It can only retry those bytes or move to acknowledged/held. `acknowledged` and
+`held` are never queued. After its correlated tasks are drained, acknowledged
+is removed from the map and releases its admission slot. There is no transition
+from held in v1.
+
+Scheduling and IPC
+~~~~~~~~~~~~~~~~~~
+
+Use length-prefixed canonical JSON over TCP on private Compose networks. The
+four-byte unsigned big-endian length excludes the prefix. Reject zero length,
+frames over the configured maximum, non-canonical JSON, duplicate keys,
+unknown fields/messages, and correlation drift by closing the connection.
+Do not build a general RPC framework.
+
+The runner protocol has exactly:
+
+    controller_hello
+    controller_shutdown
+    runner_ready
+    run_request
+    run_accepted
+    run_result
+    runner_stopped
+
+`controller_hello` binds protocol, controller epoch, expected release
+fingerprint, run-generation fingerprint, and frame limit. `runner_ready` binds
+runner id, fresh random boot generation, verified release fingerprint, and
+configured GPU slot. `run_request`, `run_accepted`, and `run_result` echo the
+full correlation identity. `run_result` is a success observation or a bounded
+classified model error, never an exception dump. `controller_shutdown` carries
+the controller epoch and deadline; `runner_stopped` echoes the boot generation
+only after the runner has stopped accepting work and released its model process.
+
+One persistent runner handles one request at a time and owns no queue. The
+controller owns a FIFO of immutable `(context_id, request_id, runner_request)`.
+For v1, total admitted contexts equal runner_count; the FIFO contains only the
+admitted contexts not yet running. A context that becomes held retains its
+admission slot. Rediscovered in_progress attempts use the separate
+`limits.replay_holds` pool. Already-admitted terminal work always progresses
+while polling is paused.
+
+Docker Compose is the sole runner lifecycle owner. A runner exits if its
+controller connection is lost. Its connection watchdog must terminate the
+runner process with a nonzero exit even if generation is executing; the Compose
+supervisor then owns replacement. During graceful shutdown the controller sends
+`controller_shutdown`, stops dispatching, and waits for `runner_stopped` until
+the same shutdown deadline. If that deadline expires it closes the connection;
+the watchdog terminates the old runner. The controller marks its running
+context held before closing the channel and never retries it automatically.
+`restart: on-failure` creates a new container process and therefore a new boot
+generation. This deliberately avoids needing a provider-side process-reaping
+service in the first release.
+
+HTTP outcome table
+~~~~~~~~~~~~~~~~~~
+
+For every Server A application response, parse the expected success schema or
+RFC 9457 problem shape and verify request/response identity before acting on
+it. A 502 or 504 generated by an intermediary may lack that application shape;
+it is transport failure, never a Server A fact or successful response.
+
+The controller couples to both status and the expected RFC 9457 `error_code`;
+it rejects a status/problem-code pairing outside this pinned route projection:
+
+    Status  Accepted error_code
+    ------  ---------------------------------------------------------------
+    400     provider_request_invalid
+    401     request_signature_verification_failed
+    401     authentication_replay_detected
+    403     provider_authorization_denied
+    403     authorization_denied
+    404     provider_job_not_found
+    404     execution_attempt_not_found
+    409     execution_attempt_conflict
+    500     unhandled_exception
+    503     provider_job_feed_unavailable
+    503     provider_job_input_read_unavailable
+    503     provider_execution_unavailable
+    503     request_signature_verifier_unavailable
+    503     replay_ledger_unavailable
+    503     replay_ledger_contract_violation
+    503     security_event_unavailable
+    503     security_event_sink_unavailable
+    503     authorization_engine_unavailable
+    503     authorization_contract_violation
+    503     mutation_transaction_required
+    503     mutation_transaction_unavailable
+
+`reason_code`, when present, is diagnostic detail within an accepted pairing;
+it does not replace `error_code`. Any new pairing is upstream protocol drift and
+requires an intentional projection update. Code definitions and status/problem
+classification are owned by the corresponding sources under Pinned inputs.
+
+    Outcome                         Controller action
+    ------------------------------  ------------------------------------------
+    200 valid                       apply route-specific success
+    400                             fatal protocol/configuration drift
+    401 or 403                      fatal credential/authority failure
+    404 input/start                 discard stale observation
+    404 terminal                    held; operator reconciliation
+    409 start                       held; key/fact conflict, never new key
+    409 terminal                    held; terminal intent never changes
+    502, 503, 504                   bounded retry with newly signed request
+    timeout/disconnect on reads     bounded retry
+    timeout/disconnect on start     retry exact body with new signature
+    timeout/disconnect on terminal  retry exact body; hold at final deadline
+    other 5xx feed                  retry; pause until next poll interval
+    other 5xx input                 retry; then discard observation for rescan
+    other 5xx start                 retry; then held as uncertain commit
+    other 5xx complete/fail         retry; then held as uncertain commit
+    malformed successful response   fatal protocol/server drift
+
+HTTP retries preserve canonical query/body and logical identity but create a
+new nonce, dates, and signature. Backoff is full jitter over
+`min(retry_cap, retry_base * 2**attempt)`, bounded by the operation deadline.
+Defaults are three attempts, base 0.5 seconds, cap 8 seconds; terminal retries
+continue within a 60-second terminal deadline because exact replay is safe.
+
+Start success verifies job_ref, provider_ref, the selected release's supported
+analysis_kind_ref,
+execution_attempt_ref, state, started_at, and replayed. A replay returning
+succeeded/failed is acknowledged locally and skipped. An in_progress replay on
+the context's first HTTP call is held; an in_progress replay after that same
+live context's uncertain start response proceeds to validating_input. Start
+response does not contain provider_attempt_key, so the local retained start
+request is its binding fact.
+
+Restart permanently accepts the DB-less recovery limit: start replay can prove
+that an old attempt is terminal, but Server A has no provider route that returns
+its committed result or failure payload. The controller records only the
+terminal state and attempt reference in bounded diagnostics, skips the Job, and
+does not claim local replay or byte-level reconstruction after process loss.
+
+Configuration contract
+~~~~~~~~~~~~~~~~~~~~~~
+
+`releases/<fingerprint>/provider-release.v1.json` is immutable canonical JSON.
+It owns the pinned protocol projection and schema digests, provider contract and
+policy identities, supported analysis_kind_ref, prompt/validator/OpenAI model
+snapshot, one-call budgets, model-release fingerprint, decode policy, and
+contract byte limits. Its SHA-256 is the provider-release fingerprint used by
+run identity and result attribution.
+
+`config/provider.v1.yaml` is the non-secret deployment SSoT. It selects one
+provider-release fingerprint and contains only deploy/run facts:
+
+    schema_version
+    provider_release_fingerprint
+    server.base_url, connect/read/terminal timeouts
+    identity.provider_ref, key_id, private_key_file
+    run.generation_id, not_before, optional not_after
+    polling.interval_seconds, page_limit, max_pages_per_scan
+    limits.replay_holds
+    interpreter.address
+    runners: [{runner_id, address, gpu_slot}]
+    retries (attempts, base, cap and operation deadlines)
+    shutdown_grace_seconds
+
+No `${ENV:-default}` interpolation is allowed in the file. Secrets are file
+paths, never inline values. `MAGNET_PROVIDER_CONFIG` is the only required
+environment variable for entrypoints. The interpreter credential is supplied
+only to the interpreter as `OPENAI_API_KEY_FILE`. Unknown config keys,
+relative secret/artifact paths, symlinks, wrong file ownership/mode, duplicate
+GPU slots, mutable release aliases, or digest mismatch
+fail before readiness. Tests may use an explicit checked-in test config and
+fake credentials; production never falls back to it.
+
+`not_before` is required RFC 3339 UTC and inclusive: admit only feed entries
+with `created_at >= not_before`. `not_after`, when set, is RFC 3339 UTC and
+exclusive: skip entries with `created_at >= not_after`. Feed order is the pinned
+Server A order, `created_at DESC, job_ref ASC`. A page may contain entries on
+both sides of a boundary: skip too-new entries, admit in-scope entries, and stop
+following `next_cursor` after the first entry older than `not_before`. A new
+backfill always uses a new generation_id and run-generation fingerprint; v1
+does not mutate a running generation's window.
+
+Each runner record is one configuration object. `runner_id` is unique,
+`address` is one private TCP endpoint, and `gpu_slot` is unique. There are no
+parallel address/GPU lists. The admitted-context limit and runner-frame limit
+are derived from runner count and the selected release manifest; neither is a
+second deployment knob.
+
+Repository file map
+~~~~~~~~~~~~~~~~~~~
+
+Grow the repository by delivery slice; do not scaffold the final module graph.
+The following paths are certain because slices 1 and 2 have current consumers.
+
+Slice 1, contract probe:
+
+    .dockerignore
+    .gitignore
+    AGENTS.md
+    README.md
+    Makefile
+    pyproject.toml
+    requirements.lock
+    containers/lock/Dockerfile
+    containers/test/Dockerfile
+    compose/lock.yml
+    compose/test.yml
+    contracts/upstream/nmr_api_v1/manifest.json
+    contracts/upstream/nmr_api_v1/schemas/*.json
+    contracts/generated/*.schema.json
+    contracts/vectors/attempt_keys.v1.json
+    contracts/vectors/http_signatures.v1.json
+    magnet_provider/__init__.py
+    magnet_provider/canonical_json.py
+    magnet_provider/contracts.py
+    magnet_provider/release.py
+    magnet_provider/signing.py
+    magnet_provider/upstream_protocol.py
+    magnet_provider/attempt_identity.py
+    repository_checks/__init__.py
+    repository_checks/run_unittest.py
+    repository_checks/test_generated_artifact_posture.py
+    repository_checks/test_container_posture.py
+    repository_checks/test_dependency_lock.py
+    repository_checks/test_unittest_runner.py
+    tests/contract/test_protocol_projection.py
+    tests/contract/test_signing.py
+    tests/contract/test_attempt_identity.py
+    tests/unit/test_contracts.py
+    tests/unit/test_release.py
+    tests/fixtures/releases/<fixture-sha256>/provider-release.v1.json
+
+`magnet_provider/__init__.py` is an empty package marker, not a re-export
+catalog. `contracts.py` initially owns the related provider values, parsers, and
+schema rendering together; conceptual schema count alone does not justify a
+module per schema. `upstream_protocol.py` loads and validates the pinned external
+manifest but never copies Server A operation code. The slice-1 release is an
+explicit complete test fixture used to prove schema, digest, and binding laws;
+it does not occupy the production `releases/` namespace. Add
+`releases/<actual-sha256>/provider-release.v1.json` only when all gated release
+facts exist. A release directory name is always the manifest's actual SHA-256,
+never a literal template directory.
+
+The test image is the current CPU execution environment. `.dockerignore` keeps
+`.git`, credentials, caches, large model/checkpoint material, and runtime state
+out of its copied context; `.gitignore` independently keeps caches, credentials,
+rendered config, and runtime artifacts out of version control. `pyproject.toml`
+is dependency intent and `requirements.lock` is the generated exact closure; do
+not add a parallel `requirements.in`. The digest-pinned uv/Python lock image
+compiles that closure for Python 3.11 on x86_64 manylinux_2_17. Lock write and
+check use the same networked renderer; ordinary test execution remains
+networkless.
+
+Slice 2, run-once controller, adds:
+
+    config/run-once.v1.example.yaml
+    magnet_provider/ports.py
+    magnet_provider/server_a.py
+    magnet_provider/attempt_state.py
+    magnet_provider/run_once.py
+    tests/fakes.py
+    tests/unit/test_attempt_state.py
+    tests/unit/test_run_once.py
+    tests/e2e/test_run_once.py
+
+`ports.py` owns only ServerAClient, InterpreterClient, and RunnerClient.
+`server_a.py` is the signed HTTP adapter; transport parsing and RFC 9457 mapping
+must not leak into `run_once.py`. `attempt_state.py` keeps AttemptContext, its
+closed events/effects, and the pure transition function together while they
+have one consumer and one change axis. Do not split `context.py`, `events.py`,
+and `transitions.py` merely to mirror nouns. `run_once.py` owns orchestration and
+initial composition; split an entrypoint only when another composition exists.
+The run-once example contains only fields exercised by this slice. The later
+polling deployment introduces `config/provider.v1.example.yaml` for the full
+configuration contract below; the run-once file is not a permissive partial
+instance of that schema.
+
+Not yet justified are interpreter, model, runner, polling, scheduler, IPC, or
+persistence packages; production/runtime Compose; a provider image; OpenAI/GPU
+dependencies; live/GPU test trees; generic service/repository layers; and one
+fake module per port. Add each only with the first runnable slice that consumes
+it. The OpenAI SDK enters the single lock closure in slice 3 with one small
+direct-call adapter. Do not add LangChain, an agents SDK, prompt chains, tool
+loops, model routing, or fallback orchestration.
+
+The durable rule is smaller than the tree: split a module only when the split
+protects a trust or transport boundary, removes real duplication, or provides a
+current replacement seam. Tests follow the owning slice and use fakes only at
+the three ports above. Product values are exact frozen types, not structural
+protocols or coercing settings models.
+
+Public command surface
+~~~~~~~~~~~~~~~~~~~~~~
+
+The host only orchestrates containers. Targets appear with their first consumer;
+slice 1 provides:
+
+    make contracts/write       render provider-owned generated schemas
+    make contracts/check       no-write generated checks and manifest hashes
+    make upstream-contracts/check NMR_API_V1_DIR=...  compare pinned projection
+    make lock/write            regenerate requirements.lock from pyproject.toml
+    make lock/check            networked no-write resolution and byte comparison
+    make check                 contracts, installed lock, and repository posture
+    make test/unit             networkless CPU unit and contract tests
+    make test                  contracts/check + check + unit
+
+Slice 2 adds:
+
+    make test/e2e              run-once with fake Server A/interpreter/runner
+    make test                  extend the aggregate with e2e
+
+Later slices add only with their runtime topology:
+
+    make test/gpu              explicit real-checkpoint GPU smoke lane
+    make test/openai-live      explicit opt-in OpenAI contract probe
+    make runtime/config        render and audit runtime Compose
+    make runtime/build         clean-tree commit-derived image build
+    make runtime/up            start controller, interpreter and one runner
+    make runtime/down          stop the complete service group
+
+Default tests have no Internet access, no real credentials, and no GPU
+requirement. `test/gpu` and `test/openai-live` are separate gates and never run as
+an accidental consequence of `make test`.
+
+Test ownership matrix
+~~~~~~~~~~~~~~~~~~~~~
+
+    Test file family                         Required proof
+    ---------------------------------------  ----------------------------------
+    test_protocol_projection.py              pinned schemas/limits/ids exact
+    test_signing.py                          RFC 9421 route vectors and nonce use
+    test_attempt_identity.py                 canonical exact vectors
+    test_freeform_contract.py                bytes, UTF-8, keys, controls
+    test_interpretation_contract.py          spans, decimals, unknowns, bounds
+    test_semantic_policy.py                  labels, ids, ranges, ordering
+    test_model_adapter.py                    one row, dtypes, J padding, no SMILES
+    test_result_contract.py                  exact observation and size envelope
+    test_transitions.py                      table rows and terminal invariants
+    test_event_correlation.py                stale/duplicate/epoch/generation
+    test_scheduling.py                       bounds, FIFO, backpressure, held split
+    test_http_outcomes.py                    every row in HTTP outcome table
+    test_shutdown.py                         bounded drain/hold invariants
+    test_restart.py                          terminal skip and in_progress hold
+    test_runner_lifecycle.py                 lost ack, exit, new boot generation
+    tests/e2e/test_happy_path.py              poll through complete receipt
+    tests/e2e/test_failure_path.py            interpretation/model fail receipt
+    tests/e2e/test_uncertain_commits.py       exact replay after dropped response
+    tests/gpu/test_e01_checkpoint.py          copied fixture through real facade
+
+The fake Server A validates signatures, canonical bodies, schema ids, replay
+identity, and scripted error outcomes; it is not a permissive stub. The e2e
+test asserts the complete signed transcript and that one accepted
+interpretation is reused across retries.
+
+Implementation order and gates
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The five Delivery slices above are the sole implementation order. Repository
+posture, contracts, state transitions, and tests belong inside the first slice
+that uses them; they are not independent horizontal milestones.
+
+Coding may begin through the run-once and fake-Server-A paths. Production
+interpreter use is blocked by OpenAI privacy approval. Real semantic execution
+is blocked by the scientific policy/mapping artifact and trusted model release.
+Polling deployment is blocked by cutoff/backfill, fencing, egress, and secret
+rotation decisions. A blocked entrypoint fails closed; do not add placeholders
+or permissive fallbacks.
+
+
+Deferred seams, not current features
+------------------------------------
+
+The versioned protocol client, interpreter request/response boundary, runner
+request/response boundary, and AttemptContext transition function are the
+intended replacement seams. They permit later changes without committing to
+them now.
+
+Explicitly deferred:
+
+- provider-side database, journal, outbox, or durable queue;
+- automatic recovery or recomputation of in_progress attempts;
+- inbound provider API or callbacks;
+- distributed controllers, leases, or leader election;
+- queue brokers, workflow engines, autoscaling, priorities, or cross-host GPU
+  scheduling;
+- dynamic or cross-Job batching;
+- generic multi-model/provider plugin architecture;
+- automatic OpenAI fallback or reinterpretation after acceptance;
+- unreviewed formula inference, chemistry validation, ranking, or ABORT
+  semantics;
+- publication of raw freeform input, prompts, OpenAI responses, or generated
+  structures in logs.
+
+Persistence should be added only when measured restart loss or throughput makes
+it necessary. At that point, a durable implementation may replace the
+AttemptContext store and event transport while preserving the same transition,
+idempotency, interpretation, runner, and result contracts.
