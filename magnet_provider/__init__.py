@@ -1,0 +1,1 @@
+"""Verified Magnet provider package."""

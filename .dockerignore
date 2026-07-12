@@ -4,11 +4,25 @@
 
 !.dockerignore
 !Makefile
+!pyproject.toml
+!requirements.lock
+!magnet_provider/
+!magnet_provider/**
+!tests/
+!tests/**
 !compose/
+compose/*
 !compose/test.yml
+!compose/lock.yml
 !containers/
+containers/*
 !containers/test/
+containers/test/*
 !containers/test/Dockerfile
+!containers/lock/
+containers/lock/*
+!containers/lock/Dockerfile
+!containers/lock/Dockerfile.dockerignore
 !repository_checks/
 !repository_checks/**
 

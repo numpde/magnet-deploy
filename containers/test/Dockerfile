@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
-# This first image owns repository-posture checks only. Product dependencies and
-# package installation enter when the first product test consumes them.
-FROM docker.io/library/python:3.11-slim-bookworm@sha256:721dc13fd1be0a771e54b72097634291d628d0007dee9da777e2ce676a9c998f AS repository_posture
+# The image installs the package, then runs tests from a separate directory so
+# source-tree imports cannot make an uninstalled package appear healthy.
+FROM docker.io/library/python:3.11-slim-bookworm@sha256:721dc13fd1be0a771e54b72097634291d628d0007dee9da777e2ce676a9c998f AS python_unit_runner
 
 ENV HOME=/tmp \
     PYTHONHASHSEED=0 \
@@ -12,11 +12,26 @@ ENV HOME=/tmp \
 RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
     && printf '%s\n' 'magnet:x:65532:65532:magnet-deploy checks:/nonexistent:/usr/sbin/nologin' >> /etc/passwd
 
-COPY --chown=65532:65532 repository_checks /checks/repository_checks
-COPY --chown=65532:65532 .dockerignore Makefile /reviewed-root/
+WORKDIR /build
+COPY requirements.lock /build/requirements.lock
+RUN python -m pip install --require-hashes --only-binary=:all: \
+    --force-reinstall --requirement /build/requirements.lock
+
+COPY pyproject.toml /build/pyproject.toml
+COPY magnet_provider /build/magnet_provider
+RUN python -m pip install --no-index --no-deps --no-build-isolation . \
+    && python -m pip check \
+    && rm -rf /build
+
+COPY --chown=65532:65532 tests/unit /test-suites/unit
+COPY --chown=65532:65532 repository_checks /test-suites/repository
+COPY --chown=65532:65532 .dockerignore Makefile pyproject.toml requirements.lock /reviewed-root/
 COPY --chown=65532:65532 compose/test.yml /reviewed-root/compose/test.yml
+COPY --chown=65532:65532 compose/lock.yml /reviewed-root/compose/lock.yml
 COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/test/Dockerfile
+COPY --chown=65532:65532 containers/lock/Dockerfile /reviewed-root/containers/lock/Dockerfile
+COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/containers/lock/Dockerfile.dockerignore
 
 USER 65532:65532
 WORKDIR /tmp
-ENTRYPOINT ["python", "-P", "-m", "unittest", "discover", "-s", "/checks", "-p", "test_*.py", "-v"]
+ENTRYPOINT ["python", "-P", "-m", "unittest"]

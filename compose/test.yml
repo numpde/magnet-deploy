@@ -1,11 +1,11 @@
 # The service is both the check runner and the runtime proof target: checks
 # inspect effective kernel-visible posture in addition to reviewed source files.
 services:
-  repository-posture-checker:
+  python-unit-test-runner:
     build:
       context: ..
       dockerfile: containers/test/Dockerfile
-    image: magnet-deploy/repository-posture:local
+    image: magnet-deploy/python-unit-test:local
     user: "65532:65532"
     init: true
     network_mode: "none"
@@ -20,3 +20,10 @@ services:
     memswap_limit: 128m
     tmpfs:
       - /tmp:size=32m,mode=1777,noexec,nosuid,nodev
+    command:
+      - discover
+      - -s
+      - /test-suites/unit
+      - -p
+      - test_*.py
+      - -v

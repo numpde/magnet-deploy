@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools==79.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magnet-provider"
+version = "0.1.0"
+description = "Verified Magnet model provider runtime"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+# PEP 517 consumes build-system.requires; the lock compiler consumes this group.
+# A repository check keeps the two spellings identical.
+build = ["setuptools==79.0.1"]
+
+[tool.setuptools.packages.find]
+include = ["magnet_provider*"]

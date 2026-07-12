@@ -13,3 +13,4 @@ state/
 .env.*
 *.key
 *.pem
+.requirements.lock.tmp.*

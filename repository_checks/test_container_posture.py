@@ -64,15 +64,32 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             {
                 "!.dockerignore",
                 "!Makefile",
+                "!pyproject.toml",
+                "!requirements.lock",
+                "!magnet_provider/",
+                "!magnet_provider/**",
+                "!tests/",
+                "!tests/**",
                 "!compose/",
                 "!compose/test.yml",
+                "!compose/lock.yml",
                 "!containers/",
                 "!containers/test/",
                 "!containers/test/Dockerfile",
+                "!containers/lock/",
+                "!containers/lock/Dockerfile",
+                "!containers/lock/Dockerfile.dockerignore",
                 "!repository_checks/",
                 "!repository_checks/**",
             },
         )
+        for required_exclusion in (
+            "compose/*",
+            "containers/*",
+            "containers/test/*",
+            "containers/lock/*",
+        ):
+            self.assertIn(required_exclusion, lines)
 
     def test_compose_declares_the_runtime_security_boundary(self) -> None:
         compose = (REVIEWED_ROOT / "compose/test.yml").read_text(encoding="utf-8")
@@ -107,17 +124,62 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("@sha256:", from_line)
         self.assertIn("USER 65532:65532", dockerfile)
 
+        lock_dockerfile = (
+            REVIEWED_ROOT / "containers/lock/Dockerfile"
+        ).read_text(encoding="utf-8")
+        from_lines = [
+            line for line in lock_dockerfile.splitlines() if line.startswith("FROM ")
+        ]
+        self.assertEqual(len(from_lines), 2)
+        self.assertTrue(all("@sha256:" in line for line in from_lines))
+
+        lock_context = (
+            REVIEWED_ROOT / "containers/lock/Dockerfile.dockerignore"
+        ).read_text(encoding="utf-8")
+        self.assertIn("*", _policy_lines_from_text(lock_context))
+        self.assertNotIn("!magnet_provider/", lock_context)
+        self.assertNotIn("!tests/", lock_context)
+
+    def test_lock_renderer_has_one_narrow_networked_boundary(self) -> None:
+        lock_compose = (
+            REVIEWED_ROOT / "compose/lock.yml"
+        ).read_text(encoding="utf-8")
+        for required in (
+            '${LOCK_UID:?set LOCK_UID}:${LOCK_GID:?set LOCK_GID}',
+            "read_only: true",
+            "- ALL",
+            "- no-new-privileges:true",
+            "../pyproject.toml:/work/pyproject.toml:ro",
+            "--generate-hashes",
+            "x86_64-manylinux_2_17",
+            "--only-binary",
+            "--no-python-downloads",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, lock_compose)
+        for forbidden in ("../magnet_provider", "/var/run/docker.sock", "privileged:"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, lock_compose)
+
     def test_make_fixes_the_reviewed_compose_path_and_refuses_root(self) -> None:
         makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
         self.assertIn("override NON_ROOT_GUARD", makefile)
-        self.assertIn("run --build --rm --no-deps repository-posture-checker", makefile)
+        self.assertIn("run --build --rm --no-deps --entrypoint python", makefile)
+        self.assertIn("/test-suites/repository/run_unittest.py", makefile)
+        self.assertIn("/test-suites/unit", makefile)
+        self.assertIn("override LOCK_COMPOSE_FILE := compose/lock.yml", makefile)
+        self.assertEqual(makefile.count("$(LOCK_COMPOSE_CMD) run --build"), 2)
 
 
 def _policy_lines(path: Path) -> list[str]:
+    return _policy_lines_from_text(path.read_text(encoding="utf-8"))
+
+
+def _policy_lines_from_text(value: str) -> list[str]:
     return [
         line.strip()
-        for line in path.read_text(encoding="utf-8").splitlines()
+        for line in value.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     ]
 

@@ -1,0 +1,43 @@
+# Dependency resolution is the one deliberately networked maintenance lane.
+# It sees dependency intent and a temporary output directory, never source,
+# credentials, the Docker socket, or the repository lock as a writable mount.
+services:
+  dependency-lock-renderer:
+    build:
+      context: ..
+      dockerfile: containers/lock/Dockerfile
+    image: magnet-deploy/dependency-lock-renderer:local
+    user: "${LOCK_UID:?set LOCK_UID}:${LOCK_GID:?set LOCK_GID}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "0.5"
+    mem_limit: 256m
+    memswap_limit: 256m
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    volumes:
+      - ../pyproject.toml:/work/pyproject.toml:ro
+    command:
+      - pip
+      - compile
+      - /work/pyproject.toml
+      - --group
+      - /work/pyproject.toml:build
+      - --generate-hashes
+      - --no-annotate
+      - --custom-compile-command
+      - make lock/write
+      - --python-version
+      - "3.11"
+      - --python-platform
+      - x86_64-manylinux_2_17
+      - --only-binary
+      - ":all:"
+      - --no-cache
+      - --no-python-downloads
+      - --output-file
+      - /out/requirements.lock
