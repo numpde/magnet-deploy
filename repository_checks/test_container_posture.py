@@ -71,6 +71,18 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!contracts/",
                 "!contracts/vectors/",
                 "!contracts/vectors/attempt_keys.v1.json",
+                "!contracts/upstream/",
+                "!contracts/upstream/nmr_api_v1/",
+                "!contracts/upstream/nmr_api_v1/manifest.json",
+                "!contracts/upstream/nmr_api_v1/schemas/",
+                "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_complete_command_request.v1.schema.json",
+                "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_complete_response.v1.schema.json",
+                "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_fail_command_request.v1.schema.json",
+                "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_fail_response.v1.schema.json",
+                "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_start_request.v1.schema.json",
+                "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_start_response.v1.schema.json",
+                "!contracts/upstream/nmr_api_v1/schemas/job_input_read_response.v1.schema.json",
+                "!contracts/upstream/nmr_api_v1/schemas/jobs_list_response.v1.schema.json",
                 "!tests/",
                 "!tests/**",
                 "!compose/",
@@ -90,6 +102,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "compose/*",
             "contracts/*",
             "contracts/vectors/*",
+            "contracts/upstream/*",
+            "contracts/upstream/nmr_api_v1/schemas/*",
             "containers/*",
             "containers/test/*",
             "containers/lock/*",
@@ -175,6 +189,12 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("/test-suites/unit", makefile)
         self.assertIn("/test-suites/contract", makefile)
         self.assertIn("test/contract:", makefile)
+        self.assertIn("upstream-contracts/check:", makefile)
+        self.assertIn("upstream-contracts/write:", makefile)
+        self.assertIn("NMR_API_V1_DIR must be an absolute checkout path", makefile)
+        self.assertIn("git -C \"$$NMR_API_V1_DIR\" archive", makefile)
+        self.assertEqual(makefile.count("GIT_NO_REPLACE_OBJECTS=1 git -C"), 2)
+        self.assertIn("--source-revision $(NMR_API_V1_REVISION)", makefile)
         self.assertIn(
             "check: check/container-posture test/unit test/contract",
             makefile,
@@ -189,6 +209,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn(
             "contracts/vectors/attempt_keys.v1.json "
             "/contracts/vectors/attempt_keys.v1.json",
+            dockerfile,
+        )
+        self.assertIn(
+            "contracts/upstream/nmr_api_v1 /contracts/upstream/nmr_api_v1",
             dockerfile,
         )
 

@@ -9,12 +9,13 @@ override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(T
 override LOCK_COMPOSE_PROJECT := magnet-deploy-lock
 override LOCK_COMPOSE_FILE := compose/lock.yml
 override LOCK_COMPOSE_CMD := LOCK_UID="$$(id -u)" LOCK_GID="$$(id -g)" $(DOCKER_COMPOSE) -p $(LOCK_COMPOSE_PROJECT) -f $(LOCK_COMPOSE_FILE)
+override NMR_API_V1_REVISION := 22affd6b0887ec4148791848c4d53421b5b0343a
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check check/container-posture test/unit test/contract check test
+.PHONY: help lock/write lock/check upstream-contracts/write upstream-contracts/check upstream-contracts/render check/container-posture test/unit test/contract check test
 
 help:
 	@printf '%s\n' \
@@ -22,6 +23,10 @@ help:
 		'' \
 		'  make lock/write               Resolve and rewrite the exact dependency lock (networked).' \
 		'  make lock/check               Resolve and byte-check the dependency lock (networked).' \
+		'  make upstream-contracts/check NMR_API_V1_DIR=/abs/path' \
+		'                                Compare the pinned nmr-api schema projection.' \
+		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
+		'                                Rewrite the pinned nmr-api schema projection.' \
 		'  make check                    Run the supported repository checks.' \
 		'  make check/container-posture  Build and audit the hardened CPU check lane.' \
 		'  make test/unit                Run installed-package unit tests without network.' \
@@ -45,6 +50,37 @@ lock/check:
 	cp requirements.lock "$$tmp/requirements.lock"; \
 	$(LOCK_COMPOSE_CMD) run --build --rm --no-deps --volume "$$tmp:/out" dependency-lock-renderer; \
 	cmp requirements.lock "$$tmp/requirements.lock"
+
+# Exporting the pinned Git object makes dirty or newer sibling worktrees
+# irrelevant. Python still runs only in the reviewed networkless container.
+upstream-contracts/check:
+	@$(MAKE) --no-print-directory upstream-contracts/render UPSTREAM_ACTION=check NMR_API_V1_DIR="$${NMR_API_V1_DIR:-}"
+
+upstream-contracts/write:
+	@$(MAKE) --no-print-directory upstream-contracts/render UPSTREAM_ACTION=write NMR_API_V1_DIR="$${NMR_API_V1_DIR:-}"
+
+upstream-contracts/render:
+	@$(NON_ROOT_GUARD); \
+	if [[ "$(UPSTREAM_ACTION)" != check && "$(UPSTREAM_ACTION)" != write ]]; then printf '%s\n' 'UPSTREAM_ACTION must be check or write.' >&2; exit 2; fi; \
+	if [[ -z "$${NMR_API_V1_DIR:-}" || "$${NMR_API_V1_DIR}" != /* ]]; then printf '%s\n' 'NMR_API_V1_DIR must be an absolute checkout path.' >&2; exit 2; fi; \
+	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
+	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" cat-file -e '$(NMR_API_V1_REVISION)^{commit}'; \
+	mkdir -p "$$tmp/source" "$$tmp/rendered"; \
+	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" archive --format=tar --output="$$tmp/source.tar" \
+		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas; \
+	tar -xf "$$tmp/source.tar" -C "$$tmp/source"; \
+	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
+		--volume "$$tmp/source:/upstream:ro" --volume "$$tmp/rendered:/rendered" \
+		python-unit-test-runner -P /test-suites/repository/render_upstream_projection.py \
+		--source /upstream --output-parent /rendered --source-revision $(NMR_API_V1_REVISION); \
+	if [[ "$(UPSTREAM_ACTION)" == check ]]; then \
+		diff -ru contracts/upstream/nmr_api_v1 "$$tmp/rendered/nmr_api_v1"; \
+	else \
+		stage="contracts/upstream/.nmr_api_v1.tmp.$$$$"; old="contracts/upstream/.nmr_api_v1.old.$$$$"; \
+		trap 'rm -rf "$$tmp" "$$stage"; if [[ -d "$$old" && ! -e contracts/upstream/nmr_api_v1 ]]; then mv "$$old" contracts/upstream/nmr_api_v1; fi' EXIT; \
+		cp -a "$$tmp/rendered/nmr_api_v1" "$$stage"; \
+		mv contracts/upstream/nmr_api_v1 "$$old"; mv "$$stage" contracts/upstream/nmr_api_v1; rm -rf "$$old"; \
+	fi
 
 check/container-posture:
 	@$(NON_ROOT_GUARD); \

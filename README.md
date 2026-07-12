@@ -2,9 +2,9 @@
 
 Deployment repository for verified Magnet model providers.
 
-The current implementation provides the hardened CPU verification lane and the
-strict canonical JSON serializer used by later provider contracts. The active
-implementation contract is
+The current implementation provides the hardened CPU verification lane, strict
+canonical JSON, deterministic attempt identity, and a byte-checked projection
+of the pinned upstream provider schemas. The active implementation contract is
 `notes/001_gpu_provider_pull_worker_design_20260710.txt`.
 
 ## Supported command
@@ -29,5 +29,12 @@ make lock/check
 Both commands use the same digest-pinned uv/Python container and fixed target
 platform. `lock/check` renders into temporary storage and never updates the
 checkout.
+
+Verify the upstream schema projection against the pinned Git object in an
+explicit sibling checkout (the checkout itself may be newer or dirty):
+
+```text
+make upstream-contracts/check NMR_API_V1_DIR=/absolute/path/to/nmr-api-v1
+```
 
 Production provider, OpenAI, GPU, and polling entrypoints do not exist yet.

@@ -582,12 +582,14 @@ Pinned inputs
 
 Copy the eight generated provider JSON Schemas from the pinned nmr-api-v1
 revision into this repository with a manifest containing source revision,
-relative source path, byte length, and SHA-256. That same canonical manifest
-owns the projected route methods/paths, body/query limits, schema ids, and
-accepted status/error-code pairs. Runtime code parses this projection; it does
-not hardcode a second copy. `make upstream-contracts/check` regenerates into a
-temporary tree from an explicitly supplied sibling checkout and byte-compares;
-it never silently updates the projection.
+relative source path, byte length, and SHA-256. This is the first projection
+tranche. Route methods/paths, body/query limits, and accepted status/error-code
+pairs join this same canonical manifest when the Server A client first consumes
+them; do not create a parallel registry or a premature runtime loader. Runtime
+code will parse that projection rather than hardcode a second copy.
+`make upstream-contracts/check` renders from the pinned Git object in an
+explicitly supplied sibling checkout and byte-compares a temporary tree; dirty
+or newer worktree files are irrelevant and the target never updates artifacts.
 
 The projection also includes reviewed RFC 9421 request-signing vectors for each
 route. Implement signing locally with cryptography; do not import the Django

@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
+import stat
+import unittest
+
+from magnet_provider.canonical_json import parse_canonical_json_bytes
+
+
+PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
+EXPECTED = {
+    "execution_attempt_complete_command_request.v1.schema.json": (
+        838,
+        "09af9b073c37ae9a18c7843174aadc6e853ec3046c25ff7577fe4fd697ae8c25",
+    ),
+    "execution_attempt_complete_response.v1.schema.json": (
+        1001,
+        "161823f4869d8879e4af8f595935247b38b04a5c34ebf76e1c2576b0eea19309",
+    ),
+    "execution_attempt_fail_command_request.v1.schema.json": (
+        822,
+        "5ac0366f3c44a5470b632b1c33fdb16cf07bfeee541fa8ce8251235220750abb",
+    ),
+    "execution_attempt_fail_response.v1.schema.json": (
+        918,
+        "3796a547d19bd163f63187d11fc4363b4ff3445f4023a367f0a95d9ec44b022c",
+    ),
+    "execution_attempt_start_request.v1.schema.json": (
+        551,
+        "8d4bca3d4f6006fc067e4c37f4bd55ec980b16593c1ea33af808cbaf64750cd3",
+    ),
+    "execution_attempt_start_response.v1.schema.json": (
+        954,
+        "34c4bd925e328d4276c00cc7b0827cdc64261650160218a433b0059cdca1034d",
+    ),
+    "job_input_read_response.v1.schema.json": (
+        925,
+        "e2e1b3622e892696bbd04085561559db6c4b2ed1e7008eeb80224c645dccf0fa",
+    ),
+    "jobs_list_response.v1.schema.json": (
+        1480,
+        "18dcc76b1dcdc2a1cf8df82332ddaca2ae8adf38f8c7e27f0968d03356b344c3",
+    ),
+}
+
+
+class ProtocolProjectionTests(unittest.TestCase):
+    def test_manifest_and_schema_closure_are_exact(self) -> None:
+        raw_manifest = (PROJECTION_ROOT / "manifest.json").read_bytes()
+        self.assertEqual(stat.S_IMODE((PROJECTION_ROOT / "manifest.json").stat().st_mode), 0o644)
+        self.assertTrue(raw_manifest.endswith(b"\n"))
+        manifest = parse_canonical_json_bytes(raw_manifest[:-1])
+        self.assertIs(type(manifest), dict)
+        self.assertEqual(
+            set(manifest),
+            {"schema_id", "schemas", "source_revision"},
+        )
+        self.assertEqual(manifest["schema_id"], "magnet.upstream.nmr_api_v1.v1")
+        self.assertEqual(
+            manifest["source_revision"],
+            "22affd6b0887ec4148791848c4d53421b5b0343a",
+        )
+
+        entries = manifest["schemas"]
+        self.assertIs(type(entries), list)
+        self.assertEqual(len(entries), 8)
+        self.assertEqual(
+            [entry["source_path"] for entry in entries],
+            sorted(entry["source_path"] for entry in entries),
+        )
+        self.assertEqual(
+            {path.name for path in (PROJECTION_ROOT / "schemas").iterdir()},
+            set(EXPECTED),
+        )
+
+        schema_ids: set[str] = set()
+        for entry in entries:
+            self.assertIs(type(entry), dict)
+            self.assertEqual(
+                set(entry),
+                {"byte_length", "local_path", "schema_id", "sha256", "source_path"},
+            )
+            local_path = PurePosixPath(entry["local_path"])
+            self.assertEqual(local_path.parts, ("schemas", local_path.name))
+            self.assertIn(local_path.name, EXPECTED)
+            expected_length, expected_digest = EXPECTED[local_path.name]
+            self.assertEqual(entry["byte_length"], expected_length)
+            self.assertEqual(entry["sha256"], "sha256:" + expected_digest)
+            self.assertEqual(
+                entry["source_path"],
+                "nmr_api/provider/schemas/" + local_path.name,
+            )
+
+            raw_schema = (PROJECTION_ROOT / local_path).read_bytes()
+            self.assertEqual(
+                stat.S_IMODE((PROJECTION_ROOT / local_path).stat().st_mode),
+                0o644,
+            )
+            self.assertEqual(len(raw_schema), expected_length)
+            self.assertEqual(sha256(raw_schema).hexdigest(), expected_digest)
+            self.assertTrue(raw_schema.endswith(b"\n"))
+            schema = parse_canonical_json_bytes(raw_schema[:-1])
+            self.assertIs(type(schema), dict)
+            self.assertEqual(schema["$id"], entry["schema_id"])
+            self.assertEqual(
+                schema["$schema"],
+                "https://json-schema.org/draft/2020-12/schema",
+            )
+            schema_ids.add(entry["schema_id"])
+        self.assertEqual(len(schema_ids), 8)
+
+
+if __name__ == "__main__":
+    unittest.main()
