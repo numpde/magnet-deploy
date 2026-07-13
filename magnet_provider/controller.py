@@ -60,7 +60,7 @@ _EXECUTION_ATTEMPT_REF = re.compile(
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _TERMINAL_VALIDATION_EXECUTION_REF = "execution_attempt:sha256:" + "0" * 64
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
-_STALE_STAGES = {"input_read"}
+_STALE_STAGES = {"input_read", "start"}
 _FAIL_DRIFT_REASONS = {
     "execution_attempt_ref_mismatch",
     "failure_code_mismatch",
@@ -227,6 +227,14 @@ class StaleSelection:
 
 
 @dataclass(frozen=True, slots=True)
+class StartConflict:
+    provider_attempt_key: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisReconciliationNeeded:
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -335,6 +343,11 @@ class ProviderJobNotFound:
     """Server A authoritatively reports no provider-visible matching Job."""
 
 
+@dataclass(frozen=True, slots=True)
+class ExecutionAttemptConflict:
+    """The requested attempt mutation conflicts with Server A's committed facts."""
+
+
 class ProviderProtocolClient(Protocol):
     async def read_job_input(
         self,
@@ -343,7 +356,11 @@ class ProviderProtocolClient(Protocol):
         analysis_kind_ref: str,
     ) -> bytes | ProviderJobNotFound: ...
 
-    async def start_attempt(self, command: PreparedAttemptStart, /) -> bytes: ...
+    async def start_attempt(
+        self,
+        command: PreparedAttemptStart,
+        /,
+    ) -> bytes | ProviderJobNotFound | ExecutionAttemptConflict: ...
 
     async def complete_attempt(self, command: PreparedAttemptComplete, /) -> bytes: ...
 
@@ -373,6 +390,7 @@ async def run_one(
     | ExistingTerminal
     | SelectionNotAdmitted
     | StaleSelection
+    | StartConflict
     | AnalysisReconciliationNeeded
 ):
     """Run one admitted Job through one delivery at each Server A boundary."""
@@ -440,11 +458,15 @@ async def run_one(
         provider_ref=binding.provider_ref,
         provider_attempt_key=attempt_key,
     )
-    start_response = await provider_client.start_attempt(start_command)
+    start_outcome = await provider_client.start_attempt(start_command)
+    if type(start_outcome) is ProviderJobNotFound:
+        return StaleSelection("start")
+    if type(start_outcome) is ExecutionAttemptConflict:
+        return StartConflict(attempt_key)
     fatal_start_error: FatalRunError | None = None
     try:
         start_receipt = parse_attempt_start_response(
-            start_response,
+            start_outcome,
             command=start_command,
             expected_analysis_kind_ref=binding.analysis_kind_ref,
         )
@@ -461,9 +483,9 @@ async def run_one(
     # Raise outside the parser exception handler. Otherwise __context__ can
     # retain its traceback frame, including the raw response bytes.
     if fatal_start_error is not None:
-        del job_input, start_response
+        del analysis_processor, provider_client, job_input, start_outcome
         raise fatal_start_error
-    del start_response
+    del start_outcome
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
         return ExistingInProgress(
             provider_attempt_key=attempt_key,

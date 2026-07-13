@@ -39,6 +39,7 @@ from magnet_provider.controller import (
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
+    ExecutionAttemptConflict,
     FatalRunError,
     ExistingInProgress,
     ExistingTerminal,
@@ -48,6 +49,7 @@ from magnet_provider.controller import (
     ProviderJobNotFound,
     RunAuthority,
     SelectedJob,
+    StartConflict,
     StaleSelection,
     Submitted,
     run_one,
@@ -203,7 +205,9 @@ class _StrictProtocolClient:
         calls: list[str],
         *,
         input_read_outcome: bytes | ProviderJobNotFound | None = None,
-        start_response: bytes | None = None,
+        start_outcome: (
+            bytes | ProviderJobNotFound | ExecutionAttemptConflict | None
+        ) = None,
         complete_response: bytes | None = None,
         fail_response: bytes | None = None,
     ) -> None:
@@ -213,8 +217,8 @@ class _StrictProtocolClient:
             if input_read_outcome is None
             else input_read_outcome
         )
-        self._start_response = (
-            _start_response() if start_response is None else start_response
+        self._start_outcome = (
+            _start_response() if start_outcome is None else start_outcome
         )
         self._complete_response = (
             _complete_response() if complete_response is None else complete_response
@@ -239,12 +243,16 @@ class _StrictProtocolClient:
         self._calls.append("input.read")
         return self._input_read_outcome
 
-    async def start_attempt(self, command: PreparedAttemptStart, /) -> bytes:
+    async def start_attempt(
+        self,
+        command: PreparedAttemptStart,
+        /,
+    ) -> bytes | ProviderJobNotFound | ExecutionAttemptConflict:
         if self._calls != ["input.read"] or type(command) is not PreparedAttemptStart:
             raise AssertionError("unexpected attempt start")
         self._calls.append("attempt.start")
         self.start_command = command
-        return self._start_response
+        return self._start_outcome
 
     async def fail_attempt(self, command: PreparedAttemptFail, /) -> bytes:
         if self._calls != ["input.read", "attempt.start", "analysis.process"] or (
@@ -294,6 +302,42 @@ class _StrictAnalysisProcessor:
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
+        cases = (
+            ProviderJobNotFound(),
+            ExecutionAttemptConflict(),
+        )
+        for start_outcome in cases:
+            with self.subTest(outcome_type=type(start_outcome).__name__):
+                calls: list[str] = []
+                client = _StrictProtocolClient(calls, start_outcome=start_outcome)
+                processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+
+                result = await run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=processor,
+                )
+
+                self.assertEqual(fields(start_outcome), ())
+                if type(start_outcome) is ExecutionAttemptConflict:
+                    self.assertIs(type(result), StartConflict)
+                    self.assertEqual(
+                        tuple(field.name for field in fields(result)),
+                        ("provider_attempt_key",),
+                    )
+                    self.assertEqual(
+                        result.provider_attempt_key,
+                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                    )
+                else:
+                    self.assertEqual(result, StaleSelection("start"))
+                self.assertEqual(calls, ["input.read", "attempt.start"])
+                self.assertEqual(processor.requests, [])
+                self.assertIsNone(client.complete_command)
+                self.assertIsNone(client.fail_command)
+
     async def test_missing_provider_job_closes_as_stale_at_input_read(self) -> None:
         calls: list[str] = []
         client_outcome = ProviderJobNotFound()
@@ -800,7 +844,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls: list[str] = []
                 client = _StrictProtocolClient(
                     calls,
-                    start_response=_start_response(state=state, replayed=True),
+                    start_outcome=_start_response(state=state, replayed=True),
                 )
                 processor = _StrictAnalysisProcessor(
                     calls,
@@ -876,7 +920,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for start_response, reason, evidence_type in cases:
             with self.subTest(reason=reason):
                 calls: list[str] = []
-                client = _StrictProtocolClient(calls, start_response=start_response)
+                client = _StrictProtocolClient(calls, start_outcome=start_response)
                 processor = _StrictAnalysisProcessor(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
@@ -941,9 +985,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         found_run_one = True
                         retained_locals = traceback.tb_frame.f_locals
                         for name in (
+                            "analysis_processor",
+                            "provider_client",
                             "input_read_outcome",
                             "job_input",
-                            "start_response",
+                            "start_outcome",
                         ):
                             self.assertNotIn(name, retained_locals)
                         for retained in retained_locals.values():

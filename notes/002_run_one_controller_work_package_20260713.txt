@@ -2,9 +2,9 @@ Run-one controller work package
 ===============================
 
 Status: acknowledged success/failure, indeterminate hold, input-read stale
-closure, input-read response-error privacy, and start/terminal response-error
-evidence complete; other delivery-outcome and retry slices remain; scientific
-execution remains gated
+closure, start not-found/conflict closure, input/start response-error privacy,
+and terminal response-error evidence complete; other delivery-outcome and
+retry slices remain; scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -122,6 +122,9 @@ The repository currently owns:
   dependency on e01 policy;
 - a fieldless `ProviderJobNotFound` client fact projected at input read to
   `StaleSelection("input_read")`, before any start or analysis work;
+- authoritative start facts project `ProviderJobNotFound` to
+  `StaleSelection("start")` and fieldless `ExecutionAttemptConflict` to
+  `StartConflict(provider_attempt_key)`, without opening analysis;
 - malformed or wrong-carrier input-read outcomes enter a detached fatal path
   without retaining the raw outcome or its client in the controller traceback;
 - exact retained attempt-start bodies and expectation-bound closed receipts
@@ -506,14 +509,15 @@ Fresh generic success/failure submission and one authoritative replayed response
 for each existing in-progress/terminal state are complete. The success fixture
 uses a test-only generic schema and opaque canonical bytes; no e01 parser or
 scientific schema enters the controller. An authoritative missing provider Job
-at input read now closes as stale before start or analysis.
+at input read now closes as stale before start or analysis. Authoritative start
+not-found and conflict outcomes likewise close before analysis while retaining
+their distinct stale-versus-hold semantics.
 
 Remaining scenarios include:
 
 - lost first start response followed by `replayed=true` holding as existing
   in-progress; terminal loss still retries exact bytes to a matching replay;
-- closed start conflict, not-found, definite retry exhaustion, and unknown
-  exhaustion;
+- possible-commit start exhaustion requiring reconciliation;
 - terminal start state with `replayed=false` rejected as fatal protocol drift;
 - input-read unavailability and proven pre-transmission start exhaustion using
   their non-reconciliation results;
