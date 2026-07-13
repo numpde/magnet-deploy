@@ -1,0 +1,455 @@
+"""One selected Job through the provider lifecycle, without model semantics."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hmac import compare_digest
+import re
+from typing import Protocol
+
+from magnet_provider.attempt_identity import provider_attempt_key
+from magnet_provider.attempt_outcome import (
+    AttemptFailReceipt,
+    AttemptOutcomeError,
+    PreparedAttemptFail,
+    parse_attempt_fail_response,
+    prepare_attempt_fail,
+)
+from magnet_provider.attempt_start import (
+    AttemptStartReceipt,
+    PreparedAttemptStart,
+    StartDisposition,
+    parse_attempt_start_response,
+    prepare_attempt_start,
+)
+from magnet_provider.job_input import (
+    AdmittedFeedInputFacts,
+    JobInputError,
+    VerifiedCanonicalJobInput,
+    parse_job_input_read_response,
+)
+from magnet_provider.run_generation import (
+    MAX_ANALYSIS_KIND_REF_BYTES,
+    RunGenerationIdentity,
+    bind_run_generation,
+    run_generation_fingerprint,
+)
+
+
+_ATTEMPT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,128}", re.ASCII)
+_EXECUTION_ATTEMPT_REF = re.compile(
+    r"execution_attempt:sha256:[0-9a-f]{64}",
+    re.ASCII,
+)
+_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
+_FAILURE_VALIDATION_EXECUTION_REF = "execution_attempt:sha256:" + "0" * 64
+_SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
+
+
+class ControllerValueError(ValueError):
+    """A caller-constructed controller value violates its local contract."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(f"controller value rejected: {reason}")
+
+
+@dataclass(frozen=True, slots=True)
+class SelectedJob:
+    input_facts: AdmittedFeedInputFacts
+    analysis_kind_ref: str
+    created_at: datetime
+
+    def __post_init__(self) -> None:
+        feed, _, _ = _snapshot_selection(self)
+        object.__setattr__(self, "input_facts", feed)
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisFailed:
+    failure_code: str
+    failure_message: str
+
+    def __post_init__(self) -> None:
+        _snapshot_failure(self)
+
+
+@dataclass(frozen=True, slots=True)
+class RunAuthority:
+    generation: RunGenerationIdentity
+    generation_fingerprint: str
+    allowed_failures: frozenset[AnalysisFailed]
+
+    def __post_init__(self) -> None:
+        generation, fingerprint, _ = _snapshot_authority_fields(self)
+        try:
+            measured = run_generation_fingerprint(generation)
+        except (TypeError, ValueError):
+            raise ControllerValueError("invalid_run_generation") from None
+        if not compare_digest(measured, fingerprint):
+            raise ControllerValueError("run_generation_fingerprint_mismatch")
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisProcessorIdentity:
+    analysis_kind_ref: str
+    provider_release_fingerprint: str
+
+    def __post_init__(self) -> None:
+        _snapshot_processor_identity(self)
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRequest:
+    provider_attempt_key: str
+    job_input: VerifiedCanonicalJobInput
+
+    def __post_init__(self) -> None:
+        _, job_input = _snapshot_analysis_request(self)
+        object.__setattr__(self, "job_input", job_input)
+
+
+@dataclass(frozen=True, slots=True)
+class FailureSubmitted:
+    receipt: AttemptFailReceipt
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "receipt", _snapshot_fail_receipt(self.receipt))
+
+
+@dataclass(frozen=True, slots=True)
+class ExistingInProgress:
+    provider_attempt_key: str
+    execution_attempt_ref: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+        _require_execution_attempt_ref(self.execution_attempt_ref)
+
+
+@dataclass(frozen=True, slots=True)
+class ExistingTerminal:
+    start_receipt: AttemptStartReceipt
+
+    def __post_init__(self) -> None:
+        receipt = _snapshot_start_receipt(self.start_receipt)
+        if receipt.disposition not in {
+            StartDisposition.REPLAYED_SUCCEEDED,
+            StartDisposition.REPLAYED_FAILED,
+        }:
+            raise ControllerValueError("existing_terminal_receipt")
+        object.__setattr__(self, "start_receipt", receipt)
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionNotAdmitted:
+    reason: str
+
+    def __post_init__(self) -> None:
+        if type(self.reason) is not str or self.reason not in _SELECTION_REASONS:
+            raise ControllerValueError("selection_reason")
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisReconciliationNeeded:
+    provider_attempt_key: str
+    execution_attempt_ref: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+        _require_execution_attempt_ref(self.execution_attempt_ref)
+
+
+class FatalRunError(RuntimeError):
+    """The run cannot safely continue; reconciliation may still be required."""
+
+    def __init__(
+        self,
+        reason: str,
+        *,
+        reconciliation: AnalysisReconciliationNeeded | None = None,
+    ) -> None:
+        if type(reason) is not str or not reason:
+            raise ControllerValueError("fatal_reason")
+        if reconciliation is not None and (
+            type(reconciliation) is not AnalysisReconciliationNeeded
+        ):
+            raise ControllerValueError("fatal_reconciliation_type")
+        if reconciliation is not None:
+            reconciliation = AnalysisReconciliationNeeded(
+                provider_attempt_key=reconciliation.provider_attempt_key,
+                execution_attempt_ref=reconciliation.execution_attempt_ref,
+            )
+        self.reason = reason
+        self.reconciliation = reconciliation
+        super().__init__(f"run one stopped: {reason}")
+
+
+class ProviderProtocolClient(Protocol):
+    async def read_job_input(
+        self,
+        *,
+        job_ref: str,
+        analysis_kind_ref: str,
+    ) -> bytes: ...
+
+    async def start_attempt(self, command: PreparedAttemptStart, /) -> bytes: ...
+
+    async def fail_attempt(self, command: PreparedAttemptFail, /) -> bytes: ...
+
+
+class ProviderAnalysisProcessor(Protocol):
+    @property
+    def identity(self) -> AnalysisProcessorIdentity: ...
+
+    async def process(self, request: AnalysisRequest, /) -> AnalysisFailed: ...
+
+
+async def run_one(
+    selection: SelectedJob,
+    *,
+    authority: RunAuthority,
+    provider_client: ProviderProtocolClient,
+    analysis_processor: ProviderAnalysisProcessor,
+) -> FailureSubmitted | ExistingInProgress | ExistingTerminal | SelectionNotAdmitted:
+    """Run one admitted Job through one delivery at each Server A boundary."""
+
+    try:
+        feed, selected_analysis_kind, created_at = _snapshot_selection(selection)
+        generation, generation_fingerprint, allowed_failures = (
+            _snapshot_authority_fields(authority)
+        )
+        binding = bind_run_generation(
+            generation,
+            expected_fingerprint=generation_fingerprint,
+            created_at=created_at,
+        )
+    except (ControllerValueError, TypeError, ValueError) as exc:
+        reason = exc.reason if type(exc) is ControllerValueError else "invalid_run_authority"
+        raise FatalRunError(reason) from None
+
+    if binding is None:
+        return SelectionNotAdmitted("created_at_outside_generation")
+    if selected_analysis_kind != binding.analysis_kind_ref:
+        return SelectionNotAdmitted("analysis_kind_mismatch")
+
+    identity = analysis_processor.identity
+    if type(identity) is not AnalysisProcessorIdentity:
+        raise FatalRunError("processor_identity_type")
+    try:
+        processor_analysis_kind, processor_release = _snapshot_processor_identity(identity)
+    except ControllerValueError as exc:
+        raise FatalRunError(exc.reason) from None
+    if processor_analysis_kind != binding.analysis_kind_ref:
+        raise FatalRunError("processor_analysis_kind_mismatch")
+    if processor_release != binding.provider_release_fingerprint:
+        raise FatalRunError("processor_release_mismatch")
+
+    attempt_key = provider_attempt_key(
+        provider_ref=binding.provider_ref,
+        run_generation_fingerprint=binding.generation_fingerprint,
+        job_ref=feed.job_ref,
+        input_fingerprint=feed.input_fingerprint,
+    )
+    input_response = await provider_client.read_job_input(
+        job_ref=feed.job_ref,
+        analysis_kind_ref=binding.analysis_kind_ref,
+    )
+    try:
+        job_input = parse_job_input_read_response(input_response, feed=feed)
+    except JobInputError as exc:
+        raise FatalRunError(f"invalid_job_input_response:{exc.reason}") from None
+
+    start_command = prepare_attempt_start(
+        job_ref=feed.job_ref,
+        provider_ref=binding.provider_ref,
+        provider_attempt_key=attempt_key,
+    )
+    start_response = await provider_client.start_attempt(start_command)
+    start_receipt = parse_attempt_start_response(
+        start_response,
+        command=start_command,
+        expected_analysis_kind_ref=binding.analysis_kind_ref,
+    )
+    if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
+        return ExistingInProgress(
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+        )
+    if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
+        return ExistingTerminal(start_receipt)
+
+    request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)
+    outcome = await analysis_processor.process(request)
+    analysis_reconciliation = AnalysisReconciliationNeeded(
+        provider_attempt_key=attempt_key,
+        execution_attempt_ref=start_receipt.execution_attempt_ref,
+    )
+    if type(outcome) is not AnalysisFailed:
+        raise FatalRunError(
+            "analysis_outcome_type",
+            reconciliation=analysis_reconciliation,
+        )
+    try:
+        failure_code, failure_message = _snapshot_failure(outcome)
+    except ControllerValueError as exc:
+        raise FatalRunError(exc.reason, reconciliation=analysis_reconciliation) from None
+    if (failure_code, failure_message) not in allowed_failures:
+        raise FatalRunError(
+            "analysis_failure_not_allowed",
+            reconciliation=analysis_reconciliation,
+        )
+
+    fail_command = prepare_attempt_fail(
+        execution_attempt_ref=start_receipt.execution_attempt_ref,
+        failure_code=failure_code,
+        failure_message=failure_message,
+    )
+    fail_response = await provider_client.fail_attempt(fail_command)
+    return FailureSubmitted(
+        parse_attempt_fail_response(fail_response, command=fail_command)
+    )
+
+
+def _snapshot_selection(
+    value: object,
+) -> tuple[AdmittedFeedInputFacts, str, datetime]:
+    if type(value) is not SelectedJob:
+        raise ControllerValueError("selection_type")
+    if type(value.input_facts) is not AdmittedFeedInputFacts:
+        raise ControllerValueError("input_facts_type")
+    try:
+        feed = AdmittedFeedInputFacts(
+            job_ref=value.input_facts.job_ref,
+            input_schema_id=value.input_facts.input_schema_id,
+            input_fingerprint=value.input_facts.input_fingerprint,
+            input_byte_length=value.input_facts.input_byte_length,
+        )
+    except JobInputError:
+        raise ControllerValueError("invalid_input_facts") from None
+    _require_analysis_kind(value.analysis_kind_ref)
+    if type(value.created_at) is not datetime or value.created_at.tzinfo is not UTC:
+        raise ControllerValueError("created_at")
+    return feed, value.analysis_kind_ref, value.created_at
+
+
+def _snapshot_authority_fields(
+    value: object,
+) -> tuple[RunGenerationIdentity, str, frozenset[tuple[str, str]]]:
+    if type(value) is not RunAuthority:
+        raise ControllerValueError("authority_type")
+    generation = value.generation
+    fingerprint = value.generation_fingerprint
+    failures = value.allowed_failures
+    if type(generation) is not RunGenerationIdentity:
+        raise ControllerValueError("run_generation_type")
+    if type(fingerprint) is not str or _FINGERPRINT.fullmatch(fingerprint) is None:
+        raise ControllerValueError("generation_fingerprint")
+    if type(failures) is not frozenset or not failures:
+        raise ControllerValueError("allowed_failures")
+    pairs: set[tuple[str, str]] = set()
+    for failure in failures:
+        pairs.add(_snapshot_failure(failure))
+    return generation, fingerprint, frozenset(pairs)
+
+
+def _snapshot_processor_identity(value: object) -> tuple[str, str]:
+    if type(value) is not AnalysisProcessorIdentity:
+        raise ControllerValueError("processor_identity_type")
+    analysis_kind = value.analysis_kind_ref
+    release = value.provider_release_fingerprint
+    _require_analysis_kind(analysis_kind)
+    if type(release) is not str or _FINGERPRINT.fullmatch(release) is None:
+        raise ControllerValueError("processor_release_fingerprint")
+    return analysis_kind, release
+
+
+def _snapshot_analysis_request(value: object) -> tuple[str, VerifiedCanonicalJobInput]:
+    if type(value) is not AnalysisRequest:
+        raise ControllerValueError("analysis_request_type")
+    _require_attempt_key(value.provider_attempt_key)
+    if type(value.job_input) is not VerifiedCanonicalJobInput:
+        raise ControllerValueError("verified_job_input_type")
+    try:
+        job_input = VerifiedCanonicalJobInput(
+            job_ref=value.job_input.job_ref,
+            input_fingerprint=value.job_input.input_fingerprint,
+            input_byte_length=value.job_input.input_byte_length,
+            canonical_input=value.job_input.canonical_input,
+        )
+    except JobInputError:
+        raise ControllerValueError("invalid_verified_job_input") from None
+    return value.provider_attempt_key, job_input
+
+
+def _snapshot_failure(value: object) -> tuple[str, str]:
+    if type(value) is not AnalysisFailed:
+        raise ControllerValueError("analysis_failure_type")
+    failure_code = value.failure_code
+    failure_message = value.failure_message
+    # Every execution-attempt ref has the same encoded width. Preparing against
+    # this sentinel reuses the real Server A joint body validator before any
+    # attempt is opened, instead of duplicating its accounting here.
+    try:
+        prepare_attempt_fail(
+            execution_attempt_ref=_FAILURE_VALIDATION_EXECUTION_REF,
+            failure_code=failure_code,
+            failure_message=failure_message,
+        )
+    except AttemptOutcomeError:
+        raise ControllerValueError("invalid_analysis_failure") from None
+    return failure_code, failure_message
+
+
+def _snapshot_start_receipt(value: object) -> AttemptStartReceipt:
+    if type(value) is not AttemptStartReceipt:
+        raise ControllerValueError("start_receipt_type")
+    try:
+        return AttemptStartReceipt(
+            provider_attempt_key=value.provider_attempt_key,
+            execution_attempt_ref=value.execution_attempt_ref,
+            started_at=value.started_at,
+            disposition=value.disposition,
+        )
+    except ValueError:
+        raise ControllerValueError("invalid_start_receipt") from None
+
+
+def _snapshot_fail_receipt(value: object) -> AttemptFailReceipt:
+    if type(value) is not AttemptFailReceipt:
+        raise ControllerValueError("fail_receipt_type")
+    try:
+        return AttemptFailReceipt(
+            execution_attempt_ref=value.execution_attempt_ref,
+            committed_at=value.committed_at,
+            replayed=value.replayed,
+        )
+    except ValueError:
+        raise ControllerValueError("invalid_fail_receipt") from None
+
+
+def _require_attempt_key(value: object) -> None:
+    if type(value) is not str or _ATTEMPT_KEY.fullmatch(value) is None:
+        raise ControllerValueError("provider_attempt_key")
+
+
+def _require_execution_attempt_ref(value: object) -> None:
+    if type(value) is not str or _EXECUTION_ATTEMPT_REF.fullmatch(value) is None:
+        raise ControllerValueError("execution_attempt_ref")
+
+
+def _require_analysis_kind(value: object) -> None:
+    if type(value) is not str:
+        raise ControllerValueError("analysis_kind_ref")
+    try:
+        encoded = value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        encoded = b""
+    if (
+        not encoded
+        or len(encoded) > MAX_ANALYSIS_KIND_REF_BYTES
+        or value != value.strip()
+        or not value.isprintable()
+    ):
+        raise ControllerValueError("analysis_kind_ref")

@@ -194,7 +194,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("/test-suites/repository/run_unittest.py", makefile)
         self.assertIn("/test-suites/unit", makefile)
         self.assertIn("/test-suites/contract", makefile)
+        self.assertIn("/test-suites/integration", makefile)
         self.assertIn("test/contract:", makefile)
+        self.assertIn("test/integration:", makefile)
         self.assertIn("upstream-contracts/check:", makefile)
         self.assertIn("upstream-contracts/write:", makefile)
         self.assertIn("NMR_API_V1_DIR must be an absolute checkout path", makefile)
@@ -202,7 +204,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(makefile.count("GIT_NO_REPLACE_OBJECTS=1 git -C"), 2)
         self.assertIn("--source-revision $(NMR_API_V1_REVISION)", makefile)
         self.assertIn(
-            "check: check/container-posture test/unit test/contract",
+            "check: check/container-posture test/unit test/contract test/integration",
             makefile,
         )
         self.assertIn("override LOCK_COMPOSE_FILE := compose/lock.yml", makefile)
@@ -212,6 +214,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             REVIEWED_ROOT / "containers/test/Dockerfile"
         ).read_text(encoding="utf-8")
         self.assertIn("tests/contract /test-suites/contract", dockerfile)
+        self.assertIn("tests/integration /test-suites/integration", dockerfile)
         self.assertIn(
             "contracts/vectors/attempt_keys.v1.json "
             "/contracts/vectors/attempt_keys.v1.json",

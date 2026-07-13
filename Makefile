@@ -15,7 +15,7 @@ override NMR_API_V1_REVISION := 22affd6b0887ec4148791848c4d53421b5b0343a
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check upstream-contracts/write upstream-contracts/check upstream-contracts/render check/container-posture test/unit test/contract check test
+.PHONY: help lock/write lock/check upstream-contracts/write upstream-contracts/check upstream-contracts/render check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -31,6 +31,7 @@ help:
 		'  make check/container-posture  Build and audit the hardened CPU check lane.' \
 		'  make test/unit                Run installed-package unit tests without network.' \
 		'  make test/contract            Run installed-package contract tests without network.' \
+		'  make test/integration         Run fake-backed lifecycle tests without network.' \
 		'  make test                     Alias for make check at the current slice.'
 
 # Both lock lanes render through the same pinned service and temporary output.
@@ -101,6 +102,12 @@ test/contract:
 		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
 		/test-suites/contract
 
-check: check/container-posture test/unit test/contract
+test/integration:
+	@$(NON_ROOT_GUARD); \
+	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
+		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
+		/test-suites/integration
+
+check: check/container-posture test/unit test/contract test/integration
 
 test: check

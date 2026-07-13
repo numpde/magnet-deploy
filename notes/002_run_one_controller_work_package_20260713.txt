@@ -1,8 +1,9 @@
 Run-one controller work package
 ===============================
 
-Status: Server A attempt values complete; run-one lifecycle is next,
-scientific execution remains gated
+Status: acknowledged one-delivery failure transcript complete; success,
+indeterminate, response-error, and delivery-outcome slices remain; scientific
+execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -16,9 +17,11 @@ near-term implementation order and corrects earlier routing that placed e01
 scientific contracts in the generic runtime and required them before their
 first consumer.
 
-The run-one proof is in-process. It proves Server A identity, replay, ambiguity,
-and terminal-byte behavior. It does not claim signed HTTP, OpenAI, IPC, GPU, or
-scientific correctness.
+The target run-one proof is in-process. When this work package is complete it
+proves Server A identity, replay, ambiguity, and terminal-byte behavior. The
+current acknowledged-failure transcript proves only the subset recorded below.
+The package does not claim signed HTTP, OpenAI, IPC, GPU, or scientific
+correctness.
 
 
 Architectural correction
@@ -118,7 +121,12 @@ The repository currently owns:
 - exact retained complete/fail command bodies under
   `magnet_provider/attempt_outcome.py`, plus command-bound terminal receipts
   and bounded structural drift evidence. Fail-response drift retains only its
-  mismatch class; returned failure text never crosses into public evidence.
+  mismatch class; returned failure text never crosses into public evidence;
+- a one-delivery `run_one(...)` failure path under
+  `magnet_provider/controller.py`, with processor identity binding, one-snapshot
+  generation admission, replayed-start closure, exact allowed-failure policy,
+  and a networkless fake-backed integration lane. Rich response-error evidence,
+  success, indeterminate analysis, and delivery retries are not yet present.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -173,7 +181,9 @@ Use the parent design's pinned nmr-api-v1 revision. Relevant review sources are:
 - selected-Job and input-read schemas:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/jobs_list_response.v1.schema.json`
   and
-  `~/repos/nmr-api-v1/nmr_api/provider/schemas/job_input_read_response.v1.schema.json`;
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/job_input_read_response.v1.schema.json`,
+  plus the required Job-ref/analysis-kind query pair in
+  `~/repos/nmr-api-v1/nmr_api/provider/job_input_read_request.py`;
 - start request/response schemas and semantics:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_start_request.v1.schema.json`,
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_start_response.v1.schema.json`,
@@ -254,17 +264,20 @@ resend those bytes rather than rebuilding them.
 3. Run-one lifecycle
 ~~~~~~~~~~~~~~~~~~~~
 
-Add `SelectedJob`, the smallest `RunAuthority`, closed run results, and one
-linear `run_one(...)`. Keep `ProviderProtocolClient` and
+The first bounded vertical adds `SelectedJob`, a failure-only `RunAuthority`,
+closed results for its reachable start states, and one linear `run_one(...)`.
+Keep `ProviderProtocolClient` and
 `ProviderAnalysisProcessor` beside their sole controller consumer until another
-concrete consumer warrants extraction. `RunAuthority` owns analysis kind and
-provider-release fingerprint once, plus an independent
-`AnalysisOutputExpectation`: permitted result schema id, provider result-byte
-ceiling, and the exact allowed failure code/message pairs. Fake-backed tests
-construct the expectation separately from the fake processor. This proves
-lifecycle binding, not production release verification.
+concrete consumer warrants extraction. The current `RunAuthority` owns the run
+generation and exact allowed failure pairs; fake-backed tests construct those
+pairs separately from the fake processor. The broader
+`AnalysisOutputExpectation` gains result schema and byte ceilings only with the
+success path, their first consumer. This proves lifecycle binding, not
+production release verification.
 
-Conceptually:
+The full slice will reach this signature once delivery retries have a real
+logical-outcome consumer; the current one-delivery vertical intentionally omits
+`RunOneDeliveryPolicy`:
 
     async def run_one(
         selection: SelectedJob,
@@ -282,9 +295,10 @@ fatal configuration/release drift and makes no start, processor, or terminal
 call. In this fake slice the release fingerprint is only an opaque
 lifecycle-binding value, not proof that a provider release has been verified.
 
-The strict fake analysis processor scripts generic success, failure, and
-indeterminate facts. It does not implement e01 interpretation, invent accepted
-semantics, or pretend to validate model execution.
+The current strict fake analysis processor scripts one generic failure. Success
+and indeterminate carriers enter with their tested branches. It does not
+implement e01 interpretation, invent accepted semantics, or pretend to validate
+model execution.
 
 4. E01 analysis
 ~~~~~~~~~~~~~~~
@@ -441,18 +455,18 @@ This is an explicit v1 liveness limit, not a promise of later automatic replay.
 Integration proof
 -----------------
 
-Add `tests/integration/test_run_one.py` and `make test/integration` with the
-controller. Extend the existing test Dockerfile to copy `tests/integration/` to
-`/test-suites/integration/`; the target invokes the reviewed unittest runner at
-that location, and `make test` includes it. This adds no container or Compose
-service. The test scripts logical one-delivery facts, not HTTP statuses, and
-asserts complete redacted transcripts.
+`tests/integration/test_run_one.py` and `make test/integration` now run in the
+existing reviewed test image and are included by `make test`; no container or
+Compose service was added. The first transcript proves fresh start through an
+acknowledged exact failure, independent failure-policy enforcement, replayed
+start closure, and processor-release mismatch before delivery. It scripts raw
+canonical responses and logical one-delivery calls, not HTTP statuses.
+Fresh generic failure submission and one authoritative replayed response for
+each existing in-progress/terminal state are complete.
 
-Required scenarios include:
+Remaining scenarios include:
 
 - fresh start plus successful generic result submission;
-- fresh start plus generic provider failure submission;
-- existing terminal and existing in-progress without analysis;
 - lost first start response followed by `replayed=true` holding as existing
   in-progress; terminal loss still retries exact bytes to a matching replay;
 - closed start conflict, not-found, definite retry exhaustion, and unknown
