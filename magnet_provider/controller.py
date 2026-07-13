@@ -157,6 +157,14 @@ class RunAuthority:
         )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RunOneDeliveryPolicy:
+    maximum_input_read_deliveries: int
+
+    def __post_init__(self) -> None:
+        _snapshot_delivery_policy(self)
+
+
 @dataclass(frozen=True, slots=True)
 class AnalysisProcessorIdentity:
     analysis_kind_ref: str
@@ -395,6 +403,7 @@ async def run_one(
     selection: SelectedJob,
     *,
     authority: RunAuthority,
+    delivery_policy: RunOneDeliveryPolicy,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
 ) -> (
@@ -414,6 +423,7 @@ async def run_one(
         generation, generation_fingerprint, output_expectation = (
             _snapshot_authority_fields(authority)
         )
+        maximum_input_read_deliveries = _snapshot_delivery_policy(delivery_policy)
         result_schema_id, maximum_result_bytes, allowed_failures = output_expectation
         binding = bind_run_generation(
             generation,
@@ -447,14 +457,19 @@ async def run_one(
         job_ref=feed.job_ref,
         input_fingerprint=feed.input_fingerprint,
     )
-    input_read_outcome = await provider_client.read_job_input(
-        job_ref=feed.job_ref,
-        analysis_kind_ref=binding.analysis_kind_ref,
-    )
+    # Reads cannot commit lifecycle state, so a later authoritative outcome
+    # resolves earlier unavailability without mutation-ambiguity history.
+    for delivery_index in range(maximum_input_read_deliveries):
+        input_read_outcome = await provider_client.read_job_input(
+            job_ref=feed.job_ref,
+            analysis_kind_ref=binding.analysis_kind_ref,
+        )
+        if type(input_read_outcome) is not JobInputReadUnavailable:
+            break
+        if delivery_index + 1 == maximum_input_read_deliveries:
+            return InputReadUnavailable(attempt_key)
     if type(input_read_outcome) is ProviderJobNotFound:
         return StaleSelection("input_read")
-    if type(input_read_outcome) is JobInputReadUnavailable:
-        return InputReadUnavailable(attempt_key)
     fatal_input_error: FatalRunError | None = None
     try:
         job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
@@ -699,6 +714,15 @@ def _snapshot_authority_fields(
     if type(fingerprint) is not str or _FINGERPRINT.fullmatch(fingerprint) is None:
         raise ControllerValueError("generation_fingerprint")
     return generation, fingerprint, _snapshot_output_expectation(expectation)
+
+
+def _snapshot_delivery_policy(value: object) -> int:
+    if type(value) is not RunOneDeliveryPolicy:
+        raise ControllerValueError("delivery_policy_type")
+    maximum = value.maximum_input_read_deliveries
+    if type(maximum) is not int or maximum < 1:
+        raise ControllerValueError("maximum_input_read_deliveries")
+    return maximum
 
 
 def _snapshot_output_expectation(

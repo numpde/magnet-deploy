@@ -50,6 +50,7 @@ from magnet_provider.controller import (
     JobInputReadUnavailable,
     ProviderJobNotFound,
     RunAuthority,
+    RunOneDeliveryPolicy,
     SelectedJob,
     StartConflict,
     StaleSelection,
@@ -217,13 +218,22 @@ def _selection() -> SelectedJob:
     )
 
 
+def _delivery_policy(
+    *,
+    maximum_input_read_deliveries: int = 1,
+) -> RunOneDeliveryPolicy:
+    return RunOneDeliveryPolicy(
+        maximum_input_read_deliveries=maximum_input_read_deliveries
+    )
+
+
 class _StrictProtocolClient:
     def __init__(
         self,
         calls: list[str],
         *,
-        input_read_outcome: (
-            bytes | ProviderJobNotFound | JobInputReadUnavailable | None
+        input_read_outcomes: (
+            tuple[bytes | ProviderJobNotFound | JobInputReadUnavailable, ...] | None
         ) = None,
         start_outcome: (
             bytes | ProviderJobNotFound | ExecutionAttemptConflict | None
@@ -232,11 +242,13 @@ class _StrictProtocolClient:
         fail_response: bytes | None = None,
     ) -> None:
         self._calls = calls
-        self._input_read_outcome = (
-            _input_response()
-            if input_read_outcome is None
-            else input_read_outcome
+        self._input_read_outcomes = (
+            (_input_response(),)
+            if input_read_outcomes is None
+            else input_read_outcomes
         )
+        if not self._input_read_outcomes:
+            raise AssertionError("input-read script must not be empty")
         self._start_outcome = (
             _start_response() if start_outcome is None else start_outcome
         )
@@ -254,21 +266,25 @@ class _StrictProtocolClient:
         job_ref: str,
         analysis_kind_ref: str,
     ) -> bytes | ProviderJobNotFound | JobInputReadUnavailable:
+        delivery_index = len(self._calls)
         if (
-            self._calls
+            self._calls != ["input.read"] * delivery_index
+            or delivery_index >= len(self._input_read_outcomes)
             or job_ref != JOB_REF
             or analysis_kind_ref != ANALYSIS_KIND_REF
         ):
             raise AssertionError("unexpected input read")
         self._calls.append("input.read")
-        return self._input_read_outcome
+        return self._input_read_outcomes[delivery_index]
 
     async def start_attempt(
         self,
         command: PreparedAttemptStart,
         /,
     ) -> bytes | ProviderJobNotFound | ExecutionAttemptConflict:
-        if self._calls != ["input.read"] or type(command) is not PreparedAttemptStart:
+        if self._calls != ["input.read"] * len(self._input_read_outcomes) or (
+            type(command) is not PreparedAttemptStart
+        ):
             raise AssertionError("unexpected attempt start")
         self._calls.append("attempt.start")
         self.start_command = command
@@ -336,6 +352,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 result = await run_one(
                     _selection(),
                     authority=_authority(),
+                    delivery_policy=_delivery_policy(),
                     provider_client=client,
                     analysis_processor=processor,
                 )
@@ -361,12 +378,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_provider_job_closes_as_stale_at_input_read(self) -> None:
         calls: list[str] = []
         client_outcome = ProviderJobNotFound()
-        client = _StrictProtocolClient(calls, input_read_outcome=client_outcome)
+        client = _StrictProtocolClient(calls, input_read_outcomes=(client_outcome,))
         processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
 
         result = await run_one(
             _selection(),
             authority=_authority(),
+            delivery_policy=_delivery_policy(),
             provider_client=client,
             analysis_processor=processor,
         )
@@ -379,21 +397,22 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_unavailable_input_read_closes_before_start(self) -> None:
+    async def test_input_read_unavailability_retries_to_exact_exhaustion(self) -> None:
         calls: list[str] = []
-        client_outcome = JobInputReadUnavailable()
-        client = _StrictProtocolClient(calls, input_read_outcome=client_outcome)
+        client_outcomes = (JobInputReadUnavailable(), JobInputReadUnavailable())
+        client = _StrictProtocolClient(calls, input_read_outcomes=client_outcomes)
         processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
         authority = _authority()
 
         result = await run_one(
             _selection(),
             authority=authority,
+            delivery_policy=_delivery_policy(maximum_input_read_deliveries=2),
             provider_client=client,
             analysis_processor=processor,
         )
 
-        self.assertEqual(fields(client_outcome), ())
+        self.assertEqual(fields(client_outcomes[0]), ())
         self.assertIs(type(result), InputReadUnavailable)
         self.assertEqual(
             tuple(field.name for field in fields(result)),
@@ -408,11 +427,62 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 input_fingerprint=INPUT_FINGERPRINT,
             ),
         )
-        self.assertEqual(calls, ["input.read"])
+        self.assertEqual(calls, ["input.read", "input.read"])
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.start_command)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
+
+    async def test_input_read_unavailability_retries_to_valid_input(self) -> None:
+        calls: list[str] = []
+        unavailable = JobInputReadUnavailable()
+        client = _StrictProtocolClient(
+            calls,
+            input_read_outcomes=(unavailable, _input_response()),
+            start_outcome=ProviderJobNotFound(),
+        )
+        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+
+        result = await run_one(
+            _selection(),
+            authority=_authority(),
+            delivery_policy=_delivery_policy(maximum_input_read_deliveries=2),
+            provider_client=client,
+            analysis_processor=processor,
+        )
+
+        self.assertEqual(result, StaleSelection("start"))
+        self.assertEqual(calls, ["input.read", "input.read", "attempt.start"])
+        self.assertIsNotNone(client.start_command)
+        self.assertEqual(processor.requests, [])
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
+    async def test_delivery_policy_rejects_invalid_limits_and_carriers(self) -> None:
+        for maximum in (True, 0, 1.0):
+            with self.subTest(maximum=maximum):
+                with self.assertRaises(ControllerValueError) as caught:
+                    _delivery_policy(  # type: ignore[arg-type]
+                        maximum_input_read_deliveries=maximum
+                    )
+                self.assertEqual(
+                    caught.exception.reason,
+                    "maximum_input_read_deliveries",
+                )
+
+        calls: list[str] = []
+        client = _StrictProtocolClient(calls)
+        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+        with self.assertRaises(FatalRunError) as caught:
+            await run_one(
+                _selection(),
+                authority=_authority(),
+                delivery_policy=object(),  # type: ignore[arg-type]
+                provider_client=client,
+                analysis_processor=processor,
+            )
+        self.assertEqual(caught.exception.reason, "delivery_policy_type")
+        self.assertEqual(calls, [])
 
     async def test_invalid_input_read_outcomes_detach_controller_traceback(
         self,
@@ -429,7 +499,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls: list[str] = []
                 client = _StrictProtocolClient(
                     calls,
-                    input_read_outcome=input_read_outcome,  # type: ignore[arg-type]
+                    input_read_outcomes=(input_read_outcome,),  # type: ignore[arg-type]
                 )
                 processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
 
@@ -437,6 +507,9 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
+                        delivery_policy=_delivery_policy(
+                            maximum_input_read_deliveries=3
+                        ),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -486,6 +559,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         result = await run_one(
             _selection(),
             authority=_authority(),
+            delivery_policy=_delivery_policy(),
             provider_client=client,
             analysis_processor=processor,
         )
@@ -636,6 +710,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         result = await run_one(
             _selection(),
             authority=authority,
+            delivery_policy=_delivery_policy(),
             provider_client=client,
             analysis_processor=processor,
         )
@@ -708,6 +783,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         result = await run_one(
             _selection(),
             authority=authority,
+            delivery_policy=_delivery_policy(),
             provider_client=client,
             analysis_processor=processor,
         )
@@ -782,6 +858,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=authority,
+                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -817,6 +894,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
+                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -872,6 +950,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await run_one(
                 _selection(),
                 authority=_authority(),
+                delivery_policy=_delivery_policy(),
                 provider_client=client,
                 analysis_processor=processor,
             )
@@ -909,6 +988,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 result = await run_one(
                     _selection(),
                     authority=_authority(),
+                    delivery_policy=_delivery_policy(),
                     provider_client=client,
                     analysis_processor=processor,
                 )
@@ -951,6 +1031,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await run_one(
                 _selection(),
                 authority=_authority(),
+                delivery_policy=_delivery_policy(),
                 provider_client=client,
                 analysis_processor=processor,
             )
@@ -1007,6 +1088,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
+                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -1094,6 +1176,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
+                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -1234,6 +1317,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
+                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
