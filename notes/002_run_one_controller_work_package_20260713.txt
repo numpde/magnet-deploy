@@ -52,7 +52,7 @@ It does not yet own executable values for:
 - interpretation proposals, semantic policy, or accepted semantic input;
 - model execution requests or raw generation observations;
 - canonical result/failure payloads and terminal command bytes;
-- provider release or run-generation identity;
+- provider release;
 - start/terminal request and response values;
 - the selected-Job observation and closed run result.
 
@@ -98,27 +98,16 @@ Implement the following independently audited micro-capabilities. Identity
 formats precede values that carry them; a complete test release comes after its
 referenced artifacts. This avoids a release/model/result construction cycle.
 
-1. Identity vocabulary and blockers
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1. Run-generation identity (implemented)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Fix exact grammar/types for policy, model-release, provider-release, and
-run-generation fingerprints. Existing generic lowercase SHA-256 validation may
-be reused, but ownership and meaning remain distinct types or named fields.
-
-The parent uses `run_generation_fingerprint` without defining its canonical
-material. Resolve and vector-test it before `run_one`. The material should
-describe one run authority, not one Job attempt. Do not include selected Job,
-Job ref, or input fingerprint unless a new invariant proves that duplication is
-intentional; those are already direct attempt-key inputs.
-
-Adjudicate the exact tagged scope shape, including provider ref,
-analysis-kind ref, provider-release fingerprint, explicit generation id, and
-the later inclusive/exclusive time window. Record canonical material, domain
-separator, digest encoding, and vectors in the parent design.
-
-This decision blocks prepared attempt identity and all controller work. It does
-not block interpretation/result shape work that merely validates fingerprint
-grammar.
+`magnet_provider/run_generation.py` now owns the principal-, release-,
+analysis-kind-, generation-id-, and tagged created-at-window material fixed in
+the parent design. It emits the domain-separated lowercase SHA-256 fingerprint,
+enforces inclusive/exclusive admission, and has exact public vectors. Job/input,
+retry, process, transport, and credential facts are excluded. Future
+`RunAuthority` must compare the identity's analysis kind with the supported
+analysis kind owned by the verified release.
 
 2. Interpretation boundary
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -563,13 +552,11 @@ placeholder strings, or fake-owned trusted values.
 Open decisions and blocking scope
 ---------------------------------
 
-1. Exact run-generation material and domain separator block attempt preparation
-   and all controller work.
-2. Production scientific policy blocks real interpreter/model deployment, but
+1. Production scientific policy blocks real interpreter/model deployment, but
    not fake-backed integration after the mechanically isolated complete test
    policy exists.
-3. Sufficiency of the complete test release blocks controller integration.
-4. Exact positive delivery counts are resolved in `RunOneDeliveryPolicy` before
+2. Sufficiency of the complete test release blocks controller integration.
+3. Exact positive delivery counts are resolved in `RunOneDeliveryPolicy` before
    controller integration. Timed retry/deadline policy does not block immediate
    deterministic fake-backed delivery; it blocks the real transport adapter.
 

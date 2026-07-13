@@ -268,6 +268,49 @@ deployment alone must not authorize rerunning all historical feed entries.
 Cutoff/backfill policy remains a blocking operational decision before polling
 is enabled.
 
+For version 1, derive `run_generation_fingerprint` from canonical JSON:
+
+    {
+      "v": 1,
+      "provider_ref": ...,
+      "analysis_kind_ref": ...,
+      "provider_release_fingerprint": "sha256:...",
+      "generation_id": ...,
+      "scope": {
+        "kind": "created_at_window",
+        "not_before": "...Z",
+        "not_after": "...Z" | null
+      }
+    }
+
+Hash `"magnet.e01.run_generation.v1\0" || canonical_material` with SHA-256
+and render `sha256:` plus lowercase hex. The provider ref independently binds
+the run authority to its principal. The analysis-kind ref is exact non-empty
+printable text without surrounding whitespace and is capped at 1,024 UTF-8
+bytes; the verified provider release, not this identity type, owns which
+analysis kind is supported. `generation_id` is 1 to 64 lowercase ASCII letters,
+digits, dots, underscores, or hyphens with alphanumeric ends. It is the sole
+explicit operator-controlled rerun lever when principal, release, analysis kind,
+and scope are unchanged. It is never synthesized from time or process state.
+
+The lower created-at boundary is inclusive and the optional upper boundary is
+exclusive. Identity values use exact `datetime` objects with Python's standard
+`UTC` singleton; future config/feed parsers normalize valid UTC input to that
+representation before construction. Canonical rendering uses `Z`, seconds when
+microseconds are zero, and six fractional digits otherwise. Open-ended scope
+retains an explicit JSON null. Exact vectors live in
+`contracts/vectors/run_generations.v1.json`.
+
+Admission is fingerprint-bound: recompute and compare the complete identity
+with the fingerprint retained by run authority, then evaluate the created-at
+window in one synchronous operation. Constructor validation alone is
+insufficient because a forged but still valid wider scope must not drift from
+the retained fingerprint.
+
+Job/input facts, attempt keys, feed/polling tuning, retry/deadline policy,
+process/host/runner facts, credentials, URLs, key ids, nonces, clocks, and random
+values do not enter run-generation identity.
+
 For version 1, derive provider_attempt_key from canonical JSON containing:
 
     {
@@ -1264,12 +1307,14 @@ The implemented contract-foundation tree is:
     contracts/upstream/nmr_api_v1/manifest.json
     contracts/upstream/nmr_api_v1/schemas/*.json
     contracts/vectors/attempt_keys.v1.json
+    contracts/vectors/run_generations.v1.json
     magnet_provider/__init__.py
     magnet_provider/canonical_json.py
     magnet_provider/contracts.py
     magnet_provider/upstream_protocol.py
     magnet_provider/attempt_identity.py
     magnet_provider/resource_ref.py
+    magnet_provider/run_generation.py
     repository_checks/__init__.py
     repository_checks/run_unittest.py
     repository_checks/test_container_posture.py
@@ -1277,8 +1322,10 @@ The implemented contract-foundation tree is:
     repository_checks/test_unittest_runner.py
     tests/contract/test_protocol_projection.py
     tests/contract/test_attempt_identity.py
+    tests/contract/test_run_generation_vectors.py
     tests/unit/test_contracts.py
     tests/unit/test_upstream_protocol.py
+    tests/unit/test_run_generation.py
 
 `magnet_provider/__init__.py` is an empty package marker, not a re-export
 catalog. `contracts.py` currently owns only the provider freeform value and
@@ -1377,6 +1424,7 @@ Test ownership matrix
     test_protocol_projection.py              pinned schemas/limits/ids exact
     test_signing.py                          RFC 9421 route vectors and nonce use
     test_attempt_identity.py                 canonical exact vectors
+    test_run_generation_vectors.py           run identity/scope exact vectors
     test_contracts.py                        freeform bytes, UTF-8, keys, controls
     test_upstream_protocol.py                input-read identity and byte binding
     test_interpretation_contract.py          spans, decimals, unknowns, bounds

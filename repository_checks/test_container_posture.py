@@ -71,6 +71,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!contracts/",
                 "!contracts/vectors/",
                 "!contracts/vectors/attempt_keys.v1.json",
+                "!contracts/vectors/run_generations.v1.json",
                 "!contracts/upstream/",
                 "!contracts/upstream/nmr_api_v1/",
                 "!contracts/upstream/nmr_api_v1/manifest.json",
@@ -209,6 +210,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn(
             "contracts/vectors/attempt_keys.v1.json "
             "/contracts/vectors/attempt_keys.v1.json",
+            dockerfile,
+        )
+        self.assertIn(
+            "contracts/vectors/run_generations.v1.json "
+            "/contracts/vectors/run_generations.v1.json",
             dockerfile,
         )
         self.assertIn(

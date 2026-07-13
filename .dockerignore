@@ -13,6 +13,7 @@ contracts/*
 !contracts/vectors/
 contracts/vectors/*
 !contracts/vectors/attempt_keys.v1.json
+!contracts/vectors/run_generations.v1.json
 !contracts/upstream/
 contracts/upstream/*
 !contracts/upstream/nmr_api_v1/

@@ -4,9 +4,10 @@ Deployment repository for verified Magnet model providers.
 
 The current implementation provides the hardened CPU verification lane, strict
 canonical JSON, deterministic attempt identity, and a byte-checked projection
-of the pinned upstream provider schemas. It also verifies Server A input-read
-identity before separately parsing the provider-owned freeform payload. The
-active implementation contract is
+of the pinned upstream provider schemas. It also owns deterministic
+run-generation identity and created-at scope, verifies Server A input-read
+identity, and separately parses the provider-owned freeform payload. The active
+implementation contract is
 `notes/001_gpu_provider_pull_worker_design_20260710.txt`.
 
 ## Supported command
