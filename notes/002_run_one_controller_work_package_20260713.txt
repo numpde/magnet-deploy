@@ -189,6 +189,13 @@ them against the committed copied closure after the independent model refresh
 lands and before implementing the e01 processor; do not silently make this plan
 authoritative over either uncommitted or newer model code.
 
+The dated, digest-bound recheck of the pending copied closure is recorded in
+`notes/003_e01_runner_closure_audit_20260713.txt`. It confirms exact current
+candidate equivalence to the pinned sibling files but identifies copy
+reproducibility, artifact trust/pairing, seed coverage, validation, and import
+closure gates. Do not patch the copied tree locally or derive provider
+scientific acceptance policy from its smoke fixture.
+
 
 What is not needed now
 ----------------------
