@@ -1068,9 +1068,10 @@ the document's inner `schema_id` and as the outcome's separate
 controller deliberately does not rediscover that invariant by parsing bytes.
 
 The generic controller treats those canonical bytes as opaque provider content.
-It checks the intrinsic result payload limit and then the full canonical
-complete request, including base64 overhead, against 1,048,576 bytes. Once
-built, both byte strings are immutable until acknowledged. It verifies the
+It applies a provider-owned 1,024-byte defensive envelope to the result schema
+id, checks the intrinsic result payload limit, and then checks the full
+canonical complete request, including base64 overhead, against 1,048,576 bytes.
+Once built, both byte strings are immutable until acknowledged. It verifies the
 returned result fingerprint, byte length, and deterministic analysis-result
 reference against its own prepared command.
 

@@ -1,7 +1,7 @@
 Run-one controller work package
 ===============================
 
-Status: terminal command values complete; response receipts are next,
+Status: complete response values complete; fail response values are next,
 scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
@@ -116,7 +116,8 @@ The repository currently owns:
 - exact retained attempt-start bodies and expectation-bound closed receipts
   under `magnet_provider/attempt_start.py`;
 - exact retained complete/fail command bodies under
-  `magnet_provider/attempt_outcome.py`.
+  `magnet_provider/attempt_outcome.py`, plus command-bound complete response
+  receipts and bounded structural drift evidence.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -213,11 +214,16 @@ clean break is preferable while there is no deployed import contract.
 2. Server A attempt values
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Start command/receipt values and terminal complete/fail command values are
-complete. Separate complete/fail response receipts remain.
+Start command/receipt values, terminal complete/fail command values, and the
+complete response receipt are complete. The fail response receipt remains.
 The 4,412-byte start-response ceiling is a provider-owned defensive bound
 derived from retained text/ref limits and worst-case canonical JSON escaping;
 Server A declares no response-body ceiling for this route.
+Complete responses use a 2,551-byte provider-owned defensive ceiling derived
+from the 1,024-byte result-schema-id envelope, fixed refs/fingerprint, the
+complete-request ceiling as a conservative result-length bound, worst-case JSON
+escaping, and Server A's longest timestamp/replay spellings. This does not claim
+an upstream response limit.
 
 Add only the exact values consumed by run-one:
 
@@ -408,7 +414,8 @@ structurally malformed terminal success carries
 `InvalidCompleteResponseEvidence(provider_attempt_key, execution_attempt_ref,
 terminal_command_sha256)` or
 `InvalidFailResponseEvidence(provider_attempt_key, execution_attempt_ref,
-terminal_command_sha256)`. Structurally valid complete drift carries
+terminal_command_sha256)`. Structurally valid complete drift within that
+provider bound carries
 `DriftingCompleteResponseEvidence` with its bounded validated response.
 Structurally valid fail drift carries `DriftingFailResponseEvidence` with only
 a bounded mismatch reason alongside the local safe command facts; an untrusted
