@@ -1495,6 +1495,7 @@ The implemented contract-foundation tree is:
     compose/lock.yml
     compose/test.yml
     contracts/upstream/nmr_api_v1/manifest.json
+    contracts/upstream/nmr_api_v1/route_facts/execution_attempt_start.v1.json
     contracts/upstream/nmr_api_v1/schemas/*.json
     contracts/vectors/attempt_keys.v1.json
     contracts/vectors/run_generations.v1.json
@@ -1504,6 +1505,7 @@ The implemented contract-foundation tree is:
     magnet_provider/e01/provider_input.py
     magnet_provider/job_input.py
     magnet_provider/attempt_identity.py
+    magnet_provider/attempt_start.py
     magnet_provider/resource_ref.py
     magnet_provider/run_generation.py
     repository_checks/__init__.py
@@ -1511,11 +1513,13 @@ The implemented contract-foundation tree is:
     repository_checks/run_unittest.py
     repository_checks/test_container_posture.py
     repository_checks/test_dependency_lock.py
+    repository_checks/test_render_upstream_projection.py
     repository_checks/test_unittest_runner.py
     tests/contract/test_protocol_projection.py
     tests/contract/test_attempt_identity.py
     tests/contract/test_run_generation_vectors.py
     tests/unit/test_e01_provider_input.py
+    tests/unit/test_attempt_start.py
     tests/unit/test_canonical_json.py
     tests/unit/test_job_input.py
     tests/unit/test_run_generation.py

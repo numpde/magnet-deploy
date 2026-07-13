@@ -6,6 +6,7 @@ import stat
 import unittest
 
 from magnet_provider.canonical_json import parse_canonical_json_bytes
+from magnet_provider.attempt_start import MAX_ATTEMPT_START_BODY_BYTES
 from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID
 
 
@@ -147,6 +148,10 @@ class ProtocolProjectionTests(unittest.TestCase):
                 "route_name": "execution_attempt_start",
                 "schema_id": "magnet.upstream.nmr_api_v1.execution_attempt_start_route.v1",
             },
+        )
+        self.assertEqual(
+            parse_canonical_json_bytes(raw[:-1])["max_body_bytes"],
+            MAX_ATTEMPT_START_BODY_BYTES,
         )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:

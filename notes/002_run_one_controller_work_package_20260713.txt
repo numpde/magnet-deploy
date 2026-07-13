@@ -1,8 +1,8 @@
 Run-one controller work package
 ===============================
 
-Status: ownership correction complete; attempt values are next, scientific
-execution remains gated
+Status: start values complete; terminal values are next, scientific execution
+remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -112,7 +112,9 @@ The repository currently owns:
 - an e01 freeform-input parser under
   `magnet_provider/e01/provider_input.py`;
 - a Server A Job-input boundary under `magnet_provider/job_input.py` with no
-  dependency on e01 policy.
+  dependency on e01 policy;
+- exact retained attempt-start bodies and expectation-bound closed receipts
+  under `magnet_provider/attempt_start.py`.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -208,6 +210,11 @@ clean break is preferable while there is no deployed import contract.
 
 2. Server A attempt values
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Start command/receipt values are complete. Terminal complete/fail values remain.
+The 4,412-byte start-response ceiling is a provider-owned defensive bound
+derived from retained text/ref limits and worst-case canonical JSON escaping;
+Server A declares no response-body ceiling for this route.
 
 Add only the exact values consumed by run-one:
 
@@ -388,11 +395,12 @@ Retain no raw request/response, input, or analysis bytes in public results.
 Malformed input-read success, invalid authority, and wrong collaborator carriers
 use a typed `FatalRunError`. Its optional reconciliation field is absent before
 mutation. A structurally malformed start success carries
-`InvalidStartResponse(provider_attempt_key)` because absent or invalid response
-fields cannot be promoted into trusted values. Identity/semantic drift after
-the complete response passes structural validation carries
-`DriftingStartReceipt(provider_attempt_key, start_receipt)`. A structurally
-malformed terminal success carries `InvalidTerminalResponse(provider_attempt_key,
+`InvalidStartResponseEvidence(provider_attempt_key)` because absent or invalid
+response fields cannot be promoted into trusted values. Identity/semantic drift
+after the complete response passes structural validation carries
+`DriftingStartResponseEvidence(provider_attempt_key, validated_response)`. A
+structurally malformed terminal success carries
+`InvalidTerminalResponse(provider_attempt_key,
 execution_attempt_ref, terminal_kind, terminal_command_sha256)`; a structurally
 valid but identity-drifting one carries the same local facts plus its typed
 `terminal_receipt`. Thus fatal drift never discards available evidence or
