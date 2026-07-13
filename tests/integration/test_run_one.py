@@ -315,6 +315,67 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
+    async def test_invalid_input_read_outcomes_detach_controller_traceback(
+        self,
+    ) -> None:
+        cases = (
+            (
+                b"private malformed input response",
+                "invalid_job_input_response:invalid_response_json",
+            ),
+            (object(), "invalid_job_input_response:response_type"),
+        )
+        for input_read_outcome, reason in cases:
+            with self.subTest(reason=reason):
+                calls: list[str] = []
+                client = _StrictProtocolClient(
+                    calls,
+                    input_read_outcome=input_read_outcome,  # type: ignore[arg-type]
+                )
+                processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+
+                try:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+                except FatalRunError as exc:
+                    caught = exc
+                else:
+                    self.fail("invalid input-read outcome did not stop run_one")
+
+                self.assertEqual(caught.reason, reason)
+                self.assertIsNone(caught.reconciliation)
+                self.assertIsNone(caught.__cause__)
+                self.assertIsNone(caught.__context__)
+                self.assertNotIn("private", str(caught))
+                self.assertNotIn("private", repr(caught))
+                traceback = caught.__traceback__
+                found_run_one = False
+                while traceback is not None:
+                    if traceback.tb_frame.f_code.co_name == "run_one":
+                        found_run_one = True
+                        retained_locals = traceback.tb_frame.f_locals
+                        for name in (
+                            "analysis_processor",
+                            "provider_client",
+                            "input_read_outcome",
+                            "job_input",
+                        ):
+                            self.assertNotIn(name, retained_locals)
+                        for retained in retained_locals.values():
+                            if type(retained) is bytes:
+                                self.assertNotIn(b"private", retained)
+                    traceback = traceback.tb_next
+                self.assertTrue(found_run_one)
+                self.assertEqual(calls, ["input.read"])
+                self.assertEqual(processor.requests, [])
+                self.assertIsNone(client.start_command)
+                self.assertIsNone(client.complete_command)
+                self.assertIsNone(client.fail_command)
+
     async def test_indeterminate_analysis_holds_without_terminal_submission(
         self,
     ) -> None:

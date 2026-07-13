@@ -2,8 +2,9 @@ Run-one controller work package
 ===============================
 
 Status: acknowledged success/failure, indeterminate hold, input-read stale
-closure, and start/terminal response-error evidence complete; other
-delivery-outcome and retry slices remain; scientific execution remains gated
+closure, input-read response-error privacy, and start/terminal response-error
+evidence complete; other delivery-outcome and retry slices remain; scientific
+execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -121,6 +122,8 @@ The repository currently owns:
   dependency on e01 policy;
 - a fieldless `ProviderJobNotFound` client fact projected at input read to
   `StaleSelection("input_read")`, before any start or analysis work;
+- malformed or wrong-carrier input-read outcomes enter a detached fatal path
+  without retaining the raw outcome or its client in the controller traceback;
 - exact retained attempt-start bodies and expectation-bound closed receipts
   under `magnet_provider/attempt_start.py`;
 - exact retained complete/fail command bodies under
@@ -511,7 +514,6 @@ Remaining scenarios include:
   in-progress; terminal loss still retries exact bytes to a matching replay;
 - closed start conflict, not-found, definite retry exhaustion, and unknown
   exhaustion;
-- malformed input-read success through the fatal channel;
 - terminal start state with `replayed=false` rejected as fatal protocol drift;
 - input-read unavailability and proven pre-transmission start exhaustion using
   their non-reconciliation results;

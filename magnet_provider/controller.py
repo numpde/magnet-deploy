@@ -421,10 +421,18 @@ async def run_one(
     )
     if type(input_read_outcome) is ProviderJobNotFound:
         return StaleSelection("input_read")
+    fatal_input_error: FatalRunError | None = None
     try:
         job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
     except JobInputError as exc:
-        raise FatalRunError(f"invalid_job_input_response:{exc.reason}") from None
+        fatal_input_error = FatalRunError(
+            f"invalid_job_input_response:{exc.reason}"
+        )
+    # Raise after leaving the parser handler so its raw input-bearing frame is
+    # not retained as exception context.
+    if fatal_input_error is not None:
+        del analysis_processor, provider_client, input_read_outcome
+        raise fatal_input_error
     del input_read_outcome
 
     start_command = prepare_attempt_start(
