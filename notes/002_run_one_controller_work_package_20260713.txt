@@ -3,8 +3,8 @@ Run-one controller work package
 
 Status: acknowledged success/failure, indeterminate hold, bounded input-read and
 start retry/closure, input/start response-error privacy, terminal response-error
-evidence, and one-delivery terminal not-found/conflict closure complete; terminal
-unavailability/retry slices remain; scientific execution remains gated
+evidence, and one-delivery terminal not-found/conflict/unavailability closure
+complete; terminal retry remains; scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -470,6 +470,14 @@ intent. Not-found is deliberately non-oracular: the operation also uses it to
 hide an execution attempt owned by another actor, so it is reconciliation rather
 than a stale-Job conclusion.
 
+An unavailable delivery proven not committed projects to
+`DELIVERY_PROVEN_NOT_COMMITTED`; an unavailable delivery whose commit remains
+possible projects to `DELIVERY_COMMIT_POSSIBLE`. Both preserve the original
+complete/fail intent and require reconciliation because the exact prepared
+terminal command is only process-local. An invalid certainty is a fatal
+protocol-client contract violation and conservatively retains commit-possible
+reconciliation evidence.
+
 
 Closed results
 --------------
@@ -551,17 +559,19 @@ Unavailable input reads retry the same Job-ref/analysis-kind arguments up to the
 configured maximum. A later authoritative input resolves earlier unavailability;
 exact exhaustion closes before start or analysis with only the locally derived
 attempt key and no transport or response detail.
-Authoritative terminal not-found and conflict now project through a two-intent
-by two-outcome integration matrix. Each result retains only its complete/fail
-intent, the closed reason, local attempt identities, and the exact terminal
-command hash; no response or analysis payload crosses that boundary.
+Authoritative terminal not-found/conflict and one-delivery terminal
+unavailability now project through a two-intent by four-outcome integration
+matrix. Each result retains only its complete/fail intent, the closed reason,
+local attempt identities, and the exact terminal command hash; no response or
+analysis payload crosses that boundary. Forged delivery certainty is fatal,
+conservative, and traceback-scrubbed for both intents.
 
 Remaining scenarios include:
 
 - terminal loss retrying exact bytes to a matching replay;
-- terminal definite/possible-commit exhaustion projecting to distinct
-  complete/fail reconciliation results;
-- exact terminal-byte reuse.
+- monotonic terminal definite/possible-commit exhaustion across multiple
+  deliveries;
+- exact terminal-object and byte reuse.
 
 This proves lifecycle behavior only. E01 interpretation, evidence, model, and
 result tests live with the later model-specific component.

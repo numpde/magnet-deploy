@@ -256,10 +256,18 @@ class _StrictProtocolClient:
             | None
         ) = None,
         complete_outcome: (
-            bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict | None
+            bytes
+            | ExecutionAttemptNotFound
+            | ExecutionAttemptUnavailable
+            | ExecutionAttemptConflict
+            | None
         ) = None,
         fail_outcome: (
-            bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict | None
+            bytes
+            | ExecutionAttemptNotFound
+            | ExecutionAttemptUnavailable
+            | ExecutionAttemptConflict
+            | None
         ) = None,
     ) -> None:
         self._calls = calls
@@ -330,7 +338,12 @@ class _StrictProtocolClient:
         self,
         command: PreparedAttemptFail,
         /,
-    ) -> bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict:
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ):
         expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
             "attempt.start"
         ] * len(self.start_commands) + ["analysis.process"]
@@ -346,7 +359,12 @@ class _StrictProtocolClient:
         self,
         command: PreparedAttemptComplete,
         /,
-    ) -> bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict:
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ):
         expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
             "attempt.start"
         ] * len(self.start_commands) + ["analysis.process"]
@@ -1087,7 +1105,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(hasattr(result, forbidden))
             self.assertFalse(hasattr(result.receipt, forbidden))
 
-    async def test_authoritative_terminal_outcomes_preserve_intent(self) -> None:
+    async def test_one_delivery_terminal_outcomes_preserve_intent(self) -> None:
         cases = (
             (
                 AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
@@ -1104,14 +1122,33 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             (
                 ExecutionAttemptNotFound(),
                 TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
+                (),
             ),
             (
                 ExecutionAttemptConflict(),
                 TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+                (),
+            ),
+            (
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                ),
+                TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+                ("commit_certainty",),
+            ),
+            (
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                ("commit_certainty",),
             ),
         )
-        for terminal_outcome, _reason in facts:
-            self.assertEqual(fields(terminal_outcome), ())
+        for terminal_outcome, _reason, expected_fields in facts:
+            self.assertEqual(
+                tuple(field.name for field in fields(terminal_outcome)),
+                expected_fields,
+            )
         for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
             self.assertEqual(
                 tuple(field.name for field in fields(result_type)),
@@ -1123,7 +1160,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
         for analysis_outcome, result_type, terminal_call in cases:
-            for terminal_outcome, reason in facts:
+            for terminal_outcome, reason, _expected_fields in facts:
                 with self.subTest(
                     intent=result_type.__name__,
                     reason=reason.value,
@@ -1181,6 +1218,121 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         self.assertIsNone(client.complete_command)
 
+    async def test_forged_terminal_certainty_is_fatal_and_conservative(self) -> None:
+        cases = (
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                CompleteReconciliationNeeded,
+                "attempt.complete",
+            ),
+            (
+                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                FailReconciliationNeeded,
+                "attempt.fail",
+            ),
+        )
+        for analysis_outcome, reconciliation_type, terminal_call in cases:
+            with self.subTest(intent=reconciliation_type.__name__):
+                calls: list[str] = []
+                forged_outcome = ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                )
+                object.__setattr__(
+                    forged_outcome,
+                    "commit_certainty",
+                    "private forged terminal certainty",
+                )
+                if reconciliation_type is CompleteReconciliationNeeded:
+                    client = _StrictProtocolClient(
+                        calls,
+                        complete_outcome=forged_outcome,
+                    )
+                else:
+                    client = _StrictProtocolClient(
+                        calls,
+                        fail_outcome=forged_outcome,
+                    )
+                processor = _StrictAnalysisProcessor(calls, analysis_outcome)
+
+                try:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+                except FatalRunError as exc:
+                    caught = exc
+                else:
+                    self.fail("forged terminal certainty must be fatal")
+
+                self.assertEqual(
+                    caught.reason,
+                    "execution_attempt_commit_certainty",
+                )
+                reconciliation = caught.reconciliation
+                self.assertIs(type(reconciliation), reconciliation_type)
+                self.assertIs(
+                    reconciliation.reason,
+                    TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                )
+                self.assertEqual(
+                    reconciliation.provider_attempt_key,
+                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                )
+                terminal_command = (
+                    client.complete_command
+                    if reconciliation_type is CompleteReconciliationNeeded
+                    else client.fail_command
+                )
+                self.assertIsNotNone(terminal_command)
+                self.assertEqual(
+                    reconciliation.execution_attempt_ref,
+                    terminal_command.execution_attempt_ref,  # type: ignore[union-attr]
+                )
+                self.assertEqual(
+                    reconciliation.terminal_command_sha256,
+                    "sha256:"
+                    + sha256(
+                        terminal_command.canonical_body  # type: ignore[union-attr]
+                    ).hexdigest(),
+                )
+                self.assertEqual(
+                    calls,
+                    ["input.read", "attempt.start", "analysis.process", terminal_call],
+                )
+                self.assertIsNone(caught.__cause__)
+                self.assertIsNone(caught.__context__)
+                found_run_one = False
+                traceback = caught.__traceback__
+                while traceback is not None:
+                    if traceback.tb_frame.f_code.co_name == "run_one":
+                        found_run_one = True
+                        retained_locals = traceback.tb_frame.f_locals
+                        for name in (
+                            "analysis_processor",
+                            "provider_client",
+                            "complete_outcome",
+                            "complete_command",
+                            "fail_outcome",
+                            "fail_command",
+                            "outcome",
+                            "failure_code",
+                            "failure_message",
+                        ):
+                            self.assertNotIn(name, retained_locals)
+                        self.assertNotIn(
+                            "private forged terminal certainty",
+                            repr(retained_locals),
+                        )
+                    traceback = traceback.tb_next
+                self.assertTrue(found_run_one)
+                if reconciliation_type is CompleteReconciliationNeeded:
+                    self.assertIsNone(client.fail_command)
+                else:
+                    self.assertIsNone(client.complete_command)
+
     def test_terminal_reconciliation_reason_is_closed(self) -> None:
         for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
             with self.subTest(result_type=result_type.__name__):
@@ -1196,6 +1348,21 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     caught.exception.reason,
                     "terminal_reconciliation_reason",
                 )
+
+                source = result_type(
+                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                    provider_attempt_key="magnet-e01.v1:" + "1" * 64,
+                    execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                    terminal_command_sha256="sha256:" + "2" * 64,
+                )
+                fatal = FatalRunError("test", reconciliation=source)
+                object.__setattr__(source, "reason", "mutated")
+                self.assertIs(
+                    fatal.reconciliation.reason,  # type: ignore[union-attr]
+                    TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                )
+                with self.assertRaises(ControllerValueError):
+                    FatalRunError("test", reconciliation=source)
 
     async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:
         cases = (

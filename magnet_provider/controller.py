@@ -271,6 +271,8 @@ class StartReconciliationNeeded:
 class TerminalReconciliationReason(Enum):
     EXECUTION_ATTEMPT_NOT_FOUND = "execution_attempt_not_found"
     EXECUTION_ATTEMPT_CONFLICT = "execution_attempt_conflict"
+    DELIVERY_PROVEN_NOT_COMMITTED = "delivery_proven_not_committed"
+    DELIVERY_COMMIT_POSSIBLE = "delivery_commit_possible"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -386,6 +388,8 @@ class FatalRunError(RuntimeError):
         reconciliation: (
             StartReconciliationNeeded
             | AnalysisReconciliationNeeded
+            | CompleteReconciliationNeeded
+            | FailReconciliationNeeded
             | InvalidStartResponseEvidence
             | DriftingStartResponseEvidence
             | InvalidCompleteResponseEvidence
@@ -428,6 +432,16 @@ class ExecutionAttemptUnavailable:
             raise ControllerValueError("execution_attempt_commit_certainty")
 
 
+def _terminal_unavailability_reason(
+    certainty: object,
+) -> TerminalReconciliationReason | None:
+    if certainty is ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED:
+        return TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+    if certainty is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE:
+        return TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class ExecutionAttemptNotFound:
     """Server A exposes no matching provider-visible execution attempt."""
@@ -461,13 +475,23 @@ class ProviderProtocolClient(Protocol):
         self,
         command: PreparedAttemptComplete,
         /,
-    ) -> bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict: ...
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ): ...
 
     async def fail_attempt(
         self,
         command: PreparedAttemptFail,
         /,
-    ) -> bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict: ...
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ): ...
 
 
 class ProviderAnalysisProcessor(Protocol):
@@ -703,6 +727,31 @@ async def run_one(
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
                 terminal_command_sha256=terminal_command_sha256,
             )
+        if type(complete_outcome) is ExecutionAttemptUnavailable:
+            reason = _terminal_unavailability_reason(
+                complete_outcome.commit_certainty
+            )
+            if reason is None:
+                # An invalid certainty cannot establish non-commit; preserve
+                # the conservative fact after releasing the private command.
+                del complete_outcome, complete_command
+                reconciliation = CompleteReconciliationNeeded(
+                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=start_receipt.execution_attempt_ref,
+                    terminal_command_sha256=terminal_command_sha256,
+                )
+                raise FatalRunError(
+                    "execution_attempt_commit_certainty",
+                    reconciliation=reconciliation,
+                )
+            del complete_outcome, complete_command
+            return CompleteReconciliationNeeded(
+                reason=reason,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+            )
         fatal_complete_error: FatalRunError | None = None
         try:
             complete_receipt = parse_attempt_complete_response(
@@ -784,6 +833,27 @@ async def run_one(
         del fail_outcome, fail_command, outcome, failure_code, failure_message
         return FailReconciliationNeeded(
             reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        )
+    if type(fail_outcome) is ExecutionAttemptUnavailable:
+        reason = _terminal_unavailability_reason(fail_outcome.commit_certainty)
+        if reason is None:
+            del fail_outcome, fail_command, outcome, failure_code, failure_message
+            reconciliation = FailReconciliationNeeded(
+                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+            )
+            raise FatalRunError(
+                "execution_attempt_commit_certainty",
+                reconciliation=reconciliation,
+            )
+        del fail_outcome, fail_command, outcome, failure_code, failure_message
+        return FailReconciliationNeeded(
+            reason=reason,
             provider_attempt_key=attempt_key,
             execution_attempt_ref=start_receipt.execution_attempt_ref,
             terminal_command_sha256=terminal_command_sha256,
@@ -1037,6 +1107,8 @@ def _snapshot_reconciliation(
 ) -> (
     StartReconciliationNeeded
     | AnalysisReconciliationNeeded
+    | CompleteReconciliationNeeded
+    | FailReconciliationNeeded
     | InvalidStartResponseEvidence
     | DriftingStartResponseEvidence
     | InvalidCompleteResponseEvidence
@@ -1050,6 +1122,28 @@ def _snapshot_reconciliation(
         return AnalysisReconciliationNeeded(
             provider_attempt_key=value.provider_attempt_key,
             execution_attempt_ref=value.execution_attempt_ref,
+        )
+    if type(value) is CompleteReconciliationNeeded:
+        reason = value.reason
+        attempt_key, execution_ref, command_sha256 = (
+            _snapshot_terminal_evidence_fields(value)
+        )
+        return CompleteReconciliationNeeded(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_ref,
+            terminal_command_sha256=command_sha256,
+        )
+    if type(value) is FailReconciliationNeeded:
+        reason = value.reason
+        attempt_key, execution_ref, command_sha256 = (
+            _snapshot_terminal_evidence_fields(value)
+        )
+        return FailReconciliationNeeded(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_ref,
+            terminal_command_sha256=command_sha256,
         )
     if type(value) is InvalidStartResponseEvidence:
         return InvalidStartResponseEvidence(value.provider_attempt_key)
