@@ -519,7 +519,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         client = _StrictProtocolClient(calls, start_outcomes=(forged_outcome,))
         processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
-        with self.assertRaises(FatalRunError) as caught:
+        try:
             await run_one(
                 _selection(),
                 authority=_authority(),
@@ -527,12 +527,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 provider_client=client,
                 analysis_processor=processor,
             )
+        except FatalRunError as exc:
+            caught = exc
+        else:
+            self.fail("forged start certainty must be fatal")
         self.assertEqual(
-            caught.exception.reason,
+            caught.reason,
             "execution_attempt_commit_certainty",
         )
         self.assertEqual(
-            caught.exception.reconciliation,
+            caught.reconciliation,
             StartReconciliationNeeded(
                 client.start_command.provider_attempt_key  # type: ignore[union-attr]
             ),
@@ -541,11 +545,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-        self.assertIsNone(caught.exception.__cause__)
-        self.assertIsNone(caught.exception.__context__)
-        traceback = caught.exception.__traceback__
+        self.assertIsNone(caught.__cause__)
+        self.assertIsNone(caught.__context__)
+        found_run_one = False
+        traceback = caught.__traceback__
         while traceback is not None:
             if traceback.tb_frame.f_code.co_name == "run_one":
+                found_run_one = True
                 retained_locals = traceback.tb_frame.f_locals
                 for name in (
                     "analysis_processor",
@@ -557,6 +563,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn(name, retained_locals)
                 self.assertNotIn("private forged certainty", repr(retained_locals))
             traceback = traceback.tb_next
+        self.assertTrue(found_run_one)
 
     async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
         cases = (
