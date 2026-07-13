@@ -5,12 +5,11 @@ from hashlib import sha256
 import unittest
 
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.contracts import parse_provider_freeform_input
-from magnet_provider.upstream_protocol import (
+from magnet_provider.job_input import (
     AdmittedFeedInputFacts,
+    MAX_CANONICAL_JOB_INPUT_BYTES,
     MAX_JOB_INPUT_READ_RESPONSE_BYTES,
-    MAX_UPSTREAM_CANONICAL_INPUT_BYTES,
-    UpstreamProtocolError,
+    JobInputError,
     VerifiedCanonicalJobInput,
     parse_job_input_read_response,
 )
@@ -60,14 +59,12 @@ class JobInputReadResponseTests(unittest.TestCase):
                 canonical_input=raw_input,
             ),
         )
-        self.assertEqual(parse_provider_freeform_input(verified.canonical_input).text, "13 carbons")
 
     def test_does_not_apply_provider_contract_before_attempt_start(self) -> None:
         raw_input = _canonical_input(contract_ref="future.contract.v1")
         feed = _facts(raw_input)
         verified = parse_job_input_read_response(_response(feed, raw_input), feed=feed)
-        with self.assertRaisesRegex(ValueError, "unsupported_contract_ref"):
-            parse_provider_freeform_input(verified.canonical_input)
+        self.assertEqual(verified.canonical_input, raw_input)
 
     def test_rejects_feed_response_identity_disagreement(self) -> None:
         raw_input = _canonical_input()
@@ -80,7 +77,7 @@ class JobInputReadResponseTests(unittest.TestCase):
         )
         for change, reason in cases:
             with self.subTest(reason=reason):
-                with self.assertRaises(UpstreamProtocolError) as caught:
+                with self.assertRaises(JobInputError) as caught:
                     parse_job_input_read_response(_response(feed, raw_input, **change), feed=feed)
                 self.assertEqual(caught.exception.reason, reason)
 
@@ -102,7 +99,7 @@ class JobInputReadResponseTests(unittest.TestCase):
         )
         for change, reason in cases:
             with self.subTest(reason=reason):
-                with self.assertRaises(UpstreamProtocolError) as caught:
+                with self.assertRaises(JobInputError) as caught:
                     parse_job_input_read_response(_response(feed, raw_input, **change), feed=feed)
                 self.assertEqual(caught.exception.reason, reason)
 
@@ -127,14 +124,14 @@ class JobInputReadResponseTests(unittest.TestCase):
         )
         for response, reason in cases:
             with self.subTest(reason=reason):
-                with self.assertRaises(UpstreamProtocolError) as caught:
+                with self.assertRaises(JobInputError) as caught:
                     parse_job_input_read_response(response, feed=feed)
                 self.assertEqual(caught.exception.reason, reason)
 
     def test_errors_do_not_echo_private_upstream_values(self) -> None:
         raw_input = _canonical_input()
         feed = _facts(raw_input)
-        with self.assertRaises(UpstreamProtocolError) as caught:
+        with self.assertRaises(JobInputError) as caught:
             parse_job_input_read_response(
                 _response(feed, raw_input, job_ref="job:private_secret"),
                 feed=feed,
@@ -154,20 +151,19 @@ class JobInputReadResponseTests(unittest.TestCase):
         )
         feed = _facts(max_input, job_ref="j:" + "a" * 1_022)
         response = _response(feed, max_input)
-        self.assertEqual(len(max_input), MAX_UPSTREAM_CANONICAL_INPUT_BYTES)
+        self.assertEqual(len(max_input), MAX_CANONICAL_JOB_INPUT_BYTES)
         self.assertEqual(len(response), MAX_JOB_INPUT_READ_RESPONSE_BYTES)
         verified = parse_job_input_read_response(response, feed=feed)
-        with self.assertRaisesRegex(ValueError, "input_too_large"):
-            parse_provider_freeform_input(verified.canonical_input)
+        self.assertEqual(verified.canonical_input, max_input)
 
-        with self.assertRaises(UpstreamProtocolError) as caught:
+        with self.assertRaises(JobInputError) as caught:
             parse_job_input_read_response(response + b"x", feed=feed)
         self.assertEqual(caught.exception.reason, "response_too_large")
 
     def test_verified_value_rejects_unmeasured_construction(self) -> None:
         raw_input = _canonical_input()
         feed = _facts(raw_input)
-        with self.assertRaises(UpstreamProtocolError) as caught:
+        with self.assertRaises(JobInputError) as caught:
             VerifiedCanonicalJobInput(
                 job_ref=feed.job_ref,
                 input_fingerprint=feed.input_fingerprint,
@@ -178,7 +174,7 @@ class JobInputReadResponseTests(unittest.TestCase):
 
     def test_rejects_wrong_feed_carrier_and_invalid_feed_values(self) -> None:
         raw_input = _canonical_input()
-        with self.assertRaises(UpstreamProtocolError) as caught:
+        with self.assertRaises(JobInputError) as caught:
             parse_job_input_read_response(b"{}", feed=None)  # type: ignore[arg-type]
         self.assertEqual(caught.exception.reason, "feed_facts_type")
 
@@ -194,7 +190,7 @@ class JobInputReadResponseTests(unittest.TestCase):
                 "input_byte_length": len(raw_input),
             }
             with self.subTest(reason=reason):
-                with self.assertRaises(UpstreamProtocolError) as caught:
+                with self.assertRaises(JobInputError) as caught:
                     AdmittedFeedInputFacts(**(values | change))  # type: ignore[arg-type]
                 self.assertEqual(caught.exception.reason, reason)
                 self.assertNotIn("private", str(caught.exception))
@@ -202,7 +198,7 @@ class JobInputReadResponseTests(unittest.TestCase):
     def test_rejects_noncanonical_base64_and_invalid_decoded_input(self) -> None:
         raw_input = _canonical_input()
         feed = _facts(raw_input)
-        with self.assertRaises(UpstreamProtocolError) as caught:
+        with self.assertRaises(JobInputError) as caught:
             parse_job_input_read_response(
                 _response(feed, raw_input, canonical_input_base64="AB=="),
                 feed=feed,
@@ -218,7 +214,7 @@ class JobInputReadResponseTests(unittest.TestCase):
         ):
             decoded_feed = _facts(decoded)
             with self.subTest(reason=reason):
-                with self.assertRaises(UpstreamProtocolError) as caught:
+                with self.assertRaises(JobInputError) as caught:
                     parse_job_input_read_response(
                         _response(decoded_feed, decoded),
                         feed=decoded_feed,

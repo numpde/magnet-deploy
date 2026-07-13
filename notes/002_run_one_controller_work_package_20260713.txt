@@ -1,8 +1,8 @@
 Run-one controller work package
 ===============================
 
-Status: revised design; lifecycle implementation is next, scientific execution
-remains gated
+Status: ownership correction complete; attempt values are next, scientific
+execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -109,17 +109,20 @@ The repository currently owns:
 - bounded resource refs;
 - deterministic provider attempt keys and run-generation identity with vectors;
 - admitted feed/input facts and input-read byte/identity binding;
-- an e01 freeform-input parser currently mislocated as
-  `magnet_provider/contracts.py`.
+- an e01 freeform-input parser under
+  `magnet_provider/e01/provider_input.py`;
+- a Server A Job-input boundary under `magnet_provider/job_input.py` with no
+  dependency on e01 policy.
 
-Before adding behavior, correct two existing ownership lies without changing
+The first implementation slice corrected two ownership lies without changing
 their contracts:
 
-1. Move the e01 freeform contract to `magnet_provider/e01/provider_input.py`.
+1. The e01 freeform contract moved to
+   `magnet_provider/e01/provider_input.py`.
    The generic runtime may depend on an abstract analysis boundary, never on
    the e01 contract ref or its text policy.
-2. Rename `upstream_protocol.py` to `job_input.py` and keep only its actual
-   Server A Job-input role there. The upstream
+2. `upstream_protocol.py` became `job_input.py` and now keeps only its actual
+   Server A Job-input role. The upstream
    `nmr.job.specification.v1` schema fact belongs at that boundary; Server A
    input verification must not import e01 policy.
 
@@ -192,12 +195,15 @@ horizontal contract foundation in advance.
 1. Ownership correction
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-Move the existing e01 freeform parser to
-`magnet_provider/e01/provider_input.py` and narrow the Server A Job-input module.
-Preserve behavior and vectors. Update test paths only as required by the move;
-the existing package/image root already includes the e01 namespace.
+Complete.
 
-This step adds no parser, schema, abstraction, or compatibility re-export. A
+The existing e01 freeform parser moved to
+`magnet_provider/e01/provider_input.py`, and the Server A Job-input module was
+narrowed. Behavior and vectors remain unchanged; test paths changed only with
+their owning modules. The existing package/image root includes the e01
+namespace.
+
+This step added no parser, schema, abstraction, or compatibility re-export. A
 clean break is preferable while there is no deployed import contract.
 
 2. Server A attempt values

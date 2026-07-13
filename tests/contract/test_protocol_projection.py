@@ -6,7 +6,7 @@ import stat
 import unittest
 
 from magnet_provider.canonical_json import parse_canonical_json_bytes
-from magnet_provider.upstream_protocol import JOB_INPUT_READ_RESPONSE_SCHEMA_ID
+from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")

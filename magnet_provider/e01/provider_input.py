@@ -1,4 +1,4 @@
-"""Closed provider-owned values at external data boundaries."""
+"""Closed values for the e01 freeform provider contract."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
+from magnet_provider.job_input import JOB_INPUT_SCHEMA_ID
 
 
-PROVIDER_INPUT_SCHEMA_ID = "nmr.job.specification.v1"
 PROVIDER_INPUT_CONTRACT_REF = "magnet.e01.freeform.v1"
 MAX_PROVIDER_INPUT_TEXT_BYTES = 16_384
 # Canonical JSON leaves UTF-8 unescaped, but every accepted one-byte quote,
@@ -54,7 +54,7 @@ def parse_provider_freeform_input(canonical_bytes: bytes) -> ProviderFreeformInp
         raise ProviderInputError("invalid_canonical_json") from None
     if type(document) is not dict or set(document) != {"schema_id", "specification"}:
         raise ProviderInputError("invalid_envelope_shape")
-    if document["schema_id"] != PROVIDER_INPUT_SCHEMA_ID:
+    if document["schema_id"] != JOB_INPUT_SCHEMA_ID:
         raise ProviderInputError("unsupported_schema_id")
     specification = document["specification"]
     if type(specification) is not dict or set(specification) != {"contract_ref", "text"}:

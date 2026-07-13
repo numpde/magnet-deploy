@@ -1499,8 +1499,9 @@ The implemented contract-foundation tree is:
     contracts/vectors/run_generations.v1.json
     magnet_provider/__init__.py
     magnet_provider/canonical_json.py
-    magnet_provider/contracts.py
-    magnet_provider/upstream_protocol.py
+    magnet_provider/e01/__init__.py
+    magnet_provider/e01/provider_input.py
+    magnet_provider/job_input.py
     magnet_provider/attempt_identity.py
     magnet_provider/resource_ref.py
     magnet_provider/run_generation.py
@@ -1513,19 +1514,16 @@ The implemented contract-foundation tree is:
     tests/contract/test_protocol_projection.py
     tests/contract/test_attempt_identity.py
     tests/contract/test_run_generation_vectors.py
-    tests/unit/test_contracts.py
+    tests/unit/test_e01_provider_input.py
     tests/unit/test_canonical_json.py
-    tests/unit/test_upstream_protocol.py
+    tests/unit/test_job_input.py
     tests/unit/test_run_generation.py
 
-`magnet_provider/__init__.py` is an empty package marker, not a re-export
-catalog. Two current names/locations are acknowledged debt, not precedent:
-`contracts.py` owns only the e01 freeform value/parser and must move to
-`magnet_provider/e01/provider_input.py`; `upstream_protocol.py` owns only the
-Server A Job-input response and must become `magnet_provider/job_input.py`. Its
-upstream specification schema fact must not be imported from e01 policy. Make
-this ownership correction without compatibility re-exports before adding
-behavior.
+`magnet_provider/__init__.py` and `magnet_provider/e01/__init__.py` are empty
+package markers, not re-export catalogs. The ownership correction is complete:
+the e01 freeform value/parser lives under `e01/`, while `job_input.py` owns the
+upstream specification schema and Server A Job-input response without importing
+e01 policy. No compatibility re-export preserves the old lie.
 
 Add narrow route-fact loading, signing, release parsing, HTTP signature vectors,
 generated provider schemas, and a release fixture only with their first
@@ -1559,7 +1557,7 @@ The ownership correction and run-one slices grow the implemented tree only to:
     tests/unit/test_attempt_outcome.py
     tests/integration/test_run_one.py
 
-They delete `magnet_provider/contracts.py`,
+The completed ownership correction deleted `magnet_provider/contracts.py`,
 `magnet_provider/upstream_protocol.py`, `tests/unit/test_contracts.py`, and
 `tests/unit/test_upstream_protocol.py`; no compatibility re-export preserves
 the ownership lie. The existing test Dockerfile copies `tests/integration/` to

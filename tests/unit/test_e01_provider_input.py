@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.contracts import (
+from magnet_provider.e01.provider_input import (
     MAX_CANONICAL_PROVIDER_INPUT_BYTES,
     MAX_PROVIDER_INPUT_TEXT_BYTES,
     ProviderFreeformInput,
