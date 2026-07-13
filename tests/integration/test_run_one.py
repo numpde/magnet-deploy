@@ -230,10 +230,12 @@ def _delivery_policy(
     *,
     maximum_input_read_deliveries: int = 1,
     maximum_start_deliveries: int = 1,
+    maximum_terminal_deliveries: int = 1,
 ) -> RunOneDeliveryPolicy:
     return RunOneDeliveryPolicy(
         maximum_input_read_deliveries=maximum_input_read_deliveries,
         maximum_start_deliveries=maximum_start_deliveries,
+        maximum_terminal_deliveries=maximum_terminal_deliveries,
     )
 
 
@@ -255,18 +257,24 @@ class _StrictProtocolClient:
             ]
             | None
         ) = None,
-        complete_outcome: (
-            bytes
-            | ExecutionAttemptNotFound
-            | ExecutionAttemptUnavailable
-            | ExecutionAttemptConflict
+        complete_outcomes: (
+            tuple[
+                bytes
+                | ExecutionAttemptNotFound
+                | ExecutionAttemptUnavailable
+                | ExecutionAttemptConflict,
+                ...,
+            ]
             | None
         ) = None,
-        fail_outcome: (
-            bytes
-            | ExecutionAttemptNotFound
-            | ExecutionAttemptUnavailable
-            | ExecutionAttemptConflict
+        fail_outcomes: (
+            tuple[
+                bytes
+                | ExecutionAttemptNotFound
+                | ExecutionAttemptUnavailable
+                | ExecutionAttemptConflict,
+                ...,
+            ]
             | None
         ) = None,
     ) -> None:
@@ -283,14 +291,22 @@ class _StrictProtocolClient:
         )
         if not self._start_outcomes:
             raise AssertionError("start script must not be empty")
-        self._complete_outcome = (
-            _complete_response() if complete_outcome is None else complete_outcome
+        self._complete_outcomes = (
+            (_complete_response(),)
+            if complete_outcomes is None
+            else complete_outcomes
         )
-        self._fail_outcome = _fail_response() if fail_outcome is None else fail_outcome
+        self._fail_outcomes = (
+            (_fail_response(),) if fail_outcomes is None else fail_outcomes
+        )
+        if not self._complete_outcomes or not self._fail_outcomes:
+            raise AssertionError("terminal scripts must not be empty")
         self.start_command: PreparedAttemptStart | None = None
         self.start_commands: list[PreparedAttemptStart] = []
         self.complete_command: PreparedAttemptComplete | None = None
         self.fail_command: PreparedAttemptFail | None = None
+        self.complete_commands: list[PreparedAttemptComplete] = []
+        self.fail_commands: list[PreparedAttemptFail] = []
 
     async def read_job_input(
         self,
@@ -344,16 +360,22 @@ class _StrictProtocolClient:
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
     ):
+        delivery_index = len(self.fail_commands)
         expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
             "attempt.start"
-        ] * len(self.start_commands) + ["analysis.process"]
-        if self._calls != expected_calls or (
-            type(command) is not PreparedAttemptFail
+        ] * len(self.start_commands) + ["analysis.process"] + [
+            "attempt.fail"
+        ] * delivery_index
+        if (
+            self._calls != expected_calls
+            or delivery_index >= len(self._fail_outcomes)
+            or type(command) is not PreparedAttemptFail
         ):
             raise AssertionError("unexpected attempt fail")
         self._calls.append("attempt.fail")
         self.fail_command = command
-        return self._fail_outcome
+        self.fail_commands.append(command)
+        return self._fail_outcomes[delivery_index]
 
     async def complete_attempt(
         self,
@@ -365,16 +387,22 @@ class _StrictProtocolClient:
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
     ):
+        delivery_index = len(self.complete_commands)
         expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
             "attempt.start"
-        ] * len(self.start_commands) + ["analysis.process"]
-        if self._calls != expected_calls or (
-            type(command) is not PreparedAttemptComplete
+        ] * len(self.start_commands) + ["analysis.process"] + [
+            "attempt.complete"
+        ] * delivery_index
+        if (
+            self._calls != expected_calls
+            or delivery_index >= len(self._complete_outcomes)
+            or type(command) is not PreparedAttemptComplete
         ):
             raise AssertionError("unexpected attempt complete")
         self._calls.append("attempt.complete")
         self.complete_command = command
-        return self._complete_outcome
+        self.complete_commands.append(command)
+        return self._complete_outcomes[delivery_index]
 
 
 class _StrictAnalysisProcessor:
@@ -738,6 +766,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     caught.exception.reason,
                     "maximum_start_deliveries",
+                )
+                with self.assertRaises(ControllerValueError) as caught:
+                    _delivery_policy(  # type: ignore[arg-type]
+                        maximum_terminal_deliveries=maximum
+                    )
+                self.assertEqual(
+                    caught.exception.reason,
+                    "maximum_terminal_deliveries",
                 )
 
         calls: list[str] = []
@@ -1169,12 +1205,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     if result_type is CompleteReconciliationNeeded:
                         client = _StrictProtocolClient(
                             calls,
-                            complete_outcome=terminal_outcome,
+                            complete_outcomes=(terminal_outcome,),
                         )
                     else:
                         client = _StrictProtocolClient(
                             calls,
-                            fail_outcome=terminal_outcome,
+                            fail_outcomes=(terminal_outcome,),
                         )
                     processor = _StrictAnalysisProcessor(calls, analysis_outcome)
 
@@ -1218,6 +1254,158 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         self.assertIsNone(client.complete_command)
 
+    async def test_terminal_retry_reuses_exact_command_to_matching_replay(self) -> None:
+        cases = (
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                "attempt.complete",
+                _complete_response(replayed=True),
+            ),
+            (
+                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                "attempt.fail",
+                _fail_response(replayed=True),
+            ),
+        )
+        unavailable = ExecutionAttemptUnavailable(
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        )
+        for analysis_outcome, terminal_call, replay_response in cases:
+            with self.subTest(terminal_call=terminal_call):
+                calls: list[str] = []
+                terminal_outcomes = (unavailable, replay_response)
+                if terminal_call == "attempt.complete":
+                    client = _StrictProtocolClient(
+                        calls,
+                        complete_outcomes=terminal_outcomes,
+                    )
+                else:
+                    client = _StrictProtocolClient(
+                        calls,
+                        fail_outcomes=terminal_outcomes,
+                    )
+                processor = _StrictAnalysisProcessor(calls, analysis_outcome)
+
+                result = await run_one(
+                    _selection(),
+                    authority=_authority(),
+                    delivery_policy=_delivery_policy(
+                        maximum_terminal_deliveries=2
+                    ),
+                    provider_client=client,
+                    analysis_processor=processor,
+                )
+
+                self.assertIs(type(result), Submitted)
+                self.assertTrue(result.receipt.replayed)
+                terminal_commands = (
+                    client.complete_commands
+                    if terminal_call == "attempt.complete"
+                    else client.fail_commands
+                )
+                self.assertEqual(len(terminal_commands), 2)
+                self.assertIs(terminal_commands[0], terminal_commands[1])
+                self.assertEqual(
+                    calls,
+                    [
+                        "input.read",
+                        "attempt.start",
+                        "analysis.process",
+                        terminal_call,
+                        terminal_call,
+                    ],
+                )
+                if terminal_call == "attempt.complete":
+                    self.assertEqual(client.fail_commands, [])
+                else:
+                    self.assertEqual(client.complete_commands, [])
+
+    async def test_terminal_retry_closes_with_monotonic_certainty(self) -> None:
+        unavailable_proven = ExecutionAttemptUnavailable(
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+        )
+        unavailable_possible = ExecutionAttemptUnavailable(
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        )
+        scripts = (
+            (
+                (unavailable_proven, unavailable_proven),
+                TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+            ),
+            (
+                (unavailable_possible, unavailable_proven),
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            ),
+            (
+                (unavailable_possible, ExecutionAttemptNotFound()),
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            ),
+            (
+                (unavailable_possible, ExecutionAttemptConflict()),
+                TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+            ),
+        )
+        intents = (
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                CompleteReconciliationNeeded,
+                "attempt.complete",
+            ),
+            (
+                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                FailReconciliationNeeded,
+                "attempt.fail",
+            ),
+        )
+        for analysis_outcome, result_type, terminal_call in intents:
+            for terminal_outcomes, expected_reason in scripts:
+                with self.subTest(
+                    intent=result_type.__name__,
+                    reason=expected_reason.value,
+                ):
+                    calls: list[str] = []
+                    if result_type is CompleteReconciliationNeeded:
+                        client = _StrictProtocolClient(
+                            calls,
+                            complete_outcomes=terminal_outcomes,
+                        )
+                    else:
+                        client = _StrictProtocolClient(
+                            calls,
+                            fail_outcomes=terminal_outcomes,
+                        )
+                    processor = _StrictAnalysisProcessor(calls, analysis_outcome)
+
+                    result = await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(
+                            maximum_terminal_deliveries=2
+                        ),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+
+                    self.assertIs(type(result), result_type)
+                    self.assertIs(result.reason, expected_reason)
+                    terminal_commands = (
+                        client.complete_commands
+                        if result_type is CompleteReconciliationNeeded
+                        else client.fail_commands
+                    )
+                    self.assertEqual(len(terminal_commands), 2)
+                    self.assertIs(terminal_commands[0], terminal_commands[1])
+                    self.assertEqual(
+                        calls,
+                        [
+                            "input.read",
+                            "attempt.start",
+                            "analysis.process",
+                            terminal_call,
+                            terminal_call,
+                        ],
+                    )
+
     async def test_forged_terminal_certainty_is_fatal_and_conservative(self) -> None:
         cases = (
             (
@@ -1245,12 +1433,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 if reconciliation_type is CompleteReconciliationNeeded:
                     client = _StrictProtocolClient(
                         calls,
-                        complete_outcome=forged_outcome,
+                        complete_outcomes=(forged_outcome,),
                     )
                 else:
                     client = _StrictProtocolClient(
                         calls,
-                        fail_outcome=forged_outcome,
+                        fail_outcomes=(forged_outcome,),
                     )
                 processor = _StrictAnalysisProcessor(calls, analysis_outcome)
 
@@ -1705,7 +1893,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls: list[str] = []
                 client = _StrictProtocolClient(
                     calls,
-                    complete_outcome=complete_response,
+                    complete_outcomes=(complete_response,),
                 )
                 processor = _StrictAnalysisProcessor(
                     calls,
@@ -1847,7 +2035,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for fail_response, reason, evidence_type in cases:
             with self.subTest(reason=reason):
                 calls: list[str] = []
-                client = _StrictProtocolClient(calls, fail_outcome=fail_response)
+                client = _StrictProtocolClient(calls, fail_outcomes=(fail_response,))
                 processor = _StrictAnalysisProcessor(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),

@@ -1,10 +1,9 @@
 Run-one controller work package
 ===============================
 
-Status: acknowledged success/failure, indeterminate hold, bounded input-read and
-start retry/closure, input/start response-error privacy, terminal response-error
-evidence, and one-delivery terminal not-found/conflict/unavailability closure
-complete; terminal retry remains; scientific execution remains gated
+Status: fake-backed generic run-one lifecycle complete, including bounded
+input-read/start/terminal delivery, ambiguity closure, and privacy-safe response
+evidence; real transport and scientific execution remain gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -18,11 +17,9 @@ near-term implementation order and corrects earlier routing that placed e01
 scientific contracts in the generic runtime and required them before their
 first consumer.
 
-The target run-one proof is in-process. When this work package is complete it
-proves Server A identity, replay, ambiguity, and terminal-byte behavior. The
-current acknowledged-failure transcript proves only the subset recorded below.
-The package does not claim signed HTTP, OpenAI, IPC, GPU, or scientific
-correctness.
+The fake-backed in-process run-one proof is complete. It proves Server A
+identity, replay, ambiguity, and exact terminal-command reuse. The package does
+not claim signed HTTP, OpenAI, IPC, GPU, or scientific correctness.
 
 
 Architectural correction
@@ -140,7 +137,7 @@ The repository currently owns:
   `magnet_provider/attempt_outcome.py`, plus command-bound terminal receipts
   and bounded structural drift evidence. Fail-response drift retains only its
   mismatch class; returned failure text never crosses into public evidence;
-- a bounded-input/start, one-terminal-delivery `run_one(...)` path under
+- a bounded-input/start/terminal `run_one(...)` path under
   `magnet_provider/controller.py`, with processor identity binding, one-snapshot
   generation admission, replayed-start closure, and an independently supplied
   `AnalysisOutputExpectation`. That expectation binds opaque success to an
@@ -162,8 +159,9 @@ The repository currently owns:
   the attempt-identified `AnalysisReconciliationNeeded` hold without a terminal
   call. Input-read retries are finite, immediate, and limited to the exact
   fieldless unavailable fact. Start retries reuse one exact prepared command
-  and preserve commit possibility monotonically; terminal retries are not yet
-  present.
+  and preserve commit possibility monotonically. Terminal retries likewise
+  reuse one exact prepared command, retain commit possibility monotonically,
+  and close at the configured delivery maximum.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -314,8 +312,10 @@ resend those bytes rather than rebuilding them.
 3. Run-one lifecycle
 ~~~~~~~~~~~~~~~~~~~~
 
-The first bounded vertical adds `SelectedJob`, a release-bound `RunAuthority`,
-closed results for its reachable start states, and one linear `run_one(...)`.
+Complete.
+
+The bounded vertical owns `SelectedJob`, a release-bound `RunAuthority`, closed
+results for the reachable lifecycle states, and one linear `run_one(...)`.
 Keep `ProviderProtocolClient` and
 `ProviderAnalysisProcessor` beside their sole controller consumer until another
 concrete consumer warrants extraction. `RunAuthority` owns the run generation
@@ -329,8 +329,9 @@ schema and size fields their first real consumer. Fake-backed tests construct
 policy separately from processor outcomes. This proves lifecycle binding, not
 production release verification.
 
-The current slice has this signature now that input-read retry provides the
-first real `RunOneDeliveryPolicy` consumer:
+The implemented fake-backed lifecycle has this signature; bounded input-read,
+start, and terminal delivery are the three real `RunOneDeliveryPolicy`
+consumers:
 
     async def run_one(
         selection: SelectedJob,
@@ -417,11 +418,10 @@ first consumer that can justify those mechanisms.
 Delivery and ambiguity
 ----------------------
 
-`RunOneDeliveryPolicy` currently owns two required positive exact-int fields,
-`maximum_input_read_deliveries` and `maximum_start_deliveries`. Each counts the
-initial delivery and all retries. The required terminal maximum-total-delivery
-field enters only with its first retry consumer; no inert policy knobs or
-production defaults are present.
+`RunOneDeliveryPolicy` owns three required positive exact-int fields:
+`maximum_input_read_deliveries`, `maximum_start_deliveries`, and
+`maximum_terminal_deliveries`. Each counts the initial delivery and all retries.
+No inert policy knobs or production defaults are present.
 Tests remain immediate and deterministic; time, sleep, jitter, deadlines, and
 monotonic clocks enter only with the real transport adapter.
 
@@ -462,6 +462,10 @@ never becomes fail and fail never becomes complete. Matching receipt succeeds;
 not-found, conflict, definite retry exhaustion, and unknown-response exhaustion
 remain distinct. Once a response may have been lost, later retryable or
 not-found facts cannot downgrade ambiguity.
+Only exact `ExecutionAttemptUnavailable` facts trigger retry. A matching receipt
+or conflict resolves prior uncertainty; not-found resolves only when no earlier
+delivery may have committed. Exhaustion is proven not committed only when every
+unavailable fact proves non-commit.
 
 For a single terminal delivery, Server A not-found projects to
 `EXECUTION_ATTEMPT_NOT_FOUND` and conflict projects to
@@ -560,21 +564,22 @@ configured maximum. A later authoritative input resolves earlier unavailability;
 exact exhaustion closes before start or analysis with only the locally derived
 attempt key and no transport or response detail.
 Authoritative terminal not-found/conflict and one-delivery terminal
-unavailability now project through a two-intent by four-outcome integration
-matrix. Each result retains only its complete/fail intent, the closed reason,
+unavailability project through a two-intent by four-outcome integration matrix.
+Bounded terminal retry reuses the identical prepared command object and bytes.
+A matching replay succeeds; all-proven-non-commit exhaustion remains definite;
+any possible-commit fact makes exhaustion ambiguous; later not-found cannot
+downgrade that ambiguity; and conflict remains authoritative. Each
+reconciliation result retains only its complete/fail intent, the closed reason,
 local attempt identities, and the exact terminal command hash; no response or
 analysis payload crosses that boundary. Forged delivery certainty is fatal,
 conservative, and traceback-scrubbed for both intents.
 
-Remaining scenarios include:
-
-- terminal loss retrying exact bytes to a matching replay;
-- monotonic terminal definite/possible-commit exhaustion across multiple
-  deliveries;
-- exact terminal-object and byte reuse.
-
-This proves lifecycle behavior only. E01 interpretation, evidence, model, and
-result tests live with the later model-specific component.
+The fake-backed generic run-one scenarios owned by this work package are
+complete. This proves lifecycle behavior only. E01 interpretation, evidence,
+model, and result tests live with the later model-specific component.
+Real HTTP failure-to-certainty projection, persistence across process loss,
+timing/backoff/deadlines, polling/IPC, and e01 science remain later capabilities
+or explicit gates.
 
 
 Open questions and gates

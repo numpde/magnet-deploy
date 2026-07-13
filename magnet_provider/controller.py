@@ -162,6 +162,7 @@ class RunAuthority:
 class RunOneDeliveryPolicy:
     maximum_input_read_deliveries: int
     maximum_start_deliveries: int
+    maximum_terminal_deliveries: int
 
     def __post_init__(self) -> None:
         _snapshot_delivery_policy(self)
@@ -533,9 +534,11 @@ async def run_one(
         generation, generation_fingerprint, output_expectation = (
             _snapshot_authority_fields(authority)
         )
-        maximum_input_read_deliveries, maximum_start_deliveries = (
-            _snapshot_delivery_policy(delivery_policy)
-        )
+        (
+            maximum_input_read_deliveries,
+            maximum_start_deliveries,
+            maximum_terminal_deliveries,
+        ) = _snapshot_delivery_policy(delivery_policy)
         result_schema_id, maximum_result_bytes, allowed_failures = output_expectation
         binding = bind_run_generation(
             generation,
@@ -708,33 +711,18 @@ async def run_one(
         )
         del outcome, outcome_schema_id, canonical_result, allowed_failures
 
-        complete_outcome = await provider_client.complete_attempt(complete_command)
-        del provider_client
-        if type(complete_outcome) is ExecutionAttemptNotFound:
-            # Public-result validation must not retain the prepared result body.
-            del complete_outcome, complete_command
-            return CompleteReconciliationNeeded(
-                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            )
-        if type(complete_outcome) is ExecutionAttemptConflict:
-            del complete_outcome, complete_command
-            return CompleteReconciliationNeeded(
-                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            )
-        if type(complete_outcome) is ExecutionAttemptUnavailable:
+        terminal_commit_possible = False
+        for delivery_index in range(maximum_terminal_deliveries):
+            complete_outcome = await provider_client.complete_attempt(complete_command)
+            if type(complete_outcome) is not ExecutionAttemptUnavailable:
+                break
             reason = _terminal_unavailability_reason(
                 complete_outcome.commit_certainty
             )
             if reason is None:
                 # An invalid certainty cannot establish non-commit; preserve
                 # the conservative fact after releasing the private command.
-                del complete_outcome, complete_command
+                del provider_client, complete_outcome, complete_command
                 reconciliation = CompleteReconciliationNeeded(
                     reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
                     provider_attempt_key=attempt_key,
@@ -745,9 +733,40 @@ async def run_one(
                     "execution_attempt_commit_certainty",
                     reconciliation=reconciliation,
                 )
+            if reason is TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE:
+                terminal_commit_possible = True
+            if delivery_index + 1 == maximum_terminal_deliveries:
+                exhausted_reason = (
+                    TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                    if terminal_commit_possible
+                    else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                )
+                del provider_client, complete_outcome, complete_command
+                return CompleteReconciliationNeeded(
+                    reason=exhausted_reason,
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=start_receipt.execution_attempt_ref,
+                    terminal_command_sha256=terminal_command_sha256,
+                )
+        del provider_client
+        if type(complete_outcome) is ExecutionAttemptNotFound:
+            # Public-result validation must not retain the prepared result body.
+            not_found_reason = (
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                if terminal_commit_possible
+                else TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
+            )
             del complete_outcome, complete_command
             return CompleteReconciliationNeeded(
-                reason=reason,
+                reason=not_found_reason,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+            )
+        if type(complete_outcome) is ExecutionAttemptConflict:
+            del complete_outcome, complete_command
+            return CompleteReconciliationNeeded(
+                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
                 provider_attempt_key=attempt_key,
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
                 terminal_command_sha256=terminal_command_sha256,
@@ -818,29 +837,15 @@ async def run_one(
     terminal_command_sha256 = (
         "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
-    fail_outcome = await provider_client.fail_attempt(fail_command)
-    del provider_client
-    if type(fail_outcome) is ExecutionAttemptNotFound:
-        # Public-result validation must not retain the prepared failure body.
-        del fail_outcome, fail_command, outcome, failure_code, failure_message
-        return FailReconciliationNeeded(
-            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        )
-    if type(fail_outcome) is ExecutionAttemptConflict:
-        del fail_outcome, fail_command, outcome, failure_code, failure_message
-        return FailReconciliationNeeded(
-            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        )
-    if type(fail_outcome) is ExecutionAttemptUnavailable:
+    terminal_commit_possible = False
+    for delivery_index in range(maximum_terminal_deliveries):
+        fail_outcome = await provider_client.fail_attempt(fail_command)
+        if type(fail_outcome) is not ExecutionAttemptUnavailable:
+            break
         reason = _terminal_unavailability_reason(fail_outcome.commit_certainty)
         if reason is None:
-            del fail_outcome, fail_command, outcome, failure_code, failure_message
+            del provider_client, fail_outcome, fail_command
+            del outcome, failure_code, failure_message
             reconciliation = FailReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
                 provider_attempt_key=attempt_key,
@@ -851,9 +856,41 @@ async def run_one(
                 "execution_attempt_commit_certainty",
                 reconciliation=reconciliation,
             )
+        if reason is TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE:
+            terminal_commit_possible = True
+        if delivery_index + 1 == maximum_terminal_deliveries:
+            exhausted_reason = (
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                if terminal_commit_possible
+                else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+            )
+            del provider_client, fail_outcome, fail_command
+            del outcome, failure_code, failure_message
+            return FailReconciliationNeeded(
+                reason=exhausted_reason,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+            )
+    del provider_client
+    if type(fail_outcome) is ExecutionAttemptNotFound:
+        # Public-result validation must not retain the prepared failure body.
+        not_found_reason = (
+            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            if terminal_commit_possible
+            else TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
+        )
         del fail_outcome, fail_command, outcome, failure_code, failure_message
         return FailReconciliationNeeded(
-            reason=reason,
+            reason=not_found_reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        )
+    if type(fail_outcome) is ExecutionAttemptConflict:
+        del fail_outcome, fail_command, outcome, failure_code, failure_message
+        return FailReconciliationNeeded(
+            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
             provider_attempt_key=attempt_key,
             execution_attempt_ref=start_receipt.execution_attempt_ref,
             terminal_command_sha256=terminal_command_sha256,
@@ -928,7 +965,7 @@ def _snapshot_authority_fields(
     return generation, fingerprint, _snapshot_output_expectation(expectation)
 
 
-def _snapshot_delivery_policy(value: object) -> tuple[int, int]:
+def _snapshot_delivery_policy(value: object) -> tuple[int, int, int]:
     if type(value) is not RunOneDeliveryPolicy:
         raise ControllerValueError("delivery_policy_type")
     input_read_maximum = value.maximum_input_read_deliveries
@@ -937,7 +974,10 @@ def _snapshot_delivery_policy(value: object) -> tuple[int, int]:
     start_maximum = value.maximum_start_deliveries
     if type(start_maximum) is not int or start_maximum < 1:
         raise ControllerValueError("maximum_start_deliveries")
-    return input_read_maximum, start_maximum
+    terminal_maximum = value.maximum_terminal_deliveries
+    if type(terminal_maximum) is not int or terminal_maximum < 1:
+        raise ControllerValueError("maximum_terminal_deliveries")
+    return input_read_maximum, start_maximum, terminal_maximum
 
 
 def _snapshot_output_expectation(
