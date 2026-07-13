@@ -36,13 +36,16 @@ from magnet_provider.controller import (
     AnalysisRequest,
     AnalysisSucceeded,
     ControllerValueError,
+    CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
+    ExecutionAttemptNotFound,
     ExecutionAttemptUnavailable,
     FatalRunError,
+    FailReconciliationNeeded,
     ExistingInProgress,
     ExistingTerminal,
     InvalidStartResponseEvidence,
@@ -59,6 +62,7 @@ from magnet_provider.controller import (
     StartReconciliationNeeded,
     StaleSelection,
     Submitted,
+    TerminalReconciliationReason,
     run_one,
 )
 from magnet_provider.job_input import (
@@ -251,8 +255,12 @@ class _StrictProtocolClient:
             ]
             | None
         ) = None,
-        complete_response: bytes | None = None,
-        fail_response: bytes | None = None,
+        complete_outcome: (
+            bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict | None
+        ) = None,
+        fail_outcome: (
+            bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict | None
+        ) = None,
     ) -> None:
         self._calls = calls
         self._input_read_outcomes = (
@@ -267,10 +275,10 @@ class _StrictProtocolClient:
         )
         if not self._start_outcomes:
             raise AssertionError("start script must not be empty")
-        self._complete_response = (
-            _complete_response() if complete_response is None else complete_response
+        self._complete_outcome = (
+            _complete_response() if complete_outcome is None else complete_outcome
         )
-        self._fail_response = _fail_response() if fail_response is None else fail_response
+        self._fail_outcome = _fail_response() if fail_outcome is None else fail_outcome
         self.start_command: PreparedAttemptStart | None = None
         self.start_commands: list[PreparedAttemptStart] = []
         self.complete_command: PreparedAttemptComplete | None = None
@@ -318,7 +326,11 @@ class _StrictProtocolClient:
         self.start_commands.append(command)
         return self._start_outcomes[delivery_index]
 
-    async def fail_attempt(self, command: PreparedAttemptFail, /) -> bytes:
+    async def fail_attempt(
+        self,
+        command: PreparedAttemptFail,
+        /,
+    ) -> bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict:
         expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
             "attempt.start"
         ] * len(self.start_commands) + ["analysis.process"]
@@ -328,9 +340,13 @@ class _StrictProtocolClient:
             raise AssertionError("unexpected attempt fail")
         self._calls.append("attempt.fail")
         self.fail_command = command
-        return self._fail_response
+        return self._fail_outcome
 
-    async def complete_attempt(self, command: PreparedAttemptComplete, /) -> bytes:
+    async def complete_attempt(
+        self,
+        command: PreparedAttemptComplete,
+        /,
+    ) -> bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict:
         expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
             "attempt.start"
         ] * len(self.start_commands) + ["analysis.process"]
@@ -340,7 +356,7 @@ class _StrictProtocolClient:
             raise AssertionError("unexpected attempt complete")
         self._calls.append("attempt.complete")
         self.complete_command = command
-        return self._complete_response
+        return self._complete_outcome
 
 
 class _StrictAnalysisProcessor:
@@ -1071,6 +1087,116 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(hasattr(result, forbidden))
             self.assertFalse(hasattr(result.receipt, forbidden))
 
+    async def test_authoritative_terminal_outcomes_preserve_intent(self) -> None:
+        cases = (
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                CompleteReconciliationNeeded,
+                "attempt.complete",
+            ),
+            (
+                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                FailReconciliationNeeded,
+                "attempt.fail",
+            ),
+        )
+        facts = (
+            (
+                ExecutionAttemptNotFound(),
+                TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
+            ),
+            (
+                ExecutionAttemptConflict(),
+                TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+            ),
+        )
+        for terminal_outcome, _reason in facts:
+            self.assertEqual(fields(terminal_outcome), ())
+        for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
+            self.assertEqual(
+                tuple(field.name for field in fields(result_type)),
+                (
+                    "reason",
+                    "provider_attempt_key",
+                    "execution_attempt_ref",
+                    "terminal_command_sha256",
+                ),
+            )
+        for analysis_outcome, result_type, terminal_call in cases:
+            for terminal_outcome, reason in facts:
+                with self.subTest(
+                    intent=result_type.__name__,
+                    reason=reason.value,
+                ):
+                    calls: list[str] = []
+                    if result_type is CompleteReconciliationNeeded:
+                        client = _StrictProtocolClient(
+                            calls,
+                            complete_outcome=terminal_outcome,
+                        )
+                    else:
+                        client = _StrictProtocolClient(
+                            calls,
+                            fail_outcome=terminal_outcome,
+                        )
+                    processor = _StrictAnalysisProcessor(calls, analysis_outcome)
+
+                    result = await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+
+                    self.assertIs(type(result), result_type)
+                    self.assertIs(result.reason, reason)
+                    self.assertEqual(
+                        result.provider_attempt_key,
+                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                    )
+                    terminal_command = (
+                        client.complete_command
+                        if result_type is CompleteReconciliationNeeded
+                        else client.fail_command
+                    )
+                    self.assertIsNotNone(terminal_command)
+                    self.assertEqual(
+                        result.execution_attempt_ref,
+                        terminal_command.execution_attempt_ref,  # type: ignore[union-attr]
+                    )
+                    self.assertEqual(
+                        result.terminal_command_sha256,
+                        "sha256:"
+                        + sha256(
+                            terminal_command.canonical_body  # type: ignore[union-attr]
+                        ).hexdigest(),
+                    )
+                    self.assertEqual(
+                        calls,
+                        ["input.read", "attempt.start", "analysis.process", terminal_call],
+                    )
+                    if result_type is CompleteReconciliationNeeded:
+                        self.assertIsNone(client.fail_command)
+                    else:
+                        self.assertIsNone(client.complete_command)
+
+    def test_terminal_reconciliation_reason_is_closed(self) -> None:
+        for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
+            with self.subTest(result_type=result_type.__name__):
+                with self.assertRaises(ControllerValueError) as caught:
+                    result_type(
+                        reason="execution_attempt_not_found",  # type: ignore[arg-type]
+                        provider_attempt_key="magnet-e01.v1:" + "1" * 64,
+                        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                        terminal_command_sha256="sha256:" + "2" * 64,
+                    )
+
+                self.assertEqual(
+                    caught.exception.reason,
+                    "terminal_reconciliation_reason",
+                )
+
     async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:
         cases = (
             (
@@ -1412,7 +1538,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls: list[str] = []
                 client = _StrictProtocolClient(
                     calls,
-                    complete_response=complete_response,
+                    complete_outcome=complete_response,
                 )
                 processor = _StrictAnalysisProcessor(
                     calls,
@@ -1511,7 +1637,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         retained_locals = traceback.tb_frame.f_locals
                         for name in (
                             "provider_client",
-                            "complete_response",
+                            "complete_outcome",
                             "complete_command",
                             "analysis_processor",
                             "outcome",
@@ -1554,7 +1680,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for fail_response, reason, evidence_type in cases:
             with self.subTest(reason=reason):
                 calls: list[str] = []
-                client = _StrictProtocolClient(calls, fail_response=fail_response)
+                client = _StrictProtocolClient(calls, fail_outcome=fail_response)
                 processor = _StrictAnalysisProcessor(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
@@ -1632,7 +1758,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         found_run_one = True
                         retained_locals = traceback.tb_frame.f_locals
                         for name in (
-                            "fail_response",
+                            "fail_outcome",
                             "fail_command",
                             "outcome",
                             "failure_code",

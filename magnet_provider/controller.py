@@ -268,6 +268,37 @@ class StartReconciliationNeeded:
         _require_attempt_key(self.provider_attempt_key)
 
 
+class TerminalReconciliationReason(Enum):
+    EXECUTION_ATTEMPT_NOT_FOUND = "execution_attempt_not_found"
+    EXECUTION_ATTEMPT_CONFLICT = "execution_attempt_conflict"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CompleteReconciliationNeeded:
+    reason: TerminalReconciliationReason
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+
+    def __post_init__(self) -> None:
+        if type(self.reason) is not TerminalReconciliationReason:
+            raise ControllerValueError("terminal_reconciliation_reason")
+        _snapshot_terminal_evidence_fields(self)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FailReconciliationNeeded:
+    reason: TerminalReconciliationReason
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+
+    def __post_init__(self) -> None:
+        if type(self.reason) is not TerminalReconciliationReason:
+            raise ControllerValueError("terminal_reconciliation_reason")
+        _snapshot_terminal_evidence_fields(self)
+
+
 @dataclass(frozen=True, slots=True)
 class AnalysisReconciliationNeeded:
     provider_attempt_key: str
@@ -398,6 +429,11 @@ class ExecutionAttemptUnavailable:
 
 
 @dataclass(frozen=True, slots=True)
+class ExecutionAttemptNotFound:
+    """Server A exposes no matching provider-visible execution attempt."""
+
+
+@dataclass(frozen=True, slots=True)
 class ExecutionAttemptConflict:
     """The requested attempt mutation conflicts with Server A's committed facts."""
 
@@ -421,9 +457,17 @@ class ProviderProtocolClient(Protocol):
         | ExecutionAttemptConflict
     ): ...
 
-    async def complete_attempt(self, command: PreparedAttemptComplete, /) -> bytes: ...
+    async def complete_attempt(
+        self,
+        command: PreparedAttemptComplete,
+        /,
+    ) -> bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict: ...
 
-    async def fail_attempt(self, command: PreparedAttemptFail, /) -> bytes: ...
+    async def fail_attempt(
+        self,
+        command: PreparedAttemptFail,
+        /,
+    ) -> bytes | ExecutionAttemptNotFound | ExecutionAttemptConflict: ...
 
 
 class ProviderAnalysisProcessor(Protocol):
@@ -454,6 +498,8 @@ async def run_one(
     | StartConflict
     | StartNotDelivered
     | StartReconciliationNeeded
+    | CompleteReconciliationNeeded
+    | FailReconciliationNeeded
     | AnalysisReconciliationNeeded
 ):
     """Run one admitted Job through bounded Server A lifecycle deliveries."""
@@ -638,12 +684,29 @@ async def run_one(
         )
         del outcome, outcome_schema_id, canonical_result, allowed_failures
 
-        complete_response = await provider_client.complete_attempt(complete_command)
+        complete_outcome = await provider_client.complete_attempt(complete_command)
         del provider_client
+        if type(complete_outcome) is ExecutionAttemptNotFound:
+            # Public-result validation must not retain the prepared result body.
+            del complete_outcome, complete_command
+            return CompleteReconciliationNeeded(
+                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+            )
+        if type(complete_outcome) is ExecutionAttemptConflict:
+            del complete_outcome, complete_command
+            return CompleteReconciliationNeeded(
+                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+            )
         fatal_complete_error: FatalRunError | None = None
         try:
             complete_receipt = parse_attempt_complete_response(
-                complete_response,
+                complete_outcome,
                 command=complete_command,
             )
         except InvalidCompleteResponse as exc:
@@ -666,9 +729,9 @@ async def run_one(
                 ),
             )
         if fatal_complete_error is not None:
-            del complete_response, complete_command
+            del complete_outcome, complete_command
             raise fatal_complete_error
-        del complete_response, complete_command
+        del complete_outcome, complete_command
         return Submitted(complete_receipt)
 
     if type(outcome) is not AnalysisFailed:
@@ -706,11 +769,28 @@ async def run_one(
     terminal_command_sha256 = (
         "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
-    fail_response = await provider_client.fail_attempt(fail_command)
+    fail_outcome = await provider_client.fail_attempt(fail_command)
     del provider_client
+    if type(fail_outcome) is ExecutionAttemptNotFound:
+        # Public-result validation must not retain the prepared failure body.
+        del fail_outcome, fail_command, outcome, failure_code, failure_message
+        return FailReconciliationNeeded(
+            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        )
+    if type(fail_outcome) is ExecutionAttemptConflict:
+        del fail_outcome, fail_command, outcome, failure_code, failure_message
+        return FailReconciliationNeeded(
+            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        )
     fatal_fail_error: FatalRunError | None = None
     try:
-        fail_receipt = parse_attempt_fail_response(fail_response, command=fail_command)
+        fail_receipt = parse_attempt_fail_response(fail_outcome, command=fail_command)
     except InvalidFailResponse as exc:
         fatal_fail_error = FatalRunError(
             f"invalid_fail_response:{exc.reason}",
@@ -731,9 +811,9 @@ async def run_one(
             ),
         )
     if fatal_fail_error is not None:
-        del fail_response, fail_command, outcome, failure_code, failure_message
+        del fail_outcome, fail_command, outcome, failure_code, failure_message
         raise fatal_fail_error
-    del fail_response, fail_command, outcome, failure_code, failure_message
+    del fail_outcome, fail_command, outcome, failure_code, failure_message
     return Submitted(fail_receipt)
 
 

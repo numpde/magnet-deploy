@@ -2,9 +2,9 @@ Run-one controller work package
 ===============================
 
 Status: acknowledged success/failure, indeterminate hold, bounded input-read and
-start retry/closure, input/start response-error privacy, and terminal
-response-error evidence complete; other delivery-outcome and retry slices
-remain; scientific execution remains gated
+start retry/closure, input/start response-error privacy, terminal response-error
+evidence, and one-delivery terminal not-found/conflict closure complete; terminal
+unavailability/retry slices remain; scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -238,7 +238,12 @@ Use the parent design's pinned nmr-api-v1 revision. Relevant review sources are:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_complete_response.v1.schema.json`,
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_fail_command_request.v1.schema.json`,
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_fail_response.v1.schema.json`,
-  and `~/repos/nmr-api-v1/nmr_api/operations/analysis_attempt_outcome.py`;
+  `~/repos/nmr-api-v1/nmr_api/provider/execution_attempt_outcome.py`, and
+  `~/repos/nmr-api-v1/nmr_api/operations/analysis_attempt_outcome.py`, with its
+  not-found code owned by
+  `~/repos/nmr-api-v1/nmr_api/operations/errors.py` and its 404/409 HTTP
+  projection in
+  `~/repos/nmr-api-v1/nmr_api/problem_mapping.py`;
 - request-body byte ceilings:
   `~/repos/nmr-api-v1/nmr_api/provider/routes.py`.
 
@@ -458,6 +463,13 @@ not-found, conflict, definite retry exhaustion, and unknown-response exhaustion
 remain distinct. Once a response may have been lost, later retryable or
 not-found facts cannot downgrade ambiguity.
 
+For a single terminal delivery, Server A not-found projects to
+`EXECUTION_ATTEMPT_NOT_FOUND` and conflict projects to
+`EXECUTION_ATTEMPT_CONFLICT`, while preserving the original complete or fail
+intent. Not-found is deliberately non-oracular: the operation also uses it to
+hide an execution attempt owned by another actor, so it is reconciliation rather
+than a stale-Job conclusion.
+
 
 Closed results
 --------------
@@ -539,12 +551,16 @@ Unavailable input reads retry the same Job-ref/analysis-kind arguments up to the
 configured maximum. A later authoritative input resolves earlier unavailability;
 exact exhaustion closes before start or analysis with only the locally derived
 attempt key and no transport or response detail.
+Authoritative terminal not-found and conflict now project through a two-intent
+by two-outcome integration matrix. Each result retains only its complete/fail
+intent, the closed reason, local attempt identities, and the exact terminal
+command hash; no response or analysis payload crosses that boundary.
 
 Remaining scenarios include:
 
 - terminal loss retrying exact bytes to a matching replay;
-- authoritative terminal not-found/conflict and definite/possible-commit
-  exhaustion projecting to distinct complete/fail reconciliation results;
+- terminal definite/possible-commit exhaustion projecting to distinct
+  complete/fail reconciliation results;
 - exact terminal-byte reuse.
 
 This proves lifecycle behavior only. E01 interpretation, evidence, model, and
