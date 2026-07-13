@@ -17,9 +17,13 @@ from magnet_provider.attempt_outcome import (
     prepare_attempt_fail,
 )
 from magnet_provider.attempt_start import (
+    AttemptStartError,
     AttemptStartReceipt,
+    InvalidStartResponse,
     PreparedAttemptStart,
     StartDisposition,
+    StartResponseDrift,
+    ValidatedStartResponse,
     parse_attempt_start_response,
     prepare_attempt_start,
 )
@@ -161,6 +165,24 @@ class AnalysisReconciliationNeeded:
         _require_execution_attempt_ref(self.execution_attempt_ref)
 
 
+@dataclass(frozen=True, slots=True)
+class InvalidStartResponseEvidence:
+    provider_attempt_key: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+
+
+@dataclass(frozen=True, slots=True)
+class DriftingStartResponseEvidence:
+    provider_attempt_key: str
+    response: ValidatedStartResponse
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+        object.__setattr__(self, "response", _snapshot_start_response(self.response))
+
+
 class FatalRunError(RuntimeError):
     """The run cannot safely continue; reconciliation may still be required."""
 
@@ -168,19 +190,17 @@ class FatalRunError(RuntimeError):
         self,
         reason: str,
         *,
-        reconciliation: AnalysisReconciliationNeeded | None = None,
+        reconciliation: (
+            AnalysisReconciliationNeeded
+            | InvalidStartResponseEvidence
+            | DriftingStartResponseEvidence
+            | None
+        ) = None,
     ) -> None:
         if type(reason) is not str or not reason:
             raise ControllerValueError("fatal_reason")
-        if reconciliation is not None and (
-            type(reconciliation) is not AnalysisReconciliationNeeded
-        ):
-            raise ControllerValueError("fatal_reconciliation_type")
         if reconciliation is not None:
-            reconciliation = AnalysisReconciliationNeeded(
-                provider_attempt_key=reconciliation.provider_attempt_key,
-                execution_attempt_ref=reconciliation.execution_attempt_ref,
-            )
+            reconciliation = _snapshot_reconciliation(reconciliation)
         self.reason = reason
         self.reconciliation = reconciliation
         super().__init__(f"run one stopped: {reason}")
@@ -260,6 +280,7 @@ async def run_one(
         job_input = parse_job_input_read_response(input_response, feed=feed)
     except JobInputError as exc:
         raise FatalRunError(f"invalid_job_input_response:{exc.reason}") from None
+    del input_response
 
     start_command = prepare_attempt_start(
         job_ref=feed.job_ref,
@@ -267,11 +288,29 @@ async def run_one(
         provider_attempt_key=attempt_key,
     )
     start_response = await provider_client.start_attempt(start_command)
-    start_receipt = parse_attempt_start_response(
-        start_response,
-        command=start_command,
-        expected_analysis_kind_ref=binding.analysis_kind_ref,
-    )
+    fatal_start_error: FatalRunError | None = None
+    try:
+        start_receipt = parse_attempt_start_response(
+            start_response,
+            command=start_command,
+            expected_analysis_kind_ref=binding.analysis_kind_ref,
+        )
+    except InvalidStartResponse as exc:
+        fatal_start_error = FatalRunError(
+            f"invalid_start_response:{exc.reason}",
+            reconciliation=InvalidStartResponseEvidence(attempt_key),
+        )
+    except StartResponseDrift as exc:
+        fatal_start_error = FatalRunError(
+            f"drifting_start_response:{exc.reason}",
+            reconciliation=DriftingStartResponseEvidence(attempt_key, exc.response),
+        )
+    # Raise outside the parser exception handler. Otherwise __context__ can
+    # retain its traceback frame, including the raw response bytes.
+    if fatal_start_error is not None:
+        del job_input, start_response
+        raise fatal_start_error
+    del start_response
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
         return ExistingInProgress(
             provider_attempt_key=attempt_key,
@@ -282,6 +321,9 @@ async def run_one(
 
     request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)
     outcome = await analysis_processor.process(request)
+    # The processor has released request-local ownership. Later policy errors
+    # must not retain verified private input through this traceback frame.
+    del request, job_input
     analysis_reconciliation = AnalysisReconciliationNeeded(
         provider_attempt_key=attempt_key,
         execution_attempt_ref=start_receipt.execution_attempt_ref,
@@ -416,6 +458,23 @@ def _snapshot_start_receipt(value: object) -> AttemptStartReceipt:
         raise ControllerValueError("invalid_start_receipt") from None
 
 
+def _snapshot_start_response(value: object) -> ValidatedStartResponse:
+    if type(value) is not ValidatedStartResponse:
+        raise ControllerValueError("validated_start_response_type")
+    try:
+        return ValidatedStartResponse(
+            execution_attempt_ref=value.execution_attempt_ref,
+            job_ref=value.job_ref,
+            analysis_kind_ref=value.analysis_kind_ref,
+            provider_ref=value.provider_ref,
+            state=value.state,
+            started_at=value.started_at,
+            replayed=value.replayed,
+        )
+    except AttemptStartError:
+        raise ControllerValueError("invalid_validated_start_response") from None
+
+
 def _snapshot_fail_receipt(value: object) -> AttemptFailReceipt:
     if type(value) is not AttemptFailReceipt:
         raise ControllerValueError("fail_receipt_type")
@@ -427,6 +486,25 @@ def _snapshot_fail_receipt(value: object) -> AttemptFailReceipt:
         )
     except ValueError:
         raise ControllerValueError("invalid_fail_receipt") from None
+
+
+def _snapshot_reconciliation(
+    value: object,
+) -> (
+    AnalysisReconciliationNeeded
+    | InvalidStartResponseEvidence
+    | DriftingStartResponseEvidence
+):
+    if type(value) is AnalysisReconciliationNeeded:
+        return AnalysisReconciliationNeeded(
+            provider_attempt_key=value.provider_attempt_key,
+            execution_attempt_ref=value.execution_attempt_ref,
+        )
+    if type(value) is InvalidStartResponseEvidence:
+        return InvalidStartResponseEvidence(value.provider_attempt_key)
+    if type(value) is DriftingStartResponseEvidence:
+        return DriftingStartResponseEvidence(value.provider_attempt_key, value.response)
+    raise ControllerValueError("fatal_reconciliation_type")
 
 
 def _require_attempt_key(value: object) -> None:

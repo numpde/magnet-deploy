@@ -18,6 +18,7 @@ from magnet_provider.attempt_start import (
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
     PreparedAttemptStart,
     StartDisposition,
+    ValidatedStartResponse,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
@@ -25,10 +26,13 @@ from magnet_provider.controller import (
     AnalysisProcessorIdentity,
     AnalysisReconciliationNeeded,
     AnalysisRequest,
+    ControllerValueError,
+    DriftingStartResponseEvidence,
     FailureSubmitted,
     FatalRunError,
     ExistingInProgress,
     ExistingTerminal,
+    InvalidStartResponseEvidence,
     RunAuthority,
     SelectedJob,
     run_one,
@@ -37,6 +41,7 @@ from magnet_provider.job_input import (
     JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
     JOB_INPUT_SCHEMA_ID,
     AdmittedFeedInputFacts,
+    VerifiedCanonicalJobInput,
 )
 from magnet_provider.run_generation import (
     CreatedAtWindow,
@@ -75,12 +80,17 @@ def _input_response() -> bytes:
     )
 
 
-def _start_response(*, state: str = "in_progress", replayed: bool = False) -> bytes:
+def _start_response(
+    *,
+    state: str = "in_progress",
+    replayed: bool = False,
+    job_ref: str = JOB_REF,
+) -> bytes:
     return canonical_json_bytes(
         {
             "analysis_kind_ref": ANALYSIS_KIND_REF,
             "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-            "job_ref": JOB_REF,
+            "job_ref": job_ref,
             "provider_ref": PROVIDER_REF,
             "replayed": replayed,
             "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID,
@@ -201,6 +211,31 @@ class _StrictFailureProcessor:
 
 
 class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
+    def test_start_drift_evidence_owns_a_revalidated_response_copy(self) -> None:
+        source = ValidatedStartResponse(
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            job_ref="job:other",
+            analysis_kind_ref=ANALYSIS_KIND_REF,
+            provider_ref=PROVIDER_REF,
+            state="in_progress",
+            started_at=datetime(2026, 7, 13, 12, 34, 56, tzinfo=UTC),
+            replayed=False,
+        )
+        evidence = DriftingStartResponseEvidence(
+            "magnet-e01.v1:" + "3" * 64,
+            source,
+        )
+        object.__setattr__(source, "job_ref", "job:mutated_source")
+        self.assertEqual(evidence.response.job_ref, "job:other")
+
+        fatal = FatalRunError("drifting_start_response:job_ref_mismatch", reconciliation=evidence)
+        object.__setattr__(evidence.response, "job_ref", "job:mutated_evidence")
+        self.assertEqual(fatal.reconciliation.response.job_ref, "job:other")
+
+        object.__setattr__(evidence.response, "job_ref", "invalid")
+        with self.assertRaises(ControllerValueError):
+            FatalRunError("drifting_start_response:job_ref_mismatch", reconciliation=evidence)
+
     async def test_fresh_attempt_submits_one_exact_allowed_failure(self) -> None:
         authority = _authority()
         allowed_failure = next(iter(authority.allowed_failures))
@@ -376,6 +411,98 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.reason, "processor_release_mismatch")
         self.assertIsNone(caught.exception.reconciliation)
         self.assertEqual(calls, [])
+
+    async def test_start_response_errors_retain_only_safe_reconciliation(self) -> None:
+        cases = (
+            (
+                b"private malformed response",
+                "invalid_start_response:invalid_response_json",
+                InvalidStartResponseEvidence,
+            ),
+            (
+                _start_response(job_ref="job:other"),
+                "drifting_start_response:job_ref_mismatch",
+                DriftingStartResponseEvidence,
+            ),
+        )
+        for start_response, reason, evidence_type in cases:
+            with self.subTest(reason=reason):
+                calls: list[str] = []
+                client = _StrictProtocolClient(calls, start_response=start_response)
+                processor = _StrictFailureProcessor(
+                    calls,
+                    AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                )
+
+                try:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+                except FatalRunError as exc:
+                    caught = exc
+                else:
+                    self.fail("start response error did not stop run_one")
+
+                self.assertEqual(caught.reason, reason)
+                evidence = caught.reconciliation
+                self.assertIs(type(evidence), evidence_type)
+                self.assertEqual(
+                    evidence.provider_attempt_key,
+                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                )
+                if type(evidence) is InvalidStartResponseEvidence:
+                    self.assertFalse(hasattr(evidence, "response"))
+                    self.assertEqual(
+                        tuple(field.name for field in fields(evidence)),
+                        ("provider_attempt_key",),
+                    )
+                else:
+                    self.assertIs(type(evidence), DriftingStartResponseEvidence)
+                    self.assertEqual(
+                        evidence.response,
+                        ValidatedStartResponse(
+                            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                            job_ref="job:other",
+                            analysis_kind_ref=ANALYSIS_KIND_REF,
+                            provider_ref=PROVIDER_REF,
+                            state="in_progress",
+                            started_at=datetime(
+                                2026,
+                                7,
+                                13,
+                                12,
+                                34,
+                                56,
+                                123456,
+                                tzinfo=UTC,
+                            ),
+                            replayed=False,
+                        ),
+                    )
+                self.assertNotIn("private", str(caught))
+                self.assertNotIn("private", repr(caught))
+                self.assertIsNone(caught.__cause__)
+                self.assertIsNone(caught.__context__)
+                traceback = caught.__traceback__
+                found_run_one = False
+                while traceback is not None:
+                    if traceback.tb_frame.f_code.co_name == "run_one":
+                        found_run_one = True
+                        retained_locals = traceback.tb_frame.f_locals
+                        for name in ("input_response", "job_input", "start_response"):
+                            self.assertNotIn(name, retained_locals)
+                        for retained in retained_locals.values():
+                            self.assertIsNot(type(retained), VerifiedCanonicalJobInput)
+                            if type(retained) is bytes:
+                                self.assertNotIn(b"private", retained)
+                    traceback = traceback.tb_next
+                self.assertTrue(found_run_one)
+                self.assertEqual(calls, ["input.read", "attempt.start"])
+                self.assertEqual(processor.requests, [])
+                self.assertIsNone(client.fail_command)
 
 
 if __name__ == "__main__":
