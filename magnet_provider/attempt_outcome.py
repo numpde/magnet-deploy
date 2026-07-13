@@ -24,6 +24,7 @@ ATTEMPT_FAIL_REQUEST_SCHEMA_ID = (
 ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID = (
     "nmr.provider.execution_attempt_complete_response.v1"
 )
+ATTEMPT_FAIL_RESPONSE_SCHEMA_ID = "nmr.provider.execution_attempt_fail_response.v1"
 # Bound to generated pinned route facts by test_protocol_projection.py.
 MAX_ATTEMPT_COMPLETE_BODY_BYTES = 1_048_576
 MAX_ATTEMPT_FAIL_BODY_BYTES = 4_096
@@ -32,6 +33,10 @@ MAX_RESULT_SCHEMA_ID_BYTES = 1_024
 # Fixed envelope + maximum refs/fingerprint/integer/timestamp/schema, allowing
 # every accepted schema-id byte to require one additional JSON escape byte.
 MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES = 2_551
+_MAX_FAILURE_TEXT_BYTES = MAX_ATTEMPT_FAIL_BODY_BYTES
+# Any pair accepted in a 4,096-byte fail command fits after replacing the
+# command's fixed envelope with the longest response envelope (+55 bytes).
+MAX_ATTEMPT_FAIL_RESPONSE_BYTES = 4_151
 
 _EXECUTION_ATTEMPT_REF = re.compile(
     r"execution_attempt:sha256:[0-9a-f]{64}",
@@ -51,6 +56,14 @@ _COMPLETE_RESPONSE_FIELDS = {
     "result_byte_length",
     "result_fingerprint",
     "result_schema_id",
+    "schema_id",
+}
+_FAIL_RESPONSE_FIELDS = {
+    "committed_at",
+    "execution_attempt_ref",
+    "failure_code",
+    "failure_message",
+    "replayed",
     "schema_id",
 }
 
@@ -99,6 +112,24 @@ class CompleteResponseDrift(AttemptOutcomeError):
         _snapshot_complete_response(response)
         self.response = response
         super().__init__(reason)
+
+
+class InvalidFailResponse(AttemptOutcomeError):
+    """An untrusted fail response is not structurally safe evidence."""
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptFailReceipt:
+    execution_attempt_ref: str
+    committed_at: datetime
+    replayed: bool
+
+    def __post_init__(self) -> None:
+        _snapshot_fail_receipt(self)
+
+
+class FailResponseDrift(AttemptOutcomeError):
+    """A safe fail response contradicts the retained fail command."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +254,44 @@ def parse_attempt_complete_response(
     )
 
 
+def parse_attempt_fail_response(
+    response_bytes: bytes,
+    *,
+    command: PreparedAttemptFail,
+) -> AttemptFailReceipt:
+    """Return a command-bound fail receipt without retaining returned text."""
+
+    snapshot = _snapshot_fail(command)
+    if type(response_bytes) is not bytes:
+        raise InvalidFailResponse("response_type")
+    if len(response_bytes) > MAX_ATTEMPT_FAIL_RESPONSE_BYTES:
+        raise InvalidFailResponse("response_too_large")
+    try:
+        document = parse_canonical_json_bytes(response_bytes)
+    except CanonicalJsonDecodeError:
+        raise InvalidFailResponse("invalid_response_json") from None
+    if type(document) is not dict or set(document) != _FAIL_RESPONSE_FIELDS:
+        raise InvalidFailResponse("invalid_response_shape")
+    if document["schema_id"] != ATTEMPT_FAIL_RESPONSE_SCHEMA_ID:
+        raise InvalidFailResponse("wrong_response_schema_id")
+
+    try:
+        response = _validated_fail_response(document)
+    except AttemptOutcomeError as exc:
+        raise InvalidFailResponse(exc.reason) from None
+    if response[0] != snapshot[0]:
+        raise FailResponseDrift("execution_attempt_ref_mismatch")
+    if response[1] != snapshot[1]:
+        raise FailResponseDrift("failure_code_mismatch")
+    if response[2] != snapshot[2]:
+        raise FailResponseDrift("failure_message_mismatch")
+    return AttemptFailReceipt(
+        execution_attempt_ref=response[0],
+        committed_at=response[3],
+        replayed=response[4],
+    )
+
+
 def _snapshot_complete(
     value: object,
 ) -> tuple[str, str, bytes, bytes]:
@@ -311,6 +380,49 @@ def _snapshot_complete_receipt(value: object) -> tuple[object, ...]:
     )
 
 
+def _snapshot_fail_receipt(value: object) -> tuple[object, ...]:
+    if type(value) is not AttemptFailReceipt:
+        raise AttemptOutcomeError("fail_receipt_type")
+    _require_execution_attempt_ref(value.execution_attempt_ref)
+    _require_utc_datetime("committed_at", value.committed_at)
+    if type(value.replayed) is not bool:
+        raise AttemptOutcomeError("replayed_type")
+    return (
+        value.execution_attempt_ref,
+        value.committed_at,
+        value.replayed,
+    )
+
+
+def _validated_fail_response(
+    document: dict[str, object],
+) -> tuple[str, str, str, datetime, bool]:
+    execution_attempt_ref = _require_execution_attempt_ref(
+        document["execution_attempt_ref"]
+    )
+    failure_code = _require_text(
+        "failure_code",
+        document["failure_code"],
+        max_bytes=_MAX_FAILURE_TEXT_BYTES,
+    )
+    failure_message = _require_text(
+        "failure_message",
+        document["failure_message"],
+        max_bytes=_MAX_FAILURE_TEXT_BYTES,
+    )
+    replayed = document["replayed"]
+    committed_at = _parse_server_timestamp(document["committed_at"])
+    if type(replayed) is not bool:
+        raise AttemptOutcomeError("replayed_type")
+    return (
+        execution_attempt_ref,
+        failure_code,
+        failure_message,
+        committed_at,
+        replayed,
+    )
+
+
 def _analysis_result_ref_for(
     *,
     execution_attempt_ref: str,
@@ -387,9 +499,10 @@ def _fail_body(
     return body
 
 
-def _require_execution_attempt_ref(value: object) -> None:
+def _require_execution_attempt_ref(value: object) -> str:
     if type(value) is not str or _EXECUTION_ATTEMPT_REF.fullmatch(value) is None:
         raise AttemptOutcomeError("invalid_execution_attempt_ref")
+    return value
 
 
 def _require_analysis_result_ref(value: object) -> None:
@@ -407,7 +520,7 @@ def _require_positive_int(name: str, value: object, *, maximum: int) -> None:
         raise AttemptOutcomeError(f"invalid_{name}")
 
 
-def _require_text(name: str, value: object, *, max_bytes: int) -> None:
+def _require_text(name: str, value: object, *, max_bytes: int) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise AttemptOutcomeError(f"invalid_{name}")
     # Character length is a zero-allocation lower bound for UTF-8 byte length.
@@ -419,6 +532,7 @@ def _require_text(name: str, value: object, *, max_bytes: int) -> None:
         raise AttemptOutcomeError(f"invalid_{name}") from None
     if len(encoded) > max_bytes:
         raise AttemptOutcomeError(f"invalid_{name}")
+    return value
 
 
 def _require_result_bytes(value: object) -> None:

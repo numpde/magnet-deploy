@@ -1093,6 +1093,14 @@ facts, prompts, OpenAI response, generated text, exception repr, or secret.
 The exact `(failure_code, failure_message)` pair is created once and retained
 for exact replay. Protocol/authentication/conflict/programmer failures are not
 laundered into this vocabulary; they hold or stop the controller.
+The Server A fail response must repeat the retained execution-attempt ref and
+exact failure pair. Its 4,151-byte provider-owned defensive ceiling covers every
+pair admitted by the 4,096-byte fail-command ceiling plus the response's
+55-byte fixed-envelope increase; it is not an upstream response limit. On
+structurally valid drift, public evidence retains only the mismatch class and
+local command identity, never the returned failure text. An acknowledged fail
+receipt retains only the execution-attempt ref, commit time, and replay flag;
+the retained local command remains the authority for the failure pair.
 
 Attempt-key vectors
 ~~~~~~~~~~~~~~~~~~~

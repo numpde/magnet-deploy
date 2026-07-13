@@ -9,18 +9,24 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
+    ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     MAX_ATTEMPT_COMPLETE_BODY_BYTES,
     MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
     MAX_ATTEMPT_FAIL_BODY_BYTES,
+    MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
     MAX_RESULT_SCHEMA_ID_BYTES,
     AttemptCompleteReceipt,
+    AttemptFailReceipt,
     AttemptOutcomeError,
     CompleteResponseDrift,
+    FailResponseDrift,
     InvalidCompleteResponse,
+    InvalidFailResponse,
     PreparedAttemptComplete,
     PreparedAttemptFail,
     ValidatedCompleteResponse,
     parse_attempt_complete_response,
+    parse_attempt_fail_response,
     prepare_attempt_complete,
     prepare_attempt_fail,
 )
@@ -31,6 +37,8 @@ EXECUTION_REF = "execution_attempt:sha256:" + "a" * 64
 OTHER_EXECUTION_REF = "execution_attempt:sha256:" + "b" * 64
 RESULT_SCHEMA_ID = "provider.result.v1"
 RESULT = b"opaque result bytes"
+FAILURE_CODE = "model_output_invalid"
+FAILURE_MESSAGE = "Model output did not satisfy the release contract."
 
 
 def _fingerprint(value: bytes) -> str:
@@ -76,6 +84,30 @@ def _complete_response(**changes: object) -> bytes:
         "result_fingerprint": _fingerprint(RESULT),
         "result_schema_id": RESULT_SCHEMA_ID,
         "schema_id": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
+    }
+    return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
+
+
+def _fail_command(
+    *,
+    failure_code: str = FAILURE_CODE,
+    failure_message: str = FAILURE_MESSAGE,
+) -> PreparedAttemptFail:
+    return prepare_attempt_fail(
+        execution_attempt_ref=EXECUTION_REF,
+        failure_code=failure_code,
+        failure_message=failure_message,
+    )
+
+
+def _fail_response(**changes: object) -> bytes:
+    values = {
+        "committed_at": "2026-07-13T12:34:56.123456Z",
+        "execution_attempt_ref": EXECUTION_REF,
+        "failure_code": FAILURE_CODE,
+        "failure_message": FAILURE_MESSAGE,
+        "replayed": False,
+        "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     }
     return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
 
@@ -404,6 +436,125 @@ class PreparedAttemptFailTests(unittest.TestCase):
                 failure_message="safe",
             )
         self.assertNotIn("private", str(caught.exception))
+
+
+class AttemptFailResponseTests(unittest.TestCase):
+    def test_returns_fresh_and_replayed_receipts_without_failure_text(self) -> None:
+        for replayed in (False, True):
+            with self.subTest(replayed=replayed):
+                receipt = parse_attempt_fail_response(
+                    _fail_response(replayed=replayed),
+                    command=_fail_command(),
+                )
+                self.assertIs(type(receipt), AttemptFailReceipt)
+                self.assertEqual(receipt.execution_attempt_ref, EXECUTION_REF)
+                self.assertEqual(
+                    receipt.committed_at,
+                    datetime(2026, 7, 13, 12, 34, 56, 123456, tzinfo=UTC),
+                )
+                self.assertIs(receipt.replayed, replayed)
+                self.assertFalse(hasattr(receipt, "failure_code"))
+                self.assertFalse(hasattr(receipt, "failure_message"))
+
+    def test_rejects_malformed_response_without_promoting_text(self) -> None:
+        cases = (
+            (None, "response_type"),
+            (b'{"schema_id": "x"}', "invalid_response_json"),
+            (canonical_json_bytes({"schema_id": "x"}), "invalid_response_shape"),
+            (_fail_response(schema_id="other.v1"), "wrong_response_schema_id"),
+            (
+                _fail_response(execution_attempt_ref="bad"),
+                "invalid_execution_attempt_ref",
+            ),
+            (_fail_response(failure_code=""), "invalid_failure_code"),
+            (
+                _fail_response(failure_message="private\nmessage"),
+                "invalid_failure_message",
+            ),
+            (
+                _fail_response(committed_at="2026-02-30T00:00:00Z"),
+                "invalid_committed_at",
+            ),
+            (_fail_response(replayed=1), "replayed_type"),
+        )
+        for response_bytes, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(InvalidFailResponse) as caught:
+                    parse_attempt_fail_response(
+                        response_bytes,  # type: ignore[arg-type]
+                        command=_fail_command(),
+                    )
+                self.assertNotIsInstance(caught.exception, FailResponseDrift)
+                self.assertEqual(caught.exception.reason, reason)
+                self.assertNotIn("private", str(caught.exception))
+                self.assertIsNone(caught.exception.__cause__)
+
+    def test_exact_pair_mismatch_is_reason_only_drift(self) -> None:
+        cases = (
+            (
+                {"execution_attempt_ref": OTHER_EXECUTION_REF},
+                "execution_attempt_ref_mismatch",
+            ),
+            ({"failure_code": "private_code"}, "failure_code_mismatch"),
+            ({"failure_message": "private message"}, "failure_message_mismatch"),
+        )
+        for changes, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(FailResponseDrift) as caught:
+                    parse_attempt_fail_response(
+                        _fail_response(**changes),
+                        command=_fail_command(),
+                    )
+                self.assertEqual(caught.exception.reason, reason)
+                self.assertNotIn("private", str(caught.exception))
+                self.assertNotIn("private", repr(caught.exception))
+                self.assertFalse(hasattr(caught.exception, "response"))
+                self.assertFalse(hasattr(caught.exception, "failure_code"))
+                self.assertFalse(hasattr(caught.exception, "failure_message"))
+
+    def test_response_ceiling_covers_every_maximum_accepted_command(self) -> None:
+        failure_code = '"' * 1_000
+        failure_message = "\\" * 935 + "x"
+        command = _fail_command(
+            failure_code=failure_code,
+            failure_message=failure_message,
+        )
+        self.assertEqual(len(command.canonical_body), MAX_ATTEMPT_FAIL_BODY_BYTES)
+        response = _fail_response(
+            committed_at="9999-12-31T23:59:59.999999Z",
+            failure_code=failure_code,
+            failure_message=failure_message,
+        )
+        self.assertEqual(len(response), MAX_ATTEMPT_FAIL_RESPONSE_BYTES)
+        receipt = parse_attempt_fail_response(response, command=command)
+        self.assertFalse(receipt.replayed)
+
+        # The provider ceiling is independent of the retained command's size;
+        # a longer but bounded returned pair is drift, not malformed transport.
+        with self.assertRaises(FailResponseDrift) as drift:
+            parse_attempt_fail_response(response, command=_fail_command())
+        self.assertEqual(drift.exception.reason, "failure_code_mismatch")
+        self.assertFalse(hasattr(drift.exception, "response"))
+
+        with self.assertRaises(InvalidFailResponse) as caught:
+            parse_attempt_fail_response(response + b"x", command=command)
+        self.assertEqual(caught.exception.reason, "response_too_large")
+
+    def test_rejects_forged_command_before_response_parsing(self) -> None:
+        command = _fail_command()
+        object.__setattr__(command, "canonical_body", b"{}")
+        with self.assertRaises(AttemptOutcomeError) as caught:
+            parse_attempt_fail_response(b"private response", command=command)
+        self.assertNotIsInstance(caught.exception, InvalidFailResponse)
+        self.assertEqual(caught.exception.reason, "canonical_body_mismatch")
+        self.assertNotIn("private", str(caught.exception))
+
+    def test_committed_at_is_evidence_not_a_freshness_check(self) -> None:
+        receipt = parse_attempt_fail_response(
+            _fail_response(committed_at="2000-01-01T00:00:00Z"),
+            command=_fail_command(),
+        )
+        self.assertEqual(receipt.committed_at, datetime(2000, 1, 1, tzinfo=UTC))
 
 
 if __name__ == "__main__":

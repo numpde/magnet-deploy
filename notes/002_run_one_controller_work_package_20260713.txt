@@ -1,7 +1,7 @@
 Run-one controller work package
 ===============================
 
-Status: complete response values complete; fail response values are next,
+Status: Server A attempt values complete; run-one lifecycle is next,
 scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
@@ -116,8 +116,9 @@ The repository currently owns:
 - exact retained attempt-start bodies and expectation-bound closed receipts
   under `magnet_provider/attempt_start.py`;
 - exact retained complete/fail command bodies under
-  `magnet_provider/attempt_outcome.py`, plus command-bound complete response
-  receipts and bounded structural drift evidence.
+  `magnet_provider/attempt_outcome.py`, plus command-bound terminal receipts
+  and bounded structural drift evidence. Fail-response drift retains only its
+  mismatch class; returned failure text never crosses into public evidence.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -214,8 +215,8 @@ clean break is preferable while there is no deployed import contract.
 2. Server A attempt values
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Start command/receipt values, terminal complete/fail command values, and the
-complete response receipt are complete. The fail response receipt remains.
+Start command/receipt values and terminal complete/fail command/receipt values
+are complete.
 The 4,412-byte start-response ceiling is a provider-owned defensive bound
 derived from retained text/ref limits and worst-case canonical JSON escaping;
 Server A declares no response-body ceiling for this route.
@@ -224,6 +225,13 @@ from the 1,024-byte result-schema-id envelope, fixed refs/fingerprint, the
 complete-request ceiling as a conservative result-length bound, worst-case JSON
 escaping, and Server A's longest timestamp/replay spellings. This does not claim
 an upstream response limit.
+Fail responses use a 4,151-byte provider-owned defensive ceiling: every failure
+pair admitted by the 4,096-byte command-body limit still fits when the command's
+fixed envelope is replaced by the longest response envelope, which adds 55
+bytes. This likewise does not claim an upstream response limit. A structurally
+valid fail response must repeat the retained execution-attempt ref and exact
+failure pair, but only the mismatch reason survives drift; the returned pair is
+not a public value.
 
 Add only the exact values consumed by run-one:
 
