@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from hmac import compare_digest
 import re
 from typing import Protocol
@@ -12,6 +13,8 @@ from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_outcome import (
     AttemptFailReceipt,
     AttemptOutcomeError,
+    FailResponseDrift,
+    InvalidFailResponse,
     PreparedAttemptFail,
     parse_attempt_fail_response,
     prepare_attempt_fail,
@@ -49,6 +52,11 @@ _EXECUTION_ATTEMPT_REF = re.compile(
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _FAILURE_VALIDATION_EXECUTION_REF = "execution_attempt:sha256:" + "0" * 64
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
+_FAIL_DRIFT_REASONS = {
+    "execution_attempt_ref_mismatch",
+    "failure_code_mismatch",
+    "failure_message_mismatch",
+}
 
 
 class ControllerValueError(ValueError):
@@ -183,6 +191,29 @@ class DriftingStartResponseEvidence:
         object.__setattr__(self, "response", _snapshot_start_response(self.response))
 
 
+@dataclass(frozen=True, slots=True)
+class InvalidFailResponseEvidence:
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+
+    def __post_init__(self) -> None:
+        _snapshot_terminal_evidence_fields(self)
+
+
+@dataclass(frozen=True, slots=True)
+class DriftingFailResponseEvidence:
+    reason: str
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+
+    def __post_init__(self) -> None:
+        if type(self.reason) is not str or self.reason not in _FAIL_DRIFT_REASONS:
+            raise ControllerValueError("fail_drift_reason")
+        _snapshot_terminal_evidence_fields(self)
+
+
 class FatalRunError(RuntimeError):
     """The run cannot safely continue; reconciliation may still be required."""
 
@@ -194,6 +225,8 @@ class FatalRunError(RuntimeError):
             AnalysisReconciliationNeeded
             | InvalidStartResponseEvidence
             | DriftingStartResponseEvidence
+            | InvalidFailResponseEvidence
+            | DriftingFailResponseEvidence
             | None
         ) = None,
     ) -> None:
@@ -342,16 +375,44 @@ async def run_one(
             "analysis_failure_not_allowed",
             reconciliation=analysis_reconciliation,
         )
+    del allowed_failures
 
     fail_command = prepare_attempt_fail(
         execution_attempt_ref=start_receipt.execution_attempt_ref,
         failure_code=failure_code,
         failure_message=failure_message,
     )
-    fail_response = await provider_client.fail_attempt(fail_command)
-    return FailureSubmitted(
-        parse_attempt_fail_response(fail_response, command=fail_command)
+    terminal_command_sha256 = (
+        "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
+    fail_response = await provider_client.fail_attempt(fail_command)
+    fatal_fail_error: FatalRunError | None = None
+    try:
+        fail_receipt = parse_attempt_fail_response(fail_response, command=fail_command)
+    except InvalidFailResponse as exc:
+        fatal_fail_error = FatalRunError(
+            f"invalid_fail_response:{exc.reason}",
+            reconciliation=InvalidFailResponseEvidence(
+                attempt_key,
+                start_receipt.execution_attempt_ref,
+                terminal_command_sha256,
+            ),
+        )
+    except FailResponseDrift as exc:
+        fatal_fail_error = FatalRunError(
+            f"drifting_fail_response:{exc.reason}",
+            reconciliation=DriftingFailResponseEvidence(
+                exc.reason,
+                attempt_key,
+                start_receipt.execution_attempt_ref,
+                terminal_command_sha256,
+            ),
+        )
+    if fatal_fail_error is not None:
+        del fail_response, fail_command, outcome, failure_code, failure_message
+        raise fatal_fail_error
+    del fail_response, fail_command, outcome, failure_code, failure_message
+    return FailureSubmitted(fail_receipt)
 
 
 def _snapshot_selection(
@@ -494,6 +555,8 @@ def _snapshot_reconciliation(
     AnalysisReconciliationNeeded
     | InvalidStartResponseEvidence
     | DriftingStartResponseEvidence
+    | InvalidFailResponseEvidence
+    | DriftingFailResponseEvidence
 ):
     if type(value) is AnalysisReconciliationNeeded:
         return AnalysisReconciliationNeeded(
@@ -504,7 +567,38 @@ def _snapshot_reconciliation(
         return InvalidStartResponseEvidence(value.provider_attempt_key)
     if type(value) is DriftingStartResponseEvidence:
         return DriftingStartResponseEvidence(value.provider_attempt_key, value.response)
+    if type(value) is InvalidFailResponseEvidence:
+        attempt_key, execution_ref, command_sha256 = (
+            _snapshot_terminal_evidence_fields(value)
+        )
+        return InvalidFailResponseEvidence(
+            attempt_key,
+            execution_ref,
+            command_sha256,
+        )
+    if type(value) is DriftingFailResponseEvidence:
+        reason = value.reason
+        attempt_key, execution_ref, command_sha256 = (
+            _snapshot_terminal_evidence_fields(value)
+        )
+        return DriftingFailResponseEvidence(
+            reason,
+            attempt_key,
+            execution_ref,
+            command_sha256,
+        )
     raise ControllerValueError("fatal_reconciliation_type")
+
+
+def _snapshot_terminal_evidence_fields(value: object) -> tuple[str, str, str]:
+    attempt_key = value.provider_attempt_key
+    execution_ref = value.execution_attempt_ref
+    fingerprint = value.terminal_command_sha256
+    _require_attempt_key(attempt_key)
+    _require_execution_attempt_ref(execution_ref)
+    if type(fingerprint) is not str or _FINGERPRINT.fullmatch(fingerprint) is None:
+        raise ControllerValueError("terminal_command_sha256")
+    return attempt_key, execution_ref, fingerprint
 
 
 def _require_attempt_key(value: object) -> None:

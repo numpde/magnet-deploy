@@ -27,12 +27,14 @@ from magnet_provider.controller import (
     AnalysisReconciliationNeeded,
     AnalysisRequest,
     ControllerValueError,
+    DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
     FailureSubmitted,
     FatalRunError,
     ExistingInProgress,
     ExistingTerminal,
     InvalidStartResponseEvidence,
+    InvalidFailResponseEvidence,
     RunAuthority,
     SelectedJob,
     run_one,
@@ -100,17 +102,16 @@ def _start_response(
     )
 
 
-def _fail_response() -> bytes:
-    return canonical_json_bytes(
-        {
-            "committed_at": "2026-07-13T12:35:00Z",
-            "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-            "failure_code": FAILURE_CODE,
-            "failure_message": FAILURE_MESSAGE,
-            "replayed": False,
-            "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-        }
-    )
+def _fail_response(**changes: object) -> bytes:
+    values = {
+        "committed_at": "2026-07-13T12:35:00Z",
+        "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+        "failure_code": FAILURE_CODE,
+        "failure_message": FAILURE_MESSAGE,
+        "replayed": False,
+        "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+    }
+    return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
 
 
 def _generation() -> RunGenerationIdentity:
@@ -149,9 +150,16 @@ def _selection() -> SelectedJob:
 
 
 class _StrictProtocolClient:
-    def __init__(self, calls: list[str], *, start_response: bytes | None = None) -> None:
+    def __init__(
+        self,
+        calls: list[str],
+        *,
+        start_response: bytes | None = None,
+        fail_response: bytes | None = None,
+    ) -> None:
         self._calls = calls
         self._start_response = start_response or _start_response()
+        self._fail_response = fail_response or _fail_response()
         self.start_command: PreparedAttemptStart | None = None
         self.fail_command: PreparedAttemptFail | None = None
 
@@ -184,7 +192,7 @@ class _StrictProtocolClient:
             raise AssertionError("unexpected attempt fail")
         self._calls.append("attempt.fail")
         self.fail_command = command
-        return _fail_response()
+        return self._fail_response
 
     async def complete_attempt(self, *_args: object, **_kwargs: object) -> bytes:
         raise AssertionError("complete must not be called in the failure path")
@@ -211,6 +219,25 @@ class _StrictFailureProcessor:
 
 
 class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
+    def test_fail_evidence_is_copied_and_revalidated_by_fatal_error(self) -> None:
+        evidence = DriftingFailResponseEvidence(
+            "failure_message_mismatch",
+            "magnet-e01.v1:" + "3" * 64,
+            EXECUTION_ATTEMPT_REF,
+            "sha256:" + "4" * 64,
+        )
+        fatal = FatalRunError("drifting_fail_response:failure_message_mismatch", reconciliation=evidence)
+        object.__setattr__(evidence, "terminal_command_sha256", "invalid")
+        self.assertEqual(
+            fatal.reconciliation.terminal_command_sha256,
+            "sha256:" + "4" * 64,
+        )
+        with self.assertRaises(ControllerValueError):
+            FatalRunError(
+                "drifting_fail_response:failure_message_mismatch",
+                reconciliation=evidence,
+            )
+
     def test_start_drift_evidence_owns_a_revalidated_response_copy(self) -> None:
         source = ValidatedStartResponse(
             execution_attempt_ref=EXECUTION_ATTEMPT_REF,
@@ -503,6 +530,121 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.fail_command)
+
+    async def test_fail_response_errors_retain_only_local_command_identity(self) -> None:
+        cases = (
+            (
+                b"private malformed fail response",
+                "invalid_fail_response:invalid_response_json",
+                InvalidFailResponseEvidence,
+            ),
+            (
+                _fail_response(failure_message="private returned failure text"),
+                "drifting_fail_response:failure_message_mismatch",
+                DriftingFailResponseEvidence,
+            ),
+        )
+        for fail_response, reason, evidence_type in cases:
+            with self.subTest(reason=reason):
+                calls: list[str] = []
+                client = _StrictProtocolClient(calls, fail_response=fail_response)
+                processor = _StrictFailureProcessor(
+                    calls,
+                    AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                )
+
+                try:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+                except FatalRunError as exc:
+                    caught = exc
+                else:
+                    self.fail("fail response error did not stop run_one")
+
+                evidence = caught.reconciliation
+                self.assertEqual(caught.reason, reason)
+                self.assertIs(type(evidence), evidence_type)
+                expected_body = canonical_json_bytes(
+                    {
+                        "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                        "failure_code": FAILURE_CODE,
+                        "failure_message": FAILURE_MESSAGE,
+                        "schema_id": ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
+                    }
+                )
+                self.assertEqual(client.fail_command.canonical_body, expected_body)  # type: ignore[union-attr]
+                self.assertEqual(
+                    evidence.provider_attempt_key,
+                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                )
+                self.assertEqual(evidence.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
+                self.assertEqual(
+                    evidence.terminal_command_sha256,
+                    "sha256:" + sha256(expected_body).hexdigest(),
+                )
+                if type(evidence) is InvalidFailResponseEvidence:
+                    self.assertEqual(
+                        tuple(field.name for field in fields(evidence)),
+                        (
+                            "provider_attempt_key",
+                            "execution_attempt_ref",
+                            "terminal_command_sha256",
+                        ),
+                    )
+                else:
+                    self.assertIs(type(evidence), DriftingFailResponseEvidence)
+                    self.assertEqual(
+                        evidence.reason,
+                        "failure_message_mismatch",
+                    )
+                    self.assertEqual(
+                        tuple(field.name for field in fields(evidence)),
+                        (
+                            "reason",
+                            "provider_attempt_key",
+                            "execution_attempt_ref",
+                            "terminal_command_sha256",
+                        ),
+                    )
+                    for forbidden in ("response", "failure_code", "failure_message"):
+                        self.assertFalse(hasattr(evidence, forbidden))
+                self.assertNotIn("private", str(caught))
+                self.assertNotIn("private", repr(caught))
+                self.assertNotIn("private", repr(evidence))
+                self.assertIsNone(caught.__cause__)
+                self.assertIsNone(caught.__context__)
+                traceback = caught.__traceback__
+                found_run_one = False
+                while traceback is not None:
+                    if traceback.tb_frame.f_code.co_name == "run_one":
+                        found_run_one = True
+                        retained_locals = traceback.tb_frame.f_locals
+                        for name in (
+                            "fail_response",
+                            "fail_command",
+                            "outcome",
+                            "failure_code",
+                            "failure_message",
+                        ):
+                            self.assertNotIn(name, retained_locals)
+                        for retained in retained_locals.values():
+                            self.assertIsNot(type(retained), PreparedAttemptFail)
+                            self.assertIsNot(type(retained), AnalysisFailed)
+                            if type(retained) is bytes:
+                                self.assertNotIn(b"private", retained)
+                            if type(retained) is str:
+                                self.assertNotIn("private", retained)
+                    traceback = traceback.tb_next
+                self.assertTrue(found_run_one)
+                self.assertEqual(
+                    calls,
+                    ["input.read", "attempt.start", "analysis.process", "attempt.fail"],
+                )
+                self.assertEqual(len(processor.requests), 1)
 
 
 if __name__ == "__main__":
