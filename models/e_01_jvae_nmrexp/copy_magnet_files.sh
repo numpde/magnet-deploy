@@ -5,13 +5,29 @@ set -euo pipefail
 # the research repo into this deploy model directory.
 SRC="${HOME}/repos/magnet/src/magnet"
 DST="${HOME}/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet"
+
+# The staged tree must still be importable as `magnet`; keeping it beside the
+# destination also guarantees that the final rename stays on one filesystem.
 STAGE="$(dirname "$DST")/.magnet.stage.$$"
 TMP="${STAGE}/magnet"
-OLD="${DST}.old.$$"
-LOCK="${TMPDIR:-/tmp}/magnet-deploy-e01-copy-${UID}.lock"
+
+# These names are stable across invocations so writers share one lock and a new
+# process can recover the saved tree after a hard kill during cutover.
+OLD="${DST}.old"
+LOCK="/tmp/magnet-deploy-e01-copy-${UID}.lock"
+
+RUN_REL="stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240"
+NMR_VOCAB_REL="datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935"
 
 exec 9>"$LOCK"
 flock 9
+
+# EXIT traps cannot run after SIGKILL, so recover a tree stranded between the
+# two cutover renames before validating another candidate.
+if [[ ! -e "$DST" && -e "$OLD" ]]; then
+    mv "$OLD" "$DST"
+    echo "recovered $DST" >&2
+fi
 
 if [[ ! -d "$SRC" ]]; then
     echo "missing source tree: $SRC" >&2
@@ -47,7 +63,7 @@ add_file "stairway/e_01_jvae_nmrexp/data/transform_grimace.py"
 add_file "stairway/e_01_jvae_nmrexp/data/transform_preprocess_mol.py"
 add_file "stairway/e_01_jvae_nmrexp/dataloader/batch_contract.py"
 
-# Fixed NMR-only real-checkpoint smoke test. It owns the deploy closure below.
+# Fixed NMR-only real-checkpoint smoke test for this deploy closure.
 add_file "stairway/e_01_jvae_nmrexp/tests/test_inference_explicit.py"
 
 # Dataset modules reached at import time by the NMR client and row boundaries.
@@ -85,16 +101,16 @@ add_file "utils/torch.py"
 add_file "datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json"
 
 # Client labels must use the exact categorical ids learned by the checkpoint.
-add_file "datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json"
-add_file "datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json"
+add_file "$NMR_VOCAB_REL/mult_vocab.json"
+add_file "$NMR_VOCAB_REL/solvent_vocab.json"
 
 # Config-referenced NMR numeric normalization. NMR checkpoints expect these
 # learned centers/scales unless their run config explicitly sets the path null.
 add_file "stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none/nmr_numeric_normalization.json"
 
 # Pinned artifacts exercised by the copied inference test.
-add_file "stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/config.yaml"
-add_file "stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt"
+add_file "$RUN_REL/config.yaml"
+add_file "$RUN_REL/checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt"
 
 for rel in "${copy_files[@]}"; do
     if [[ ! -f "$SRC/$rel" ]]; then
@@ -156,6 +172,9 @@ copy_dir() {
 
 smoke_inference() {
     echo "smoke inference"
+
+    # Safe-path mode prevents the caller's checkout from shadowing the staged
+    # package and producing a false-positive deployment test.
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$STAGE" \
         python3 -P -m unittest \
         magnet.stairway.e_01_jvae_nmrexp.tests.test_inference_explicit -v
