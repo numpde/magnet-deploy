@@ -16,6 +16,7 @@ from magnet_provider.attempt_outcome import (
     AttemptFailReceipt,
     PreparedAttemptComplete,
     PreparedAttemptFail,
+    ValidatedCompleteResponse,
     maximum_complete_result_bytes,
 )
 from magnet_provider.attempt_start import (
@@ -34,12 +35,14 @@ from magnet_provider.controller import (
     AnalysisRequest,
     AnalysisSucceeded,
     ControllerValueError,
+    DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
     FatalRunError,
     ExistingInProgress,
     ExistingTerminal,
     InvalidStartResponseEvidence,
+    InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
     RunAuthority,
     SelectedJob,
@@ -282,6 +285,39 @@ class _StrictAnalysisProcessor:
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    def test_complete_drift_evidence_owns_a_revalidated_response_copy(self) -> None:
+        source = ValidatedCompleteResponse(
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            analysis_result_ref=ANALYSIS_RESULT_REF,
+            result_schema_id=RESULT_SCHEMA_ID,
+            result_fingerprint=RESULT_FINGERPRINT,
+            result_byte_length=len(CANONICAL_RESULT) + 1,
+            committed_at=datetime(2026, 7, 13, 12, 35, tzinfo=UTC),
+            replayed=False,
+        )
+        evidence = DriftingCompleteResponseEvidence(
+            "magnet-e01.v1:" + "3" * 64,
+            EXECUTION_ATTEMPT_REF,
+            "sha256:" + "4" * 64,
+            source,
+        )
+        object.__setattr__(source, "result_schema_id", "mutated")
+        self.assertEqual(evidence.response.result_schema_id, RESULT_SCHEMA_ID)
+
+        fatal = FatalRunError(
+            "drifting_complete_response:result_byte_length_mismatch",
+            reconciliation=evidence,
+        )
+        object.__setattr__(evidence.response, "result_schema_id", "mutated")
+        self.assertEqual(fatal.reconciliation.response.result_schema_id, RESULT_SCHEMA_ID)
+
+        object.__setattr__(evidence.response, "execution_attempt_ref", "invalid")
+        with self.assertRaises(ControllerValueError):
+            FatalRunError(
+                "drifting_complete_response:result_byte_length_mismatch",
+                reconciliation=evidence,
+            )
+
     def test_run_authority_owns_its_output_expectation(self) -> None:
         generation = _generation()
         source = AnalysisOutputExpectation(
@@ -793,6 +829,153 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(found_run_one)
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
+                self.assertIsNone(client.fail_command)
+
+    async def test_complete_response_errors_retain_only_safe_reconciliation(
+        self,
+    ) -> None:
+        cases = (
+            (
+                b"private malformed complete response",
+                "invalid_complete_response:invalid_response_json",
+                InvalidCompleteResponseEvidence,
+            ),
+            (
+                _complete_response(
+                    result_byte_length=len(CANONICAL_RESULT) + 1,
+                ),
+                "drifting_complete_response:result_byte_length_mismatch",
+                DriftingCompleteResponseEvidence,
+            ),
+        )
+        for complete_response, reason, evidence_type in cases:
+            with self.subTest(reason=reason):
+                calls: list[str] = []
+                client = _StrictProtocolClient(
+                    calls,
+                    complete_response=complete_response,
+                )
+                processor = _StrictAnalysisProcessor(
+                    calls,
+                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                )
+
+                try:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+                except FatalRunError as exc:
+                    caught = exc
+                else:
+                    self.fail("complete response error did not stop run_one")
+
+                expected_body = canonical_json_bytes(
+                    {
+                        "canonical_result_base64": b64encode(
+                            CANONICAL_RESULT
+                        ).decode("ascii"),
+                        "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                        "result_schema_id": RESULT_SCHEMA_ID,
+                        "schema_id": ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
+                    }
+                )
+                evidence = caught.reconciliation
+                self.assertEqual(caught.reason, reason)
+                self.assertIs(type(evidence), evidence_type)
+                self.assertEqual(
+                    evidence.provider_attempt_key,
+                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                )
+                self.assertEqual(evidence.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
+                self.assertEqual(
+                    evidence.terminal_command_sha256,
+                    "sha256:" + sha256(expected_body).hexdigest(),
+                )
+                self.assertEqual(
+                    client.complete_command.canonical_body,  # type: ignore[union-attr]
+                    expected_body,
+                )
+                if type(evidence) is InvalidCompleteResponseEvidence:
+                    self.assertEqual(
+                        tuple(field.name for field in fields(evidence)),
+                        (
+                            "provider_attempt_key",
+                            "execution_attempt_ref",
+                            "terminal_command_sha256",
+                        ),
+                    )
+                    self.assertFalse(hasattr(evidence, "response"))
+                else:
+                    self.assertIs(type(evidence), DriftingCompleteResponseEvidence)
+                    self.assertEqual(
+                        tuple(field.name for field in fields(evidence)),
+                        (
+                            "provider_attempt_key",
+                            "execution_attempt_ref",
+                            "terminal_command_sha256",
+                            "response",
+                        ),
+                    )
+                    self.assertEqual(
+                        evidence.response,
+                        ValidatedCompleteResponse(
+                            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                            analysis_result_ref=ANALYSIS_RESULT_REF,
+                            result_schema_id=RESULT_SCHEMA_ID,
+                            result_fingerprint=RESULT_FINGERPRINT,
+                            result_byte_length=len(CANONICAL_RESULT) + 1,
+                            committed_at=datetime(
+                                2026,
+                                7,
+                                13,
+                                12,
+                                35,
+                                tzinfo=UTC,
+                            ),
+                            replayed=False,
+                        ),
+                    )
+                self.assertNotIn("private", str(caught))
+                self.assertNotIn("private", repr(caught))
+                self.assertNotIn("private", repr(evidence))
+                self.assertIsNone(caught.__cause__)
+                self.assertIsNone(caught.__context__)
+                traceback = caught.__traceback__
+                found_run_one = False
+                while traceback is not None:
+                    if traceback.tb_frame.f_code.co_name == "run_one":
+                        found_run_one = True
+                        retained_locals = traceback.tb_frame.f_locals
+                        for name in (
+                            "provider_client",
+                            "complete_response",
+                            "complete_command",
+                            "analysis_processor",
+                            "outcome",
+                            "outcome_schema_id",
+                            "canonical_result",
+                        ):
+                            self.assertNotIn(name, retained_locals)
+                        for retained in retained_locals.values():
+                            self.assertIsNot(type(retained), PreparedAttemptComplete)
+                            self.assertIsNot(type(retained), AnalysisSucceeded)
+                            if type(retained) is bytes:
+                                self.assertNotIn(b"private", retained)
+                    traceback = traceback.tb_next
+                self.assertTrue(found_run_one)
+                self.assertEqual(
+                    calls,
+                    [
+                        "input.read",
+                        "attempt.start",
+                        "analysis.process",
+                        "attempt.complete",
+                    ],
+                )
+                self.assertEqual(len(processor.requests), 1)
                 self.assertIsNone(client.fail_command)
 
     async def test_fail_response_errors_retain_only_local_command_identity(self) -> None:

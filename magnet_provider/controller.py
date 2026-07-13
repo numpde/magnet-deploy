@@ -14,10 +14,13 @@ from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
     AttemptOutcomeError,
+    CompleteResponseDrift,
     FailResponseDrift,
+    InvalidCompleteResponse,
     InvalidFailResponse,
     PreparedAttemptComplete,
     PreparedAttemptFail,
+    ValidatedCompleteResponse,
     maximum_complete_result_bytes,
     parse_attempt_complete_response,
     parse_attempt_fail_response,
@@ -247,6 +250,32 @@ class InvalidFailResponseEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class InvalidCompleteResponseEvidence:
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+
+    def __post_init__(self) -> None:
+        _snapshot_terminal_evidence_fields(self)
+
+
+@dataclass(frozen=True, slots=True)
+class DriftingCompleteResponseEvidence:
+    provider_attempt_key: str
+    execution_attempt_ref: str
+    terminal_command_sha256: str
+    response: ValidatedCompleteResponse
+
+    def __post_init__(self) -> None:
+        _snapshot_terminal_evidence_fields(self)
+        object.__setattr__(
+            self,
+            "response",
+            _snapshot_complete_response(self.response),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class DriftingFailResponseEvidence:
     reason: str
     provider_attempt_key: str
@@ -270,6 +299,8 @@ class FatalRunError(RuntimeError):
             AnalysisReconciliationNeeded
             | InvalidStartResponseEvidence
             | DriftingStartResponseEvidence
+            | InvalidCompleteResponseEvidence
+            | DriftingCompleteResponseEvidence
             | InvalidFailResponseEvidence
             | DriftingFailResponseEvidence
             | None
@@ -448,13 +479,41 @@ async def run_one(
             result_schema_id=outcome_schema_id,
             canonical_result=canonical_result,
         )
+        terminal_command_sha256 = (
+            "sha256:" + sha256(complete_command.canonical_body).hexdigest()
+        )
         del outcome, outcome_schema_id, canonical_result, allowed_failures
 
         complete_response = await provider_client.complete_attempt(complete_command)
-        complete_receipt = parse_attempt_complete_response(
-            complete_response,
-            command=complete_command,
-        )
+        del provider_client
+        fatal_complete_error: FatalRunError | None = None
+        try:
+            complete_receipt = parse_attempt_complete_response(
+                complete_response,
+                command=complete_command,
+            )
+        except InvalidCompleteResponse as exc:
+            fatal_complete_error = FatalRunError(
+                f"invalid_complete_response:{exc.reason}",
+                reconciliation=InvalidCompleteResponseEvidence(
+                    attempt_key,
+                    start_receipt.execution_attempt_ref,
+                    terminal_command_sha256,
+                ),
+            )
+        except CompleteResponseDrift as exc:
+            fatal_complete_error = FatalRunError(
+                f"drifting_complete_response:{exc.reason}",
+                reconciliation=DriftingCompleteResponseEvidence(
+                    attempt_key,
+                    start_receipt.execution_attempt_ref,
+                    terminal_command_sha256,
+                    exc.response,
+                ),
+            )
+        if fatal_complete_error is not None:
+            del complete_response, complete_command
+            raise fatal_complete_error
         del complete_response, complete_command
         return Submitted(complete_receipt)
 
@@ -494,6 +553,7 @@ async def run_one(
         "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
     fail_response = await provider_client.fail_attempt(fail_command)
+    del provider_client
     fatal_fail_error: FatalRunError | None = None
     try:
         fail_receipt = parse_attempt_fail_response(fail_response, command=fail_command)
@@ -732,6 +792,8 @@ def _snapshot_reconciliation(
     AnalysisReconciliationNeeded
     | InvalidStartResponseEvidence
     | DriftingStartResponseEvidence
+    | InvalidCompleteResponseEvidence
+    | DriftingCompleteResponseEvidence
     | InvalidFailResponseEvidence
     | DriftingFailResponseEvidence
 ):
@@ -744,6 +806,25 @@ def _snapshot_reconciliation(
         return InvalidStartResponseEvidence(value.provider_attempt_key)
     if type(value) is DriftingStartResponseEvidence:
         return DriftingStartResponseEvidence(value.provider_attempt_key, value.response)
+    if type(value) is InvalidCompleteResponseEvidence:
+        attempt_key, execution_ref, command_sha256 = (
+            _snapshot_terminal_evidence_fields(value)
+        )
+        return InvalidCompleteResponseEvidence(
+            attempt_key,
+            execution_ref,
+            command_sha256,
+        )
+    if type(value) is DriftingCompleteResponseEvidence:
+        attempt_key, execution_ref, command_sha256 = (
+            _snapshot_terminal_evidence_fields(value)
+        )
+        return DriftingCompleteResponseEvidence(
+            attempt_key,
+            execution_ref,
+            command_sha256,
+            value.response,
+        )
     if type(value) is InvalidFailResponseEvidence:
         attempt_key, execution_ref, command_sha256 = (
             _snapshot_terminal_evidence_fields(value)
@@ -776,6 +857,23 @@ def _snapshot_terminal_evidence_fields(value: object) -> tuple[str, str, str]:
     if type(fingerprint) is not str or _FINGERPRINT.fullmatch(fingerprint) is None:
         raise ControllerValueError("terminal_command_sha256")
     return attempt_key, execution_ref, fingerprint
+
+
+def _snapshot_complete_response(value: object) -> ValidatedCompleteResponse:
+    if type(value) is not ValidatedCompleteResponse:
+        raise ControllerValueError("validated_complete_response_type")
+    try:
+        return ValidatedCompleteResponse(
+            execution_attempt_ref=value.execution_attempt_ref,
+            analysis_result_ref=value.analysis_result_ref,
+            result_schema_id=value.result_schema_id,
+            result_fingerprint=value.result_fingerprint,
+            result_byte_length=value.result_byte_length,
+            committed_at=value.committed_at,
+            replayed=value.replayed,
+        )
+    except AttemptOutcomeError:
+        raise ControllerValueError("invalid_validated_complete_response") from None
 
 
 def _require_attempt_key(value: object) -> None:
