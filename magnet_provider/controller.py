@@ -11,12 +11,17 @@ from typing import Protocol
 
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_outcome import (
+    AttemptCompleteReceipt,
     AttemptFailReceipt,
     AttemptOutcomeError,
     FailResponseDrift,
     InvalidFailResponse,
+    PreparedAttemptComplete,
     PreparedAttemptFail,
+    maximum_complete_result_bytes,
+    parse_attempt_complete_response,
     parse_attempt_fail_response,
+    prepare_attempt_complete,
     prepare_attempt_fail,
 )
 from magnet_provider.attempt_start import (
@@ -50,7 +55,7 @@ _EXECUTION_ATTEMPT_REF = re.compile(
     re.ASCII,
 )
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
-_FAILURE_VALIDATION_EXECUTION_REF = "execution_attempt:sha256:" + "0" * 64
+_TERMINAL_VALIDATION_EXECUTION_REF = "execution_attempt:sha256:" + "0" * 64
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
 _FAIL_DRIFT_REASONS = {
     "execution_attempt_ref_mismatch",
@@ -88,19 +93,59 @@ class AnalysisFailed:
 
 
 @dataclass(frozen=True, slots=True)
-class RunAuthority:
-    generation: RunGenerationIdentity
-    generation_fingerprint: str
+class AnalysisSucceeded:
+    result_schema_id: str
+    canonical_result: bytes
+
+    def __post_init__(self) -> None:
+        _snapshot_success(self)
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisOutputExpectation:
+    result_schema_id: str
+    maximum_result_bytes: int
     allowed_failures: frozenset[AnalysisFailed]
 
     def __post_init__(self) -> None:
-        generation, fingerprint, _ = _snapshot_authority_fields(self)
+        result_schema_id, maximum_result_bytes, failure_pairs = (
+            _snapshot_output_expectation(self)
+        )
+        # Own fresh nested values: frozen dataclasses can still be forged via
+        # object.__setattr__, so policy must not share caller-owned fake state.
+        object.__setattr__(
+            self,
+            "allowed_failures",
+            frozenset(AnalysisFailed(*pair) for pair in failure_pairs),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RunAuthority:
+    generation: RunGenerationIdentity
+    generation_fingerprint: str
+    output_expectation: AnalysisOutputExpectation
+
+    def __post_init__(self) -> None:
+        generation, fingerprint, output_expectation = _snapshot_authority_fields(self)
         try:
             measured = run_generation_fingerprint(generation)
         except (TypeError, ValueError):
             raise ControllerValueError("invalid_run_generation") from None
         if not compare_digest(measured, fingerprint):
             raise ControllerValueError("run_generation_fingerprint_mismatch")
+        result_schema_id, maximum_result_bytes, failure_pairs = output_expectation
+        object.__setattr__(
+            self,
+            "output_expectation",
+            AnalysisOutputExpectation(
+                result_schema_id=result_schema_id,
+                maximum_result_bytes=maximum_result_bytes,
+                allowed_failures=frozenset(
+                    AnalysisFailed(*pair) for pair in failure_pairs
+                ),
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,11 +168,11 @@ class AnalysisRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class FailureSubmitted:
-    receipt: AttemptFailReceipt
+class Submitted:
+    receipt: AttemptCompleteReceipt | AttemptFailReceipt
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "receipt", _snapshot_fail_receipt(self.receipt))
+        object.__setattr__(self, "receipt", _snapshot_terminal_receipt(self.receipt))
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,6 +294,8 @@ class ProviderProtocolClient(Protocol):
 
     async def start_attempt(self, command: PreparedAttemptStart, /) -> bytes: ...
 
+    async def complete_attempt(self, command: PreparedAttemptComplete, /) -> bytes: ...
+
     async def fail_attempt(self, command: PreparedAttemptFail, /) -> bytes: ...
 
 
@@ -256,7 +303,11 @@ class ProviderAnalysisProcessor(Protocol):
     @property
     def identity(self) -> AnalysisProcessorIdentity: ...
 
-    async def process(self, request: AnalysisRequest, /) -> AnalysisFailed: ...
+    async def process(
+        self,
+        request: AnalysisRequest,
+        /,
+    ) -> AnalysisSucceeded | AnalysisFailed: ...
 
 
 async def run_one(
@@ -265,14 +316,15 @@ async def run_one(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
-) -> FailureSubmitted | ExistingInProgress | ExistingTerminal | SelectionNotAdmitted:
+) -> Submitted | ExistingInProgress | ExistingTerminal | SelectionNotAdmitted:
     """Run one admitted Job through one delivery at each Server A boundary."""
 
     try:
         feed, selected_analysis_kind, created_at = _snapshot_selection(selection)
-        generation, generation_fingerprint, allowed_failures = (
+        generation, generation_fingerprint, output_expectation = (
             _snapshot_authority_fields(authority)
         )
+        result_schema_id, maximum_result_bytes, allowed_failures = output_expectation
         binding = bind_run_generation(
             generation,
             expected_fingerprint=generation_fingerprint,
@@ -355,26 +407,82 @@ async def run_one(
     request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)
     outcome = await analysis_processor.process(request)
     # The processor has released request-local ownership. Later policy errors
-    # must not retain verified private input through this traceback frame.
-    del request, job_input
+    # must not retain verified private input or its outcome through this frame.
+    del analysis_processor, request, job_input
     analysis_reconciliation = AnalysisReconciliationNeeded(
         provider_attempt_key=attempt_key,
         execution_attempt_ref=start_receipt.execution_attempt_ref,
     )
+    if type(outcome) is AnalysisSucceeded:
+        fatal_analysis_error: FatalRunError | None = None
+        try:
+            outcome_schema_id, canonical_result = _snapshot_success(outcome)
+        except ControllerValueError as exc:
+            fatal_analysis_error = FatalRunError(
+                exc.reason,
+                reconciliation=analysis_reconciliation,
+            )
+        if fatal_analysis_error is not None:
+            del outcome
+            raise fatal_analysis_error
+        if outcome_schema_id != result_schema_id:
+            fatal_analysis_error = FatalRunError(
+                "analysis_result_schema_not_allowed",
+                reconciliation=analysis_reconciliation,
+            )
+            del outcome, outcome_schema_id, canonical_result
+            raise fatal_analysis_error
+        if len(canonical_result) > maximum_result_bytes:
+            fatal_analysis_error = FatalRunError(
+                "analysis_result_too_large",
+                reconciliation=analysis_reconciliation,
+            )
+            del outcome, outcome_schema_id, canonical_result
+            raise fatal_analysis_error
+
+        # Authority already proved this schema/size pair fits the exact
+        # envelope. Rejection here is an internal invariant failure, not a
+        # processor result that can honestly be projected as a run outcome.
+        complete_command = prepare_attempt_complete(
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            result_schema_id=outcome_schema_id,
+            canonical_result=canonical_result,
+        )
+        del outcome, outcome_schema_id, canonical_result, allowed_failures
+
+        complete_response = await provider_client.complete_attempt(complete_command)
+        complete_receipt = parse_attempt_complete_response(
+            complete_response,
+            command=complete_command,
+        )
+        del complete_response, complete_command
+        return Submitted(complete_receipt)
+
     if type(outcome) is not AnalysisFailed:
-        raise FatalRunError(
+        fatal_analysis_error = FatalRunError(
             "analysis_outcome_type",
             reconciliation=analysis_reconciliation,
         )
+        del outcome
+        raise fatal_analysis_error
+    fatal_analysis_error = None
     try:
         failure_code, failure_message = _snapshot_failure(outcome)
     except ControllerValueError as exc:
-        raise FatalRunError(exc.reason, reconciliation=analysis_reconciliation) from None
+        fatal_analysis_error = FatalRunError(
+            exc.reason,
+            reconciliation=analysis_reconciliation,
+        )
+    if fatal_analysis_error is not None:
+        del outcome
+        raise fatal_analysis_error
     if (failure_code, failure_message) not in allowed_failures:
-        raise FatalRunError(
+        fatal_analysis_error = FatalRunError(
             "analysis_failure_not_allowed",
             reconciliation=analysis_reconciliation,
         )
+        del outcome, failure_code, failure_message
+        raise fatal_analysis_error
     del allowed_failures
 
     fail_command = prepare_attempt_fail(
@@ -412,7 +520,7 @@ async def run_one(
         del fail_response, fail_command, outcome, failure_code, failure_message
         raise fatal_fail_error
     del fail_response, fail_command, outcome, failure_code, failure_message
-    return FailureSubmitted(fail_receipt)
+    return Submitted(fail_receipt)
 
 
 def _snapshot_selection(
@@ -439,22 +547,45 @@ def _snapshot_selection(
 
 def _snapshot_authority_fields(
     value: object,
-) -> tuple[RunGenerationIdentity, str, frozenset[tuple[str, str]]]:
+) -> tuple[
+    RunGenerationIdentity,
+    str,
+    tuple[str, int, frozenset[tuple[str, str]]],
+]:
     if type(value) is not RunAuthority:
         raise ControllerValueError("authority_type")
     generation = value.generation
     fingerprint = value.generation_fingerprint
-    failures = value.allowed_failures
+    expectation = value.output_expectation
     if type(generation) is not RunGenerationIdentity:
         raise ControllerValueError("run_generation_type")
     if type(fingerprint) is not str or _FINGERPRINT.fullmatch(fingerprint) is None:
         raise ControllerValueError("generation_fingerprint")
-    if type(failures) is not frozenset or not failures:
+    return generation, fingerprint, _snapshot_output_expectation(expectation)
+
+
+def _snapshot_output_expectation(
+    value: object,
+) -> tuple[str, int, frozenset[tuple[str, str]]]:
+    if type(value) is not AnalysisOutputExpectation:
+        raise ControllerValueError("output_expectation_type")
+    result_schema_id = value.result_schema_id
+    maximum_result_bytes = value.maximum_result_bytes
+    transport_maximum = _maximum_result_bytes_for_schema(result_schema_id)
+    if (
+        type(maximum_result_bytes) is not int
+        or maximum_result_bytes <= 0
+        or maximum_result_bytes > transport_maximum
+    ):
+        raise ControllerValueError("maximum_result_bytes")
+    failures = value.allowed_failures
+    if type(failures) is not frozenset:
         raise ControllerValueError("allowed_failures")
-    pairs: set[tuple[str, str]] = set()
-    for failure in failures:
-        pairs.add(_snapshot_failure(failure))
-    return generation, fingerprint, frozenset(pairs)
+    return (
+        result_schema_id,
+        maximum_result_bytes,
+        frozenset(_snapshot_failure(failure) for failure in failures),
+    )
 
 
 def _snapshot_processor_identity(value: object) -> tuple[str, str]:
@@ -496,13 +627,35 @@ def _snapshot_failure(value: object) -> tuple[str, str]:
     # attempt is opened, instead of duplicating its accounting here.
     try:
         prepare_attempt_fail(
-            execution_attempt_ref=_FAILURE_VALIDATION_EXECUTION_REF,
+            execution_attempt_ref=_TERMINAL_VALIDATION_EXECUTION_REF,
             failure_code=failure_code,
             failure_message=failure_message,
         )
     except AttemptOutcomeError:
         raise ControllerValueError("invalid_analysis_failure") from None
     return failure_code, failure_message
+
+
+def _snapshot_success(value: object) -> tuple[str, bytes]:
+    if type(value) is not AnalysisSucceeded:
+        raise ControllerValueError("analysis_success_type")
+    result_schema_id = value.result_schema_id
+    canonical_result = value.canonical_result
+    _maximum_result_bytes_for_schema(result_schema_id)
+    if type(canonical_result) is not bytes or not canonical_result:
+        raise ControllerValueError("invalid_analysis_result")
+    return result_schema_id, canonical_result
+
+
+def _maximum_result_bytes_for_schema(value: object) -> int:
+    """Reuse terminal-envelope validation and capacity without model parsing."""
+
+    if type(value) is not str:
+        raise ControllerValueError("result_schema_id")
+    try:
+        return maximum_complete_result_bytes(result_schema_id=value)
+    except AttemptOutcomeError:
+        raise ControllerValueError("result_schema_id") from None
 
 
 def _snapshot_start_receipt(value: object) -> AttemptStartReceipt:
@@ -547,6 +700,30 @@ def _snapshot_fail_receipt(value: object) -> AttemptFailReceipt:
         )
     except ValueError:
         raise ControllerValueError("invalid_fail_receipt") from None
+
+
+def _snapshot_complete_receipt(value: object) -> AttemptCompleteReceipt:
+    if type(value) is not AttemptCompleteReceipt:
+        raise ControllerValueError("complete_receipt_type")
+    try:
+        return AttemptCompleteReceipt(
+            execution_attempt_ref=value.execution_attempt_ref,
+            analysis_result_ref=value.analysis_result_ref,
+            committed_at=value.committed_at,
+            replayed=value.replayed,
+        )
+    except ValueError:
+        raise ControllerValueError("invalid_complete_receipt") from None
+
+
+def _snapshot_terminal_receipt(
+    value: object,
+) -> AttemptCompleteReceipt | AttemptFailReceipt:
+    if type(value) is AttemptCompleteReceipt:
+        return _snapshot_complete_receipt(value)
+    if type(value) is AttemptFailReceipt:
+        return _snapshot_fail_receipt(value)
+    raise ControllerValueError("terminal_receipt_type")
 
 
 def _snapshot_reconciliation(

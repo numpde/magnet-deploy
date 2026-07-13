@@ -8,10 +8,15 @@ import unittest
 
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_outcome import (
+    ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
+    ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+    AttemptCompleteReceipt,
     AttemptFailReceipt,
+    PreparedAttemptComplete,
     PreparedAttemptFail,
+    maximum_complete_result_bytes,
 )
 from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
@@ -23,13 +28,14 @@ from magnet_provider.attempt_start import (
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
     AnalysisFailed,
+    AnalysisOutputExpectation,
     AnalysisProcessorIdentity,
     AnalysisReconciliationNeeded,
     AnalysisRequest,
+    AnalysisSucceeded,
     ControllerValueError,
     DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
-    FailureSubmitted,
     FatalRunError,
     ExistingInProgress,
     ExistingTerminal,
@@ -37,6 +43,7 @@ from magnet_provider.controller import (
     InvalidFailResponseEvidence,
     RunAuthority,
     SelectedJob,
+    Submitted,
     run_one,
 )
 from magnet_provider.job_input import (
@@ -59,6 +66,7 @@ RELEASE_FINGERPRINT = "sha256:" + "1" * 64
 EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 FAILURE_CODE = "model_output_invalid"
 FAILURE_MESSAGE = "Model output did not satisfy the release contract."
+RESULT_SCHEMA_ID = "test.provider.analysis_result.v1"
 CREATED_AT = datetime(2026, 7, 13, 12, 0, tzinfo=UTC)
 CANONICAL_INPUT = canonical_json_bytes(
     {
@@ -67,6 +75,17 @@ CANONICAL_INPUT = canonical_json_bytes(
     }
 )
 INPUT_FINGERPRINT = "sha256:" + sha256(CANONICAL_INPUT).hexdigest()
+CANONICAL_RESULT = canonical_json_bytes({"observation": "opaque generic result"})
+RESULT_FINGERPRINT = "sha256:" + sha256(CANONICAL_RESULT).hexdigest()
+ANALYSIS_RESULT_REF = "analysis_result:sha256:" + sha256(
+    canonical_json_bytes(
+        {
+            "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+            "result_fingerprint": RESULT_FINGERPRINT,
+            "result_schema_id": RESULT_SCHEMA_ID,
+        }
+    )
+).hexdigest()
 
 
 def _input_response() -> bytes:
@@ -114,6 +133,20 @@ def _fail_response(**changes: object) -> bytes:
     return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
 
 
+def _complete_response(**changes: object) -> bytes:
+    values = {
+        "analysis_result_ref": ANALYSIS_RESULT_REF,
+        "committed_at": "2026-07-13T12:35:00Z",
+        "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+        "replayed": False,
+        "result_byte_length": len(CANONICAL_RESULT),
+        "result_fingerprint": RESULT_FINGERPRINT,
+        "result_schema_id": RESULT_SCHEMA_ID,
+        "schema_id": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
+    }
+    return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
+
+
 def _generation() -> RunGenerationIdentity:
     return RunGenerationIdentity(
         provider_ref=PROVIDER_REF,
@@ -127,12 +160,21 @@ def _generation() -> RunGenerationIdentity:
     )
 
 
-def _authority() -> RunAuthority:
+def _authority(
+    *,
+    maximum_result_bytes: int = len(CANONICAL_RESULT),
+) -> RunAuthority:
     generation = _generation()
     return RunAuthority(
         generation=generation,
         generation_fingerprint=run_generation_fingerprint(generation),
-        allowed_failures=frozenset({AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)}),
+        output_expectation=AnalysisOutputExpectation(
+            result_schema_id=RESULT_SCHEMA_ID,
+            maximum_result_bytes=maximum_result_bytes,
+            allowed_failures=frozenset(
+                {AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)}
+            ),
+        ),
     )
 
 
@@ -155,12 +197,19 @@ class _StrictProtocolClient:
         calls: list[str],
         *,
         start_response: bytes | None = None,
+        complete_response: bytes | None = None,
         fail_response: bytes | None = None,
     ) -> None:
         self._calls = calls
-        self._start_response = start_response or _start_response()
-        self._fail_response = fail_response or _fail_response()
+        self._start_response = (
+            _start_response() if start_response is None else start_response
+        )
+        self._complete_response = (
+            _complete_response() if complete_response is None else complete_response
+        )
+        self._fail_response = _fail_response() if fail_response is None else fail_response
         self.start_command: PreparedAttemptStart | None = None
+        self.complete_command: PreparedAttemptComplete | None = None
         self.fail_command: PreparedAttemptFail | None = None
 
     async def read_job_input(
@@ -194,12 +243,22 @@ class _StrictProtocolClient:
         self.fail_command = command
         return self._fail_response
 
-    async def complete_attempt(self, *_args: object, **_kwargs: object) -> bytes:
-        raise AssertionError("complete must not be called in the failure path")
+    async def complete_attempt(self, command: PreparedAttemptComplete, /) -> bytes:
+        if self._calls != ["input.read", "attempt.start", "analysis.process"] or (
+            type(command) is not PreparedAttemptComplete
+        ):
+            raise AssertionError("unexpected attempt complete")
+        self._calls.append("attempt.complete")
+        self.complete_command = command
+        return self._complete_response
 
 
-class _StrictFailureProcessor:
-    def __init__(self, calls: list[str], outcome: AnalysisFailed) -> None:
+class _StrictAnalysisProcessor:
+    def __init__(
+        self,
+        calls: list[str],
+        outcome: AnalysisSucceeded | AnalysisFailed,
+    ) -> None:
         self._calls = calls
         self._outcome = outcome
         self.requests: list[AnalysisRequest] = []
@@ -208,7 +267,11 @@ class _StrictFailureProcessor:
             provider_release_fingerprint=RELEASE_FINGERPRINT,
         )
 
-    async def process(self, request: AnalysisRequest, /) -> AnalysisFailed:
+    async def process(
+        self,
+        request: AnalysisRequest,
+        /,
+    ) -> AnalysisSucceeded | AnalysisFailed:
         if self._calls != ["input.read", "attempt.start"] or (
             type(request) is not AnalysisRequest
         ):
@@ -218,7 +281,46 @@ class _StrictFailureProcessor:
         return self._outcome
 
 
-class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
+class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    def test_run_authority_owns_its_output_expectation(self) -> None:
+        generation = _generation()
+        source = AnalysisOutputExpectation(
+            result_schema_id=RESULT_SCHEMA_ID,
+            maximum_result_bytes=len(CANONICAL_RESULT),
+            allowed_failures=frozenset(),
+        )
+        authority = RunAuthority(
+            generation=generation,
+            generation_fingerprint=run_generation_fingerprint(generation),
+            output_expectation=source,
+        )
+
+        object.__setattr__(source, "result_schema_id", "test.provider.mutated.v1")
+        object.__setattr__(source, "maximum_result_bytes", 1)
+
+        self.assertEqual(authority.output_expectation.result_schema_id, RESULT_SCHEMA_ID)
+        self.assertEqual(
+            authority.output_expectation.maximum_result_bytes,
+            len(CANONICAL_RESULT),
+        )
+        self.assertEqual(authority.output_expectation.allowed_failures, frozenset())
+        transport_maximum = maximum_complete_result_bytes(
+            result_schema_id=RESULT_SCHEMA_ID
+        )
+        exact_expectation = AnalysisOutputExpectation(
+            result_schema_id=RESULT_SCHEMA_ID,
+            maximum_result_bytes=transport_maximum,
+            allowed_failures=frozenset(),
+        )
+        self.assertEqual(exact_expectation.maximum_result_bytes, transport_maximum)
+        with self.assertRaises(ControllerValueError) as caught:
+            AnalysisOutputExpectation(
+                result_schema_id=RESULT_SCHEMA_ID,
+                maximum_result_bytes=transport_maximum + 1,
+                allowed_failures=frozenset(),
+            )
+        self.assertEqual(caught.exception.reason, "maximum_result_bytes")
+
     def test_fail_evidence_is_copied_and_revalidated_by_fatal_error(self) -> None:
         evidence = DriftingFailResponseEvidence(
             "failure_message_mismatch",
@@ -265,7 +367,7 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fresh_attempt_submits_one_exact_allowed_failure(self) -> None:
         authority = _authority()
-        allowed_failure = next(iter(authority.allowed_failures))
+        allowed_failure = next(iter(authority.output_expectation.allowed_failures))
         generation_fingerprint = authority.generation_fingerprint
         calls: list[str] = []
         client = _StrictProtocolClient(calls)
@@ -273,7 +375,7 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
         # equality of their pair is policy binding, not shared fake state.
         processor_outcome = AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)
         self.assertIsNot(processor_outcome, allowed_failure)
-        processor = _StrictFailureProcessor(calls, processor_outcome)
+        processor = _StrictAnalysisProcessor(calls, processor_outcome)
 
         result = await run_one(
             _selection(),
@@ -324,7 +426,7 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
                 }
             ),
         )
-        self.assertIs(type(result), FailureSubmitted)
+        self.assertIs(type(result), Submitted)
         self.assertIs(type(result.receipt), AttemptFailReceipt)
         self.assertEqual(result.receipt.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
         self.assertEqual(
@@ -337,10 +439,172 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(result.receipt, "failure_code"))
         self.assertFalse(hasattr(result.receipt, "failure_message"))
 
+    async def test_fresh_attempt_submits_one_exact_authorized_success(self) -> None:
+        authority = _authority()
+        generation_fingerprint = authority.generation_fingerprint
+        calls: list[str] = []
+        client = _StrictProtocolClient(calls)
+        # Policy and processor output are independent values; the controller
+        # binds them by exact schema and byte ceiling, not shared fixture state.
+        processor_outcome = AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
+        processor = _StrictAnalysisProcessor(calls, processor_outcome)
+
+        result = await run_one(
+            _selection(),
+            authority=authority,
+            provider_client=client,
+            analysis_processor=processor,
+        )
+
+        self.assertEqual(
+            calls,
+            ["input.read", "attempt.start", "analysis.process", "attempt.complete"],
+        )
+        self.assertEqual(
+            client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+            provider_attempt_key(
+                provider_ref=PROVIDER_REF,
+                run_generation_fingerprint=generation_fingerprint,
+                job_ref=JOB_REF,
+                input_fingerprint=INPUT_FINGERPRINT,
+            ),
+        )
+        self.assertEqual(len(processor.requests), 1)
+        self.assertIsNone(client.fail_command)
+        self.assertIsNotNone(client.complete_command)
+        self.assertEqual(
+            client.complete_command.canonical_body,  # type: ignore[union-attr]
+            canonical_json_bytes(
+                {
+                    "canonical_result_base64": b64encode(CANONICAL_RESULT).decode(
+                        "ascii"
+                    ),
+                    "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                    "result_schema_id": RESULT_SCHEMA_ID,
+                    "schema_id": ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
+                }
+            ),
+        )
+        self.assertIs(type(result), Submitted)
+        self.assertIs(type(result.receipt), AttemptCompleteReceipt)
+        self.assertEqual(result.receipt.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
+        self.assertEqual(result.receipt.analysis_result_ref, ANALYSIS_RESULT_REF)
+        self.assertEqual(
+            result.receipt.committed_at,
+            datetime(2026, 7, 13, 12, 35, tzinfo=UTC),
+        )
+        self.assertFalse(result.receipt.replayed)
+        for forbidden in (
+            "canonical_result",
+            "result_schema_id",
+            "result_fingerprint",
+            "result_byte_length",
+        ):
+            self.assertFalse(hasattr(result, forbidden))
+            self.assertFalse(hasattr(result.receipt, forbidden))
+
+    async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:
+        cases = (
+            (
+                AnalysisSucceeded("test.provider.other_result.v1", CANONICAL_RESULT),
+                "analysis_result_schema_not_allowed",
+                _authority(),
+            ),
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                "analysis_result_too_large",
+                _authority(maximum_result_bytes=len(CANONICAL_RESULT) - 1),
+            ),
+        )
+        for outcome, reason, authority in cases:
+            with self.subTest(reason=reason):
+                calls: list[str] = []
+                client = _StrictProtocolClient(calls)
+                processor = _StrictAnalysisProcessor(calls, outcome)
+
+                with self.assertRaises(FatalRunError) as caught:
+                    await run_one(
+                        _selection(),
+                        authority=authority,
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+
+                self.assertEqual(caught.exception.reason, reason)
+                self.assertIs(
+                    type(caught.exception.reconciliation),
+                    AnalysisReconciliationNeeded,
+                )
+                self.assertEqual(
+                    calls,
+                    ["input.read", "attempt.start", "analysis.process"],
+                )
+                self.assertIsNone(client.complete_command)
+                self.assertIsNone(client.fail_command)
+
+    async def test_invalid_analysis_carriers_leave_no_result_bytes_in_traceback(
+        self,
+    ) -> None:
+        forged_success = AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
+        object.__setattr__(forged_success, "canonical_result", bytearray(b"private"))
+        cases = (
+            (object(), "analysis_outcome_type"),
+            (forged_success, "invalid_analysis_result"),
+        )
+        for outcome, reason in cases:
+            with self.subTest(reason=reason):
+                calls: list[str] = []
+                client = _StrictProtocolClient(calls)
+                processor = _StrictAnalysisProcessor(calls, outcome)  # type: ignore[arg-type]
+
+                try:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+                except FatalRunError as exc:
+                    caught = exc
+                else:
+                    self.fail("invalid analysis carrier did not stop run_one")
+
+                self.assertEqual(caught.reason, reason)
+                self.assertIs(type(caught.reconciliation), AnalysisReconciliationNeeded)
+                self.assertEqual(
+                    calls,
+                    ["input.read", "attempt.start", "analysis.process"],
+                )
+                self.assertIsNone(client.complete_command)
+                self.assertIsNone(client.fail_command)
+                self.assertIsNone(caught.__cause__)
+                self.assertIsNone(caught.__context__)
+                traceback = caught.__traceback__
+                found_run_one = False
+                while traceback is not None:
+                    if traceback.tb_frame.f_code.co_name == "run_one":
+                        found_run_one = True
+                        retained_locals = traceback.tb_frame.f_locals
+                        for name in (
+                            "analysis_processor",
+                            "outcome",
+                            "outcome_schema_id",
+                            "canonical_result",
+                        ):
+                            self.assertNotIn(name, retained_locals)
+                        for retained in retained_locals.values():
+                            self.assertIsNot(type(retained), AnalysisSucceeded)
+                            if type(retained) is bytes:
+                                self.assertNotIn(b"private", retained)
+                            if type(retained) is bytearray:
+                                self.assertNotIn(b"private", retained)
+                    traceback = traceback.tb_next
+                self.assertTrue(found_run_one)
+
     async def test_unapproved_failure_stops_without_terminal_submission(self) -> None:
         calls: list[str] = []
         client = _StrictProtocolClient(calls)
-        processor = _StrictFailureProcessor(
+        processor = _StrictAnalysisProcessor(
             calls,
             AnalysisFailed(
                 "model_execution_failed",
@@ -381,7 +645,7 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
                     calls,
                     start_response=_start_response(state=state, replayed=True),
                 )
-                processor = _StrictFailureProcessor(
+                processor = _StrictAnalysisProcessor(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
                 )
@@ -418,7 +682,7 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
     async def test_processor_release_mismatch_precedes_every_delivery(self) -> None:
         calls: list[str] = []
         client = _StrictProtocolClient(calls)
-        processor = _StrictFailureProcessor(
+        processor = _StrictAnalysisProcessor(
             calls,
             AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
         )
@@ -456,7 +720,7 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(reason=reason):
                 calls: list[str] = []
                 client = _StrictProtocolClient(calls, start_response=start_response)
-                processor = _StrictFailureProcessor(
+                processor = _StrictAnalysisProcessor(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
                 )
@@ -548,7 +812,7 @@ class RunOneFailurePathTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(reason=reason):
                 calls: list[str] = []
                 client = _StrictProtocolClient(calls, fail_response=fail_response)
-                processor = _StrictFailureProcessor(
+                processor = _StrictAnalysisProcessor(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
                 )

@@ -27,6 +27,7 @@ from magnet_provider.attempt_outcome import (
     ValidatedCompleteResponse,
     parse_attempt_complete_response,
     parse_attempt_fail_response,
+    maximum_complete_result_bytes,
     prepare_attempt_complete,
     prepare_attempt_fail,
 )
@@ -141,10 +142,12 @@ class PreparedAttemptCompleteTests(unittest.TestCase):
         )
 
     def test_enforces_exact_whole_body_ceiling(self) -> None:
+        maximum_result_bytes = maximum_complete_result_bytes(result_schema_id="x")
+        self.assertEqual(maximum_result_bytes, 786_249)
         largest = prepare_attempt_complete(
             execution_attempt_ref=EXECUTION_REF,
             result_schema_id="x",
-            canonical_result=b"x" * 786_249,
+            canonical_result=b"x" * maximum_result_bytes,
         )
         self.assertEqual(len(largest.canonical_body), 1_048_574)
         self.assertLessEqual(
@@ -155,7 +158,7 @@ class PreparedAttemptCompleteTests(unittest.TestCase):
             prepare_attempt_complete(
                 execution_attempt_ref=EXECUTION_REF,
                 result_schema_id="x",
-                canonical_result=b"x" * 786_250,
+                canonical_result=b"x" * (maximum_result_bytes + 1),
             )
         self.assertEqual(caught.exception.reason, "complete_body_too_large")
 

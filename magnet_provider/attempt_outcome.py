@@ -175,6 +175,23 @@ def prepare_attempt_complete(
     )
 
 
+def maximum_complete_result_bytes(*, result_schema_id: str) -> int:
+    """Return the exact largest opaque result that fits this schema's envelope."""
+
+    # Every execution-attempt ref has the same encoded width. A one-byte result
+    # exposes the fixed canonical envelope without allocating a ceiling-sized
+    # buffer; base64 contributes exactly four bytes per complete three-byte
+    # source group.
+    sample_body = _complete_body(
+        execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+        result_schema_id=result_schema_id,
+        canonical_result=b"x",
+    )
+    fixed_body_bytes = len(sample_body) - 4
+    available_base64_bytes = MAX_ATTEMPT_COMPLETE_BODY_BYTES - fixed_body_bytes
+    return 3 * (available_base64_bytes // 4)
+
+
 def prepare_attempt_fail(
     *,
     execution_attempt_ref: str,
