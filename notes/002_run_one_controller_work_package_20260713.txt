@@ -186,7 +186,7 @@ constructing the facade's client input.
 
 The exact facade sources are selected by
 `models/e_01_jvae_nmrexp/magnet_closure.paths` from sibling revision
-`99bcd261ff408dd0e0144362a3fb164c38dba595`. Recheck this plan deliberately
+`6f2575e1557f77d07dcf2bca8644a14a1b7190d5`. Recheck this plan deliberately
 when that revision changes; never derive provider policy from a newer sibling
 worktree by accident.
 

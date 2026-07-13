@@ -66,8 +66,10 @@ Known external facts
   peak annotations. It is not formula-free structure inference.
 - One model call handles one Job. num_return_sequences produces candidates for
   that Job; it is not cross-Job batching.
-- The current checkpoint loading path uses torch.load(weights_only=False).
-  Checkpoint files are therefore trusted executable inputs.
+- The pinned inference path uses `torch.load(weights_only=True)`, restricting
+  unpickling to PyTorch's weights-only allowlist instead of arbitrary globals.
+  This narrows deserialization risk; it does not authenticate the checkpoint,
+  prove artifact pairing, or bound deserialization resource use.
 - The current copied token contract does not include ABORT. ABORT is outside
   this provider release until a compatible model release defines it.
 
@@ -662,9 +664,9 @@ Pinned inputs
   d881ba1d5808e98d21afaa193c3e4922ce54e6e8
 - e01 facade source closure:
   `~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/inference.py` at
-  99bcd261ff408dd0e0144362a3fb164c38dba595, selected by
+  6f2575e1557f77d07dcf2bca8644a14a1b7190d5, selected by
   `models/e_01_jvae_nmrexp/magnet_closure.paths` with aggregate manifest
-  SHA-256 `33d04826376b859712e94ce08d7c3c24ef5402362e54edd6b249e814139bb894`
+  SHA-256 `54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f`
 - analysis_kind_ref: mol_from_1h_peaks
 - Server A input schema id: nmr.job.specification.v1
 - provider input contract ref: magnet.e01.freeform.v1

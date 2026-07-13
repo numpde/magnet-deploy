@@ -1030,7 +1030,9 @@ class InferenceResources:
         payload = torch.load(
             ckpt_path,
             map_location="cpu",
-            weights_only=False,
+            # This boundary consumes only the model state dict. Restrict
+            # unpickling to PyTorch's allowlist instead of arbitrary globals.
+            weights_only=True,
         )
 
         Require(isinstance(payload, dict)) | TypeError(

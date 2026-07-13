@@ -2,8 +2,8 @@
 set -euo pipefail
 export LC_ALL=C
 
-readonly REVISION="99bcd261ff408dd0e0144362a3fb164c38dba595"
-readonly EXPECTED_CLOSURE_SHA256="33d04826376b859712e94ce08d7c3c24ef5402362e54edd6b249e814139bb894"
+readonly REVISION="6f2575e1557f77d07dcf2bca8644a14a1b7190d5"
+readonly EXPECTED_CLOSURE_SHA256="54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f"
 readonly SOURCE_PREFIX="src/magnet"
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"

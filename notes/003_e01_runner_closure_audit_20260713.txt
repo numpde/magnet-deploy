@@ -3,7 +3,7 @@ E01 runner closure audit
 
 Status: deterministic source closure pinned; runner release remains blocked
 Date: 2026-07-13
-Sibling revision: 99bcd261ff408dd0e0144362a3fb164c38dba595
+Sibling revision: 6f2575e1557f77d07dcf2bca8644a14a1b7190d5
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
 
@@ -32,7 +32,7 @@ for every regular file. Mode is `100755` when the candidate executable bit is
 set and `100644` otherwise; group/other write bits from the host checkout do not
 enter the identity. SHA-256 of that complete manifest is:
 
-    33d04826376b859712e94ce08d7c3c24ef5402362e54edd6b249e814139bb894
+    54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f
 
 `models/e_01_jvae_nmrexp/render_magnet_closure.sh` rejects any change to that
 identity before rendering. Its no-write lane compares the complete installed
@@ -68,7 +68,7 @@ acceptance attestation. This audit did not rerun the checkpoint smoke.
 Corrections completed at the source boundary
 --------------------------------------------
 
-Three reviewed `~/repos/magnet` successor commits close the research-owned
+Four reviewed `~/repos/magnet` successor commits close the research-owned
 mechanical defects found by the first audit:
 
 - `cae7faa5` scopes the public e01 inference seed across NMR encoding and
@@ -76,7 +76,9 @@ mechanical defects found by the first audit:
 - `333ac6de` validates the complete normalization artifact and rejects a
   checkpoint whose persistent normalizer buffers disagree before state load;
 - `99bcd261` moves inventory tokenizer loading to the owning tokenizer package,
-  allowing this projection to omit six dataset/training import-support files.
+  allowing this projection to omit six dataset/training import-support files;
+- `6f2575e1` restricts the deployment inference checkpoint load to PyTorch's
+  weights-only allowlist rather than permitting arbitrary pickle globals.
 
 The deploy-owned renderer now exports only the reviewed Git object, verifies
 the aggregate manifest above, and offers explicit `check` and `write` actions.
@@ -97,11 +99,13 @@ Remaining release gates
 1. Artifact trust and complete pairing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-`~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/inference.py` eventually
-loads the 9,677,403-byte executable checkpoint with
-`torch.load(..., weights_only=False)` without a runner release verifier first
-approving and binding the checkpoint/config/tokenizer/vocabulary/normalization
-identities. The audited checkpoint bytes have SHA-256:
+`~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/inference.py` loads the
+9,677,403-byte checkpoint with `torch.load(..., weights_only=True)`. This
+removes unrestricted pickle-global loading from this checkpoint-deserialization
+call;
+it does not authenticate the checkpoint, prove provenance or semantic pairing,
+bind approved bytes to consumption, or bound deserialization resource use. The
+audited checkpoint bytes have SHA-256:
 
     f7f2c7fca51d394184a85162ce0203086cf5260cfc689d918653416c17855bf4
 
@@ -111,12 +115,35 @@ paths. Strict state-dict loading and embedding-capacity checks cannot prove that
 their token/category/numeric meanings match. Being tracked by the research
 repository or loadable by PyTorch is not deployment trust.
 
-The renderer's aggregate digest authenticates which bytes were selected; it is
+The renderer's aggregate digest identifies the exact selected bytes; it is
 not approval of those bytes or proof of semantic pairing. A release verifier
-must approve and bind the checkpoint, config, tokenizer inventory, categorical
-vocabularies and normalization artifact before `torch.load`. The future runner
+must verify the approved checkpoint, config, tokenizer inventory, categorical
+vocabularies and normalization binding before `torch.load`. The future runner
 image must expose verified code and artifacts read-only rather than relying on
 Git modes in this source checkout.
+
+The current inference facade consumes this candidate pairing of six exact
+files. These identities are audit evidence, not an approved model-component
+manifest:
+
+1. checkpoint, 9,677,403 bytes,
+   SHA-256 `f7f2c7fca51d394184a85162ce0203086cf5260cfc689d918653416c17855bf4`,
+   `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt`;
+2. resolved run config, 19,021 bytes,
+   SHA-256 `98c2a48b4bc1596937788bfdd891a6694c4cd0bb06b2af5f0a69647a901e7a61`,
+   `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/config.yaml`;
+3. ordered tokenizer inventory, 8,903 bytes,
+   SHA-256 `beff30c6f22f72bbe13a69a63d6150d56d42e6beed0f811ec9ddbe0a02d58c1c`,
+   `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json`;
+4. ordered multiplicity vocabulary, 6,178 bytes,
+   SHA-256 `c87ab4beae53175efe667330351e9ff4342663f036d66783bc6b4480918dde5f`,
+   `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json`;
+5. ordered solvent vocabulary, 963 bytes,
+   SHA-256 `3bad65c2ff3e359d185534b38537a4c981d926c29dce8ff032df87582f9cfe5f`,
+   `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json`;
+6. NMR numeric normalization, 4,729 bytes,
+   SHA-256 `3c8721204225542365e0034494a090461cdd94c0fe408e7ddfc96b120b0d0018`,
+   `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none/nmr_numeric_normalization.json`.
 
 2. Maintained checkpoint execution environment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -127,12 +154,45 @@ not a supported substitute. The explicit CPU checkpoint smoke therefore
 remains a later first-consumer check of that image, followed by the GPU-specific
 compatibility lane. Do not put a host smoke into the source renderer.
 
+A networkless, read-only probe loaded the exact checkpoint with
+`weights_only=True` under the maintained sibling CPU image
+`sha256:9a6598608a2872ff3663dc61e8c5b87f835f74573264fe02ece536539de4715a`
+and Torch `2.12.0+cpu`; the payload had the expected `ckpt_meta`, `model` and
+`train_stats` keys. This is narrow restricted-loader compatibility evidence,
+not an inference smoke or an attestation for the unbuilt GPU runner image. A
+future unsupported checkpoint must fail closed, never retry with
+`weights_only=False` or a process-global allowlist.
+
 3. Scientific acceptance
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
 Provider ranges, precision, evidence support, peak/J ordering, allowed labels
 and elements, and the total-atom maximum remain unapproved. Mechanical model
 execution must not be presented as scientific acceptance.
+
+
+Pre-load verification boundary
+------------------------------
+
+The verifier enters with the first heavy runner startup adapter, before config
+parsing, config-driven model construction, or checkpoint deserialization.
+It must verify the approved component projection locally before readiness and
+make the model consume the verified objects. Hashing a pathname and then
+letting `InferenceResources.from_checkpoint()` reopen that path is not a
+consumption binding: the bytes can change between verification and use.
+
+For the checkpoint, the narrow option is to hash one opened regular-file
+descriptor, rewind it, and pass that same seekable object to `torch.load`. The
+config, tokenizer, vocabularies and normalization currently also use path-based
+loaders. Their runner boundary must either parse retained verified bytes or
+prove that an immutable image-layer artifact set makes replacement impossible;
+a writable source checkout or host bind mount is insufficient. The verifier
+rejects bad identity and filesystem posture. It does not claim to create
+immutability.
+
+Do not add a detached digest helper, placeholder manifest, or controller-side
+verification before that first consumer exists. This audit creates no
+`model_release_fingerprint`.
 
 
 Owning corrections
@@ -156,8 +216,35 @@ Next order
 ----------
 
 1. Review and approve the checkpoint plus its complete paired artifact manifest;
-   verify those identities before loading executable model data.
+   verify those identities before checkpoint deserialization.
 2. Build the reviewed heavy runner image, run the explicit CPU checkpoint smoke,
    then add the GPU compatibility lane.
 3. Keep provider scientific acceptance blocked until its ranges, precision,
    evidence, ordering, allowed labels/elements, and atom maximum are approved.
+
+
+Open decisions
+--------------
+
+1. Who has authority to approve the six candidate files above as one compatible
+   model component rather than merely observed research outputs?
+2. Will the runner consume a content-addressed image layer, or will the Magnet
+   facade accept already verified file objects/bytes so identity and use cannot
+   drift?
+3. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
+   belong to the approved component, based on a passing CPU checkpoint smoke
+   and GPU compatibility lane rather than copied research environment intent?
+4. The resolved config also references `nuc_vocab.json`, while the current
+   facade consumes only its configured proton id plus `mult_vocab.json` and
+   `solvent_vocab.json`. Must a model release bind every training-config
+   artifact reference, or a strictly validated runtime-consumed projection?
+5. Is the complete 19,021-byte resolved training config the release fact, or
+   will the runner eventually consume a smaller generated runtime config? Bind
+   the whole file until a real consumer justifies and verifies a projection.
+6. Which aggregate-release boundary owns canonical decode policy, and which
+   model compatibility constraints, if any, must the runner cross-check without
+   duplicating that policy into the model component?
+7. What canonical JSON grammar, fingerprint domain separator, path base and
+   content-addressed directory law define `model_release_fingerprint`? The
+   source-closure digest cannot be reused: it identifies selected source bytes,
+   not an approved model component.
