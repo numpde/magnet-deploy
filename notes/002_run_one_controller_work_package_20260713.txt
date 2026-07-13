@@ -1,10 +1,10 @@
 Run-one controller work package
 ===============================
 
-Status: acknowledged success/failure, indeterminate hold, input-read stale
-closure, start not-found/conflict closure, input/start response-error privacy,
-and terminal response-error evidence complete; other delivery-outcome and
-retry slices remain; scientific execution remains gated
+Status: acknowledged success/failure, indeterminate hold, input-read stale and
+one-delivery unavailable closure, start not-found/conflict closure, input/start
+response-error privacy, and terminal response-error evidence complete; other
+delivery-outcome and retry slices remain; scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -122,6 +122,9 @@ The repository currently owns:
   dependency on e01 policy;
 - a fieldless `ProviderJobNotFound` client fact projected at input read to
   `StaleSelection("input_read")`, before any start or analysis work;
+- a fieldless `JobInputReadUnavailable` client fact projected to
+  `InputReadUnavailable(provider_attempt_key)` after the current single logical
+  read delivery, likewise before start or analysis;
 - authoritative start facts project `ProviderJobNotFound` to
   `StaleSelection("start")` and fieldless `ExecutionAttemptConflict` to
   `StartConflict(provider_attempt_key)`, without opening analysis;
@@ -153,7 +156,8 @@ The repository currently owns:
   neither raw response nor result bytes cross into evidence or dedicated
   traceback locals. An exact fieldless `AnalysisIndeterminate` now projects to
   the attempt-identified `AnalysisReconciliationNeeded` hold without a terminal
-  call. Delivery retries are not yet present.
+  call. Delivery retries are not yet present; the current one-delivery path
+  therefore closes its first unavailable input-read observation directly.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -211,7 +215,9 @@ Use the parent design's pinned nmr-api-v1 revision. Relevant review sources are:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/job_input_read_response.v1.schema.json`,
   plus the required Job-ref/analysis-kind query pair in
   `~/repos/nmr-api-v1/nmr_api/provider/job_input_read_request.py`, and the
-  authoritative missing-Job projection in
+  input-read handler in
+  `~/repos/nmr-api-v1/nmr_api/provider/job_input_read.py`, the authoritative
+  missing-Job projection in
   `~/repos/nmr-api-v1/nmr_api/operations/provider_job_input_read_service.py`
   plus its exact error-code owner in
   `~/repos/nmr-api-v1/nmr_api/operations/errors.py` and HTTP projection in
@@ -513,14 +519,17 @@ scientific schema enters the controller. An authoritative missing provider Job
 at input read now closes as stale before start or analysis. Authoritative start
 not-found and conflict outcomes likewise close before analysis while retaining
 their distinct stale-versus-hold semantics.
+An unavailable input read also closes before start or analysis with only the
+locally derived attempt key; it carries no transport or response detail.
 
 Remaining scenarios include:
 
 - lost first start response followed by `replayed=true` holding as existing
   in-progress; terminal loss still retries exact bytes to a matching replay;
 - possible-commit start exhaustion requiring reconciliation;
-- input-read unavailability and proven pre-transmission start exhaustion using
-  their non-reconciliation results;
+- bounded input-read retry after unavailability, resolving to a later
+  authoritative outcome or `InputReadUnavailable` on exhaustion;
+- proven pre-transmission start exhaustion using its non-reconciliation result;
 - exact terminal-byte reuse and at most one analysis call;
 - processor identity mismatch producing no start, processor, or terminal call;
 - absence of analysis and terminal calls after earlier closed outcomes.

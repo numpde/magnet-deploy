@@ -46,6 +46,8 @@ from magnet_provider.controller import (
     InvalidStartResponseEvidence,
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
+    InputReadUnavailable,
+    JobInputReadUnavailable,
     ProviderJobNotFound,
     RunAuthority,
     SelectedJob,
@@ -220,7 +222,9 @@ class _StrictProtocolClient:
         self,
         calls: list[str],
         *,
-        input_read_outcome: bytes | ProviderJobNotFound | None = None,
+        input_read_outcome: (
+            bytes | ProviderJobNotFound | JobInputReadUnavailable | None
+        ) = None,
         start_outcome: (
             bytes | ProviderJobNotFound | ExecutionAttemptConflict | None
         ) = None,
@@ -249,7 +253,7 @@ class _StrictProtocolClient:
         *,
         job_ref: str,
         analysis_kind_ref: str,
-    ) -> bytes | ProviderJobNotFound:
+    ) -> bytes | ProviderJobNotFound | JobInputReadUnavailable:
         if (
             self._calls
             or job_ref != JOB_REF
@@ -369,6 +373,41 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(fields(client_outcome), ())
         self.assertEqual(result, StaleSelection("input_read"))
+        self.assertEqual(calls, ["input.read"])
+        self.assertEqual(processor.requests, [])
+        self.assertIsNone(client.start_command)
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
+    async def test_unavailable_input_read_closes_before_start(self) -> None:
+        calls: list[str] = []
+        client_outcome = JobInputReadUnavailable()
+        client = _StrictProtocolClient(calls, input_read_outcome=client_outcome)
+        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+        authority = _authority()
+
+        result = await run_one(
+            _selection(),
+            authority=authority,
+            provider_client=client,
+            analysis_processor=processor,
+        )
+
+        self.assertEqual(fields(client_outcome), ())
+        self.assertIs(type(result), InputReadUnavailable)
+        self.assertEqual(
+            tuple(field.name for field in fields(result)),
+            ("provider_attempt_key",),
+        )
+        self.assertEqual(
+            result.provider_attempt_key,
+            provider_attempt_key(
+                provider_ref=PROVIDER_REF,
+                run_generation_fingerprint=authority.generation_fingerprint,
+                job_ref=JOB_REF,
+                input_fingerprint=INPUT_FINGERPRINT,
+            ),
+        )
         self.assertEqual(calls, ["input.read"])
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.start_command)

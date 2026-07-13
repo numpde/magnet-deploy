@@ -227,6 +227,14 @@ class StaleSelection:
 
 
 @dataclass(frozen=True, slots=True)
+class InputReadUnavailable:
+    provider_attempt_key: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+
+
+@dataclass(frozen=True, slots=True)
 class StartConflict:
     provider_attempt_key: str
 
@@ -344,6 +352,11 @@ class ProviderJobNotFound:
 
 
 @dataclass(frozen=True, slots=True)
+class JobInputReadUnavailable:
+    """No authoritative Job input-read outcome was available."""
+
+
+@dataclass(frozen=True, slots=True)
 class ExecutionAttemptConflict:
     """The requested attempt mutation conflicts with Server A's committed facts."""
 
@@ -354,7 +367,7 @@ class ProviderProtocolClient(Protocol):
         *,
         job_ref: str,
         analysis_kind_ref: str,
-    ) -> bytes | ProviderJobNotFound: ...
+    ) -> bytes | ProviderJobNotFound | JobInputReadUnavailable: ...
 
     async def start_attempt(
         self,
@@ -390,6 +403,7 @@ async def run_one(
     | ExistingTerminal
     | SelectionNotAdmitted
     | StaleSelection
+    | InputReadUnavailable
     | StartConflict
     | AnalysisReconciliationNeeded
 ):
@@ -439,6 +453,8 @@ async def run_one(
     )
     if type(input_read_outcome) is ProviderJobNotFound:
         return StaleSelection("input_read")
+    if type(input_read_outcome) is JobInputReadUnavailable:
+        return InputReadUnavailable(attempt_key)
     fatal_input_error: FatalRunError | None = None
     try:
         job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
