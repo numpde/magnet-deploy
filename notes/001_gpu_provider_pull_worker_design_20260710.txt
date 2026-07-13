@@ -674,7 +674,7 @@ Copy the eight generated provider JSON Schemas from the pinned nmr-api-v1
 revision into this repository with a manifest containing source revision,
 relative source path, byte length, and SHA-256. This is the first projection
 tranche. A route fact joins this same manifest only with its first consumer:
-whole-command request limits with command builders, and method/path/query facts
+request-body limits with command builders, and method/path/query facts
 with the real transport adapter. Accepted status/error-code pairs join with
 transport outcome mapping. Do not create a parallel registry or a premature
 generic loader. Consumer code parses the narrow projection it needs rather than
@@ -683,9 +683,10 @@ hardcoding another copy.
 explicitly supplied sibling checkout and byte-compares a temporary tree; dirty
 or newer worktree files are irrelevant and the target never updates artifacts.
 
-When command construction becomes current, project the consumed POST body
-ceilings and guard the pinned `routes.py` authority with a reviewed static
-digest. When signed HTTP becomes current, add consumed method/path/query facts
+When command construction becomes current, AST-extract the consumed literal
+from pinned `routes.py`; the pinned source revision and byte-compared projected
+fact are the guard. When signed HTTP becomes current, add consumed
+method/path/query facts
 and reviewed RFC 9421 request-signing vectors. Implement signing locally with
 cryptography; do not import the Django server package or duplicate server
 operation code.

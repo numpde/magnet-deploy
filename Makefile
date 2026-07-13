@@ -67,7 +67,7 @@ upstream-contracts/render:
 	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" cat-file -e '$(NMR_API_V1_REVISION)^{commit}'; \
 	mkdir -p "$$tmp/source" "$$tmp/rendered"; \
 	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" archive --format=tar --output="$$tmp/source.tar" \
-		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas; \
+		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas nmr_api/provider/routes.py; \
 	tar -xf "$$tmp/source.tar" -C "$$tmp/source"; \
 	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
 		--volume "$$tmp/source:/upstream:ro" --volume "$$tmp/rendered:/rendered" \

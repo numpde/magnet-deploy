@@ -178,7 +178,7 @@ Use the parent design's pinned nmr-api-v1 revision. Relevant review sources are:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_fail_command_request.v1.schema.json`,
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_fail_response.v1.schema.json`,
   and `~/repos/nmr-api-v1/nmr_api/operations/analysis_attempt_outcome.py`;
-- whole-request byte ceilings:
+- request-body byte ceilings:
   `~/repos/nmr-api-v1/nmr_api/provider/routes.py`.
 
 These are review sources, never runtime imports. Project only facts consumed by
@@ -215,7 +215,7 @@ Add only the exact values consumed by run-one:
 - parsed, expectation-bound start receipt;
 - generic prepared completion/failure bytes;
 - parsed, expectation-bound terminal receipt;
-- the start/complete/fail whole-request ceilings.
+- the start/complete/fail request-body ceilings.
 
 Use these exact flat operation modules:
 

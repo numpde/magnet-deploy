@@ -48,6 +48,10 @@ EXPECTED = {
 
 class ProtocolProjectionTests(unittest.TestCase):
     def test_manifest_and_schema_closure_are_exact(self) -> None:
+        self.assertEqual(
+            {path.name for path in PROJECTION_ROOT.iterdir()},
+            {"manifest.json", "route_facts", "schemas"},
+        )
         raw_manifest = (PROJECTION_ROOT / "manifest.json").read_bytes()
         self.assertEqual(stat.S_IMODE((PROJECTION_ROOT / "manifest.json").stat().st_mode), 0o644)
         self.assertTrue(raw_manifest.endswith(b"\n"))
@@ -55,7 +59,7 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertIs(type(manifest), dict)
         self.assertEqual(
             set(manifest),
-            {"schema_id", "schemas", "source_revision"},
+            {"route_facts", "schema_id", "schemas", "source_revision"},
         )
         self.assertEqual(manifest["schema_id"], "magnet.upstream.nmr_api_v1.v1")
         self.assertEqual(
@@ -110,6 +114,40 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             schema_ids.add(entry["schema_id"])
         self.assertEqual(len(schema_ids), 8)
+
+        route_facts = manifest["route_facts"]
+        self.assertEqual(len(route_facts), 1)
+        route_fact = route_facts[0]
+        self.assertEqual(
+            set(route_fact),
+            {"byte_length", "local_path", "route_name", "sha256", "source_path"},
+        )
+        self.assertEqual(route_fact["route_name"], "execution_attempt_start")
+        self.assertEqual(route_fact["source_path"], "nmr_api/provider/routes.py")
+        local_path = PurePosixPath(route_fact["local_path"])
+        self.assertEqual(
+            local_path.parts,
+            ("route_facts", "execution_attempt_start.v1.json"),
+        )
+        route_directory = PROJECTION_ROOT / "route_facts"
+        self.assertEqual(
+            {path.name for path in route_directory.iterdir()},
+            {"execution_attempt_start.v1.json"},
+        )
+        path = PROJECTION_ROOT / local_path
+        raw = path.read_bytes()
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+        self.assertEqual(len(raw), route_fact["byte_length"])
+        self.assertEqual("sha256:" + sha256(raw).hexdigest(), route_fact["sha256"])
+        self.assertTrue(raw.endswith(b"\n"))
+        self.assertEqual(
+            parse_canonical_json_bytes(raw[:-1]),
+            {
+                "max_body_bytes": 4096,
+                "route_name": "execution_attempt_start",
+                "schema_id": "magnet.upstream.nmr_api_v1.execution_attempt_start_route.v1",
+            },
+        )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:
         raw = (
