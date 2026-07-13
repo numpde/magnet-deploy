@@ -39,7 +39,9 @@ from magnet_provider.controller import (
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
+    ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
+    ExecutionAttemptUnavailable,
     FatalRunError,
     ExistingInProgress,
     ExistingTerminal,
@@ -53,6 +55,8 @@ from magnet_provider.controller import (
     RunOneDeliveryPolicy,
     SelectedJob,
     StartConflict,
+    StartNotDelivered,
+    StartReconciliationNeeded,
     StaleSelection,
     Submitted,
     run_one,
@@ -236,7 +240,11 @@ class _StrictProtocolClient:
             tuple[bytes | ProviderJobNotFound | JobInputReadUnavailable, ...] | None
         ) = None,
         start_outcome: (
-            bytes | ProviderJobNotFound | ExecutionAttemptConflict | None
+            bytes
+            | ProviderJobNotFound
+            | ExecutionAttemptUnavailable
+            | ExecutionAttemptConflict
+            | None
         ) = None,
         complete_response: bytes | None = None,
         fail_response: bytes | None = None,
@@ -281,7 +289,12 @@ class _StrictProtocolClient:
         self,
         command: PreparedAttemptStart,
         /,
-    ) -> bytes | ProviderJobNotFound | ExecutionAttemptConflict:
+    ) -> (
+        bytes
+        | ProviderJobNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ):
         if self._calls != ["input.read"] * len(self._input_read_outcomes) or (
             type(command) is not PreparedAttemptStart
         ):
@@ -338,6 +351,87 @@ class _StrictAnalysisProcessor:
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unavailable_start_closes_by_commit_certainty(self) -> None:
+        cases = (
+            (
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                StartNotDelivered,
+            ),
+            (
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                StartReconciliationNeeded,
+            ),
+        )
+        for commit_certainty, expected_type in cases:
+            with self.subTest(commit_certainty=commit_certainty.value):
+                calls: list[str] = []
+                start_outcome = ExecutionAttemptUnavailable(commit_certainty)
+                client = _StrictProtocolClient(calls, start_outcome=start_outcome)
+                processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+
+                result = await run_one(
+                    _selection(),
+                    authority=_authority(),
+                    delivery_policy=_delivery_policy(),
+                    provider_client=client,
+                    analysis_processor=processor,
+                )
+
+                self.assertEqual(
+                    tuple(field.name for field in fields(start_outcome)),
+                    ("commit_certainty",),
+                )
+                self.assertIs(type(result), expected_type)
+                self.assertEqual(
+                    tuple(field.name for field in fields(result)),
+                    ("provider_attempt_key",),
+                )
+                self.assertEqual(
+                    result.provider_attempt_key,
+                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                )
+                self.assertEqual(calls, ["input.read", "attempt.start"])
+                self.assertEqual(processor.requests, [])
+                self.assertIsNone(client.complete_command)
+                self.assertIsNone(client.fail_command)
+
+        with self.assertRaises(ControllerValueError) as caught:
+            ExecutionAttemptUnavailable("commit_possible")  # type: ignore[arg-type]
+        self.assertEqual(
+            caught.exception.reason,
+            "execution_attempt_commit_certainty",
+        )
+
+        calls: list[str] = []
+        forged_outcome = ExecutionAttemptUnavailable(
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+        )
+        object.__setattr__(forged_outcome, "commit_certainty", "forged")
+        client = _StrictProtocolClient(calls, start_outcome=forged_outcome)
+        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+        with self.assertRaises(FatalRunError) as caught:
+            await run_one(
+                _selection(),
+                authority=_authority(),
+                delivery_policy=_delivery_policy(),
+                provider_client=client,
+                analysis_processor=processor,
+            )
+        self.assertEqual(
+            caught.exception.reason,
+            "execution_attempt_commit_certainty",
+        )
+        self.assertEqual(
+            caught.exception.reconciliation,
+            StartReconciliationNeeded(
+                client.start_command.provider_attempt_key  # type: ignore[union-attr]
+            ),
+        )
+        self.assertEqual(calls, ["input.read", "attempt.start"])
+        self.assertEqual(processor.requests, [])
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
     async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
         cases = (
             ProviderJobNotFound(),

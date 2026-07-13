@@ -2,9 +2,10 @@ Run-one controller work package
 ===============================
 
 Status: acknowledged success/failure, indeterminate hold, bounded input-read
-retry and closure, start not-found/conflict closure, input/start response-error
-privacy, and terminal response-error evidence complete; other delivery-outcome
-and retry slices remain; scientific execution remains gated
+retry and closure, one-delivery start unavailable/not-found/conflict closure,
+input/start response-error privacy, and terminal response-error evidence
+complete; other delivery-outcome and retry slices remain; scientific execution
+remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -128,6 +129,10 @@ The repository currently owns:
 - authoritative start facts project `ProviderJobNotFound` to
   `StaleSelection("start")` and fieldless `ExecutionAttemptConflict` to
   `StartConflict(provider_attempt_key)`, without opening analysis;
+- `ExecutionAttemptUnavailable` carries only exact commit certainty: proven
+  non-commit projects to `StartNotDelivered(provider_attempt_key)`, while
+  possible commit projects to `StartReconciliationNeeded(provider_attempt_key)`
+  after the current single start delivery;
 - malformed or wrong-carrier input-read outcomes enter a detached fatal path
   without retaining the raw outcome or its client in the controller traceback;
 - exact retained attempt-start bodies and expectation-bound closed receipts
@@ -225,7 +230,8 @@ Use the parent design's pinned nmr-api-v1 revision. Relevant review sources are:
 - start request/response schemas and semantics:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_start_request.v1.schema.json`,
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_start_response.v1.schema.json`,
-  and `~/repos/nmr-api-v1/nmr_api/operations/execution_attempt_start.py`;
+  `~/repos/nmr-api-v1/nmr_api/provider/execution_attempt_start.py`, and
+  `~/repos/nmr-api-v1/nmr_api/operations/execution_attempt_start.py`;
 - complete/fail schemas and outcome semantics:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_complete_command_request.v1.schema.json`,
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_complete_response.v1.schema.json`,
@@ -412,12 +418,15 @@ first retry consumers; no inert policy knobs or production defaults are present.
 Tests remain immediate and deterministic; time, sleep, jitter, deadlines, and
 monotonic clocks enter only with the real transport adapter.
 
-Start delivery retains one monotonic local fact: whether any request bytes were
-transmitted without an authoritative response. Connection failure proven before
-transmission does not set it. After transmission, a 502, 503, 504, other
-retryable 5xx, disconnect, timeout, or lost response sets it because Server A
-may have committed before the failure became visible. Retry only the same exact
-body and attempt key.
+Start delivery retains one monotonic local fact: whether commit remains possible
+without an authoritative start resolution (matching receipt, stale fact, or
+conflict fact). Proven non-commit does not set it. A validated 503 is a response
+but not a lifecycle resolution; Server A may already have committed before
+endpoint result validation or rendering failed. After possible transmission, a
+502, 503, 504, other retryable 5xx, disconnect, timeout, or lost response likewise
+leaves commit possible. Retry only the same exact body and attempt key. Only the
+future client adapter can prove non-commit; generic transport failure must remain
+conservative.
 
 A valid start response resolves exactly:
 
@@ -433,7 +442,7 @@ A valid start response resolves exactly:
   attempt would have replayed instead;
 - 409 is an authoritative key/fact conflict and is held;
 - exhaustion after any unresolved transmission requires reconciliation;
-- exhaustion consisting only of proven pre-transmission failures is definite
+- exhaustion consisting only of proven non-commit facts is definite
   non-delivery;
 - no path changes the attempt key.
 
@@ -492,7 +501,7 @@ a bounded mismatch reason alongside the local safe command facts; an untrusted
 returned failure message is never promoted into public evidence. Thus fatal
 drift never discards safe evidence or fabricates fields.
 Input-read exhaustion returns `InputReadUnavailable`;
-pre-transmission start exhaustion returns `StartNotDelivered`. Do not catch
+proven-non-commit start exhaustion returns `StartNotDelivered`. Do not catch
 arbitrary programmer exceptions.
 
 Without persistence, exhausted terminal delivery returns only reconciliation
@@ -518,6 +527,8 @@ scientific schema enters the controller. An authoritative missing provider Job
 at input read now closes as stale before start or analysis. Authoritative start
 not-found and conflict outcomes likewise close before analysis while retaining
 their distinct stale-versus-hold semantics.
+One unavailable start delivery now closes as definite non-delivery or required
+reconciliation according to exact commit certainty, without transport detail.
 Unavailable input reads retry the same Job-ref/analysis-kind arguments up to the
 configured maximum. A later authoritative input resolves earlier unavailability;
 exact exhaustion closes before start or analysis with only the locally derived
@@ -527,8 +538,10 @@ Remaining scenarios include:
 
 - lost first start response followed by `replayed=true` holding as existing
   in-progress; terminal loss still retries exact bytes to a matching replay;
-- possible-commit start exhaustion requiring reconciliation;
-- proven pre-transmission start exhaustion using its non-reconciliation result;
+- bounded start retry preserving monotonic commit possibility, exact command
+  reuse, and both exhaustion results;
+- authoritative terminal not-found/conflict and definite/possible-commit
+  exhaustion projecting to distinct complete/fail reconciliation results;
 - exact terminal-byte reuse and at most one analysis call;
 - processor identity mismatch producing no start, processor, or terminal call;
 - absence of analysis and terminal calls after earlier closed outcomes.
@@ -551,7 +564,9 @@ Open questions and gates
    a production runner release, not the generic run-one lifecycle.
 5. Production polling remains blocked until the release fixes exact maxima for
    replay holds, scan pages, delivery/deadline budgets, IPC frames, and accepted
-   results. Do not invent placeholder values in the run-one slice.
+   results, and until the chosen HTTP client proves which failures establish
+   non-commit; every unproved case must remain commit-possible. Do not invent
+   placeholder values in the run-one slice.
 
 Do not hide these gates behind fake production artifacts, test-mode branches,
 fallback models, permissive parsing, or placeholder release manifests.

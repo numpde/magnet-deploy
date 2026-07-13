@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import Enum
 from hashlib import sha256
 from hmac import compare_digest
 import re
@@ -251,6 +252,22 @@ class StartConflict:
 
 
 @dataclass(frozen=True, slots=True)
+class StartNotDelivered:
+    provider_attempt_key: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+
+
+@dataclass(frozen=True, slots=True)
+class StartReconciliationNeeded:
+    provider_attempt_key: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisReconciliationNeeded:
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -335,7 +352,8 @@ class FatalRunError(RuntimeError):
         reason: str,
         *,
         reconciliation: (
-            AnalysisReconciliationNeeded
+            StartReconciliationNeeded
+            | AnalysisReconciliationNeeded
             | InvalidStartResponseEvidence
             | DriftingStartResponseEvidence
             | InvalidCompleteResponseEvidence
@@ -364,6 +382,20 @@ class JobInputReadUnavailable:
     """No authoritative Job input-read outcome was available."""
 
 
+class ExecutionAttemptCommitCertainty(Enum):
+    PROVEN_NOT_COMMITTED = "proven_not_committed"
+    COMMIT_POSSIBLE = "commit_possible"
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionAttemptUnavailable:
+    commit_certainty: ExecutionAttemptCommitCertainty
+
+    def __post_init__(self) -> None:
+        if type(self.commit_certainty) is not ExecutionAttemptCommitCertainty:
+            raise ControllerValueError("execution_attempt_commit_certainty")
+
+
 @dataclass(frozen=True, slots=True)
 class ExecutionAttemptConflict:
     """The requested attempt mutation conflicts with Server A's committed facts."""
@@ -381,7 +413,12 @@ class ProviderProtocolClient(Protocol):
         self,
         command: PreparedAttemptStart,
         /,
-    ) -> bytes | ProviderJobNotFound | ExecutionAttemptConflict: ...
+    ) -> (
+        bytes
+        | ProviderJobNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ): ...
 
     async def complete_attempt(self, command: PreparedAttemptComplete, /) -> bytes: ...
 
@@ -414,9 +451,11 @@ async def run_one(
     | StaleSelection
     | InputReadUnavailable
     | StartConflict
+    | StartNotDelivered
+    | StartReconciliationNeeded
     | AnalysisReconciliationNeeded
 ):
-    """Run one admitted Job through one delivery at each Server A boundary."""
+    """Run one admitted Job through bounded Server A lifecycle deliveries."""
 
     try:
         feed, selected_analysis_kind, created_at = _snapshot_selection(selection)
@@ -494,6 +533,23 @@ async def run_one(
         return StaleSelection("start")
     if type(start_outcome) is ExecutionAttemptConflict:
         return StartConflict(attempt_key)
+    if type(start_outcome) is ExecutionAttemptUnavailable:
+        if (
+            start_outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+        ):
+            return StartNotDelivered(attempt_key)
+        if (
+            start_outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        ):
+            return StartReconciliationNeeded(attempt_key)
+        fatal_certainty_error = FatalRunError(
+            "execution_attempt_commit_certainty",
+            reconciliation=StartReconciliationNeeded(attempt_key),
+        )
+        del analysis_processor, provider_client, job_input, start_outcome
+        raise fatal_certainty_error
     fatal_start_error: FatalRunError | None = None
     try:
         start_receipt = parse_attempt_start_response(
@@ -890,7 +946,8 @@ def _snapshot_terminal_receipt(
 def _snapshot_reconciliation(
     value: object,
 ) -> (
-    AnalysisReconciliationNeeded
+    StartReconciliationNeeded
+    | AnalysisReconciliationNeeded
     | InvalidStartResponseEvidence
     | DriftingStartResponseEvidence
     | InvalidCompleteResponseEvidence
@@ -898,6 +955,8 @@ def _snapshot_reconciliation(
     | InvalidFailResponseEvidence
     | DriftingFailResponseEvidence
 ):
+    if type(value) is StartReconciliationNeeded:
+        return StartReconciliationNeeded(value.provider_attempt_key)
     if type(value) is AnalysisReconciliationNeeded:
         return AnalysisReconciliationNeeded(
             provider_attempt_key=value.provider_attempt_key,
