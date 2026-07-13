@@ -128,16 +128,18 @@ End-to-end workflow
 
 For one discovered Job, the controller:
 
-1. Fetches the canonical input envelope and validates only its Server A schema,
-   canonical bytes, and feed/input identity facts.
-2. Checks that the Job is in the immutable scope of this run generation.
-3. Derives a deterministic provider_attempt_key.
-4. Reserves admission and `(provider_ref, provider_attempt_key)` in the
-   AttemptContext map
-   synchronously, before any network await, so duplicate feed observations
-   cannot start concurrent local work.
-5. Calls start and verifies the returned Job, AnalysisKind, provider, and
-   attempt identity.
+1. Validates the retained feed observation against the immutable run authority.
+2. Derives `provider_attempt_key` from provider, run-generation, Job, and
+   feed-retained input identity.
+3. Reserves admission and `(provider_ref, provider_attempt_key)` synchronously
+   in one `reading_input` AttemptContext before the input-read await. A duplicate
+   local observation makes no Server A call.
+4. Fetches the canonical input envelope and binds its Server A schema, bytes,
+   fingerprint, and length to the retained feed facts. Stale or exhausted
+   nonmutating reads remove the context and release admission.
+5. Prepares one exact start command, calls start, and verifies the returned Job,
+   AnalysisKind, provider, state/replay relation, and attempt identity. Only
+   validated `in_progress, replayed=false` opens local analysis.
 6. Skips a terminal attempt and holds an existing in_progress attempt for
    operator reconciliation without recomputing it.
 7. Delegates the verified input and provider attempt key once to the selected,
@@ -245,10 +247,12 @@ The accepted interpretation is the exact provider-owned semantic schema fixed
 below. It preserves textual facts, source evidence, and canonical decimal
 strings above Magnet's tensor API rather than converting early to binary float.
 
-Provider scientific acceptance converts evidence-bearing decimal facts into the
-reviewed facade's `Client1HNmrInput`. It owns evidence support, accepted
-ranges/precision, allowed labels, peak/J ordering, and provenance. The copied
-facade then owns `Client1HNmrPeak`, `Client1HNmrInput`,
+Controller-side scientific acceptance ends at immutable
+`AcceptedSemanticInput`. It owns evidence support, accepted ranges/precision,
+allowed labels, peak/J ordering, and provenance. A runner-only adapter adjacent
+to the copied model extracts those accepted values and constructs the reviewed
+facade's `Client1HNmrInput`. The copied facade then owns
+`Client1HNmrPeak`, `Client1HNmrInput`,
 `Client1HNmrCodec.to_model`, finite scalar/J checks, element validation and
 ordering, vocabulary-backed label-to-id lookup, eight-slot J padding, and
 tensor construction. Do not duplicate those mappings or model-facing values.
@@ -383,19 +387,21 @@ correlation belong to the e01 analysis component, not the Server A context.
 
 Local phases deliberately use names distinct from Server A states:
 
-    start_pending
+    reading_input
+      -> start_pending
       -> analyzing
       -> terminal_pending
       -> acknowledged
 
     held
 
-Server A envelope/identity drift is rejected before admission. Provider-input,
-interpretation, semantic, and model outcomes are internal to `analyzing`; the
-e01 component returns only success, fixed failure, or privacy-safe indeterminate
-hold. Once terminal intent exists it cannot be replaced. Transitions are
-explicit and tested. Components return events; they do not mutate the context
-directly.
+Retained feed/authority drift is rejected before admission. The key is then
+reserved before the Server A input-read effect; input-envelope drift removes
+that reservation without starting an attempt. Provider-input, interpretation,
+semantic, and model outcomes are internal to `analyzing`; the e01 component
+returns only success, fixed failure, or privacy-safe indeterminate hold. Once
+terminal intent exists it cannot be replaced. Transitions are explicit and
+tested. Components return events; they do not mutate the context directly.
 
 All contexts disappear on exit, crash, reboot, or container replacement. On
 restart, start replay is authoritative:
@@ -447,13 +453,13 @@ one request at a time, and advertises readiness. Never fork after CUDA
 initialization or share one model across worker threads. Runners own no durable
 backlog and never poll Server A.
 
-The processor advertises one verified bounded analysis capacity derived from
-ready runner slots. The generic admitted-context limit consumes that capacity
-and counts `start_pending`, `analyzing`, `terminal_pending`, and held contexts
-originating from admission. Rediscovered in-progress attempts use the separate
-bounded replay-hold pool. At either bound, discovery pauses. Start with one
-runner; do not add a queue service, scheduler framework, dynamic batching,
-priorities, work stealing, or autoscaling.
+V1 configures exactly one runner, so the controller derives an admitted-context
+limit of one during validated startup. Readiness does not carry a second
+capacity value. The one slot counts `reading_input`, `start_pending`,
+`analyzing`, `terminal_pending`, and held contexts originating from admission.
+Rediscovered in-progress attempts use the separate bounded replay-hold pool. At
+either bound, discovery pauses. Do not add a queue service, scheduler framework,
+dynamic batching, priorities, work stealing, or autoscaling.
 
 Runner acceptance/loss ambiguity becomes the reasonless privacy-safe
 `AnalysisIndeterminate` outcome. The controller holds the attempt and submits
@@ -612,8 +618,8 @@ work.
 6. Polling deployment
 
    Decide cutoff/backfill policy, enable bounded feed scanning, add production
-   container/host controls, and deploy one controller with one runner. Add more
-   configured runners only from measured need.
+   container/host controls, and deploy one controller with exactly one runner.
+   More runners require a later design revision backed by measured need.
 
 Each slice must leave one runnable vertical path and remove temporary duplicate
 sources of truth before the next begins.
@@ -632,6 +638,8 @@ cannot manufacture:
   labels, evidence, ordering, and maximum-total-atom policy;
 - trusted checkpoint/tokenizer/config manifest and tested GPU compatibility;
 - Job cutoff/backfill values and restart reconciliation procedure;
+- exact release maxima for scans, replay holds, delivery/deadline budgets, IPC
+  frames, and accepted results;
 - deployment fencing, host egress enforcement, secret rotation, and operator
   diagnostics.
 
@@ -787,7 +795,8 @@ snapshot/configuration, and component projection locally, then returns a
 bounded readiness attestation covering both digests. This preflight performs no
 OpenAI request. Missing/mismatched attestation or connection loss keeps the
 processor and provider unready; the generic controller observes only the
-processor's identity, generation, and aggregate capacity.
+processor's identity and readiness generation. The controller derives its one
+admission slot from validated v1 configuration, not readiness.
 
 One request contains exactly:
 
@@ -884,28 +893,40 @@ guessed. Invalid structured output receives no semantic retry.
 Accepted semantic input
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-The e01 analysis component validates the proposal and creates immutable
-canonical bytes:
+The e01 analysis component validates the proposal and constructs one immutable
+`magnet.e01.semantic_input.v1` document. Evidence remains attached to the fact
+it supports; do not create a second JSON-pointer index over the same fields. The
+accepted document contains exactly:
 
     {
       "schema_id": "magnet.e01.semantic_input.v1",
       "input_fingerprint": "sha256:...",
       "policy_fingerprint": "sha256:...",
-      "atom_counts": {"C": 13, "N": 2},
-      "spectrometer_mhz": "400",
-      "nucleus": "1H",
-      "solvent": "...",
+      "atom_counts": [
+        {"element": TextFact, "count": IntegerFact}
+      ],
+      "spectrometer_mhz": DecimalFact,
+      "nucleus": {"value": "1H", "evidence": [EvidenceSpan, ...]},
+      "solvent": TextFact,
       "peaks": [
         {
-          "shift_lo_ppm": "7.2890625",
-          "shift_hi_ppm": "7.44921875",
-          "integral": "5",
-          "j_hz": [],
-          "multiplicity": "..."
+          "shift_lo_ppm": DecimalFact,
+          "shift_hi_ppm": DecimalFact,
+          "integral": DecimalFact,
+          "j_hz": [DecimalFact, ...],
+          "multiplicity": TextFact
         }
-      ],
-      "evidence": {"...field JSON pointer...": [{"start": 0, "end": 1}]}
+      ]
     }
+
+`EvidenceSpan`, `DecimalFact`, `TextFact`, and `IntegerFact` are the closed
+structural types defined for the proposal above. Every evidence list remains
+non-empty and every span satisfies `start < end` within the exact submitted
+text. `atom_counts` remains a list because the element and count have distinct
+evidence. Policy rejects duplicate elements and fixes accepted atom, peak, and J
+order before construction; conversion to the facade's atom-count mapping occurs
+once at the facade handoff. The document contains no `intent_id`, raw response,
+confidence, inferred fact, or parallel evidence index.
 
 Canonical decimal strings match
 `-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?`, with `-0` separately forbidden.
@@ -944,37 +965,52 @@ those e01 decisions.
 Model adapter and deterministic request
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The sole current conversion path is:
+The sole current conversion path, inside the runner build boundary, is:
 
     AcceptedSemanticInput
       -> Client1HNmrPeak / Client1HNmrInput(smiles=None)
-      -> Client1HNmrCodec.to_model()
       -> MoleculeInference.generate_from_nmr()
 
-Provider acceptance preserves the decided peak order and enforces the
-evidence/range/precision policy. The copied facade sorts atom counts by atomic
-number, maps labels through verified vocabulary artifacts, checks finite client
-numbers, pads J values to eight slots, and builds one model batch row.
+Controller-side provider acceptance preserves the decided peak order and
+enforces the evidence/range/precision policy, then stops at
+`AcceptedSemanticInput`. The runner-only adapter adjacent to
+`models/e_01_jvae_nmrexp/magnet/` extracts those accepted values and performs
+the conversion above. Its exact module enters only with the runner image. The
+copied facade sorts atom counts by atomic number, maps labels through verified
+vocabulary artifacts, checks finite client numbers, pads J values to eight
+slots, and builds one model batch row.
+`MoleculeInference.generate_from_nmr()` invokes its owned
+`Client1HNmrCodec.to_model()` exactly once. Provider code must not call the codec
+first or construct `NmrInput` itself.
 
 The field conversion is explicit: `shift_lo_ppm -> shift_lo`,
 `shift_hi_ppm -> shift_hi`, `spectrometer_mhz -> mhz`, `j_hz -> j_vals`,
-`multiplicity` and `solvent` are looked up by the copied codec, and the fixed
-1H contract selects the release's proton nucleus id. Provider code passes
+`multiplicity` and `solvent` are looked up inside the facade, and the fixed 1H
+contract selects the release's proton nucleus id. Provider code passes
 `smiles=None`. Do not add a parallel label-to-id map or an
 `as_model_input()` wrapper that the facade does not expose.
 
-The decode policy is immutable release configuration. Initial values match the
-current facade defaults:
+The decode policy is immutable release configuration in this exact float-free
+canonical projection. Initial values match the current facade defaults:
 
-    max_new_tokens: 96
-    min_new_tokens: 1
-    num_return_sequences: 10
-    num_beams: 1
-    do_sample: true
-    top_k: null
-    top_p: 0.95
-    temperature: 0.9
-    use_cache: true
+    {
+      "max_new_tokens": 96,
+      "min_new_tokens": 1,
+      "num_return_sequences": 10,
+      "num_beams": 1,
+      "do_sample": true,
+      "top_k": null,
+      "top_p": "0.95",
+      "temperature": "0.9",
+      "use_cache": true
+    }
+
+Count fields are positive integers, booleans are exact booleans, and `top_k` is
+null or a nonnegative integer. `top_p` and `temperature` use the canonical
+decimal-string grammar above. Release verification converts those strings to
+the facade's required finite floats when constructing `DecodeConfig`; result
+construction copies the verified canonical projection. Never reconstruct
+result facts by serializing `DecodeConfig` floats.
 
 Derive the per-attempt seed as the unsigned big-endian integer represented by
 the first eight bytes of:
@@ -987,21 +1023,21 @@ provider behavior without claiming bitwise GPU reproducibility.
 Result contract
 ~~~~~~~~~~~~~~~
 
-The e01 analysis component prepares canonical JSON with exactly this top-level
-shape:
+The e01 analysis component prepares canonical JSON with exactly these members.
+`CanonicalDecodePolicy` is the complete object above and
+`AcceptedSemanticInput` is the complete semantic-input document above, including
+its schema and input/policy fingerprints:
 
     {
       "schema_id": "magnet.e01.generation_observation.v1",
       "provider_attempt_key": "...",
-      "input_fingerprint": "sha256:...",
       "interpretation_fingerprint": "sha256:...",
       "provider_release_fingerprint": "sha256:...",
       "model_release_fingerprint": "sha256:...",
-      "policy_fingerprint": "sha256:...",
       "seed": 0,
       "branch": "nmr",
-      "decode": {"...all resolved DecodeConfig fields...": "..."},
-      "semantic_input": {"...accepted semantic input fields...": "..."},
+      "decode": CanonicalDecodePolicy,
+      "semantic_input": AcceptedSemanticInput,
       "candidates": [
         {
           "index": 0,
@@ -1011,6 +1047,12 @@ shape:
         }
       ]
     }
+
+The capitalized values above name the exact closed JSON shapes already defined;
+they are not strings or extensibility points. Do not repeat `input_fingerprint`
+or `policy_fingerprint` at result top level. The result builder accepts the
+already validated semantic value and canonical decode projection, checks their
+exact types, and is the sole constructor of `AnalysisSucceeded`.
 
 Candidate order is generation order. `tokens` are the facade's EOS-trimmed
 visible GRIMACE tokens; `text` is their direct concatenation. No field claims
@@ -1081,14 +1123,19 @@ run authority. A mismatch is fatal configuration/release drift and makes no
 start or analysis call.
 
 Processor readiness is revocable. Generic
-`analysis_processor_ready(processor_generation, analysis_kind,
-provider_release_fingerprint, capacity)` and
-`analysis_processor_unready(processor_generation)` events do not expose
-interpreter or runner phases. A validated newer ready generation becomes
-current. Only an unready event for that current generation moves `ready` to
-`awaiting_analysis`; older-generation events do nothing. Polling, admission,
-and new start delivery stop while already prepared terminal delivery
-continues. A fresh validated ready generation returns to `ready`.
+`analysis_processor_ready(processor_epoch, processor_generation,
+analysis_kind, provider_release_fingerprint)` and
+`analysis_processor_unready(processor_epoch, processor_generation)` events do
+not expose interpreter or runner phases or repeat configured capacity. A
+processor epoch is the base64url-without-padding encoding of 16 random bytes
+created when that processor starts. Within an epoch, readiness generations are
+positive, monotonically increasing integers. A validated greater generation
+becomes current; an unready event revokes readiness only when both epoch and
+generation equal the current identity. Events from another epoch, an older
+generation, or an unready future generation are protocol drift and make no
+state change. Polling, admission, and new start delivery stop while already
+prepared terminal delivery continues. A fresh validated ready generation
+returns to `ready`.
 
 The existing admission reservation, not a second lease type, binds processor
 generation, analysis kind, and provider-release fingerprint. The controller
@@ -1103,23 +1150,29 @@ as `in_progress` and holds it. Readiness loss itself is never recast as provider
 failure.
 
 SIGTERM moves to draining: stop polling/admission immediately, call
-`analysis_processor.shutdown(deadline)`, and allow terminal
-submissions and analysis already known to be completing safely to drain until
-`shutdown_grace_seconds`, then hold every unresolved context. The processor
-owns interpreter/runner shutdown, joins its request-local and IPC tasks, and
-certifies their release. The generic controller joins only its outer analysis
-effect task. A clean `stopped` additionally requires per-generation termination
-proof from valid interpreter and runner stopped acknowledgments. Closing a
-connection is not proof. If any acknowledgment misses the deadline, the
-controller exits nonzero rather than claiming a clean stop. In-flight work whose
-external OpenAI or runner outcome is unknown becomes indeterminate and is held;
-cancellation is not evidence that external work did not happen. The deployment
-supervisor independently proves old service processes terminated before it
-starts a replacement controller; that external fence cannot retroactively make
-an unacknowledged controller shutdown clean.
+`analysis_processor.shutdown(deadline)`, and allow terminal submissions and
+analysis already known to be completing safely to drain until
+`shutdown_grace_seconds`. At the deadline, remove `reading_input` contexts and
+start operations proven not to have transmitted; hold possible-commit starts,
+analysis, and terminal delivery; remove acknowledged contexts after correlated
+tasks drain. Before final classification, the controller cancels where allowed
+and joins every controller-owned input, delivery, timer, and outer analysis
+effect task. The processor owns and joins its internal interpreter/runner
+request and IPC tasks, then certifies their release. Valid interpreter and
+runner stopped acknowledgments prove protocol quiescence and release of owned
+work, not OS
+process termination. Closing a connection is not proof of either. If any
+acknowledgment misses the deadline, the controller exits nonzero rather than
+claiming a clean stop. Ambiguous runner acceptance/execution, or shutdown before
+a local operation can be joined and classified, becomes indeterminate and is
+held; cancellation is not evidence that external work did not happen. The
+deployment supervisor independently proves old service processes terminated
+before it starts a replacement controller; that external fence cannot
+retroactively make an unacknowledged controller shutdown clean.
 
 AttemptContext is keyed by `(provider_ref, provider_attempt_key)` and has one of:
 
+    reading_input
     start_pending
     analyzing
     terminal_pending
@@ -1128,49 +1181,82 @@ AttemptContext is keyed by `(provider_ref, provider_attempt_key)` and has one of
 
 State transitions are pure functions returning a new frozen context plus
 effects. Only the controller event loop applies them. Effects start Server A
-delivery, one analysis operation, timer, or log tasks; completed tasks enqueue
-correlated events. Reserve the key and insert `start_pending` synchronously
-before starting any effect.
+input reads or delivery, one analysis operation, timer, or log tasks; completed
+tasks enqueue correlated events. Reserve the key and insert `reading_input`
+synchronously before starting the input-read effect. This is the admission
+point: no uncounted concurrent input read may exist.
 
 Context-scoped operation events are:
 
-    start_succeeded | start_rejected | operation_timed_out
+    input_succeeded | input_unavailable | input_stale | input_deadline_reached
+    start_succeeded | start_rejected | start_deadline_reached(delivery_certainty)
     analysis_succeeded | analysis_failed | analysis_indeterminate
+    analysis_deadline_reached
     retry_due
-    terminal_succeeded | terminal_rejected
+    terminal_succeeded | terminal_rejected | terminal_deadline_reached
 
-Every context-scoped asynchronous event carries controller epoch, context id,
+`controller_epoch` is the base64url-without-padding encoding of 16 random bytes
+created at controller boot. Each context operation owns a positive monotonically
+increasing generation scoped to that context, operation name, and controller
+epoch. Boot epochs are opaque equality tokens; they are never ordered. Every
+context-scoped asynchronous event carries controller epoch, context id,
 operation name, and operation generation. Stale, duplicate, unknown-context,
 wrong-state, wrong-epoch, and wrong-generation events make no state change and
-emit one bounded diagnostic. Interpreter intent ids and runner generations are
-internal e01 processor correlations; it maps their terminal meaning to the
+emit one bounded diagnostic. Interpreter intent ids and runner boot generations
+are internal e01 processor correlations; it maps their terminal meaning to the
 three generic analysis events without exposing raw errors.
 
-The transition table is exact:
+This table is normative together with the admission, shutdown, and HTTP outcome
+rules; no row overrides those surrounding invariants:
 
     Current             Event/fact                         Next/effect
     ------------------  ---------------------------------  --------------------
-    start_pending       200 new in_progress                analyzing/start once
-    start_pending       live retry replays in_progress     analyzing/start once
-    start_pending       first call replays in_progress     held/transfer if room
-    start_pending       200 succeeded or failed            acknowledged/skip
+    reading_input       valid bound input                  start_pending/send
+    reading_input       stale or unavailable               remove/release
+    reading_input       retry_due                          reading_input/read again
+    reading_input       input_deadline_reached             remove/release
+    start_pending       in_progress, replayed=false         analyzing/start once
+    start_pending       in_progress, replayed=true          held/transfer if room
+    start_pending       terminal, replayed=true             acknowledged/skip
+    start_pending       terminal, replayed=false            held/fatal drift
     start_pending       stale 404                          acknowledged/drop
     start_pending       retryable transport/5xx            start_pending/timer
-    start_pending       conflict or uncertain exhaustion   held
+    start_pending       retry_due                          start_pending/resend exact
+    start_pending       pre-transmission exhaustion         remove/release
+    start_pending       conflict or possible-commit exhaustion held
+    start_pending       deadline/proven untransmitted       remove/release
+    start_pending       deadline/possible commit            held
     analyzing           validated provider success         terminal_pending/complete
     analyzing           fixed provider failure             terminal_pending/fail
-    analyzing           indeterminate external outcome     held
+    analyzing           indeterminate runner/local join    held
+    analyzing           analysis_deadline_reached          analyzing/cancel+classify
     terminal_pending    200 matching receipt               acknowledged
     terminal_pending    retryable transport/5xx            terminal_pending/timer
-    terminal_pending    404, 409, or deadline exhaustion   held
-    any nonterminal     shutdown final deadline            held
+    terminal_pending    retry_due                          terminal_pending/resend exact
+    terminal_pending    404 or 409                         held
+    terminal_pending    terminal_deadline_reached          held
+    reading/untransmitted start shutdown deadline           remove/release
+    possible start/analyzing/terminal shutdown deadline     held
 
-"First call replays" means no start request for this context previously reached
-an uncertain transport outcome in the current controller epoch. This distinction
-lets a same-process retry recover its own ambiguous start while preventing a new
-process from adopting work that an old process may still own. Fatal auth,
-schema, release, or programmer events stop the controller and preserve the
-context only for bounded diagnostics; they never prepare a provider failure.
+A transmitted start 502, 503, 504, other retryable 5xx, disconnect, timeout,
+or lost response may follow commit and therefore permanently marks that local
+delivery uncertain until a valid later response resolves it. A valid 404 does
+resolve it as stale because Server A checks the provider attempt key before Job
+lookup: a committed matching attempt would replay instead. There is no
+same-process adoption shortcut; `replayed=true` never identifies the invocation
+that created the attempt. Fatal auth, schema, release, or programmer events stop
+the controller and preserve reconciliation evidence whenever mutation may have
+committed; they never prepare a provider failure.
+
+`retry_due` exists only after the operation's retry budget and deadline admit
+another delivery; it reissues the retained logical operation, and start or
+terminal delivery reuses the exact retained body. A final input deadline is
+unavailable. A final start timeout removes the context only with proof that no
+bytes were transmitted; possible commit holds it. An analysis timeout asks the
+processor to cancel and join its owned operation. Only certified release with a
+completed local classification may produce the fixed deadline failure;
+ambiguous runner work or failure to join produces `AnalysisIndeterminate` and
+holds. A final terminal deadline holds because mutation may have committed.
 
 `terminal_pending` owns one immutable terminal kind and exact request bytes.
 It can only retry those bytes or move to acknowledged/held. `acknowledged` and
@@ -1189,37 +1275,42 @@ Do not build a general RPC framework.
 
 The runner protocol has exactly:
 
-    controller_hello
-    controller_shutdown
+    processor_hello
+    processor_shutdown
     runner_ready
     run_request
     run_accepted
     run_result
     runner_stopped
 
-`controller_hello` binds protocol, controller epoch, expected release
-fingerprint, run-generation fingerprint, and frame limit. `runner_ready` binds
-runner id, fresh random boot generation, verified release fingerprint, and
-configured GPU slot. `run_request`, `run_accepted`, and `run_result` echo the
-full correlation identity. `run_result` is a success observation or a bounded
-classified model error, never an exception dump. `controller_shutdown` carries
-the controller epoch and deadline; `runner_stopped` echoes the boot generation
-only after the runner has stopped accepting work and released its model process.
+`processor_hello` binds protocol version, processor epoch, aggregate provider-
+release fingerprint, expected runner/model component digest, and frame limit.
+`runner_ready` echoes runner id, a fresh boot generation, both release digests,
+and configured GPU slot. Runner boot generation is another opaque random
+base64url token with equality semantics only. `run_request`, `run_accepted`,
+and `run_result` use processor-owned request correlation; they do not carry
+controller or run-generation identity. `run_result` is a success observation or
+a bounded classified model error, never an exception dump.
+`processor_shutdown` carries processor epoch and deadline; `runner_stopped`
+echoes the boot generation only after the runner has stopped accepting work and
+released request/model ownership. This is a protocol-quiescence acknowledgment,
+not proof that the runner OS process has terminated.
 
-One persistent runner handles one request at a time and owns no queue. The e01
-processor owns a FIFO of immutable `(context_id, request_id, runner_request)`.
-For v1, total admitted contexts equal runner_count; the FIFO contains only the
-admitted contexts not yet running. A context that becomes held retains its
-admission slot. Rediscovered in_progress attempts use the separate
+One persistent runner handles one request at a time and owns no queue. V1 has
+exactly one configured runner and one admitted context, so the e01 processor
+dispatches its sole accepted request directly and owns no queue either. A
+context that becomes held retains its admission slot. Rediscovered in_progress
+attempts use the separate
 `limits.replay_holds` pool. Already-admitted terminal work always progresses
-while polling is paused. The generic controller observes only the processor's
-verified aggregate capacity and generic analysis outcome.
+while polling is paused. The generic controller observes only verified
+processor readiness and generic analysis outcome; capacity comes from validated
+configuration once.
 
 Docker Compose is the sole runner lifecycle owner. A runner exits if its
 processor connection is lost. Its connection watchdog must terminate the
 runner process with a nonzero exit even if generation is executing; the Compose
 supervisor then owns replacement. During graceful shutdown the e01 processor
-sends `controller_shutdown`, stops dispatching, and waits for `runner_stopped`
+sends `processor_shutdown`, stops dispatching, and waits for `runner_stopped`
 until the same shutdown deadline. If that deadline expires it closes the
 connection; the watchdog terminates the old runner. The processor reports the
 analysis as indeterminate before closing the channel; the generic controller
@@ -1233,15 +1324,20 @@ service in the first release.
 
 The interpreter follows the same ownership rule without pretending the
 controller can reap a separate Compose service. On processor shutdown it stops
-accepting requests, resolves each accepted request as success, fixed failure,
-or indeterminate. Interpreter IPC therefore includes generation-bound
-`interpreter_shutdown(deadline)` and `interpreter_stopped`; the latter is sent
-only after local request tasks are joined. Connection loss keeps the processor
-unready. If that acknowledgment misses the deadline, the controller holds
-affected attempts and exits nonzero. A replacement controller validates the
-new connection's protocol/release readiness attestation; the deployment
-supervisor, not the controller, guarantees the old interpreter generation was
-terminated before replacement starts.
+accepting requests and joins each locally owned request task. An ordinary
+completed timeout, disconnect, rate limit, refusal, missing structured output,
+or invalid structured output is classified as the fixed e01 unavailable or
+rejected failure selected by the release policy. Indeterminate is reserved for
+ambiguous runner acceptance/execution or shutdown before a local task can be
+joined and classified; an unjoinable task forces nonzero exit and holds the
+attempt. Interpreter IPC includes generation-bound
+`interpreter_shutdown(deadline)` and `interpreter_stopped`; the latter proves
+protocol quiescence and local task release, not OS termination. Connection loss
+keeps the processor unready. If that acknowledgment misses the deadline, the
+controller holds affected attempts and exits nonzero. A replacement controller
+validates the new connection's protocol/release readiness attestation; the
+deployment supervisor, not the controller, guarantees the old interpreter
+generation was terminated before replacement starts.
 
 HTTP outcome table
 ~~~~~~~~~~~~~~~~~~
@@ -1292,7 +1388,8 @@ classification are owned by the corresponding sources under Pinned inputs.
     404 terminal                    held; operator reconciliation
     409 start                       held; key/fact conflict, never new key
     409 terminal                    held; terminal intent never changes
-    502, 503, 504                   bounded retry with newly signed request
+    502, 503, 504 on reads          bounded retry with newly signed request
+    502, 503, 504 after start bytes retry exact body; possible commit
     timeout/disconnect on reads     bounded retry
     timeout/disconnect on start     retry exact body with new signature
     timeout/disconnect on terminal  retry exact body; hold at final deadline
@@ -1311,13 +1408,15 @@ Defaults are three attempts, base 0.5 seconds, cap 8 seconds; terminal retries
 continue within a 60-second terminal deadline because exact replay is safe.
 
 Start success verifies job_ref, provider_ref, the selected release's supported
-analysis_kind_ref,
-execution_attempt_ref, state, started_at, and replayed. A replay returning
-succeeded/failed is acknowledged locally and skipped. An in_progress replay on
-the context's first HTTP call is held; an in_progress replay after that same
-live context's uncertain start response proceeds to analyzing. Start
-response does not contain provider_attempt_key, so the local retained start
-request is its binding fact.
+analysis_kind_ref, execution_attempt_ref, state, started_at, and replayed. Only
+`in_progress, replayed=false` opens analysis. An `in_progress, replayed=true`
+response is held regardless of this process's earlier transport history because
+replay does not prove creator identity. A terminal replay is acknowledged and
+skipped; a terminal response with `replayed=false` is fatal protocol drift with
+start-reconciliation evidence. A valid start 404 is stale even after earlier
+uncertainty because Server A resolves provider attempt key before Job lookup.
+Start response does not contain provider_attempt_key, so the local retained
+start request is its binding fact.
 
 Restart permanently accepts the DB-less recovery limit: start replay can prove
 that an old attempt is terminal, but Server A has no provider route that returns
@@ -1332,8 +1431,11 @@ Configuration contract
 It owns the pinned protocol projection and schema digests, provider contract and
 policy identities, supported analysis_kind_ref, prompt/validator/OpenAI model
 snapshot, one-call budgets, model-release fingerprint, decode policy, and
-contract byte limits. Its SHA-256 is the provider-release fingerprint used by
-run identity and result attribution.
+exact maxima for contract bytes, IPC frames, accepted results, scan pages,
+replay holds, delivery attempts, and operation deadlines. Its SHA-256 is the
+provider-release fingerprint used by run identity and result attribution. A
+production release cannot exist until those exact maxima are reviewed and
+fixed; deployment may select only values at or below its permitted maxima.
 
 `config/provider.v1.yaml` is the non-secret deployment SSoT. It selects one
 provider-release fingerprint and contains only deploy/run facts:
@@ -1346,7 +1448,7 @@ provider-release fingerprint and contains only deploy/run facts:
     polling.interval_seconds, page_limit, max_pages_per_scan
     limits.replay_holds
     interpreter.address
-    runners: [{runner_id, address, gpu_slot}]
+    runners: [{runner_id, address, gpu_slot}]  # exactly one entry in v1
     retries (attempts, base, cap and operation deadlines)
     shutdown_grace_seconds
 
@@ -1368,11 +1470,11 @@ following `next_cursor` after the first entry older than `not_before`. A new
 backfill always uses a new generation_id and run-generation fingerprint; v1
 does not mutate a running generation's window.
 
-Each runner record is one configuration object. `runner_id` is unique,
-`address` is one private TCP endpoint, and `gpu_slot` is unique. There are no
-parallel address/GPU lists. The admitted-context limit and runner-frame limit
-are derived from runner count and the selected release manifest; neither is a
-second deployment knob.
+The v1 runner list contains exactly one configuration object. `runner_id` is
+unique, `address` is one private TCP endpoint, and `gpu_slot` is unique. There
+are no parallel address/GPU lists. The admitted-context limit is therefore one;
+the runner-frame limit comes from the selected release manifest. Neither is a
+second deployment knob or readiness claim.
 
 Repository file map
 ~~~~~~~~~~~~~~~~~~~
@@ -1419,10 +1521,11 @@ The implemented contract-foundation tree is:
 `magnet_provider/__init__.py` is an empty package marker, not a re-export
 catalog. Two current names/locations are acknowledged debt, not precedent:
 `contracts.py` owns only the e01 freeform value/parser and must move to
-`magnet_provider/e01/provider_input.py`; `upstream_protocol.py` owns only the Server A Job-input
-response and must be narrowed accordingly. Its upstream specification schema
-fact must not be imported from e01 policy. Make this ownership correction
-without compatibility re-exports before adding behavior.
+`magnet_provider/e01/provider_input.py`; `upstream_protocol.py` owns only the
+Server A Job-input response and must become `magnet_provider/job_input.py`. Its
+upstream specification schema fact must not be imported from e01 policy. Make
+this ownership correction without compatibility re-exports before adding
+behavior.
 
 Add narrow route-fact loading, signing, release parsing, HTTP signature vectors,
 generated provider schemas, and a release fixture only with their first
@@ -1442,10 +1545,27 @@ compiles that closure for Python 3.11 on x86_64 manylinux_2_17. Lock write and
 check use the same networked renderer; ordinary test execution remains
 networkless.
 
-Slice 2 grows from the exact slice-1 values into:
+The ownership correction and run-one slices grow the implemented tree only to:
 
+    magnet_provider/e01/__init__.py
+    magnet_provider/e01/provider_input.py
+    magnet_provider/job_input.py
+    magnet_provider/attempt_start.py
+    magnet_provider/attempt_outcome.py
     magnet_provider/controller.py
+    tests/unit/test_e01_provider_input.py
+    tests/unit/test_job_input.py
+    tests/unit/test_attempt_start.py
+    tests/unit/test_attempt_outcome.py
     tests/integration/test_run_one.py
+
+They delete `magnet_provider/contracts.py`,
+`magnet_provider/upstream_protocol.py`, `tests/unit/test_contracts.py`, and
+`tests/unit/test_upstream_protocol.py`; no compatibility re-export preserves
+the ownership lie. The existing test Dockerfile copies `tests/integration/` to
+`/test-suites/integration/`; `make test/integration` invokes the reviewed
+unittest runner there, and `make test` includes that lane. This adds no new
+container or Compose service.
 
 `controller.py` initially keeps only `ProviderProtocolClient` and
 `ProviderAnalysisProcessor` beside `run_one(...)`. The first owns Server A
@@ -1528,10 +1648,10 @@ Test ownership matrix
     e01 runner-integration test              facade handoff, release, observation
     e01 result test                          exact observation and size envelope
     tests/integration/test_run_one.py        strict single-Job transcripts
-    test_event_correlation.py                stale/duplicate/epoch/generation
+    test_event_correlation.py                stale timer/duplicate/epoch/generation
     test_scheduling.py                       bounds, FIFO, backpressure, held split
     test_http_outcomes.py                    every row in HTTP outcome table
-    test_shutdown.py                         bounded drain/hold invariants
+    test_shutdown.py                         join-certified timeout/drain/hold
     test_restart.py                          terminal skip and in_progress hold
     test_runner_lifecycle.py                 lost ack, exit, new boot generation
     tests/e2e/test_happy_path.py              signed HTTP/IPC complete path

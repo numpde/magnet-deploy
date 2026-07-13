@@ -55,11 +55,14 @@ expectation, empty/oversized result bytes, or a failure pair absent from that
 expectation. It does not parse the opaque e01 result bytes; Server A carries the
 result schema id as a separate command field.
 
-`AnalysisIndeterminate` has no caller-controlled reason: it means internal
-OpenAI/runner work may have happened but the processor cannot safely assert
-success or failure. The controller submits
-no terminal command and returns a reconciliation/hold result. Unexpected
-exceptions are fatal and are never translated into provider failures.
+`AnalysisIndeterminate` has no caller-controlled reason. It is reserved for
+ambiguous runner acceptance/execution, or shutdown before a locally owned
+operation can be joined and classified. Completed interpreter timeout,
+disconnect, rate-limit, refusal, missing structured output, or invalid
+structured output is a fixed e01 unavailable/rejected failure, not
+indeterminate. The controller submits no terminal command for indeterminate
+work and returns a reconciliation/hold result. Unexpected exceptions are fatal
+and are never translated into provider failures.
 
 This seam is justified now: it is the ownership boundary between reusable
 Server A lifecycle and the one real model-specific analysis. It is not a
@@ -115,8 +118,9 @@ their contracts:
 1. Move the e01 freeform contract to `magnet_provider/e01/provider_input.py`.
    The generic runtime may depend on an abstract analysis boundary, never on
    the e01 contract ref or its text policy.
-2. Narrow `upstream_protocol.py` to its actual Server A Job-input role and make
-   the upstream `nmr.job.specification.v1` schema fact belong there. Server A
+2. Rename `upstream_protocol.py` to `job_input.py` and keep only its actual
+   Server A Job-input role there. The upstream
+   `nmr.job.specification.v1` schema fact belongs at that boundary; Server A
    input verification must not import e01 policy.
 
 The recent `~/repos/magnet` e01 inference facade and the present, independently
@@ -207,10 +211,15 @@ Add only the exact values consumed by run-one:
 - parsed, expectation-bound terminal receipt;
 - the start/complete/fail whole-request ceilings.
 
-Keep Job input, attempt start, and attempt outcome in operation-specific modules
-or equally precise flat names. Do not grow another `upstream_protocol.py`
-bucket. Prepared commands retain exact bytes; retries resend those bytes rather
-than rebuilding them.
+Use these exact flat operation modules:
+
+    magnet_provider/job_input.py
+    magnet_provider/attempt_start.py
+    magnet_provider/attempt_outcome.py
+
+Do not put their codecs or receipts in `controller.py`, and do not grow another
+`upstream_protocol.py` bucket. Prepared commands retain exact bytes; retries
+resend those bytes rather than rebuilding them.
 
 3. Run-one lifecycle
 ~~~~~~~~~~~~~~~~~~~~
@@ -256,7 +265,11 @@ policy and release inputs are exact. It owns:
 - e01 freeform discrimination;
 - the one-call interpretation contract and evidence validation;
 - accepted semantic provenance;
-- projection into the copied facade's `Client1HNmrInput`;
+- construction of the immutable runner request from accepted semantics; the
+  runner-only adapter adjacent to `models/e_01_jvae_nmrexp/magnet/` extracts
+  those accepted values, constructs `Client1HNmrInput`, and calls
+  `MoleculeInference.generate_from_nmr()` once; the processor owns this
+  operation logically but imports no copied facade;
 - runner request/observation validation;
 - the e01 generation-result document and fixed provider failure vocabulary.
 
@@ -273,24 +286,29 @@ The generic sequence is:
 
 1. Validate the selected Job against independently supplied run authority; an
    inadmissible selection makes no collaborator call.
-2. Read input with bounded retry and bind raw response bytes to retained feed
+2. Derive the stable provider attempt key from retained feed facts. This serial
+   proof creates no reservation store; the later polling controller owns
+   cross-invocation admission.
+3. Read input with bounded retry and bind raw response bytes to retained feed
    facts.
-3. Derive the stable provider attempt key and prepare exact start bytes.
-4. Deliver start under the replay rules below.
-5. Return exact stale, existing-terminal, existing-in-progress, or
+4. Prepare exact start bytes from the retained identity.
+5. Deliver start under the replay rules below.
+6. Return exact stale, unavailable, existing-terminal, existing-in-progress, or
    reconciliation results when required.
-6. Give one immutable request to the analysis processor at most once in this
+7. Give one immutable request to the analysis processor at most once in this
    `run_one` invocation.
-7. On indeterminate analysis, submit nothing and return the exact hold result.
+8. On indeterminate analysis, submit nothing and return the exact hold result.
    Otherwise validate the generic success/failure and prepare one terminal
    command.
-8. Deliver only that retained command under the terminal replay rules.
-9. Return the bound receipt or exact reconciliation result. An analysis outcome
+9. Deliver only that retained command under the terminal replay rules.
+10. Return the bound receipt or exact reconciliation result. An analysis outcome
    certifies that the processor has released request-local task ownership;
-   unknown external OpenAI/runner work is `AnalysisIndeterminate`. The generic
-   controller neither owns nor joins processor-internal tasks. The fake-backed
-   slice creates no such tasks; concrete e01 adapters must uphold this return
-   contract when they exist.
+   ambiguous runner acceptance/execution, or shutdown before a local operation
+   can be joined and classified, is `AnalysisIndeterminate`. Ordinary completed
+   interpreter unavailability is a fixed failure. The generic controller
+   neither owns nor joins processor-internal tasks. The fake-backed slice creates
+   no such tasks; concrete e01 adapters must uphold this return contract when
+   they exist.
 
 There is no phase/event/effect reducer, controller epoch, context map, queue,
 scheduler, IPC, or background task in this slice. Concurrent polling/IPC is the
@@ -305,19 +323,34 @@ fields: input read, start, and terminal. Slice 2 permits 1 through 3. Tests are
 immediate and deterministic; time, sleep, jitter, deadlines, and monotonic
 clocks enter only with the real transport adapter.
 
-Start delivery retains a monotonic `send_may_have_committed` fact:
+Start delivery retains one monotonic local fact: whether any request bytes were
+transmitted without an authoritative response. Connection failure proven before
+transmission does not set it. After transmission, a 502, 503, 504, other
+retryable 5xx, disconnect, timeout, or lost response sets it because Server A
+may have committed before the failure became visible. Retry only the same exact
+body and attempt key.
 
-- a definite retryable response does not set it;
-- response loss after send sets it permanently;
-- `in_progress, replayed=false` opens work;
-- `in_progress, replayed=true` is existing work unless a prior delivery in this
-  invocation may have committed, in which case it recovers this operation;
-- `succeeded` or `failed` is existing terminal state;
-- conflict is authoritative conflict;
-- exhaustion after possible commit is unknown, never ordinary retry exhaustion;
-- not-found is stale only before any delivery may have committed; afterward it
-  remains unknown;
+A valid start response resolves exactly:
+
+- `in_progress, replayed=false` proves this delivery created the attempt and
+  opens analysis;
+- `in_progress, replayed=true` is existing work and is always held; replay does
+  not identify which invocation created it;
+- `succeeded|failed, replayed=true` is existing terminal state;
+- `succeeded|failed, replayed=false` is impossible under the pinned Server A
+  contract and is fatal protocol drift with start-reconciliation evidence;
+- 404 is stale even after earlier transmission uncertainty because Server A
+  checks the provider attempt key before Job lookup; a matching committed
+  attempt would have replayed instead;
+- 409 is an authoritative key/fact conflict and is held;
+- exhaustion after any unresolved transmission requires reconciliation;
+- exhaustion consisting only of proven pre-transmission failures is definite
+  non-delivery;
 - no path changes the attempt key.
+
+There is intentionally no same-process adoption shortcut after a lost first
+response. The current Server A response cannot distinguish an attempt created
+by this invocation from one left by an older process.
 
 Terminal delivery resends the same prepared object and exact bytes. Complete
 never becomes fail and fail never becomes complete. Matching receipt succeeds;
@@ -335,21 +368,31 @@ Use variants that make invalid field combinations unrepresentable:
 - `ExistingTerminal(start_receipt)`;
 - `SelectionNotAdmitted(reason)`;
 - `StaleSelection(stage)`;
+- `InputReadUnavailable(provider_attempt_key)`;
+- `StartNotDelivered(provider_attempt_key)`;
+- `StartConflict(provider_attempt_key)`;
 - `ExistingInProgress(provider_attempt_key, execution_attempt_ref)`;
 - `AnalysisReconciliationNeeded(provider_attempt_key,
   execution_attempt_ref)`;
-- `StartReconciliationNeeded(reason, provider_attempt_key)`;
+- `StartReconciliationNeeded(provider_attempt_key)` for unresolved delivery;
 - `TerminalReconciliationNeeded(reason, provider_attempt_key,
   execution_attempt_ref, terminal_kind, terminal_command_sha256)`.
 
 Retain no raw request/response, input, or analysis bytes in public results.
-Malformed input-read success, invalid authority, and wrong collaborator
-carriers use a small fatal channel. Malformed or identity-drifting start and
-terminal success may follow a committed mutation, so their reconciliation
-results retain the attempt key and, for terminal delivery, attempt ref,
-terminal kind, and command digest even when protocol drift also stops the
-controller. Input-read exhaustion is operationally unavailable because no
-mutating call may have committed. Do not catch arbitrary programmer exceptions.
+Malformed input-read success, invalid authority, and wrong collaborator carriers
+use a typed `FatalRunError`. Its optional reconciliation field is absent before
+mutation. A structurally malformed start success carries
+`InvalidStartResponse(provider_attempt_key)` because absent or invalid response
+fields cannot be promoted into trusted values. Identity/semantic drift after
+the complete response passes structural validation carries
+`DriftingStartReceipt(provider_attempt_key, start_receipt)`. A structurally
+malformed terminal success carries `InvalidTerminalResponse(provider_attempt_key,
+execution_attempt_ref, terminal_kind, terminal_command_sha256)`; a structurally
+valid but identity-drifting one carries the same local facts plus its typed
+`terminal_receipt`. Thus fatal drift never discards available evidence or
+fabricates fields. Input-read exhaustion returns `InputReadUnavailable`;
+pre-transmission start exhaustion returns `StartNotDelivered`. Do not catch
+arbitrary programmer exceptions.
 
 Without persistence, exhausted terminal delivery returns only reconciliation
 evidence; exact retained bytes disappear when `run_one` and its process end.
@@ -360,7 +403,10 @@ Integration proof
 -----------------
 
 Add `tests/integration/test_run_one.py` and `make test/integration` with the
-controller. The test scripts logical one-delivery facts, not HTTP statuses, and
+controller. Extend the existing test Dockerfile to copy `tests/integration/` to
+`/test-suites/integration/`; the target invokes the reviewed unittest runner at
+that location, and `make test` includes it. This adds no container or Compose
+service. The test scripts logical one-delivery facts, not HTTP statuses, and
 asserts complete redacted transcripts.
 
 Required scenarios include:
@@ -368,11 +414,16 @@ Required scenarios include:
 - fresh start plus successful generic result submission;
 - fresh start plus generic provider failure submission;
 - existing terminal and existing in-progress without analysis;
-- response loss followed by matching replay for start and terminal;
-- conflict, not-found, definite retry exhaustion, and unknown exhaustion;
+- lost first start response followed by `replayed=true` holding as existing
+  in-progress; terminal loss still retries exact bytes to a matching replay;
+- closed start conflict, not-found, definite retry exhaustion, and unknown
+  exhaustion;
 - malformed input-read success through the fatal channel;
 - malformed/identity-drifting start or terminal success retaining reconciliation
   evidence while stopping for protocol drift;
+- terminal start state with `replayed=false` rejected as fatal protocol drift;
+- input-read unavailability and proven pre-transmission start exhaustion using
+  their non-reconciliation results;
 - exact terminal-byte reuse and at most one analysis call;
 - indeterminate analysis producing no terminal call;
 - processor identity mismatch producing no start, processor, or terminal call;
@@ -394,6 +445,9 @@ Open questions and gates
 3. OpenAI privacy/retention approval blocks the real interpreter.
 4. Trusted checkpoint compatibility and the changing copied-model closure block
    a production runner release, not the generic run-one lifecycle.
+5. Production polling remains blocked until the release fixes exact maxima for
+   replay holds, scan pages, delivery/deadline budgets, IPC frames, and accepted
+   results. Do not invent placeholder values in the run-one slice.
 
 Do not hide these gates behind fake production artifacts, test-mode branches,
 fallback models, permissive parsing, or placeholder release manifests.
