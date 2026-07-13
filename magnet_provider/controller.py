@@ -161,6 +161,7 @@ class RunAuthority:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RunOneDeliveryPolicy:
     maximum_input_read_deliveries: int
+    maximum_start_deliveries: int
 
     def __post_init__(self) -> None:
         _snapshot_delivery_policy(self)
@@ -462,7 +463,9 @@ async def run_one(
         generation, generation_fingerprint, output_expectation = (
             _snapshot_authority_fields(authority)
         )
-        maximum_input_read_deliveries = _snapshot_delivery_policy(delivery_policy)
+        maximum_input_read_deliveries, maximum_start_deliveries = (
+            _snapshot_delivery_policy(delivery_policy)
+        )
         result_schema_id, maximum_result_bytes, allowed_failures = output_expectation
         binding = bind_run_generation(
             generation,
@@ -528,28 +531,31 @@ async def run_one(
         provider_ref=binding.provider_ref,
         provider_attempt_key=attempt_key,
     )
-    start_outcome = await provider_client.start_attempt(start_command)
+    # Retain one logical command across retries. A concrete adapter may refresh
+    # per-delivery authentication, but it must not rebuild or alter these bytes.
+    commit_possible = False
+    for delivery_index in range(maximum_start_deliveries):
+        start_outcome = await provider_client.start_attempt(start_command)
+        if type(start_outcome) is not ExecutionAttemptUnavailable:
+            break
+        certainty = start_outcome.commit_certainty
+        if certainty is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE:
+            commit_possible = True
+        elif certainty is not ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED:
+            fatal_certainty_error = FatalRunError(
+                "execution_attempt_commit_certainty",
+                reconciliation=StartReconciliationNeeded(attempt_key),
+            )
+            del analysis_processor, provider_client, job_input, start_outcome, certainty
+            raise fatal_certainty_error
+        if delivery_index + 1 == maximum_start_deliveries:
+            if commit_possible:
+                return StartReconciliationNeeded(attempt_key)
+            return StartNotDelivered(attempt_key)
     if type(start_outcome) is ProviderJobNotFound:
         return StaleSelection("start")
     if type(start_outcome) is ExecutionAttemptConflict:
         return StartConflict(attempt_key)
-    if type(start_outcome) is ExecutionAttemptUnavailable:
-        if (
-            start_outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-        ):
-            return StartNotDelivered(attempt_key)
-        if (
-            start_outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        ):
-            return StartReconciliationNeeded(attempt_key)
-        fatal_certainty_error = FatalRunError(
-            "execution_attempt_commit_certainty",
-            reconciliation=StartReconciliationNeeded(attempt_key),
-        )
-        del analysis_processor, provider_client, job_input, start_outcome
-        raise fatal_certainty_error
     fatal_start_error: FatalRunError | None = None
     try:
         start_receipt = parse_attempt_start_response(
@@ -772,13 +778,16 @@ def _snapshot_authority_fields(
     return generation, fingerprint, _snapshot_output_expectation(expectation)
 
 
-def _snapshot_delivery_policy(value: object) -> int:
+def _snapshot_delivery_policy(value: object) -> tuple[int, int]:
     if type(value) is not RunOneDeliveryPolicy:
         raise ControllerValueError("delivery_policy_type")
-    maximum = value.maximum_input_read_deliveries
-    if type(maximum) is not int or maximum < 1:
+    input_read_maximum = value.maximum_input_read_deliveries
+    if type(input_read_maximum) is not int or input_read_maximum < 1:
         raise ControllerValueError("maximum_input_read_deliveries")
-    return maximum
+    start_maximum = value.maximum_start_deliveries
+    if type(start_maximum) is not int or start_maximum < 1:
+        raise ControllerValueError("maximum_start_deliveries")
+    return input_read_maximum, start_maximum
 
 
 def _snapshot_output_expectation(

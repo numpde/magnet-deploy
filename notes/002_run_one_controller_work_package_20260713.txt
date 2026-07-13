@@ -1,11 +1,10 @@
 Run-one controller work package
 ===============================
 
-Status: acknowledged success/failure, indeterminate hold, bounded input-read
-retry and closure, one-delivery start unavailable/not-found/conflict closure,
-input/start response-error privacy, and terminal response-error evidence
-complete; other delivery-outcome and retry slices remain; scientific execution
-remains gated
+Status: acknowledged success/failure, indeterminate hold, bounded input-read and
+start retry/closure, input/start response-error privacy, and terminal
+response-error evidence complete; other delivery-outcome and retry slices
+remain; scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -132,7 +131,7 @@ The repository currently owns:
 - `ExecutionAttemptUnavailable` carries only exact commit certainty: proven
   non-commit projects to `StartNotDelivered(provider_attempt_key)`, while
   possible commit projects to `StartReconciliationNeeded(provider_attempt_key)`
-  after the current single start delivery;
+  after bounded start-delivery exhaustion;
 - malformed or wrong-carrier input-read outcomes enter a detached fatal path
   without retaining the raw outcome or its client in the controller traceback;
 - exact retained attempt-start bodies and expectation-bound closed receipts
@@ -141,7 +140,7 @@ The repository currently owns:
   `magnet_provider/attempt_outcome.py`, plus command-bound terminal receipts
   and bounded structural drift evidence. Fail-response drift retains only its
   mismatch class; returned failure text never crosses into public evidence;
-- a bounded-input-read, one-start/terminal-delivery `run_one(...)` path under
+- a bounded-input/start, one-terminal-delivery `run_one(...)` path under
   `magnet_provider/controller.py`, with processor identity binding, one-snapshot
   generation admission, replayed-start closure, and an independently supplied
   `AnalysisOutputExpectation`. That expectation binds opaque success to an
@@ -161,8 +160,10 @@ The repository currently owns:
   neither raw response nor result bytes cross into evidence or dedicated
   traceback locals. An exact fieldless `AnalysisIndeterminate` now projects to
   the attempt-identified `AnalysisReconciliationNeeded` hold without a terminal
-  call. Input-read retries are now finite, immediate, and limited to the exact
-  fieldless unavailable fact; start and terminal retries are not yet present.
+  call. Input-read retries are finite, immediate, and limited to the exact
+  fieldless unavailable fact. Start retries reuse one exact prepared command
+  and preserve commit possibility monotonically; terminal retries are not yet
+  present.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -411,10 +412,11 @@ first consumer that can justify those mechanisms.
 Delivery and ambiguity
 ----------------------
 
-`RunOneDeliveryPolicy` currently owns one required positive exact-int field,
-`maximum_input_read_deliveries`. It counts the initial delivery and all retries.
-Required start and terminal maximum-total-delivery fields enter only with their
-first retry consumers; no inert policy knobs or production defaults are present.
+`RunOneDeliveryPolicy` currently owns two required positive exact-int fields,
+`maximum_input_read_deliveries` and `maximum_start_deliveries`. Each counts the
+initial delivery and all retries. The required terminal maximum-total-delivery
+field enters only with its first retry consumer; no inert policy knobs or
+production defaults are present.
 Tests remain immediate and deterministic; time, sleep, jitter, deadlines, and
 monotonic clocks enter only with the real transport adapter.
 
@@ -527,8 +529,12 @@ scientific schema enters the controller. An authoritative missing provider Job
 at input read now closes as stale before start or analysis. Authoritative start
 not-found and conflict outcomes likewise close before analysis while retaining
 their distinct stale-versus-hold semantics.
-One unavailable start delivery now closes as definite non-delivery or required
-reconciliation according to exact commit certainty, without transport detail.
+Unavailable start deliveries retry one exact prepared command up to the
+configured maximum. Commit possibility never downgrades; exhaustion closes as
+definite non-delivery only when every fact proves non-commit, and otherwise
+requires reconciliation. A later matching receipt, stale fact, or conflict fact
+authoritatively resolves earlier uncertainty without transport detail; a fresh
+in-progress receipt opens analysis exactly once.
 Unavailable input reads retry the same Job-ref/analysis-kind arguments up to the
 configured maximum. A later authoritative input resolves earlier unavailability;
 exact exhaustion closes before start or analysis with only the locally derived
@@ -536,15 +542,10 @@ attempt key and no transport or response detail.
 
 Remaining scenarios include:
 
-- lost first start response followed by `replayed=true` holding as existing
-  in-progress; terminal loss still retries exact bytes to a matching replay;
-- bounded start retry preserving monotonic commit possibility, exact command
-  reuse, and both exhaustion results;
+- terminal loss retrying exact bytes to a matching replay;
 - authoritative terminal not-found/conflict and definite/possible-commit
   exhaustion projecting to distinct complete/fail reconciliation results;
-- exact terminal-byte reuse and at most one analysis call;
-- processor identity mismatch producing no start, processor, or terminal call;
-- absence of analysis and terminal calls after earlier closed outcomes.
+- exact terminal-byte reuse.
 
 This proves lifecycle behavior only. E01 interpretation, evidence, model, and
 result tests live with the later model-specific component.
