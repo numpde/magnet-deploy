@@ -129,6 +129,22 @@ def _start_response(
     )
 
 
+def _validated_start_response(
+    *,
+    state: str = "in_progress",
+    job_ref: str = JOB_REF,
+) -> ValidatedStartResponse:
+    return ValidatedStartResponse(
+        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+        job_ref=job_ref,
+        analysis_kind_ref=ANALYSIS_KIND_REF,
+        provider_ref=PROVIDER_REF,
+        state=state,
+        started_at=datetime(2026, 7, 13, 12, 34, 56, 123456, tzinfo=UTC),
+        replayed=False,
+    )
+
+
 def _fail_response(**changes: object) -> bytes:
     values = {
         "committed_at": "2026-07-13T12:35:00Z",
@@ -910,15 +926,37 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 b"private malformed response",
                 "invalid_start_response:invalid_response_json",
                 InvalidStartResponseEvidence,
+                None,
             ),
             (
                 _start_response(job_ref="job:other"),
                 "drifting_start_response:job_ref_mismatch",
                 DriftingStartResponseEvidence,
+                _validated_start_response(job_ref="job:other"),
+            ),
+            (
+                _start_response(state="succeeded"),
+                "drifting_start_response:fresh_terminal_state",
+                DriftingStartResponseEvidence,
+                _validated_start_response(state="succeeded"),
+            ),
+            (
+                _start_response(state="failed"),
+                "drifting_start_response:fresh_terminal_state",
+                DriftingStartResponseEvidence,
+                _validated_start_response(state="failed"),
             ),
         )
-        for start_response, reason, evidence_type in cases:
-            with self.subTest(reason=reason):
+        for (
+            start_response,
+            reason,
+            evidence_type,
+            expected_response,
+        ) in cases:
+            with self.subTest(
+                reason=reason,
+                state=(None if expected_response is None else expected_response.state),
+            ):
                 calls: list[str] = []
                 client = _StrictProtocolClient(calls, start_outcome=start_response)
                 processor = _StrictAnalysisProcessor(
@@ -953,27 +991,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     )
                 else:
                     self.assertIs(type(evidence), DriftingStartResponseEvidence)
-                    self.assertEqual(
-                        evidence.response,
-                        ValidatedStartResponse(
-                            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                            job_ref="job:other",
-                            analysis_kind_ref=ANALYSIS_KIND_REF,
-                            provider_ref=PROVIDER_REF,
-                            state="in_progress",
-                            started_at=datetime(
-                                2026,
-                                7,
-                                13,
-                                12,
-                                34,
-                                56,
-                                123456,
-                                tzinfo=UTC,
-                            ),
-                            replayed=False,
-                        ),
-                    )
+                    self.assertIsNotNone(expected_response)
+                    self.assertEqual(evidence.response, expected_response)
                 self.assertNotIn("private", str(caught))
                 self.assertNotIn("private", repr(caught))
                 self.assertIsNone(caught.__cause__)
@@ -1000,6 +1019,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(found_run_one)
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
+                self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
 
     async def test_complete_response_errors_retain_only_safe_reconciliation(

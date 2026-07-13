@@ -141,9 +141,10 @@ The repository currently owns:
   exact allowed pairs. Success prepares one exact complete command and parses
   the raw response against that command; it does not parse model-owned result
   bytes. The networkless fake-backed integration lane also proves malformed and
-  structurally drifting start responses enter the closed fatal channel without
-  promoting raw bytes into reconciliation evidence, exception text, or raw
-  response/input traceback locals. Malformed fail responses retain only local
+  structurally drifting start responses, including impossible fresh-terminal
+  states, enter the closed fatal channel without promoting raw bytes into
+  reconciliation evidence, exception text, or raw response/input traceback
+  locals. Malformed fail responses retain only local
   attempt identity and the exact terminal-command hash; structurally valid fail
   drift adds only its closed mismatch reason, never returned failure text.
   Malformed complete responses likewise retain only local attempt identity and
@@ -503,8 +504,8 @@ Compose service was added. The first transcripts prove fresh start through
 acknowledged exact success and failure, independent result-schema/result-size/
 failure-policy enforcement, replayed start closure, processor-release mismatch
 before delivery, and privacy-safe malformed/drifting start and terminal-response
-projection. It scripts raw canonical responses and logical one-delivery calls,
-not HTTP statuses.
+projection, including both impossible fresh-terminal start states. It scripts
+raw canonical responses and logical one-delivery calls, not HTTP statuses.
 Fresh generic success/failure submission and one authoritative replayed response
 for each existing in-progress/terminal state are complete. The success fixture
 uses a test-only generic schema and opaque canonical bytes; no e01 parser or
@@ -518,7 +519,6 @@ Remaining scenarios include:
 - lost first start response followed by `replayed=true` holding as existing
   in-progress; terminal loss still retries exact bytes to a matching replay;
 - possible-commit start exhaustion requiring reconciliation;
-- terminal start state with `replayed=false` rejected as fatal protocol drift;
 - input-read unavailability and proven pre-transmission start exhaustion using
   their non-reconciliation results;
 - exact terminal-byte reuse and at most one analysis call;
