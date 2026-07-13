@@ -507,6 +507,11 @@ fail closed outside an explicit test environment.
 Delivery slices
 ---------------
 
+`notes/002_run_one_controller_work_package_20260713.txt` is the ordered
+execution plan for the contract-foundation exit and first single-Job controller
+capability. It supersedes this note only for slice-2 names, file/test placement,
+and deliberate omission of the later polling/IPC lifecycle.
+
 1. Contract probe
 
    Pin the nmr-api-v1 protocol revision, then advance in independently audited
@@ -518,9 +523,11 @@ Delivery slices
 
 2. Run-once controller
 
-   Process one explicitly selected Job with fake interpreter and fake runner.
-   Prove start replay, state transitions, terminal byte replay, bounded state,
-   restart holds, and failure classification.
+   After the slice-1 exit conditions are executable values, process one
+   explicitly selected Job with fake interpreter and fake model executor.
+   Prove start replay, sequential lifecycle outcomes, terminal byte replay,
+   reconciliation outcomes, and failure classification. Do not add polling,
+   IPC scheduling, or the production controller lifecycle here.
 
 3. OpenAI interpreter
 
@@ -586,18 +593,22 @@ Pinned inputs
 Copy the eight generated provider JSON Schemas from the pinned nmr-api-v1
 revision into this repository with a manifest containing source revision,
 relative source path, byte length, and SHA-256. This is the first projection
-tranche. Route methods/paths, body/query limits, and accepted status/error-code
-pairs join this same canonical manifest when the Server A client first consumes
-them; do not create a parallel registry or a premature runtime loader. Runtime
-code will parse that projection rather than hardcode a second copy.
+tranche. A route fact joins this same manifest only with its first consumer:
+whole-command request limits with command builders, and method/path/query facts
+with the real transport adapter. Accepted status/error-code pairs join with
+transport outcome mapping. Do not create a parallel registry or a premature
+generic loader. Consumer code parses the narrow projection it needs rather than
+hardcoding another copy.
 `make upstream-contracts/check` renders from the pinned Git object in an
 explicitly supplied sibling checkout and byte-compares a temporary tree; dirty
 or newer worktree files are irrelevant and the target never updates artifacts.
 
-When signed HTTP becomes a current consumer, extend the projection with route
-facts and add reviewed RFC 9421 request-signing vectors for each route.
-Implement signing locally with cryptography; do not import the Django server
-package or duplicate server operation code.
+When command construction becomes current, project the consumed POST body
+ceilings and guard the pinned `routes.py` authority with a reviewed static
+digest. When signed HTTP becomes current, add consumed method/path/query facts
+and reviewed RFC 9421 request-signing vectors. Implement signing locally with
+cryptography; do not import the Django server package or duplicate server
+operation code.
 
 The reviewed upstream authorities at that revision are:
 
@@ -706,10 +717,13 @@ One request contains exactly:
       "text": "..."
     }
 
-`intent_id` is the context id plus interpretation generation. It is local
-correlation only; v1 does not retry an interpretation call. The interpreter
-sends only `text` and this opaque id to OpenAI. No Job, project, provider, or
-Server A references leave this boundary.
+`intent_id` is bounded local correlation derived from retained provider attempt
+identity and interpretation generation. Run-one uses generation 1; later
+concurrent orchestration retains the same meaning while adding event
+correlation. Its exact encoding is fixed and vector-tested with the
+interpretation boundary. V1 does not retry an interpretation call. The
+interpreter sends only `text` and this opaque id to OpenAI. No Job, project,
+provider, or Server A references leave this boundary.
 
 The implementation is one direct official-SDK Chat Completions call:
 
@@ -1270,11 +1284,11 @@ The implemented contract-foundation tree is:
 catalog. `contracts.py` currently owns only the provider freeform value and
 parser. `upstream_protocol.py` currently owns only the input-read response and
 three-way feed/response/decoded-byte identity boundary; it does not yet load a
-generic manifest or copy Server A operation code. Add route loading, signing,
-`release.py`, HTTP signature vectors, generated provider schemas, and a release
-fixture only with their first runtime/release consumer. A future slice-1 release
-fixture is explicit and complete; it does not occupy the production `releases/`
-namespace. Add
+generic manifest or copy Server A operation code. Add narrow route-fact loading,
+signing, `release.py`, HTTP signature vectors, generated provider schemas, and a
+release fixture only with their first runtime/release consumer. A future slice-1
+release fixture is explicit and complete; it does not occupy the production
+`releases/` namespace. Add
 `releases/<actual-sha256>/provider-release.v1.json` only when all gated release
 facts exist. A release directory name is always the manifest's actual SHA-256,
 never a literal template directory.
@@ -1289,29 +1303,19 @@ compiles that closure for Python 3.11 on x86_64 manylinux_2_17. Lock write and
 check use the same networked renderer; ordinary test execution remains
 networkless.
 
-Slice 2, run-once controller, adds:
+Slice 2 grows from the exact slice-1 values into:
 
-    config/run-once.v1.example.yaml
-    magnet_provider/ports.py
-    magnet_provider/server_a.py
-    magnet_provider/attempt_state.py
-    magnet_provider/run_once.py
-    tests/fakes.py
-    tests/unit/test_attempt_state.py
-    tests/unit/test_run_once.py
-    tests/e2e/test_run_once.py
+    magnet_provider/controller.py
+    tests/integration/test_run_one.py
 
-`ports.py` owns only ServerAClient, InterpreterClient, and RunnerClient.
-`server_a.py` is the signed HTTP adapter; transport parsing and RFC 9457 mapping
-must not leak into `run_once.py`. `attempt_state.py` keeps AttemptContext, its
-closed events/effects, and the pure transition function together while they
-have one consumer and one change axis. Do not split `context.py`, `events.py`,
-and `transitions.py` merely to mirror nouns. `run_once.py` owns orchestration and
-initial composition; split an entrypoint only when another composition exists.
-The run-once example contains only fields exercised by this slice. The later
-polling deployment introduces `config/provider.v1.example.yaml` for the full
-configuration contract below; the run-once file is not a permissive partial
-instance of that schema.
+`controller.py` initially keeps the narrow `ProviderProtocolClient`,
+`InputInterpreter`, and `ModelExecutor` protocols beside their sole consumer and exposes
+`run_one(...)` for exactly one explicitly selected Job. Exact prepared commands,
+closed results, and small retry helpers enforce this sequential lifecycle; do
+not add an event/effect reducer before concurrent polling or IPC gives it a real
+consumer. Do not add a generic `ports.py`, fake-only `server_a.py`, YAML config,
+entrypoint, or global fake module. Extract shared test support only after two
+real consumers establish the duplication.
 
 Not yet justified are interpreter, model, runner, polling, scheduler, IPC, or
 persistence packages; production/runtime Compose; a provider image; OpenAI/GPU
@@ -1349,8 +1353,8 @@ unused schema artifact.
 
 Slice 2 adds:
 
-    make test/e2e              run-once with fake Server A/interpreter/runner
-    make test                  extend the aggregate with e2e
+    make test/integration      run-one with strict in-process collaborators
+    make test                  extend the aggregate with integration tests
 
 Later slices add only with their runtime topology:
 
@@ -1379,22 +1383,24 @@ Test ownership matrix
     test_semantic_policy.py                  labels, ids, ranges, ordering
     test_model_adapter.py                    one row, dtypes, J padding, no SMILES
     test_result_contract.py                  exact observation and size envelope
-    test_transitions.py                      table rows and terminal invariants
+    tests/integration/test_run_one.py        strict single-Job transcripts
     test_event_correlation.py                stale/duplicate/epoch/generation
     test_scheduling.py                       bounds, FIFO, backpressure, held split
     test_http_outcomes.py                    every row in HTTP outcome table
     test_shutdown.py                         bounded drain/hold invariants
     test_restart.py                          terminal skip and in_progress hold
     test_runner_lifecycle.py                 lost ack, exit, new boot generation
-    tests/e2e/test_happy_path.py              poll through complete receipt
-    tests/e2e/test_failure_path.py            interpretation/model fail receipt
-    tests/e2e/test_uncertain_commits.py       exact replay after dropped response
+    tests/e2e/test_happy_path.py              signed HTTP/IPC complete path
+    tests/e2e/test_failure_path.py            signed HTTP/IPC failure path
+    tests/e2e/test_uncertain_commits.py       boundary-level uncertain replay
     tests/gpu/test_e01_checkpoint.py          copied fixture through real facade
 
-The fake Server A validates signatures, canonical bodies, schema ids, replay
-identity, and scripted error outcomes; it is not a permissive stub. The e2e
-test asserts the complete signed transcript and that one accepted
-interpretation is reused across retries.
+The slice-2 ProviderProtocolClient fake validates ordered typed calls,
+canonical bodies, replay identity, and scripted logical outcomes; it does not
+claim to validate HTTP signatures. Signature and status/problem proof belongs
+to the later real adapter contract and e2e tests. The integration test asserts
+the complete in-process transcript and that interpreter and model are each
+called at most once.
 
 Implementation order and gates
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

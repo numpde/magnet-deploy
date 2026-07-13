@@ -1,0 +1,577 @@
+Run-one controller work package
+===============================
+
+Status: ordered implementation plan; named blockers remain open
+Date: 2026-07-13
+Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
+
+
+Purpose and authority
+---------------------
+
+Define the smallest truthful path from the current contract foundation to one
+fake-backed execution of an explicitly selected Job. This note is an execution
+plan, not a second architecture. It supersedes the parent only for slice-2
+names, file/test placement, and omission of the later polling/IPC lifecycle.
+All scientific, protocol, security, and production invariants remain owned by
+the parent design.
+
+The controller begins only after its payloads, trusted authority, identities,
+and terminal commands are exact product values. The resulting path is an
+in-process integration capability, not proof of signed HTTP, OpenAI, IPC, or
+GPU execution.
+
+
+Decisions
+---------
+
+- Finish the contract-foundation exit conditions before controller code.
+- Process exactly one supplied `SelectedJob`; discovery and absence belong to
+  future polling.
+- Name the operation `run_one(...)`. Reserve `poll_once(...)` for polling.
+- Keep the sequential lifecycle directly in `controller.py`. An event/effect
+  reducer begins only when concurrent polling or IPC needs stale-event
+  rejection and retained asynchronous state.
+- Keep `ProviderProtocolClient`, `InputInterpreter`, and `ModelExecutor` beside
+  their sole consumer initially. Do not create `ports.py`.
+- Use strict in-process fakes and call their proof integration, not e2e.
+- Project a route fact only with its first consumer. Whole-command byte limits
+  enter with command builders; methods, paths, queries, and signing enter with
+  the first real transport adapter. The fake client alone is not a trigger.
+
+
+Current foundation and gap
+--------------------------
+
+The repository owns strict canonical JSON, bounded resource refs,
+deterministic provider attempt keys and vectors, admitted feed input facts,
+feed/input/decoded-byte binding, and provider freeform discrimination.
+
+It does not yet own executable values for:
+
+- interpretation proposals, semantic policy, or accepted semantic input;
+- model execution requests or raw generation observations;
+- canonical result/failure payloads and terminal command bytes;
+- provider release or run-generation identity;
+- start/terminal request and response values;
+- the selected-Job observation and closed run result.
+
+Controller code against this gap would require loose dictionaries,
+placeholders, or fakes that manufacture already-trusted values. Remain in the
+contract-foundation slice until those values exist.
+
+
+Pinned authorities
+------------------
+
+Use the parent design's pinned nmr-api-v1 revision. The relevant upstream
+authorities are:
+
+- feed and selected-Job fields:
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/jobs_list_response.v1.schema.json`;
+- input-read response:
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/job_input_read_response.v1.schema.json`;
+- start request/response schemas:
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_start_request.v1.schema.json`
+  and
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_start_response.v1.schema.json`;
+- complete/fail request/response schemas:
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_complete_command_request.v1.schema.json`,
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_complete_response.v1.schema.json`,
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_fail_command_request.v1.schema.json`,
+  and
+  `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_fail_response.v1.schema.json`;
+- start replay semantics:
+  `~/repos/nmr-api-v1/nmr_api/operations/execution_attempt_start.py`;
+- terminal replay semantics:
+  `~/repos/nmr-api-v1/nmr_api/operations/analysis_attempt_outcome.py`;
+- whole-command byte limits:
+  `~/repos/nmr-api-v1/nmr_api/provider/routes.py`.
+
+These paths are review sources, not runtime imports.
+
+
+Dependency order
+----------------
+
+Implement the following independently audited micro-capabilities. Identity
+formats precede values that carry them; a complete test release comes after its
+referenced artifacts. This avoids a release/model/result construction cycle.
+
+1. Identity vocabulary and blockers
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Fix exact grammar/types for policy, model-release, provider-release, and
+run-generation fingerprints. Existing generic lowercase SHA-256 validation may
+be reused, but ownership and meaning remain distinct types or named fields.
+
+The parent uses `run_generation_fingerprint` without defining its canonical
+material. Resolve and vector-test it before `run_one`. The material should
+describe one run authority, not one Job attempt. Do not include selected Job,
+Job ref, or input fingerprint unless a new invariant proves that duplication is
+intentional; those are already direct attempt-key inputs.
+
+Adjudicate the exact tagged scope shape, including provider ref,
+analysis-kind ref, provider-release fingerprint, explicit generation id, and
+the later inclusive/exclusive time window. Record canonical material, domain
+separator, digest encoding, and vectors in the parent design.
+
+This decision blocks prepared attempt identity and all controller work. It does
+not block interpretation/result shape work that merely validates fingerprint
+grammar.
+
+2. Interpretation boundary
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Add exact proposal and accepted-semantic values with:
+
+- closed shape and structural limits;
+- bounded evidence spans into the exact submitted Unicode text;
+- canonical decimal grammar;
+- deterministic evidence and semantic validation;
+- canonical accepted-semantic bytes;
+- policy fingerprint binding;
+- one exact bounded `intent_id` construction for the single interpretation
+  call, without a generic context/generation framework.
+
+`InputInterpreter` returns an untrusted proposal. Production validation creates
+`AcceptedSemanticInput`; neither a fake nor the later OpenAI adapter returns an
+already accepted value.
+
+Production label/range policy remains gated. Fake-backed work may use one
+complete policy fixture under `tests/fixtures/`. Production code may parse
+caller-supplied bytes with the same parser, but never imports that fixture,
+searches its directory, branches on test mode, or falls back to it. Production
+packaging and release lookup exclude `tests/` mechanically; the future
+production image must preserve that exclusion through a repository check. The
+fixture's digest may appear only in the complete test release.
+
+3. Model execution boundary
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Add `ModelScientificInput`, `ModelExecutionRequest`, and bounded
+`RawGenerationObservation`.
+
+`ModelScientificInput` is a one-way projection of accepted semantic input. It
+contains only normalized scientific fields required by the model; evidence and
+freeform text remain controller-owned. `ModelExecutionRequest` adds resolved
+seed, decode facts, and model/release identity. The executor receives no Job,
+provider, Server A, credential, evidence, or controller-state facts.
+
+The raw observation carries only facts a future runner supplies: ordered
+candidates, token ids, visible tokens, direct-concatenation text, and
+model/decode identity. It remains untrusted until result construction validates
+it. No IPC, model library, checkpoint, or GPU code enters here.
+
+4. Terminal contracts
+~~~~~~~~~~~~~~~~~~~~~
+
+Add exact construction for:
+
+- provider-owned failure code and fixed safe message pairs;
+- canonical generation-observation result bytes;
+- canonical complete and fail command bytes;
+- intrinsic provider result bounds and projected whole-command body limits;
+- parsed complete/fail receipts bound to retained expectations.
+
+`PreparedCompletion | PreparedFailure` contains the exact terminal command
+bytes. After preparation, only those bytes may be resent. Complete never turns
+into fail; fail never turns into complete; neither body is regenerated after an
+ambiguous delivery. Both completion and failure retries are byte-exact locally,
+even though Server A defines failure replay by equal failure facts.
+
+Builders may accept validated fingerprint values before a complete release
+fixture exists. Controller composition may invoke them only with a verified
+release authority.
+
+The copied schemas do not own whole-route byte ceilings. Complete and fail
+command construction are the first consumers of their POST limits, so extend
+the pinned projection here with only those operation names and request-body
+ceilings from `~/repos/nmr-api-v1/nmr_api/provider/routes.py`. Add the start
+ceiling later with `PreparedStart`. Guard the pinned source with a reviewed
+static digest so a revision change forces re-review. Do not project
+method/path/query/signing facts until the real transport adapter consumes them.
+The complete builder enforces its intrinsic result bound and the projected
+whole-command limit.
+
+Failure messages contain no input, proposal, prompt, model output, exception
+repr, secret, signature, nonce, or transport detail. Protocol drift,
+authentication failure, conflict, release failure, and programmer defects are
+never converted into provider failures.
+
+5. Complete test release and run authority
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+After all referenced fixture artifacts exist, add one digest-addressed complete
+test provider release under `tests/fixtures/`. Validate it using production
+parsing and fingerprint code. It is excluded from production image/release
+lookup and is not a deployable release.
+
+Construct one exact immutable `RunAuthority` from independently verified
+provider ref, analysis kind, provider release, and run generation. This trusted
+authority is passed separately from `SelectedJob`; a caller must not manufacture
+observed Job facts and their admission authority in one value. Retry policy is
+operational and never enters this authority, a fingerprint, or an attempt key.
+
+Define a separate `RunOneDeliveryPolicy` with three positive exact-int fields:
+`max_input_read_deliveries`, `max_start_deliveries`, and
+`max_terminal_deliveries`. Each is the maximum total calls for that operation,
+including its initial call; the three budgets are independent. Slice 2 permits
+1 through 3 deliveries per field and its complete fixture uses 3, matching the
+parent's reviewed attempt count without allowing an unbounded immediate loop.
+
+Whether the test release contains sufficient real artifact identity to exercise
+production release verification blocks controller integration. Production
+scientific deployment remains separately blocked on the real policy/model
+artifacts.
+
+6. Selected Job and Provider protocol values
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Add exact `SelectedJob` observation fields: analysis kind, created-at value,
+and existing `AdmittedFeedInputFacts`. It contains no trusted run scope,
+release, retry policy, or provider identity.
+
+Add prepared start command bytes plus pure parsers for raw start and terminal
+success bodies. Parsers validate shape and compare every echoed fact with
+independently retained expectations. The start response does not echo
+`provider_attempt_key`, so retained start command facts remain part of the
+binding proof.
+
+Add the start request-body ceiling to the narrow projection with
+`PreparedStart`. A parsed fresh start permits only `state=in_progress,
+replayed=false`. A replay permits `replayed=true` with any valid Server A state.
+`succeeded` or `failed` with `replayed=false`, or any other impossible
+state/replay combination, is `upstream_protocol_violation`.
+
+The controller consumes raw successful response bytes and calls these pure
+parsers. The future transport adapter owns HTTP, but it does not become the
+authority that manufactures both expected and observed identity facts.
+
+7. Closed orchestration results and errors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Define privacy-safe exact variants before `controller.py`:
+
+    Submitted
+      receipt: CompletionReceipt | FailureReceipt
+
+    ExistingTerminal
+      receipt: StartReceipt(state=succeeded | failed)
+
+    SelectionNotAdmitted
+      reason: analysis_kind | before_scope | at_or_after_scope_end
+
+    StaleSelection
+      stage: input_read | start
+
+    ExistingInProgress
+      provider_attempt_key, execution_attempt_ref
+
+    StartReconciliationNeeded
+      reason, provider_attempt_key
+
+    TerminalReconciliationNeeded
+      reason, provider_attempt_key, execution_attempt_ref,
+      terminal_kind, terminal_command_sha256
+
+`StartReconciliationNeeded.reason` is exactly `start_conflict`,
+`start_response_unknown`, or `start_retry_exhausted`.
+`TerminalReconciliationNeeded.reason` is exactly `terminal_not_found`,
+`terminal_conflict`, `terminal_response_unknown`, or
+`terminal_retry_exhausted`. Separate variants make invalid presence/absence
+combinations unrepresentable. Safe results retain no raw request/response body.
+Existing succeeded and failed remain distinct receipt states. `Submitted`
+retains the fully bound receipt rather than discarding audited facts.
+
+`RunOneFatalError` has closed privacy-safe reasons:
+`invalid_run_authority`, `upstream_protocol_violation`,
+`upstream_identity_drift`, `interpreter_protocol_violation`,
+`model_protocol_violation`, and `release_contract_violation`. Malformed success,
+echoed drift, invalid authority/release, and wrong collaborator carrier/type map
+to these reasons. Arbitrary programmer exceptions are not caught or converted.
+Input-read exhaustion raises separate `RunOneOperationalUnavailable`; no
+mutating operation may have committed, so it is neither stale nor
+reconciliation.
+
+
+Exact collaborator boundary
+---------------------------
+
+Keep these protocols in `controller.py` beside `run_one` while they have no
+second consumer. Their methods represent one delivery attempt; controller-owned
+helpers own retry history and final classification.
+
+Conceptually:
+
+    class ProviderProtocolClient(Protocol):
+        async def read_input(
+            self,
+            *,
+            job_ref: str,
+            analysis_kind_ref: str,
+        ) -> InputReadDelivery: ...
+
+        async def start_attempt(
+            self,
+            request: PreparedStart,
+        ) -> StartDelivery: ...
+
+        async def submit_terminal(
+            self,
+            request: PreparedCompletion | PreparedFailure,
+        ) -> TerminalDelivery: ...
+
+    class InputInterpreter(Protocol):
+        async def interpret(
+            self,
+            request: InterpretationRequest,
+        ) -> InterpretationDelivery: ...
+
+    class ModelExecutor(Protocol):
+        async def execute(
+            self,
+            request: ModelExecutionRequest,
+        ) -> ModelExecutionDelivery: ...
+
+One-shot Provider delivery variants are transport-neutral:
+
+- input read: raw success body, not found, or retryable unavailability;
+- start: raw success body, not found, conflict, definite retryable response, or
+  response lost after send;
+- terminal: raw success body, not found, conflict, definite retryable response,
+  or response lost after send.
+
+They do not contain HTTP status, RFC 9457, headers, signatures, URLs, or generic
+transport exceptions. Self-validating constructors and pure response parsers
+are production code. Fakes may script raw bodies and one-shot delivery facts;
+they may not directly return `Recovered` or another controller safety decision.
+
+Interpreter delivery is exactly bounded raw response bytes,
+`InterpreterRefused`, or `InterpreterUnavailable`. Refusal/unavailability are
+facts the boundary may observe; JSON, proposal-shape, semantic, and evidence
+rejection arise only from controller-owned parsing/validation. Model delivery
+is exactly an untrusted bounded observation or `CleanModelFailure`. Invalid
+observation identity/content becomes `model_output_invalid` through
+controller-owned validation; wrong carrier/type and unexpected exceptions use
+the fatal channel.
+
+The initial orchestration signature is:
+
+    async def run_one(
+        selection: SelectedJob,
+        *,
+        authority: RunAuthority,
+        delivery_policy: RunOneDeliveryPolicy,
+        provider_client: ProviderProtocolClient,
+        input_interpreter: InputInterpreter,
+        model_executor: ModelExecutor,
+    ) -> RunResult:
+        ...
+
+
+Sequential lifecycle
+--------------------
+
+`run_one` directly expresses one linear operation. Exact values and closed
+results, not phase classes, protect the current invariants:
+
+1. Validate selection against the independently supplied run authority and
+   return `SelectionNotAdmitted` without any collaborator call when outside it.
+2. Read input with bounded safe retry; parse and bind raw bytes to feed facts.
+3. Derive the stable attempt key and retain exact prepared start bytes.
+4. Open the attempt through a controller-owned retry helper.
+5. Return stale, existing-terminal, or exact reconciliation results when
+   required.
+6. Only after opening work, discriminate provider input meaning.
+7. Prepare invalid-input failure, or call the interpreter exactly once and
+   validate its untrusted proposal.
+8. Project accepted semantics into one model request and call the executor
+   exactly once.
+9. Validate the raw observation and prepare completion, or prepare one clean
+   classified failure.
+10. Deliver the retained terminal command through a controller-owned retry
+    helper.
+11. Return `Submitted` or the exact reconciliation result; leave no background
+    work.
+
+There is no `attempt.py`, phase/event/effect reducer, controller epoch, context
+map, operation generation, queue, scheduler, or controller lifecycle in this
+slice. Add the actual asynchronous AttemptContext reducer with concurrent
+polling/IPC, where stale-event rejection makes it pay rent.
+
+Accepted semantic data is retained only until the exact model request and
+result provenance inputs are constructed. No allowed retry reruns or consumes
+the interpreter output. Tests assert interpreter once and model request once,
+not vague “reuse across retries.”
+
+
+Retry and uncertain delivery
+----------------------------
+
+`RunOneDeliveryPolicy` supplies independent maximum total deliveries for input,
+start, and terminal operations. The first integration capability retries
+immediately and deterministically. Timed backoff, deadlines, monotonic clock,
+and jitter enter with the real transport adapter and extend operational policy,
+never run authority. No sleeping or implicit timing appears in fake-backed
+tests.
+
+The start helper retains `send_may_have_committed`, initially false:
+
+- definite retryable responses do not set it;
+- response loss after send sets it permanently for this helper invocation;
+- `in_progress, replayed=false` is newly opened work and proceeds;
+- `in_progress, replayed=true` with the flag false is existing work and returns
+  `ExistingInProgress`;
+- `in_progress, replayed=true` with the flag true recovers this same live
+  operation and proceeds;
+- `succeeded` or `failed` returns `ExistingTerminal`;
+- conflict, unknown-response exhaustion, and definite retry exhaustion map to
+  their distinct reconciliation reasons;
+- no path mints a new attempt key.
+
+Once any start delivery is lost, ambiguity is monotonic: later definite
+retryable responses cannot downgrade exhaustion from `start_response_unknown`
+to `start_retry_exhausted`. A later not-found also returns
+`start_response_unknown`; it is `StaleSelection(stage=start)` only when no prior
+delivery may have committed. A later authoritative conflict remains
+`start_conflict`.
+
+The terminal helper resends the same prepared object and exact bytes. A matching
+receipt submits successfully. Not found, conflict, unknown-response exhaustion,
+or definite retry exhaustion maps to its distinct reconciliation reason.
+Complete never becomes fail and fail never becomes complete.
+
+Terminal ambiguity is likewise monotonic. Loss followed by definite retryable
+responses and exhaustion remains `terminal_response_unknown`; loss followed by
+not-found also remains unknown. A later authoritative conflict remains
+`terminal_conflict`.
+
+The in-process model fake has no ambiguous-delivery outcome: IPC acceptance/loss
+and automatic-run ambiguity enter with the runner slice. `CleanModelFailure`
+prepares its reviewed provider failure. A structurally delivered bounded but
+invalid observation prepares `model_output_invalid`. A wrong carrier/type or
+unexpected programmer exception is fatal.
+
+
+Strict integration proof
+------------------------
+
+Foundation values use focused unit and contract tests. `run_one` uses an
+in-process integration test because every collaborator is fake.
+
+Strict fakes:
+
+- script exact ordered one-shot calls and exact arguments/bytes;
+- fail on missing, unexpected, duplicate, out-of-order, or post-terminal calls;
+- have no default success, coercion, auto-canonicalization, sleep, or hidden
+  retry;
+- return only raw bodies and exact one-shot delivery variants;
+- retain a bounded redacted transcript and require exhaustion;
+- never dump raw scientific/generated data through assertion repr;
+- enforce attempt-key binding and byte-exact replay of both terminal kinds.
+
+Required integration scenarios are:
+
+- selection outside run authority returns `SelectionNotAdmitted` without any
+  collaborator call;
+- accepted completion;
+- invalid provider input with no interpreter/model call;
+- interpretation rejection and classified unavailability;
+- invalid JSON and wrong-shape interpreter bytes to exact
+  `interpretation_rejected`;
+- structurally delivered but semantically/evidentially invalid proposal to
+  exact `interpretation_rejected`, with no model call;
+- clean model failure;
+- bounded but identity/content-invalid observation to exact
+  `model_output_invalid`, with no second model call;
+- wrong interpreter/model carrier type through the fatal channel;
+- fresh `in_progress, replayed=false` start proceeds;
+- existing succeeded and existing failed start replay;
+- first-observed existing in-progress to reconciliation;
+- lost start response, exact replay, and same-live recovery;
+- lost start response, later definite retries, and exhaustion remains unknown;
+- lost start response followed by not-found remains unknown;
+- definite start retry exhaustion;
+- lost terminal response and byte-exact replay;
+- lost terminal response, later definite retries, and exhaustion remains
+  unknown;
+- lost terminal response followed by not-found remains unknown;
+- terminal not-found, conflict, unknown exhaustion, and retry exhaustion;
+- input/start not-found to stage-specific stale selection;
+- input-read retry exhaustion through operational-unavailable;
+- malformed success or identity drift through the fatal channel.
+
+Every scenario asserts the whole redacted transcript and absence of forbidden
+later calls.
+
+Likely tests are routed by ownership:
+
+    tests/unit/test_interpretation_contract.py
+    tests/unit/test_semantic_policy.py
+    tests/unit/test_model_execution.py
+    tests/unit/test_result_contract.py
+    tests/unit/test_release.py
+    tests/unit/test_upstream_protocol.py
+    tests/integration/test_run_one.py
+
+Add `make test/integration` with its first test. Reserve e2e for real signed HTTP
+and IPC.
+
+
+Repository growth and exclusions
+--------------------------------
+
+Likely modules, added only with their first values/consumers, are:
+
+    magnet_provider/interpretation.py
+    magnet_provider/model_execution.py
+    magnet_provider/result_contract.py
+    magnet_provider/release.py
+    magnet_provider/controller.py
+
+This is routing guidance, not scaffolding. Extend `upstream_protocol.py` while
+start/terminal values still share its Server A boundary. Keep `RunResult` in
+`controller.py` while it has one consumer. Avoid broad `outcomes.py`, `ports.py`,
+or `server_a.py` buckets.
+
+Apart from the consumed POST request ceilings, this work package excludes route
+projection. It also excludes feed discovery/polling, HTTP and signing,
+YAML/CLI/service composition, OpenAI, model/GPU libraries, runner IPC, multi-Job
+scheduling, asynchronous event machinery, persistence, restart adoption, and
+generic workflow/retry frameworks.
+
+
+Implementation and commit gates
+-------------------------------
+
+For each prerequisite micro-capability:
+
+1. Main agent implements one coherent value boundary.
+2. Focused tests prove exact success, bounds, and adversarial rejection.
+3. Independent Luna-low review challenges ownership and false assurance.
+4. Main agent adjudicates and revises.
+5. Container-backed focused checks pass.
+6. Commit only that reviewed capability and its note update.
+
+Before `controller.py`, audit that all request/delivery/result variants,
+prepared commands, pure response parsers, `RunAuthority`, strict fixtures, and
+the complete test release are implemented without `Any`, loose dictionaries,
+placeholder strings, or fake-owned trusted values.
+
+
+Open decisions and blocking scope
+---------------------------------
+
+1. Exact run-generation material and domain separator block attempt preparation
+   and all controller work.
+2. Production scientific policy blocks real interpreter/model deployment, but
+   not fake-backed integration after the mechanically isolated complete test
+   policy exists.
+3. Sufficiency of the complete test release blocks controller integration.
+4. Exact positive delivery counts are resolved in `RunOneDeliveryPolicy` before
+   controller integration. Timed retry/deadline policy does not block immediate
+   deterministic fake-backed delivery; it blocks the real transport adapter.
+
+None may be hidden behind defaults, production imports of test constants, test
+mode branches, or permissive fallbacks.
