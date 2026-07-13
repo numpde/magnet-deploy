@@ -1,96 +1,189 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Copy the e01 deployment code closure from the research repo into this deploy
-# model directory. Checkpoints are intentionally separate artifacts.
+# Copy the e01 inference closure and its pinned CPU smoke-test artifacts from
+# the research repo into this deploy model directory.
 SRC="${HOME}/repos/magnet/src/magnet"
 DST="${HOME}/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet"
+STAGE="$(dirname "$DST")/.magnet.stage.$$"
+TMP="${STAGE}/magnet"
+OLD="${DST}.old.$$"
+LOCK="${TMPDIR:-/tmp}/magnet-deploy-e01-copy-${UID}.lock"
+
+exec 9>"$LOCK"
+flock 9
 
 if [[ ! -d "$SRC" ]]; then
     echo "missing source tree: $SRC" >&2
     exit 1
 fi
 
+copy_files=()
+copy_dirs=()
+
+add_file() {
+    copy_files+=("$1")
+}
+
+add_dir() {
+    copy_dirs+=("$1")
+}
+
+# Package root and logging boundary used by model modules.
+add_file "__init__.py"
+add_dir "twig2"
+
+# e01 code needed to instantiate the checkpoint-compatible model.
+add_dir "stairway/e_01_jvae_nmrexp/model"
+add_file "stairway/e_01_jvae_nmrexp/inference.py"
+
+# Input assembly imported by inference. `transform_grimace` reaches the dataset
+# row and batch contracts at import time even though this test supplies JSON.
+add_file "stairway/e_01_jvae_nmrexp/data/dataset.py"
+add_file "stairway/e_01_jvae_nmrexp/data/diagnostics.py"
+add_file "stairway/e_01_jvae_nmrexp/data/molecule_inputs.py"
+add_file "stairway/e_01_jvae_nmrexp/data/nmr_schema.py"
+add_file "stairway/e_01_jvae_nmrexp/data/transform_grimace.py"
+add_file "stairway/e_01_jvae_nmrexp/data/transform_preprocess_mol.py"
+add_file "stairway/e_01_jvae_nmrexp/dataloader/batch_contract.py"
+
+# Fixed NMR-only real-checkpoint smoke test. It owns the deploy closure below.
+add_file "stairway/e_01_jvae_nmrexp/tests/test_inference_explicit.py"
+
+# Dataset modules reached at import time by the NMR client and row boundaries.
+add_file "datasets_read/_lazy_dataset.py"
+add_file "datasets_read/cat_vocab.py"
+add_file "datasets_read/nmrexp.py"
+
+# Device transfer used by the NMR inference branch.
+add_file "engine/__init__.py"
+add_file "engine/device_batches.py"
+
+# Molecule graph runtime. Avoid copying reference/debug modules that pull in
+# undeployed legacy logging packages.
+add_file "mol/__init__.py"
+add_file "mol/mol_and_smiles.py"
+add_file "mol/mol_graph_data.py"
+add_file "mol/pyg_tools.py"
+
+# Tokenizer runtime for the GRIMACE inventory vocabulary and decoder-output law.
+add_file "tokenizers/from_inventory.py"
+add_file "tokenizers/output_token_contract.py"
+add_file "tokenizers/special_token_ids.py"
+add_file "tokenizers/special_tokens.py"
+
+# Utilities imported by model, tokenizer, molecule, and inference paths above.
+add_file "utils/__init__.py"
+add_file "utils/files.py"
+add_file "utils/misc.py"
+add_file "utils/shape.py"
+add_file "utils/timing.py"
+add_file "utils/torch.py"
+
+# Config-referenced tokenizer inventory. The decoder vocabulary must match the
+# training run; do not regenerate or substitute this file at deploy time.
+add_file "datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json"
+
+# Client labels must use the exact categorical ids learned by the checkpoint.
+add_file "datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/mult_vocab.json"
+add_file "datasets/nmrexp/jslots=8__maxbad=1000__trace=0__v1/20260205-195935/solvent_vocab.json"
+
+# Config-referenced NMR numeric normalization. NMR checkpoints expect these
+# learned centers/scales unless their run config explicitly sets the path null.
+add_file "stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none/nmr_numeric_normalization.json"
+
+# Pinned artifacts exercised by the copied inference test.
+add_file "stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/config.yaml"
+add_file "stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt"
+
+for rel in "${copy_files[@]}"; do
+    if [[ ! -f "$SRC/$rel" ]]; then
+        echo "missing source file: $SRC/$rel" >&2
+        exit 1
+    fi
+done
+
+for rel in "${copy_dirs[@]}"; do
+    if [[ ! -d "$SRC/$rel" ]]; then
+        echo "missing source dir: $SRC/$rel" >&2
+        exit 1
+    fi
+done
+
 # Start from an empty package so files removed from the research closure cannot
 # linger in deployment and hide missing-copy mistakes.
-echo "reset $DST"
-rm -rf "$DST"
-mkdir -p "$DST"
+echo "stage $TMP"
+rm -rf "$STAGE"
+mkdir -p "$TMP"
+old_saved=0
+new_installed=0
+
+cleanup() {
+    local status=$?
+
+    if [[ $status -ne 0 ]]; then
+        if [[ $new_installed -eq 1 ]]; then
+            rm -rf "$DST"
+        fi
+
+        if [[ $old_saved -eq 1 ]]; then
+            mv "$OLD" "$DST"
+            echo "restored $DST" >&2
+        fi
+    fi
+
+    rm -rf "$STAGE" "$OLD"
+    exit "$status"
+}
+
+trap cleanup EXIT
 
 copy_file() {
     local rel=$1
 
     echo "file $rel"
-    mkdir -p "$DST/$(dirname "$rel")"
-    cp -a "$SRC/$rel" "$DST/$rel"
+    mkdir -p "$TMP/$(dirname "$rel")"
+    cp -a "$SRC/$rel" "$TMP/$rel"
 }
 
 copy_dir() {
     local rel=$1
 
     echo "dir  $rel"
-    mkdir -p "$DST/$(dirname "$rel")"
-    cp -a "$SRC/$rel" "$DST/$rel"
+    mkdir -p "$TMP/$(dirname "$rel")"
+    cp -a "$SRC/$rel" "$TMP/$rel"
 }
 
-# Package root and logging boundary used by model modules.
-copy_file "__init__.py"
-copy_dir "twig2"
+smoke_inference() {
+    echo "smoke inference"
+    PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$STAGE" \
+        python3 -P -m unittest \
+        magnet.stairway.e_01_jvae_nmrexp.tests.test_inference_explicit -v
+}
 
-# e01 model code needed to instantiate checkpoint-compatible models. The
-# resolved run config belongs with the checkpoint, not in this code closure.
-copy_dir "stairway/e_01_jvae_nmrexp/model"
+for rel in "${copy_files[@]}"; do
+    copy_file "$rel"
+done
 
-# Input assembly boundary. The collator imports the NMR preprocessor, whose type
-# boundary imports the dataset row dataclasses; keep that small import chain
-# intact even when deployment provides rows from somewhere other than Polars.
-copy_file "stairway/e_01_jvae_nmrexp/data/batch_rows.py"
-copy_file "stairway/e_01_jvae_nmrexp/data/dataset.py"
-copy_file "stairway/e_01_jvae_nmrexp/data/diagnostics.py"
-copy_file "stairway/e_01_jvae_nmrexp/data/transform_preprocess_mol.py"
-copy_file "stairway/e_01_jvae_nmrexp/data/transform_preprocess_nmr.py"
-copy_file "stairway/e_01_jvae_nmrexp/dataloader/batch_contract.py"
-copy_file "stairway/e_01_jvae_nmrexp/dataloader/collator.py"
-
-# Dataset readers reached by the dataset row boundary above. These are copied so
-# imports remain honest; checkpoints and deploy callers may still bypass the
-# training dataset path entirely.
-copy_file "datasets_read/_lazy_dataset.py"
-copy_file "datasets_read/nmrexp.py"
-
-# Molecule graph runtime. Avoid copying reference/debug modules that pull in
-# undeployed legacy logging packages.
-copy_file "mol/__init__.py"
-copy_file "mol/mol_and_smiles.py"
-copy_file "mol/mol_graph_data.py"
-copy_file "mol/pyg_tools.py"
-
-# Tokenizer runtime for the GRIMACE inventory vocabulary and decoder-output law.
-copy_file "tokenizers/from_inventory.py"
-copy_file "tokenizers/output_token_contract.py"
-copy_file "tokenizers/special_token_ids.py"
-copy_file "tokenizers/special_tokens.py"
-
-# Repo-general utilities imported by the model, tokenizer, molecule, and input
-# assembly paths above.
-copy_file "utils/__init__.py"
-copy_file "utils/files.py"
-copy_file "utils/misc.py"
-copy_file "utils/shape.py"
-copy_file "utils/timing.py"
-copy_file "utils/torch.py"
-
-# Config-referenced tokenizer inventory. The decoder vocabulary must match the
-# training run; do not regenerate or substitute this file at deploy time.
-copy_file "datasets/grimace_py_token_inventory/tokenizer=grimace-py-0.1.10__sample=all__GrimaceInventoryParams=83e4a34dacb6__InventoryRunConfig=db6322c52202/nmrexp_smiles_only/canon_smiles.json"
-
-# Config-referenced NMR numeric normalization. NMR checkpoints expect these
-# learned centers/scales unless their run config explicitly sets the path null.
-copy_file "stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none/nmr_numeric_normalization.json"
+for rel in "${copy_dirs[@]}"; do
+    copy_dir "$rel"
+done
 
 # Keep the deploy subtree source/artifact-only; copied research directories may
 # contain local interpreter caches from tests and notebooks.
-find "$DST" -type d -name __pycache__ -prune -exec rm -rf {} +
-find "$DST" -type f -name "*.pyc" -delete
+find "$TMP" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$TMP" -type f -name "*.pyc" -delete
+smoke_inference
+
+echo "replace $DST"
+rm -rf "$OLD"
+if [[ -e "$DST" ]]; then
+    mv "$DST" "$OLD"
+    old_saved=1
+fi
+mv "$TMP" "$DST"
+new_installed=1
+trap - EXIT
+rm -rf "$STAGE" "$OLD"
 
 echo "done: $DST"
