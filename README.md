@@ -33,7 +33,7 @@ Both commands use the same digest-pinned uv/Python container and fixed target
 platform. `lock/check` renders into temporary storage and never updates the
 checkout.
 
-Verify the upstream schema projection against the pinned Git object in an
+Verify the upstream contract projection against the pinned Git object in an
 explicit sibling checkout (the checkout itself may be newer or dirty):
 
 ```text

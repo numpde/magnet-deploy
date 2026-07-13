@@ -1,8 +1,8 @@
 Run-one controller work package
 ===============================
 
-Status: start values complete; terminal values are next, scientific execution
-remains gated
+Status: terminal command values complete; response receipts are next,
+scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -114,7 +114,9 @@ The repository currently owns:
 - a Server A Job-input boundary under `magnet_provider/job_input.py` with no
   dependency on e01 policy;
 - exact retained attempt-start bodies and expectation-bound closed receipts
-  under `magnet_provider/attempt_start.py`.
+  under `magnet_provider/attempt_start.py`;
+- exact retained complete/fail command bodies under
+  `magnet_provider/attempt_outcome.py`.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -211,7 +213,8 @@ clean break is preferable while there is no deployed import contract.
 2. Server A attempt values
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Start command/receipt values are complete. Terminal complete/fail values remain.
+Start command/receipt values and terminal complete/fail command values are
+complete. Separate complete/fail response receipts remain.
 The 4,412-byte start-response ceiling is a provider-owned defensive bound
 derived from retained text/ref limits and worst-case canonical JSON escaping;
 Server A declares no response-body ceiling for this route.
@@ -221,7 +224,7 @@ Add only the exact values consumed by run-one:
 - prepared start bytes;
 - parsed, expectation-bound start receipt;
 - generic prepared completion/failure bytes;
-- parsed, expectation-bound terminal receipt;
+- separate parsed, expectation-bound complete/fail receipts;
 - the start/complete/fail request-body ceilings.
 
 Use these exact flat operation modules:
@@ -388,8 +391,10 @@ Use variants that make invalid field combinations unrepresentable:
 - `AnalysisReconciliationNeeded(provider_attempt_key,
   execution_attempt_ref)`;
 - `StartReconciliationNeeded(provider_attempt_key)` for unresolved delivery;
-- `TerminalReconciliationNeeded(reason, provider_attempt_key,
-  execution_attempt_ref, terminal_kind, terminal_command_sha256)`.
+- `CompleteReconciliationNeeded(reason, provider_attempt_key,
+  execution_attempt_ref, terminal_command_sha256)`;
+- `FailReconciliationNeeded(reason, provider_attempt_key,
+  execution_attempt_ref, terminal_command_sha256)`.
 
 Retain no raw request/response, input, or analysis bytes in public results.
 Malformed input-read success, invalid authority, and wrong collaborator carriers
@@ -397,14 +402,19 @@ use a typed `FatalRunError`. Its optional reconciliation field is absent before
 mutation. A structurally malformed start success carries
 `InvalidStartResponseEvidence(provider_attempt_key)` because absent or invalid
 response fields cannot be promoted into trusted values. Identity/semantic drift
-after the complete response passes structural validation carries
+after a start response passes structural validation carries
 `DriftingStartResponseEvidence(provider_attempt_key, validated_response)`. A
 structurally malformed terminal success carries
-`InvalidTerminalResponse(provider_attempt_key,
-execution_attempt_ref, terminal_kind, terminal_command_sha256)`; a structurally
-valid but identity-drifting one carries the same local facts plus its typed
-`terminal_receipt`. Thus fatal drift never discards available evidence or
-fabricates fields. Input-read exhaustion returns `InputReadUnavailable`;
+`InvalidCompleteResponseEvidence(provider_attempt_key, execution_attempt_ref,
+terminal_command_sha256)` or
+`InvalidFailResponseEvidence(provider_attempt_key, execution_attempt_ref,
+terminal_command_sha256)`. Structurally valid complete drift carries
+`DriftingCompleteResponseEvidence` with its bounded validated response.
+Structurally valid fail drift carries `DriftingFailResponseEvidence` with only
+a bounded mismatch reason alongside the local safe command facts; an untrusted
+returned failure message is never promoted into public evidence. Thus fatal
+drift never discards safe evidence or fabricates fields.
+Input-read exhaustion returns `InputReadUnavailable`;
 pre-transmission start exhaustion returns `StartNotDelivered`. Do not catch
 arbitrary programmer exceptions.
 

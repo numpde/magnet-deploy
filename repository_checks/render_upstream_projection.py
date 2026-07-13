@@ -13,7 +13,26 @@ from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical
 
 SCHEMA_SOURCE_DIRECTORY = Path("nmr_api/provider/schemas")
 ROUTES_SOURCE = Path("nmr_api/provider/routes.py")
-START_ROUTE_FACT_PATH = Path("route_facts/execution_attempt_start.v1.json")
+ROUTE_FACT_SPECS = (
+    (
+        "EXECUTION_ATTEMPT_START_ROUTE",
+        "execution_attempt_start",
+        b"/provider/v1/execution-attempts/start",
+        "PROVIDER_EXECUTION_ATTEMPT_START_REQUEST_SCHEMA_ID",
+    ),
+    (
+        "EXECUTION_ATTEMPT_COMPLETE_ROUTE",
+        "execution_attempt_complete",
+        b"/provider/v1/execution-attempts/complete",
+        "PROVIDER_EXECUTION_ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID",
+    ),
+    (
+        "EXECUTION_ATTEMPT_FAIL_ROUTE",
+        "execution_attempt_fail",
+        b"/provider/v1/execution-attempts/fail",
+        "PROVIDER_EXECUTION_ATTEMPT_FAIL_REQUEST_SCHEMA_ID",
+    ),
+)
 SCHEMA_FILENAMES = (
     "execution_attempt_complete_command_request.v1.schema.json",
     "execution_attempt_complete_response.v1.schema.json",
@@ -71,13 +90,13 @@ def render(*, source_root: Path, output_parent: Path, source_revision: str) -> P
             }
         )
 
-    route_facts = _render_start_route_fact(
+    route_facts = _render_route_facts(
         source_root=source_root,
         output_root=output_root,
     )
 
     manifest = {
-        "route_facts": [route_facts],
+        "route_facts": route_facts,
         "schema_id": "magnet.upstream.nmr_api_v1.v1",
         "schemas": entries,
         "source_revision": source_revision,
@@ -88,64 +107,91 @@ def render(*, source_root: Path, output_parent: Path, source_revision: str) -> P
     return output_root
 
 
-def _render_start_route_fact(
+def _render_route_facts(
     *,
     source_root: Path,
     output_root: Path,
-) -> dict[str, object]:
-    """Project only the request-body ceiling consumed by the next slice."""
+) -> list[dict[str, object]]:
+    """Project only the three request-body ceilings consumed by attempt values."""
 
     source = source_root / ROUTES_SOURCE
     if source.is_symlink() or not source.is_file():
         raise ValueError("upstream routes source is not a regular file")
     tree = ast.parse(source.read_bytes(), filename=ROUTES_SOURCE.as_posix())
-    assignments = [
-        node.value
+    expected_assignments = {spec[0] for spec in ROUTE_FACT_SPECS}
+    assignment_pairs = [
+        (node.targets[0].id, node.value)
         for node in tree.body
         if isinstance(node, ast.Assign)
         and len(node.targets) == 1
         and isinstance(node.targets[0], ast.Name)
-        and node.targets[0].id == "EXECUTION_ATTEMPT_START_ROUTE"
+        and node.targets[0].id in expected_assignments
     ]
-    if len(assignments) != 1 or not isinstance(assignments[0], ast.Call):
-        raise ValueError("upstream start route assignment has drifted")
-    route_name, maximum = _require_start_route_call(assignments[0])
+    assignments = dict(assignment_pairs)
+    if (
+        len(assignment_pairs) != len(expected_assignments)
+        or set(assignments) != expected_assignments
+    ):
+        raise ValueError("upstream attempt route assignments have drifted")
 
-    document = {
-        "max_body_bytes": maximum,
-        "route_name": route_name,
-        "schema_id": "magnet.upstream.nmr_api_v1.execution_attempt_start_route.v1",
-    }
-    raw = canonical_json_bytes(document) + b"\n"
-    destination = output_root / START_ROUTE_FACT_PATH
-    destination.parent.mkdir()
-    destination.write_bytes(raw)
-    destination.chmod(0o644)
-    return {
-        "byte_length": len(raw),
-        "local_path": START_ROUTE_FACT_PATH.as_posix(),
-        "route_name": route_name,
-        "sha256": "sha256:" + sha256(raw).hexdigest(),
-        "source_path": ROUTES_SOURCE.as_posix(),
-    }
+    output: list[dict[str, object]] = []
+    for assignment_name, route_name, raw_path, request_schema_id in ROUTE_FACT_SPECS:
+        call = assignments[assignment_name]
+        if not isinstance(call, ast.Call):
+            raise ValueError(f"upstream {route_name} route assignment has drifted")
+        maximum = _require_route_call(
+            call,
+            route_name=route_name,
+            raw_path=raw_path,
+            request_schema_id=request_schema_id,
+        )
+        fact_path = Path(f"route_facts/{route_name}.v1.json")
+        document = {
+            "max_body_bytes": maximum,
+            "route_name": route_name,
+            "schema_id": f"magnet.upstream.nmr_api_v1.{route_name}_route.v1",
+        }
+        raw = canonical_json_bytes(document) + b"\n"
+        destination = output_root / fact_path
+        destination.parent.mkdir(exist_ok=True)
+        destination.write_bytes(raw)
+        destination.chmod(0o644)
+        output.append(
+            {
+                "byte_length": len(raw),
+                "local_path": fact_path.as_posix(),
+                "route_name": route_name,
+                "sha256": "sha256:" + sha256(raw).hexdigest(),
+                "source_path": ROUTES_SOURCE.as_posix(),
+            }
+        )
+    return output
 
 
-def _require_start_route_call(call: ast.Call) -> tuple[str, int]:
-    """Return the bound route name and body ceiling or reject source drift."""
+def _require_route_call(
+    call: ast.Call,
+    *,
+    route_name: str,
+    raw_path: bytes,
+    request_schema_id: str,
+) -> int:
+    """Return one route's body ceiling or reject identity/source drift."""
 
+    if call.args:
+        raise ValueError(f"upstream {route_name} route uses positional arguments")
     if not isinstance(call.func, ast.Name) or call.func.id != "ProviderRouteContract":
-        raise ValueError("upstream start route constructor has drifted")
+        raise ValueError(f"upstream {route_name} route constructor has drifted")
     keywords = {
         keyword.arg: keyword.value
         for keyword in call.keywords
         if keyword.arg is not None
     }
     if len(keywords) != len(call.keywords):
-        raise ValueError("upstream start route uses expanded keyword arguments")
+        raise ValueError(f"upstream {route_name} route uses expanded keywords")
     expected_literals = {
-        "name": "execution_attempt_start",
+        "name": route_name,
         "method": "POST",
-        "raw_path": b"/provider/v1/execution-attempts/start",
+        "raw_path": raw_path,
         "requires_content_digest": True,
     }
     for name, expected in expected_literals.items():
@@ -155,22 +201,22 @@ def _require_start_route_call(call: ast.Call) -> tuple[str, int]:
             or type(value.value) is not type(expected)
             or value.value != expected
         ):
-            raise ValueError(f"upstream start route {name} has drifted")
+            raise ValueError(f"upstream {route_name} route {name} has drifted")
     request_schema = keywords.get("request_schema_id")
     if (
         not isinstance(request_schema, ast.Name)
-        or request_schema.id != "PROVIDER_EXECUTION_ATTEMPT_START_REQUEST_SCHEMA_ID"
+        or request_schema.id != request_schema_id
     ):
-        raise ValueError("upstream start route request schema has drifted")
+        raise ValueError(f"upstream {route_name} route request schema has drifted")
     maximum = keywords.get("max_body_bytes")
     if (
         not isinstance(maximum, ast.Constant)
         or type(maximum.value) is not int
         or maximum.value < 1
     ):
-        raise ValueError("upstream start route body ceiling has drifted")
+        raise ValueError(f"upstream {route_name} route body ceiling has drifted")
 
-    return expected_literals["name"], maximum.value
+    return maximum.value
 
 
 def main() -> int:

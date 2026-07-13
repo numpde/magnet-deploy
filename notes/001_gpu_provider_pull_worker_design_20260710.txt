@@ -1071,7 +1071,8 @@ The generic controller treats those canonical bytes as opaque provider content.
 It checks the intrinsic result payload limit and then the full canonical
 complete request, including base64 overhead, against 1,048,576 bytes. Once
 built, both byte strings are immutable until acknowledged. It verifies the
-returned result fingerprint and byte length against its own payload.
+returned result fingerprint, byte length, and deterministic analysis-result
+reference against its own prepared command.
 
 Failure contract
 ~~~~~~~~~~~~~~~~
@@ -1496,6 +1497,8 @@ The implemented contract-foundation tree is:
     compose/test.yml
     contracts/upstream/nmr_api_v1/manifest.json
     contracts/upstream/nmr_api_v1/route_facts/execution_attempt_start.v1.json
+    contracts/upstream/nmr_api_v1/route_facts/execution_attempt_complete.v1.json
+    contracts/upstream/nmr_api_v1/route_facts/execution_attempt_fail.v1.json
     contracts/upstream/nmr_api_v1/schemas/*.json
     contracts/vectors/attempt_keys.v1.json
     contracts/vectors/run_generations.v1.json
@@ -1506,6 +1509,7 @@ The implemented contract-foundation tree is:
     magnet_provider/job_input.py
     magnet_provider/attempt_identity.py
     magnet_provider/attempt_start.py
+    magnet_provider/attempt_outcome.py
     magnet_provider/resource_ref.py
     magnet_provider/run_generation.py
     repository_checks/__init__.py
@@ -1520,6 +1524,7 @@ The implemented contract-foundation tree is:
     tests/contract/test_run_generation_vectors.py
     tests/unit/test_e01_provider_input.py
     tests/unit/test_attempt_start.py
+    tests/unit/test_attempt_outcome.py
     tests/unit/test_canonical_json.py
     tests/unit/test_job_input.py
     tests/unit/test_run_generation.py

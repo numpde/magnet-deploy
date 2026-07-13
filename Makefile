@@ -24,9 +24,9 @@ help:
 		'  make lock/write               Resolve and rewrite the exact dependency lock (networked).' \
 		'  make lock/check               Resolve and byte-check the dependency lock (networked).' \
 		'  make upstream-contracts/check NMR_API_V1_DIR=/abs/path' \
-		'                                Compare the pinned nmr-api schema projection.' \
+		'                                Compare the pinned nmr-api contract projection.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
-		'                                Rewrite the pinned nmr-api schema projection.' \
+		'                                Rewrite the pinned nmr-api contract projection.' \
 		'  make check                    Run the supported repository checks.' \
 		'  make check/container-posture  Build and audit the hardened CPU check lane.' \
 		'  make test/unit                Run installed-package unit tests without network.' \

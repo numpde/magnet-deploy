@@ -5,13 +5,17 @@ from pathlib import Path, PurePosixPath
 import stat
 import unittest
 
-from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.attempt_start import MAX_ATTEMPT_START_BODY_BYTES
+from magnet_provider.attempt_outcome import (
+    MAX_ATTEMPT_COMPLETE_BODY_BYTES,
+    MAX_ATTEMPT_FAIL_BODY_BYTES,
+)
+from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
-EXPECTED = {
+EXPECTED_SCHEMAS = {
     "execution_attempt_complete_command_request.v1.schema.json": (
         838,
         "09af9b073c37ae9a18c7843174aadc6e853ec3046c25ff7577fe4fd697ae8c25",
@@ -43,6 +47,26 @@ EXPECTED = {
     "jobs_list_response.v1.schema.json": (
         1480,
         "18dcc76b1dcdc2a1cf8df82332ddaca2ae8adf38f8c7e27f0968d03356b344c3",
+    ),
+}
+EXPECTED_ROUTE_FACTS = {
+    "execution_attempt_complete": (
+        "execution_attempt_complete.v1.json",
+        146,
+        "692f513bada29e36c71f1a5cbf0d831749f11e34aed00c2bc69cc0457ddaa07e",
+        1_048_576,
+    ),
+    "execution_attempt_fail": (
+        "execution_attempt_fail.v1.json",
+        135,
+        "83514b154c7e59d87725e5734aeea97f1e98c1136dee1cfc58f07ba3b6447ac7",
+        4_096,
+    ),
+    "execution_attempt_start": (
+        "execution_attempt_start.v1.json",
+        137,
+        "a4f9ab15509f2ffb1241d8f0855e3bf8f64161106598d9ba6e09c3701dbcae81",
+        4_096,
     ),
 }
 
@@ -77,7 +101,7 @@ class ProtocolProjectionTests(unittest.TestCase):
         )
         self.assertEqual(
             {path.name for path in (PROJECTION_ROOT / "schemas").iterdir()},
-            set(EXPECTED),
+            set(EXPECTED_SCHEMAS),
         )
 
         schema_ids: set[str] = set()
@@ -89,8 +113,8 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             local_path = PurePosixPath(entry["local_path"])
             self.assertEqual(local_path.parts, ("schemas", local_path.name))
-            self.assertIn(local_path.name, EXPECTED)
-            expected_length, expected_digest = EXPECTED[local_path.name]
+            self.assertIn(local_path.name, EXPECTED_SCHEMAS)
+            expected_length, expected_digest = EXPECTED_SCHEMAS[local_path.name]
             self.assertEqual(entry["byte_length"], expected_length)
             self.assertEqual(entry["sha256"], "sha256:" + expected_digest)
             self.assertEqual(
@@ -117,41 +141,62 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(len(schema_ids), 8)
 
         route_facts = manifest["route_facts"]
-        self.assertEqual(len(route_facts), 1)
-        route_fact = route_facts[0]
+        self.assertEqual(len(route_facts), len(EXPECTED_ROUTE_FACTS))
         self.assertEqual(
-            set(route_fact),
-            {"byte_length", "local_path", "route_name", "sha256", "source_path"},
+            [route_fact["route_name"] for route_fact in route_facts],
+            [
+                "execution_attempt_start",
+                "execution_attempt_complete",
+                "execution_attempt_fail",
+            ],
         )
-        self.assertEqual(route_fact["route_name"], "execution_attempt_start")
-        self.assertEqual(route_fact["source_path"], "nmr_api/provider/routes.py")
-        local_path = PurePosixPath(route_fact["local_path"])
         self.assertEqual(
-            local_path.parts,
-            ("route_facts", "execution_attempt_start.v1.json"),
+            {route_fact["route_name"] for route_fact in route_facts},
+            set(EXPECTED_ROUTE_FACTS),
         )
         route_directory = PROJECTION_ROOT / "route_facts"
         self.assertEqual(
             {path.name for path in route_directory.iterdir()},
-            {"execution_attempt_start.v1.json"},
+            {values[0] for values in EXPECTED_ROUTE_FACTS.values()},
         )
-        path = PROJECTION_ROOT / local_path
-        raw = path.read_bytes()
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
-        self.assertEqual(len(raw), route_fact["byte_length"])
-        self.assertEqual("sha256:" + sha256(raw).hexdigest(), route_fact["sha256"])
-        self.assertTrue(raw.endswith(b"\n"))
+        for route_fact in route_facts:
+            self.assertEqual(
+                set(route_fact),
+                {"byte_length", "local_path", "route_name", "sha256", "source_path"},
+            )
+            route_name = route_fact["route_name"]
+            self.assertIn(route_name, EXPECTED_ROUTE_FACTS)
+            filename, byte_length, digest, maximum = EXPECTED_ROUTE_FACTS[route_name]
+            self.assertEqual(route_fact["source_path"], "nmr_api/provider/routes.py")
+            local_path = PurePosixPath(route_fact["local_path"])
+            self.assertEqual(local_path.parts, ("route_facts", filename))
+            path = PROJECTION_ROOT / local_path
+            raw = path.read_bytes()
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+            self.assertEqual(len(raw), byte_length)
+            self.assertEqual(route_fact["byte_length"], byte_length)
+            self.assertEqual(sha256(raw).hexdigest(), digest)
+            self.assertEqual(route_fact["sha256"], "sha256:" + digest)
+            self.assertTrue(raw.endswith(b"\n"))
+            self.assertEqual(
+                parse_canonical_json_bytes(raw[:-1]),
+                {
+                    "max_body_bytes": maximum,
+                    "route_name": route_name,
+                    "schema_id": f"magnet.upstream.nmr_api_v1.{route_name}_route.v1",
+                },
+            )
         self.assertEqual(
-            parse_canonical_json_bytes(raw[:-1]),
-            {
-                "max_body_bytes": 4096,
-                "route_name": "execution_attempt_start",
-                "schema_id": "magnet.upstream.nmr_api_v1.execution_attempt_start_route.v1",
-            },
-        )
-        self.assertEqual(
-            parse_canonical_json_bytes(raw[:-1])["max_body_bytes"],
+            EXPECTED_ROUTE_FACTS["execution_attempt_start"][3],
             MAX_ATTEMPT_START_BODY_BYTES,
+        )
+        self.assertEqual(
+            EXPECTED_ROUTE_FACTS["execution_attempt_complete"][3],
+            MAX_ATTEMPT_COMPLETE_BODY_BYTES,
+        )
+        self.assertEqual(
+            EXPECTED_ROUTE_FACTS["execution_attempt_fail"][3],
+            MAX_ATTEMPT_FAIL_BODY_BYTES,
         )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:
