@@ -15,7 +15,7 @@ override NMR_API_V1_REVISION := 22affd6b0887ec4148791848c4d53421b5b0343a
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check upstream-contracts/write upstream-contracts/check upstream-contracts/render check/container-posture test/unit test/contract test/integration check test
+.PHONY: help lock/write lock/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -27,6 +27,10 @@ help:
 		'                                Compare the pinned nmr-api contract projection.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
 		'                                Rewrite the pinned nmr-api contract projection.' \
+		'  make e01-closure/check [MAGNET_DIR=/abs/path]' \
+		'                                Compare the pinned e01 closure (default: ~/repos/magnet).' \
+		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
+		'                                Rewrite the pinned e01 closure (default: ~/repos/magnet).' \
 		'  make check                    Run the supported repository checks.' \
 		'  make check/container-posture  Build and audit the hardened CPU check lane.' \
 		'  make test/unit                Run installed-package unit tests without network.' \
@@ -82,6 +86,14 @@ upstream-contracts/render:
 		cp -a "$$tmp/rendered/nmr_api_v1" "$$stage"; \
 		mv contracts/upstream/nmr_api_v1 "$$old"; mv "$$stage" contracts/upstream/nmr_api_v1; rm -rf "$$old"; \
 	fi
+
+# This external-sibling projection is intentionally outside `make check`: a
+# deploy checkout does not imply that the research checkout is present.
+e01-closure/check:
+	@MAGNET_DIR="$${MAGNET_DIR:-$${HOME}/repos/magnet}" models/e_01_jvae_nmrexp/render_magnet_closure.sh --check
+
+e01-closure/write:
+	@MAGNET_DIR="$${MAGNET_DIR:-$${HOME}/repos/magnet}" models/e_01_jvae_nmrexp/render_magnet_closure.sh --write
 
 check/container-posture:
 	@$(NON_ROOT_GUARD); \

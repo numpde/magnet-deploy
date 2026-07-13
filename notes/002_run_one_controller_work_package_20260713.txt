@@ -175,8 +175,8 @@ their contracts:
    `nmr.job.specification.v1` schema fact belongs at that boundary; Server A
    input verification must not import e01 policy.
 
-The recent `~/repos/magnet` e01 inference facade and the present, independently
-dirty copied-model worktree own `Client1HNmrPeak`,
+The pinned `~/repos/magnet` e01 inference facade and copied model closure own
+`Client1HNmrPeak`,
 `Client1HNmrInput`, `Client1HNmrCodec`, finite scalar/J validation, element
 validation and ordering, vocabulary-backed label-to-id mapping, J-slot padding,
 and tensor construction. Do not recreate those values or mappings in provider
@@ -184,17 +184,19 @@ runtime code. Provider scientific acceptance remains distinct: it owns source
 evidence, decimal/range policy, allowed labels, ordering, and provenance before
 constructing the facade's client input.
 
-These facade files are not yet a clean committed fact of this repository. Recheck
-them against the committed copied closure after the independent model refresh
-lands and before implementing the e01 processor; do not silently make this plan
-authoritative over either uncommitted or newer model code.
+The exact facade sources are selected by
+`models/e_01_jvae_nmrexp/magnet_closure.paths` from sibling revision
+`99bcd261ff408dd0e0144362a3fb164c38dba595`. Recheck this plan deliberately
+when that revision changes; never derive provider policy from a newer sibling
+worktree by accident.
 
-The dated, digest-bound recheck of the pending copied closure is recorded in
+The dated, digest-bound audit of the copied closure is recorded in
 `notes/003_e01_runner_closure_audit_20260713.txt`. It confirms exact current
-candidate equivalence to the pinned sibling files but identifies copy
-reproducibility, artifact trust/pairing, seed coverage, validation, and import
-closure gates. Do not patch the copied tree locally or derive provider
-scientific acceptance policy from its smoke fixture.
+equivalence to the pinned sibling files. Source reproducibility, seed coverage,
+normalization validation and tokenizer import ownership are closed; artifact
+trust/pairing, a maintained runner image and scientific acceptance remain open.
+Do not patch the copied tree locally or derive provider scientific acceptance
+policy from its smoke fixture.
 
 
 What is not needed now

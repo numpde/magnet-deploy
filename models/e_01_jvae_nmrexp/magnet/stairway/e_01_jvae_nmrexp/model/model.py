@@ -155,7 +155,7 @@ class SkyTowerModel(nn.Module):
             Require(self.node_slots == self.node_slack_bank.config.matching_width) | ValueError
             Require(self.posterior.config.input_dim == pool_cfg.output_slots * pool_cfg.token_dim) | ValueError
 
-    def _encode_gnn(self, graph_batch: Any) -> EncodedBranch:
+    def encode_gnn(self, graph_batch: Any) -> EncodedBranch:
         """Encode the PyG graph batch through the GNN branch."""
 
         sparse_nodes = self.gnn_encoder(graph_batch)
@@ -189,7 +189,7 @@ class SkyTowerModel(nn.Module):
             posterior=self.id_gnn.posterior(self.posterior(pooled_h)),
         )
 
-    def _encode_nmr(
+    def encode_nmr(
             self,
             nmr: Mapping[str, Tensor],
             nmr_mask: Tensor,
@@ -237,8 +237,8 @@ class SkyTowerModel(nn.Module):
         """Return named encoded branches without decoder work."""
 
         return Encoding(
-            gnn=self._encode_gnn(batch["pyg_data"]),
-            nmr=self._encode_nmr(
+            gnn=self.encode_gnn(batch["pyg_data"]),
+            nmr=self.encode_nmr(
                 nmr=batch["nmr"],
                 nmr_mask=batch["nmr_mask"],
                 atom_formula=batch["atom_formula"],

@@ -8,6 +8,8 @@ whose WordLevel ids match that vocabulary order.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Self
 
 from tokenizers import Tokenizer
@@ -17,6 +19,7 @@ from tokenizers.processors import TemplateProcessing
 from transformers import PreTrainedTokenizerFast
 
 from magnet.tokenizers.special_tokens import SpecialTokens
+from magnet.utils.misc import Require
 
 
 class FromInventoryTokenizer(PreTrainedTokenizerFast):
@@ -69,3 +72,32 @@ class FromInventoryTokenizer(PreTrainedTokenizerFast):
             clean_up_tokenization_spaces=False,
             **special_tokens.tokenizer_kwargs(),
         )
+
+
+def tokenizer_from_inventory_json(path: str | Path) -> FromInventoryTokenizer:
+    """Build the fixed tokenizer from an ordered inventory JSON artifact."""
+
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    Require(type(payload) is dict) | TypeError(
+        f"tokenizer_from_inventory_json: expected JSON object, but "
+        f"payload_type = {type(payload).__name__}, {path = }",
+    )
+    Require("inventory" in payload) | KeyError(
+        f"tokenizer_from_inventory_json: missing inventory, but {path = }",
+    )
+    inventory = payload["inventory"]
+    Require(type(inventory) is list) | TypeError(
+        f"tokenizer_from_inventory_json: expected inventory list, but "
+        f"inventory_type = {type(inventory).__name__}, {path = }",
+    )
+    Require(bool(inventory)) | ValueError(
+        f"tokenizer_from_inventory_json: expected non-empty inventory, but {path = }",
+    )
+
+    for index, token in enumerate(inventory):
+        Require(type(token) is str) | TypeError(
+            f"tokenizer_from_inventory_json: expected string token, but "
+            f"{index = }, token_type = {type(token).__name__}, {path = }",
+        )
+
+    return FromInventoryTokenizer.from_tokens(tuple(inventory), special_tokens=SpecialTokens())

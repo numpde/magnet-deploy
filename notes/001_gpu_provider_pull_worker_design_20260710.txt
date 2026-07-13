@@ -185,15 +185,16 @@ fields.
 
 The reviewed e01 Magnet facade owns checkpoint-compatible model construction,
 its client-visible 1H NMR values and codec, tensor assembly, encoding, and
-generation. Those facade files are present in the independently dirty copied
-worktree but are not yet a clean committed deployment fact. Dependency-light
-e01 provider policy/result code lives under `magnet_provider/e01/`; copied
+generation. Its exact 48-file source closure is selected from the pinned
+`~/repos/magnet` Git object by
+`models/e_01_jvae_nmrexp/magnet_closure.paths`. Dependency-light e01 provider
+policy/result code lives under `magnet_provider/e01/`; copied
 model/artifact and runner-build inputs live under
 `models/e_01_jvae_nmrexp/`. This repository owns Server A protocol/lifecycle,
 freeform and
 interpretation policy, provider release identity, attributable result
 construction, containers, and operational behavior. Model-specific deployment
-code must never be hand-maintained inside the atomically replaced `magnet/`
+code must never be hand-maintained inside the mechanically rendered `magnet/`
 subtree. Physical ownership follows the build boundary: dependency-light e01
 acceptance ships in the controller package, while code importing
 Magnet/Torch/RDKit ships only in the runner.
@@ -659,9 +660,11 @@ Pinned inputs
   22affd6b0887ec4148791848c4d53421b5b0343a
 - magnet-deploy revision at design time, before the current model refresh:
   d881ba1d5808e98d21afaa193c3e4922ce54e6e8
-- newer e01 facade review source (not yet a committed deployment fact):
+- e01 facade source closure:
   `~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/inference.py` at
-  b62fb7736e12be4155a889215d14d0d1510f8e30
+  99bcd261ff408dd0e0144362a3fb164c38dba595, selected by
+  `models/e_01_jvae_nmrexp/magnet_closure.paths` with aggregate manifest
+  SHA-256 `33d04826376b859712e94ce08d7c3c24ef5402362e54edd6b249e814139bb894`
 - analysis_kind_ref: mol_from_1h_peaks
 - Server A input schema id: nmr.job.specification.v1
 - provider input contract ref: magnet.e01.freeform.v1

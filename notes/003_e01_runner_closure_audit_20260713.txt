@@ -1,30 +1,28 @@
 E01 runner closure audit
 ========================
 
-Status: read-only candidate audit; runner release remains blocked
+Status: deterministic source closure pinned; runner release remains blocked
 Date: 2026-07-13
-Sibling revision: b62fb7736e12be4155a889215d14d0d1510f8e30
+Sibling revision: 99bcd261ff408dd0e0144362a3fb164c38dba595
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
 
 Purpose
 -------
 
-Record what the pending copied e01 inference closure proves, what it does not
-prove, and which owning boundary must close each blocker. This note does not
-approve or commit the independently dirty model-tree changes.
+Record what the copied e01 inference closure proves, what it does not prove,
+and which owning boundary must close each remaining gate.
 
 
 Candidate snapshot
 ------------------
 
-At audit time, the 54 expected and 54 actual regular files under
-`models/e_01_jvae_nmrexp/magnet/` had bytes and executable-bit classifications
-equal to their selected paths in `~/repos/magnet` at the sibling revision above.
-No regular file was missing, stale, extra, or a symlink. Recursive live-worktree
-copying also admitted ignored bytecode under
-`stairway/e_01_jvae_nmrexp/model/dummy/__pycache__/`; cleanup removed that cache
-and stranded the empty untracked `dummy/` directory, which Git will not preserve.
+The reviewed source closure contains exactly the 48 regular Git blobs named in
+`models/e_01_jvae_nmrexp/magnet_closure.paths`. Every source is read from the
+`MAGNET_DIR` Git object database at the full sibling revision above; the default
+checkout is `~/repos/magnet`, and its worktree is not an input. The explicit
+leaf list prevents a recursive copy from silently admitting a new tracked,
+ignored, or untracked file.
 
 The snapshot manifest is the bytewise path-sorted sequence
 
@@ -34,11 +32,23 @@ for every regular file. Mode is `100755` when the candidate executable bit is
 set and `100644` otherwise; group/other write bits from the host checkout do not
 enter the identity. SHA-256 of that complete manifest is:
 
-    aa968dbee2d8ba542b72bcf9322570532f617da1cfbebec68f0607ddbcbbea7d
+    33d04826376b859712e94ce08d7c3c24ef5402362e54edd6b249e814139bb894
 
-This establishes point-in-time candidate equivalence to the pinned Git object.
-It does not establish that the current copier enforces that provenance or that
-the artifacts form a trusted runner release.
+`models/e_01_jvae_nmrexp/render_magnet_closure.sh` rejects any change to that
+identity before rendering. Its no-write lane compares the complete installed
+tree: root, directories, regular files, exact modes and file SHA-256 values. It
+also rejects symlinks, special files, unsupported path delimiters, missing
+files, extra files and extra empty directories. This establishes reproducible
+source closure equivalence. It does not establish that the artifacts form a
+trusted runner release.
+
+After regeneration, `make e01-closure/check MAGNET_DIR=~/repos/magnet` passed
+against the committed destination projection: 48 regular files, no extra empty
+directories, directories at `0755`, and files at their Git `0644`/`0755` modes.
+The completed-install-plus-saved-old recovery vector also converged to this
+tree. Both targets share the same renderer and remain outside default
+`make check` because a deploy checkout does not imply the sibling Git object is
+available.
 
 
 What the smoke owns
@@ -55,25 +65,43 @@ output, artifact-pairing, chemical-validity, provider-evidence, or scientific-
 acceptance attestation. This audit did not rerun the checkpoint smoke.
 
 
-Confirmed blockers
-------------------
+Corrections completed at the source boundary
+--------------------------------------------
 
-1. Copy reproducibility
-~~~~~~~~~~~~~~~~~~~~~~~
+Three reviewed `~/repos/magnet` successor commits close the research-owned
+mechanical defects found by the first audit:
 
-`models/e_01_jvae_nmrexp/copy_magnet_files.sh` reads the live sibling worktree.
-It neither enforces the pinned revision nor exposes a deterministic no-write
-comparison lane. Recursive directory copies can admit ignored or untracked
-content. A future refresh can therefore differ from the named revision even
-when the script itself is unchanged.
+- `cae7faa5` scopes the public e01 inference seed across NMR encoding and
+  decoding while restoring the caller's CPU and selected-CUDA RNG states;
+- `333ac6de` validates the complete normalization artifact and rejects a
+  checkpoint whose persistent normalizer buffers disagree before state load;
+- `99bcd261` moves inventory tokenizer loading to the owning tokenizer package,
+  allowing this projection to omit six dataset/training import-support files.
 
-2. Artifact trust and pairing
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The deploy-owned renderer now exports only the reviewed Git object, verifies
+the aggregate manifest above, and offers explicit `check` and `write` actions.
+`check` never repairs or replaces the checkout. `write` stages on the
+destination filesystem, serializes writers, preserves ambiguous interrupted
+states for operator review, and restores the prior tree after an ordinary
+cutover failure. The two directory renames are recoverable, not an atomically
+observable release operation.
 
-`~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/inference.py` loads the
-9,677,403-byte executable checkpoint with `torch.load(..., weights_only=False)`
-before any reviewed deployment digest verification. The audited checkpoint
-bytes have SHA-256:
+The old live-worktree copier and its host-Python smoke invocation were removed.
+The 48 selected leaves are a reviewed projection, not proof that static import
+analysis found a globally minimal dependency closure.
+
+
+Remaining release gates
+-----------------------
+
+1. Artifact trust and complete pairing
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+`~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/inference.py` eventually
+loads the 9,677,403-byte executable checkpoint with
+`torch.load(..., weights_only=False)` without a runner release verifier first
+approving and binding the checkpoint/config/tokenizer/vocabulary/normalization
+identities. The audited checkpoint bytes have SHA-256:
 
     f7f2c7fca51d394184a85162ce0203086cf5260cfc689d918653416c17855bf4
 
@@ -83,40 +111,38 @@ paths. Strict state-dict loading and embedding-capacity checks cannot prove that
 their token/category/numeric meanings match. Being tracked by the research
 repository or loadable by PyTorch is not deployment trust.
 
-All 54 candidate files currently have host mode `0664`. The future runner
-package must make verified code and artifacts read-only; matching Git executable
-bits does not make the current group-writable checkout a secure runtime mount.
+The renderer's aggregate digest authenticates which bytes were selected; it is
+not approval of those bytes or proof of semantic pairing. A release verifier
+must approve and bind the checkpoint, config, tokenizer inventory, categorical
+vocabularies and normalization artifact before `torch.load`. The future runner
+image must expose verified code and artifacts read-only rather than relying on
+Git modes in this source checkout.
 
-3. Seed coverage
-~~~~~~~~~~~~~~~~
+2. Maintained checkpoint execution environment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-`NmrInference.generate_from_nmr()` calls `encode_nmr()` before the seeded RNG
-scope in decoder generation. The pinned config selects random formula ordering,
-and
-`~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/model/encoder/peak_to_atom.py`
-uses `torch.randperm` while encoding. The request seed therefore does not cover
-all model randomness, so identical accepted input and attempt-derived seed do
-not yet imply reproducible inference.
+This repository does not yet have a reviewed heavy runner image containing the
+exact Torch, PyG and RDKit runtime required by the checkpoint. Host Python is
+not a supported substitute. The explicit CPU checkpoint smoke therefore
+remains a later first-consumer check of that image, followed by the GPU-specific
+compatibility lane. Do not put a host smoke into the source renderer.
 
-4. Artifact validation and import closure
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3. Scientific acceptance
+~~~~~~~~~~~~~~~~~~~~~~~~
 
-`~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/model/encoder/nmr.py`
-checks the normalization kind, field order, and J width, but not exact field
-closure, all scalar widths, finite centers/scales, or positive scales. The NMR
-inference import path also reaches offline dataset/training modules only to
-obtain tokenizer construction, broadening the future runner dependency and
-import-time failure surface.
+Provider ranges, precision, evidence support, peak/J ordering, allowed labels
+and elements, and the total-atom maximum remain unapproved. Mechanical model
+execution must not be presented as scientific acceptance.
 
 
 Owning corrections
 ------------------
 
-- `~/repos/magnet-deploy` owns revision-pinned export of the selected Git object
-  and deterministic write/no-write closure comparison, plus immutable artifact
-  packaging and read-only runtime mounts.
-- `~/repos/magnet` owns complete seed scoping, normalization validation, and a
-  tokenizer/artifact import path that does not pull offline training machinery.
+- `~/repos/magnet-deploy` owns the completed revision-pinned source projection,
+  plus future immutable artifact packaging, release verification and read-only
+  runtime mounts.
+- `~/repos/magnet` owns the completed seed, normalization-validation and
+  tokenizer-import corrections and must preserve those inference contracts.
 - The future deploy release verifier owns reviewed artifact digests and exact
   checkpoint/config/tokenizer/vocabulary/normalization pairing before any
   checkpoint load; it must reject invalid filesystem posture rather than claim
@@ -126,16 +152,12 @@ Do not hand-edit the copied `magnet/` tree. Do not promote the happy-path smoke
 to release verification or infer provider scientific policy from its fixture.
 
 
-Unblock order
--------------
+Next order
+----------
 
-1. Fix and review the sibling-owned seed, artifact-validation, and import
-   boundaries.
-2. Pin the deploy copier to the reviewed sibling Git object and add separate
-   deterministic write and no-write check lanes.
-3. Review and approve the checkpoint plus its complete paired artifact manifest;
+1. Review and approve the checkpoint plus its complete paired artifact manifest;
    verify those identities before loading executable model data.
-4. Regenerate, run the explicit CPU checkpoint smoke, review the exact copied
-   diff, and commit that mechanical closure separately.
-5. Keep provider scientific acceptance blocked until its ranges, precision,
+2. Build the reviewed heavy runner image, run the explicit CPU checkpoint smoke,
+   then add the GPU compatibility lane.
+3. Keep provider scientific acceptance blocked until its ranges, precision,
    evidence, ordering, allowed labels/elements, and atom maximum are approved.

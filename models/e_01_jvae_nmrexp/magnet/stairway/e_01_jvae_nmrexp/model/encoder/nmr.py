@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,7 @@ import torch
 from torch import Tensor, nn
 
 from magnet import PATHS
+from magnet.stairway.e_01_jvae_nmrexp.data.nmr_schema import NMR_NUMERIC_FIELD_ORDER
 from magnet.stairway.e_01_jvae_nmrexp.model.transformer import (
     RMSNormSDPASwiGLUBlock,
     RMSNormSDPASwiGLUConfig,
@@ -36,7 +38,6 @@ from magnet.utils.misc import Require, is_positive_int
 from magnet.utils.shape import R as ℝ
 from magnet.utils.torch import RMSNormFp32
 
-NMR_NUMERIC_FIELD_ORDER = ("shift_lo", "shift_hi", "integral", "mhz", "j_vals")
 NMR_NUMERIC_FIELD_WIDTHS = {
     "shift_lo": 1,
     "shift_hi": 1,
@@ -195,20 +196,126 @@ class NMRNumericNormalizer(nn.Module):
         if path is not None:
             payload_path = resolve_path(Path(path), base=PATHS.PACKAGE_ROOT)
             payload = json.loads(payload_path.read_text(encoding="utf-8"))
+            class_name = self.__class__.__name__
 
-            Require(payload["kind"] == "nmr_numeric_trafo.v1") | ValueError
-            Require(tuple(payload["field_order"]) == NMR_NUMERIC_FIELD_ORDER) | ValueError
+            Require(type(payload) is dict) | TypeError(
+                f"{class_name}: expected JSON object, but "
+                f"payload_type = {type(payload).__name__}, {payload_path = }",
+            )
+            required_members = {"kind", "field_order", "fields"}
+            Require(required_members <= set(payload)) | KeyError(
+                f"{class_name}: missing artifact members, but "
+                f"missing_members = {tuple(sorted(required_members - set(payload)))!r}, "
+                f"{payload_path = }",
+            )
+            Require(payload["kind"] == "nmr_numeric_trafo.v1") | ValueError(
+                f"{class_name}: unexpected artifact kind, but "
+                f"kind = {payload['kind']!r}, {payload_path = }",
+            )
+            Require(type(payload["field_order"]) is list) | TypeError(
+                f"{class_name}: expected field_order list, but "
+                f"field_order = {payload['field_order']!r}, {payload_path = }",
+            )
+            Require(tuple(payload["field_order"]) == NMR_NUMERIC_FIELD_ORDER) | ValueError(
+                f"{class_name}: unexpected field_order, but "
+                f"field_order = {payload['field_order']!r}, {payload_path = }",
+            )
+
+            artifact_fields = payload["fields"]
+            Require(type(artifact_fields) is dict) | TypeError(
+                f"{class_name}: expected fields object, but "
+                f"fields_type = {type(artifact_fields).__name__}, {payload_path = }",
+            )
+            Require(set(artifact_fields) == set(NMR_NUMERIC_FIELD_ORDER)) | ValueError(
+                f"{class_name}: fields must match field_order, but "
+                f"field_names = {tuple(artifact_fields)!r}, {payload_path = }",
+            )
 
             for name in NMR_NUMERIC_FIELD_ORDER:
-                centers[name] = torch.tensor(payload["fields"][name]["center"], dtype=torch.float32)
-                scales[name] = torch.tensor(payload["fields"][name]["scale"], dtype=torch.float32)
+                field_artifact = artifact_fields[name]
+                Require(type(field_artifact) is dict) | TypeError(
+                    f"{class_name}: expected {name} object, but "
+                    f"field_type = {type(field_artifact).__name__}, {payload_path = }",
+                )
+                Require({"center", "scale"} <= set(field_artifact)) | KeyError(
+                    f"{class_name}: {name} requires center and scale, but "
+                    f"field_names = {tuple(field_artifact)!r}, {payload_path = }",
+                )
 
-        Require(centers["j_vals"].numel() == j_slots) | ValueError
-        Require(scales["j_vals"].numel() == j_slots) | ValueError
+            def artifact_vector(name: str, member: str) -> Tensor:
+                values = artifact_fields[name][member]
+                expected_width = widths[name]
+
+                Require(type(values) is list) | TypeError(
+                    f"{class_name}: expected {name}.{member} list, but "
+                    f"values = {values!r}, {payload_path = }",
+                )
+                Require(len(values) == expected_width) | ValueError(
+                    f"{class_name}: unexpected {name}.{member} width, "
+                    f"but {expected_width = }, actual_width = {len(values)}, {payload_path = }",
+                )
+                Require(all(type(value) in (float, int) for value in values)) | TypeError(
+                    f"{class_name}: expected numeric {name}.{member}, but "
+                    f"values = {values!r}, {payload_path = }",
+                )
+                Require(
+                    all((type(value) is int) or isfinite(value) for value in values),
+                ) | ValueError(
+                    f"{class_name}: expected finite {name}.{member}, but "
+                    f"values = {values!r}, {payload_path = }",
+                )
+                float32_max = torch.finfo(torch.float32).max
+                Require(all(abs(value) <= float32_max for value in values)) | ValueError(
+                    f"{class_name}: {name}.{member} exceeds float32 range, but "
+                    f"values = {values!r}, {payload_path = }",
+                )
+
+                vector = torch.tensor(values, dtype=torch.float32)
+
+                if member == "scale":
+                    Require(bool((vector > 0).all().item())) | ValueError(
+                        f"{class_name}: expected positive {name}.scale, but "
+                        f"values = {values!r}, {payload_path = }",
+                    )
+
+                return vector
+
+            for name in NMR_NUMERIC_FIELD_ORDER:
+                centers[name] = artifact_vector(name, "center")
+                scales[name] = artifact_vector(name, "scale")
 
         for name in NMR_NUMERIC_FIELD_ORDER:
             self.register_buffer(f"{name}_center", centers[name].reshape(1, 1, -1))
             self.register_buffer(f"{name}_scale", scales[name].reshape(1, 1, -1))
+
+    def require_matching_checkpoint_buffers(
+            self,
+            state_dict: Mapping[str, Tensor],
+            *,
+            source: str | Path,
+    ) -> None:
+        """Reject checkpoint buffers that would replace configured normalization."""
+
+        expected = self.state_dict()
+        class_name = self.__class__.__name__
+
+        Require(set(state_dict) == set(expected)) | ValueError(
+            f"{class_name}: checkpoint normalization fields differ, but "
+            f"checkpoint_fields = {tuple(state_dict)!r}, {source = }",
+        )
+
+        for name, expected_value in expected.items():
+            value = state_dict[name]
+            Require(isinstance(value, Tensor)) | TypeError(
+                f"{class_name}: expected checkpoint tensor, but {name = }, {source = }",
+            )
+            Require(torch.equal(value, expected_value)) | ValueError(
+                f"{class_name}: checkpoint and configured normalization differ, "
+                f"but {name = }, configured_shape = {tuple(expected_value.shape)}, "
+                f"configured_dtype = {expected_value.dtype}, "
+                f"checkpoint_shape = {tuple(value.shape)}, "
+                f"checkpoint_dtype = {value.dtype}, {source = }",
+            )
 
     def forward(self, nmr: Mapping[str, Tensor]) -> dict[str, Tensor]:
         """Return normalized replacements for the raw numeric NMR fields."""
