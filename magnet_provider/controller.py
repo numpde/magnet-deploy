@@ -105,6 +105,11 @@ class AnalysisSucceeded:
 
 
 @dataclass(frozen=True, slots=True)
+class AnalysisIndeterminate:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisOutputExpectation:
     result_schema_id: str
     maximum_result_bytes: int
@@ -338,7 +343,7 @@ class ProviderAnalysisProcessor(Protocol):
         self,
         request: AnalysisRequest,
         /,
-    ) -> AnalysisSucceeded | AnalysisFailed: ...
+    ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate: ...
 
 
 async def run_one(
@@ -347,7 +352,13 @@ async def run_one(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
-) -> Submitted | ExistingInProgress | ExistingTerminal | SelectionNotAdmitted:
+) -> (
+    Submitted
+    | ExistingInProgress
+    | ExistingTerminal
+    | SelectionNotAdmitted
+    | AnalysisReconciliationNeeded
+):
     """Run one admitted Job through one delivery at each Server A boundary."""
 
     try:
@@ -444,6 +455,8 @@ async def run_one(
         provider_attempt_key=attempt_key,
         execution_attempt_ref=start_receipt.execution_attempt_ref,
     )
+    if type(outcome) is AnalysisIndeterminate:
+        return analysis_reconciliation
     if type(outcome) is AnalysisSucceeded:
         fatal_analysis_error: FatalRunError | None = None
         try:

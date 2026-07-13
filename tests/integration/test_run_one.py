@@ -29,6 +29,7 @@ from magnet_provider.attempt_start import (
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
     AnalysisFailed,
+    AnalysisIndeterminate,
     AnalysisOutputExpectation,
     AnalysisProcessorIdentity,
     AnalysisReconciliationNeeded,
@@ -260,7 +261,7 @@ class _StrictAnalysisProcessor:
     def __init__(
         self,
         calls: list[str],
-        outcome: AnalysisSucceeded | AnalysisFailed,
+        outcome: AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate,
     ) -> None:
         self._calls = calls
         self._outcome = outcome
@@ -274,7 +275,7 @@ class _StrictAnalysisProcessor:
         self,
         request: AnalysisRequest,
         /,
-    ) -> AnalysisSucceeded | AnalysisFailed:
+    ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
         if self._calls != ["input.read", "attempt.start"] or (
             type(request) is not AnalysisRequest
         ):
@@ -285,6 +286,36 @@ class _StrictAnalysisProcessor:
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_indeterminate_analysis_holds_without_terminal_submission(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _StrictProtocolClient(calls)
+        outcome = AnalysisIndeterminate()
+        processor = _StrictAnalysisProcessor(calls, outcome)
+
+        result = await run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+        )
+
+        self.assertEqual(tuple(fields(outcome)), ())
+        self.assertIs(type(result), AnalysisReconciliationNeeded)
+        self.assertEqual(
+            result.provider_attempt_key,
+            client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+        )
+        self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
+        self.assertEqual(
+            calls,
+            ["input.read", "attempt.start", "analysis.process"],
+        )
+        self.assertEqual(len(processor.requests), 1)
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
     def test_complete_drift_evidence_owns_a_revalidated_response_copy(self) -> None:
         source = ValidatedCompleteResponse(
             execution_attempt_ref=EXECUTION_ATTEMPT_REF,

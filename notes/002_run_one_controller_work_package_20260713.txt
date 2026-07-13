@@ -1,8 +1,8 @@
 Run-one controller work package
 ===============================
 
-Status: acknowledged success/failure and start/terminal response-error evidence
-complete; indeterminate and delivery-outcome slices remain; scientific
+Status: acknowledged success/failure, indeterminate hold, and start/terminal
+response-error evidence complete; delivery-outcome slices remain; scientific
 execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
@@ -139,8 +139,9 @@ The repository currently owns:
   the exact terminal-command hash. Structurally valid complete drift also
   retains a defensive copy of the bounded, metadata-only validated response;
   neither raw response nor result bytes cross into evidence or dedicated
-  traceback locals. Indeterminate analysis and delivery retries are not yet
-  present.
+  traceback locals. An exact fieldless `AnalysisIndeterminate` now projects to
+  the attempt-identified `AnalysisReconciliationNeeded` hold without a terminal
+  call. Delivery retries are not yet present.
 
 The first implementation slice corrected two ownership lies without changing
 their contracts:
@@ -313,9 +314,10 @@ fatal configuration/release drift and makes no start, processor, or terminal
 call. In this fake slice the release fingerprint is only an opaque
 lifecycle-binding value, not proof that a provider release has been verified.
 
-The current strict fake analysis processor scripts generic success or failure.
-The success bytes remain opaque to the controller; indeterminate remains for
-its own tested branch. The fake does not
+The current strict fake analysis processor scripts generic success, failure, or
+fieldless indeterminate. The success bytes remain opaque to the controller; an
+indeterminate outcome returns the existing attempt-identified reconciliation
+hold without terminal delivery. The fake does not
 implement e01 interpretation, invent accepted semantics, or pretend to validate
 model execution.
 
@@ -501,7 +503,6 @@ Remaining scenarios include:
 - input-read unavailability and proven pre-transmission start exhaustion using
   their non-reconciliation results;
 - exact terminal-byte reuse and at most one analysis call;
-- indeterminate analysis producing no terminal call;
 - processor identity mismatch producing no start, processor, or terminal call;
 - absence of analysis and terminal calls after earlier closed outcomes.
 
