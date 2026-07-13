@@ -9,7 +9,9 @@ from magnet_provider.run_generation import (
     CreatedAtWindow,
     MAX_ANALYSIS_KIND_REF_BYTES,
     MAX_GENERATION_ID_BYTES,
+    RunGenerationBinding,
     RunGenerationIdentity,
+    bind_run_generation,
     run_generation_admits,
     run_generation_fingerprint,
 )
@@ -111,6 +113,36 @@ class CreatedAtWindowTests(unittest.TestCase):
                 created_at=NOT_BEFORE + timedelta(days=365),
             )
         )
+
+    def test_binding_retains_only_one_admitted_primitive_snapshot(self) -> None:
+        identity = _identity()
+        fingerprint = run_generation_fingerprint(identity)
+        def mutate_after_measurement(measured: str, expected: str) -> bool:
+            object.__setattr__(identity, "provider_ref", "provider:other")
+            return measured == expected
+
+        with patch(
+            "magnet_provider.run_generation.compare_digest",
+            side_effect=mutate_after_measurement,
+        ):
+            binding = bind_run_generation(
+                identity,
+                expected_fingerprint=fingerprint,
+                created_at=NOT_BEFORE,
+            )
+
+        self.assertIs(type(binding), RunGenerationBinding)
+        self.assertEqual(binding.provider_ref, "provider:magnet_e01")
+        self.assertEqual(binding.analysis_kind_ref, "mol_from_1h_peaks")
+        self.assertEqual(
+            binding.provider_release_fingerprint,
+            "sha256:" + "a" * 64,
+        )
+        self.assertEqual(binding.generation_fingerprint, fingerprint)
+
+        # The binding comes from the measured snapshot, not a post-check reread
+        # of the caller-owned carrier.
+        self.assertEqual(binding.provider_ref, "provider:magnet_e01")
 
     def test_frozen_and_forged_window_is_rejected_at_admission(self) -> None:
         subject = CreatedAtWindow(not_before=NOT_BEFORE)

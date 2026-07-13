@@ -48,6 +48,26 @@ class RunGenerationIdentity:
 
 
 @dataclass(frozen=True, slots=True)
+class RunGenerationBinding:
+    """Primitive authority retained after one identity/admission snapshot."""
+
+    provider_ref: str
+    analysis_kind_ref: str
+    provider_release_fingerprint: str
+    generation_fingerprint: str
+
+    def __post_init__(self) -> None:
+        if not is_bounded_resource_ref(self.provider_ref):
+            raise ValueError("provider_ref must be a bounded ASCII resource ref")
+        _require_analysis_kind_ref(self.analysis_kind_ref)
+        _require_fingerprint(
+            "provider_release_fingerprint",
+            self.provider_release_fingerprint,
+        )
+        _require_fingerprint("generation_fingerprint", self.generation_fingerprint)
+
+
+@dataclass(frozen=True, slots=True)
 class _RunGenerationSnapshot:
     provider_ref: str
     analysis_kind_ref: str
@@ -101,16 +121,42 @@ def run_generation_admits(
     This operation is deliberately synchronous and contains no await boundary.
     """
 
+    return (
+        bind_run_generation(
+            identity,
+            expected_fingerprint=expected_fingerprint,
+            created_at=created_at,
+        )
+        is not None
+    )
+
+
+def bind_run_generation(
+    identity: RunGenerationIdentity,
+    *,
+    expected_fingerprint: str,
+    created_at: datetime,
+) -> RunGenerationBinding | None:
+    """Bind identity and admission once, returning only retained primitives."""
+
     _require_fingerprint("expected_fingerprint", expected_fingerprint)
-    # One primitive snapshot is both hashed and evaluated. This is narrower
-    # than trusting dataclass freezing, which object.__setattr__ can bypass.
+    # The same primitive snapshot drives fingerprinting, scope admission, and
+    # every fact a controller may retain across later await boundaries.
     snapshot = _snapshot_identity(identity)
     measured = _fingerprint(snapshot)
     if not compare_digest(measured, expected_fingerprint):
         raise ValueError("run generation identity does not match expected fingerprint")
     _require_utc_datetime("created_at", created_at)
-    return snapshot.not_before <= created_at and (
-        snapshot.not_after is None or created_at < snapshot.not_after
+    if not (
+        snapshot.not_before <= created_at
+        and (snapshot.not_after is None or created_at < snapshot.not_after)
+    ):
+        return None
+    return RunGenerationBinding(
+        provider_ref=snapshot.provider_ref,
+        analysis_kind_ref=snapshot.analysis_kind_ref,
+        provider_release_fingerprint=snapshot.provider_release_fingerprint,
+        generation_fingerprint=measured,
     )
 
 
