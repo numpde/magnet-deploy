@@ -60,6 +60,7 @@ _EXECUTION_ATTEMPT_REF = re.compile(
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _TERMINAL_VALIDATION_EXECUTION_REF = "execution_attempt:sha256:" + "0" * 64
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
+_STALE_STAGES = {"input_read"}
 _FAIL_DRIFT_REASONS = {
     "execution_attempt_ref_mismatch",
     "failure_code_mismatch",
@@ -217,6 +218,15 @@ class SelectionNotAdmitted:
 
 
 @dataclass(frozen=True, slots=True)
+class StaleSelection:
+    stage: str
+
+    def __post_init__(self) -> None:
+        if type(self.stage) is not str or self.stage not in _STALE_STAGES:
+            raise ControllerValueError("stale_stage")
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisReconciliationNeeded:
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -320,13 +330,18 @@ class FatalRunError(RuntimeError):
         super().__init__(f"run one stopped: {reason}")
 
 
+@dataclass(frozen=True, slots=True)
+class ProviderJobNotFound:
+    """Server A authoritatively reports no provider-visible matching Job."""
+
+
 class ProviderProtocolClient(Protocol):
     async def read_job_input(
         self,
         *,
         job_ref: str,
         analysis_kind_ref: str,
-    ) -> bytes: ...
+    ) -> bytes | ProviderJobNotFound: ...
 
     async def start_attempt(self, command: PreparedAttemptStart, /) -> bytes: ...
 
@@ -357,6 +372,7 @@ async def run_one(
     | ExistingInProgress
     | ExistingTerminal
     | SelectionNotAdmitted
+    | StaleSelection
     | AnalysisReconciliationNeeded
 ):
     """Run one admitted Job through one delivery at each Server A boundary."""
@@ -399,15 +415,17 @@ async def run_one(
         job_ref=feed.job_ref,
         input_fingerprint=feed.input_fingerprint,
     )
-    input_response = await provider_client.read_job_input(
+    input_read_outcome = await provider_client.read_job_input(
         job_ref=feed.job_ref,
         analysis_kind_ref=binding.analysis_kind_ref,
     )
+    if type(input_read_outcome) is ProviderJobNotFound:
+        return StaleSelection("input_read")
     try:
-        job_input = parse_job_input_read_response(input_response, feed=feed)
+        job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
     except JobInputError as exc:
         raise FatalRunError(f"invalid_job_input_response:{exc.reason}") from None
-    del input_response
+    del input_read_outcome
 
     start_command = prepare_attempt_start(
         job_ref=feed.job_ref,

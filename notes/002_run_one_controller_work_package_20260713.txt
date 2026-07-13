@@ -1,9 +1,9 @@
 Run-one controller work package
 ===============================
 
-Status: acknowledged success/failure, indeterminate hold, and start/terminal
-response-error evidence complete; delivery-outcome slices remain; scientific
-execution remains gated
+Status: acknowledged success/failure, indeterminate hold, input-read stale
+closure, and start/terminal response-error evidence complete; other
+delivery-outcome and retry slices remain; scientific execution remains gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -30,6 +30,9 @@ Architectural correction
 The controller has two application boundaries, not three scientific ports:
 
 1. `ProviderProtocolClient` delivers Server A input, start, and terminal facts.
+   Its real adapter owns HTTP/problem validation and projects only exact
+   route-level logical outcomes; the controller owns lifecycle decisions and
+   later retry history.
 2. `ProviderAnalysisProcessor` consumes one immutable analysis request and
    returns one provider-owned success, failure, or indeterminate observation.
 
@@ -116,6 +119,8 @@ The repository currently owns:
   `magnet_provider/e01/provider_input.py`;
 - a Server A Job-input boundary under `magnet_provider/job_input.py` with no
   dependency on e01 policy;
+- a fieldless `ProviderJobNotFound` client fact projected at input read to
+  `StaleSelection("input_read")`, before any start or analysis work;
 - exact retained attempt-start bodies and expectation-bound closed receipts
   under `magnet_provider/attempt_start.py`;
 - exact retained complete/fail command bodies under
@@ -198,7 +203,12 @@ Use the parent design's pinned nmr-api-v1 revision. Relevant review sources are:
   and
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/job_input_read_response.v1.schema.json`,
   plus the required Job-ref/analysis-kind query pair in
-  `~/repos/nmr-api-v1/nmr_api/provider/job_input_read_request.py`;
+  `~/repos/nmr-api-v1/nmr_api/provider/job_input_read_request.py`, and the
+  authoritative missing-Job projection in
+  `~/repos/nmr-api-v1/nmr_api/operations/provider_job_input_read_service.py`
+  plus its exact error-code owner in
+  `~/repos/nmr-api-v1/nmr_api/operations/errors.py` and HTTP projection in
+  `~/repos/nmr-api-v1/nmr_api/problem_mapping.py`;
 - start request/response schemas and semantics:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_start_request.v1.schema.json`,
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/execution_attempt_start_response.v1.schema.json`,
@@ -383,10 +393,12 @@ first consumer that can justify those mechanisms.
 Delivery and ambiguity
 ----------------------
 
-`RunOneDeliveryPolicy` has three positive exact-int maximum-total-delivery
-fields: input read, start, and terminal. Slice 2 permits 1 through 3. Tests are
-immediate and deterministic; time, sleep, jitter, deadlines, and monotonic
-clocks enter only with the real transport adapter.
+The eventual `RunOneDeliveryPolicy` has three positive exact-int
+maximum-total-delivery fields: input read, start, and terminal. No policy exists
+yet: exact logical stale/conflict/unavailable/uncertain client facts enter with
+their first consumers, and delivery counts enter only with the first real retry
+consumer. Tests remain immediate and deterministic; time, sleep, jitter,
+deadlines, and monotonic clocks enter only with the real transport adapter.
 
 Start delivery retains one monotonic local fact: whether any request bytes were
 transmitted without an authoritative response. Connection failure proven before
@@ -490,7 +502,8 @@ not HTTP statuses.
 Fresh generic success/failure submission and one authoritative replayed response
 for each existing in-progress/terminal state are complete. The success fixture
 uses a test-only generic schema and opaque canonical bytes; no e01 parser or
-scientific schema enters the controller.
+scientific schema enters the controller. An authoritative missing provider Job
+at input read now closes as stale before start or analysis.
 
 Remaining scenarios include:
 

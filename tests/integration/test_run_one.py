@@ -45,8 +45,10 @@ from magnet_provider.controller import (
     InvalidStartResponseEvidence,
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
+    ProviderJobNotFound,
     RunAuthority,
     SelectedJob,
+    StaleSelection,
     Submitted,
     run_one,
 )
@@ -200,11 +202,17 @@ class _StrictProtocolClient:
         self,
         calls: list[str],
         *,
+        input_read_outcome: bytes | ProviderJobNotFound | None = None,
         start_response: bytes | None = None,
         complete_response: bytes | None = None,
         fail_response: bytes | None = None,
     ) -> None:
         self._calls = calls
+        self._input_read_outcome = (
+            _input_response()
+            if input_read_outcome is None
+            else input_read_outcome
+        )
         self._start_response = (
             _start_response() if start_response is None else start_response
         )
@@ -221,7 +229,7 @@ class _StrictProtocolClient:
         *,
         job_ref: str,
         analysis_kind_ref: str,
-    ) -> bytes:
+    ) -> bytes | ProviderJobNotFound:
         if (
             self._calls
             or job_ref != JOB_REF
@@ -229,7 +237,7 @@ class _StrictProtocolClient:
         ):
             raise AssertionError("unexpected input read")
         self._calls.append("input.read")
-        return _input_response()
+        return self._input_read_outcome
 
     async def start_attempt(self, command: PreparedAttemptStart, /) -> bytes:
         if self._calls != ["input.read"] or type(command) is not PreparedAttemptStart:
@@ -286,6 +294,27 @@ class _StrictAnalysisProcessor:
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_provider_job_closes_as_stale_at_input_read(self) -> None:
+        calls: list[str] = []
+        client_outcome = ProviderJobNotFound()
+        client = _StrictProtocolClient(calls, input_read_outcome=client_outcome)
+        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+
+        result = await run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+        )
+
+        self.assertEqual(fields(client_outcome), ())
+        self.assertEqual(result, StaleSelection("input_read"))
+        self.assertEqual(calls, ["input.read"])
+        self.assertEqual(processor.requests, [])
+        self.assertIsNone(client.start_command)
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
     async def test_indeterminate_analysis_holds_without_terminal_submission(
         self,
     ) -> None:
@@ -850,7 +879,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     if traceback.tb_frame.f_code.co_name == "run_one":
                         found_run_one = True
                         retained_locals = traceback.tb_frame.f_locals
-                        for name in ("input_response", "job_input", "start_response"):
+                        for name in (
+                            "input_read_outcome",
+                            "job_input",
+                            "start_response",
+                        ):
                             self.assertNotIn(name, retained_locals)
                         for retained in retained_locals.values():
                             self.assertIsNot(type(retained), VerifiedCanonicalJobInput)
