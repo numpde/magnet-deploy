@@ -1,7 +1,7 @@
 E01 runner closure audit
 ========================
 
-Status: source closure pinned; CPU checkpoint inference check passes; CUDA check implemented but not yet live-proven
+Status: source closure pinned; CPU and selected-GPU CUDA checkpoint inference checks pass
 Date: 2026-07-13
 Sibling revision: 6f2575e1557f77d07dcf2bca8644a14a1b7190d5
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
@@ -163,11 +163,24 @@ have model-local image consumers whose exact Docker contexts and source-hash
 manifest derive from the 48-leaf projection. Startup rejects symlinks and
 special files and verifies the complete source projection plus the six observed
 artifact identities. The CPU lane passed on 2026-07-14 with Python 3.12.12 and
-Torch 2.12.0+cpu. The CUDA lane additionally requires one explicit NVIDIA GPU
-UUID and fails rather than falling back to CPU; its live image/runtime-driver
-compatibility remains unproven until the maintained command passes on a GPU
-host. Host Python remains unsupported. Do not put host inference into the source
-renderer.
+Torch 2.12.0+cpu. On 2026-07-14 ProArt local time (UTC+02:00), clean commit
+`5bcdcc066d5471b4138227d59f019701265449cb` ran the maintained command
+(host GPU UUID elided):
+
+    make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check \
+        GPU_DEVICE=GPU-<uuid>
+
+The command produced image
+`sha256:7c192043e6edf7e0d4a914d50b0167c4b1f13b0a1c3c1c2f1c5b2a55b24c10ea`
+and passed on an NVIDIA RTX 2000 Ada Generation device (compute capability
+8.9), driver 580.159.03, Torch 2.12.0+cu130 and Torch CUDA 13.0. It exposed
+exactly the selected GPU, kept every named model parameter and buffer on
+`cuda:0`, allocated CUDA memory, loaded the identity-checked checkpoint and
+produced one non-empty NMR candidate. This is mechanical evidence for that
+observed device/driver composition, not a supported CUDA matrix. Transformers
+also emitted a `use_return_dict` deprecation warning; it did not affect this
+check and remains upstream API cleanup. Host Python remains unsupported. Do
+not put host inference into the source renderer.
 
 A networkless, read-only probe loaded the exact checkpoint with
 `weights_only=True` under the maintained sibling CPU image
@@ -228,8 +241,9 @@ Owning corrections
   provider-serving or release checkpoint load; it must reject invalid
   filesystem posture rather than claim to create it.
 
-Do not hand-edit the copied `magnet/` tree. Do not promote the narrow inference check
-to release verification or infer provider scientific policy from its fixture.
+Do not hand-edit the copied `magnet/` tree. Do not promote the narrow inference
+check to release verification or infer provider scientific policy from its
+fixture.
 
 
 Next order
@@ -237,9 +251,7 @@ Next order
 
 1. Review and approve the checkpoint plus its complete paired artifact manifest;
    verify those identities before provider-serving or release deserialization.
-2. Run the maintained CUDA lane on one explicitly selected GPU and record only
-   the observed image, driver, device and inference compatibility facts.
-3. Keep provider scientific acceptance blocked until its ranges, precision,
+2. Keep provider scientific acceptance blocked until its ranges, precision,
    evidence, ordering, allowed labels/elements, and atom maximum are approved.
 
 
@@ -248,13 +260,13 @@ Open decisions
 
 1. Who has authority to approve the six candidate files above as one compatible
    model component rather than merely observed research outputs?
-2. The CPU checkpoint inference check consumes verified, root-owned image
-   layers under a read-only runtime. Will provider-serving images preserve that
-   boundary, or will the Magnet facade eventually accept retained verified
+2. The CPU and CUDA checkpoint inference checks consume verified, root-owned
+   image layers under read-only runtimes. Will provider-serving images preserve
+   that boundary, or will the Magnet facade eventually accept retained verified
    objects/bytes?
 3. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
-   belong to the approved component, based on the passing CPU check and a
-   future passing CUDA check rather than copied research environment intent?
+   belong to the approved component, based on the passing CPU and observed-GPU
+   CUDA checks rather than copied research environment intent?
 4. The resolved config also references `nuc_vocab.json`, while the current
    facade consumes only its configured proton id plus `mult_vocab.json` and
    `solvent_vocab.json`. Must a model release bind every training-config

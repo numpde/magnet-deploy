@@ -166,8 +166,9 @@ the daemon, and the shared entrypoint verifies the admitted source bytes before
 import. Each image definition packages the same static six-entry `sha256sum`
 manifest, rejects symlinks and special files, verifies all six identities before
 Python starts, and only then executes its checkpoint inference check. The
-maintained Compose lane supplies the other half of that consumption binding: no artifact mounts,
-a read-only root filesystem, a named non-root identity, no network or Linux
+maintained Compose lane supplies the other half of that consumption binding:
+no artifact mounts, a read-only root filesystem, a named non-root identity, no
+network or Linux
 capabilities, `no-new-privileges`, and bounded CPU, memory/swap, PIDs and tmpfs.
 It pins `linux/amd64`. A target-local host script serializes the target,
 qualifies Compose ownership by canonical-checkout digest, separates build from
@@ -184,24 +185,32 @@ ordering is random. Its compatibility assertions intentionally avoid an exact
 token sequence; making that upstream test's owned ordering repeatable remains
 an open decision in the closure audit.
 
+On 2026-07-14 ProArt local time (UTC+02:00), clean commit
+`5bcdcc066d5471b4138227d59f019701265449cb` built the checked-in Torch
+2.12.0+cu130 target and passed on one explicitly selected NVIDIA RTX 2000 Ada
+Generation device with compute capability 8.9, driver 580.159.03 and Torch CUDA
+13.0. The container exposed only that GPU, kept every named model parameter and
+buffer on `cuda:0`, allocated CUDA memory and completed the exact checkpoint
+inference check. This is one observed mechanical compatibility result, not
+artifact approval, scientific acceptance or a supported GPU/driver matrix.
+
 
 Limits and next consumer
 ------------------------
 
 A target lock alone remains only a resolved Python dependency closure. The
-passing CPU lane adds exact import/load/inference evidence and binds its six
-observed artifact identities to that read-only image execution. It does not
-grant provenance or release approval, define `model_release_fingerprint`, prove
-scientific behavior, or demonstrate CUDA/runtime-driver compatibility. The
-static inference-input manifest records the mechanically exercised candidate pairing; it
-is not the future approved model-component manifest.
+passing CPU and selected-GPU CUDA lanes add exact import/load/inference evidence
+and bind their six observed artifact identities to read-only image execution.
+They do not grant provenance or release approval, define
+`model_release_fingerprint`, prove scientific behavior or establish a supported
+CUDA/runtime-driver matrix. The static inference-input manifest records the
+mechanically exercised candidate pairing; it is not the future approved
+model-component manifest.
 
-The CUDA composition exists, but live GPU compatibility is not yet evidence
-until its maintained command passes on an explicitly selected device.
-Model-specific Dockerfiles, entrypoints, verification and inference commands remain
-under the declaration. After that proof, shared provider framing and lifecycle
-enter `magnet_provider/` only with the first provider-serving consumer, not
-because a one-shot model test happens to run in a container.
+Model-specific Dockerfiles, entrypoints, verification and inference commands
+remain under the declaration. Shared provider framing and lifecycle enter
+`magnet_provider/` only with the first provider-serving consumer, not because a
+one-shot model check happens to run in a container.
 
 There is deliberately no target-selection manifest/parser, registry, plugin
 base class, inheritance, matrix generator, shared CUDA catalog, universal lock,
