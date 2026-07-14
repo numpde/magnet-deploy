@@ -1,5 +1,5 @@
 services:
-  checkpoint-smoke:
+  checkpoint-inference-check:
     platform: linux/amd64
     build:
       context: ../../..

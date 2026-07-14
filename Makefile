@@ -28,7 +28,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEV
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -41,8 +41,8 @@ help:
 		'Examples:' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
-		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke' \
-		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke GPU_DEVICE=GPU-<uuid>' \
+		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check' \
+		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'' \
@@ -63,11 +63,11 @@ help:
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
 		'E01 checkpoint compatibility (networked build, networkless runtime):' \
-		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke' \
-		'                                Build the locked CPU image and exercise the exact six-artifact NMR smoke.' \
+		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check' \
+		'                                Build the locked CPU image, load its six bound artifacts, and run inference.' \
 		'                                Mechanical compatibility only; not release approval or scientific acceptance.' \
-		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke GPU_DEVICE=GPU-<uuid>' \
-		'                                Build the locked CUDA 13 image and smoke exactly one selected NVIDIA GPU.' \
+		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>' \
+		'                                Build the locked CUDA 13 image and run inference on one selected NVIDIA GPU.' \
 		'                                These lanes prove mechanical compatibility, not release or scientific approval.' \
 		'' \
 		'Provider/test dependency lock (networked):' \
@@ -121,16 +121,16 @@ runner/lock/write runner/lock/check runner/lock/upgrade:
 
 # Runtime composition stays model/target-specific. Two hardware consumers do
 # not establish a generic image protocol or target command parser.
-runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke:
+runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check:
 	@$(NON_ROOT_GUARD); \
-	models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/checkpoint-smoke.sh
+	models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/checkpoint-inference-check.sh
 
-runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke:
+runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check:
 	@$(NON_ROOT_GUARD); \
-	models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/checkpoint-smoke.sh
+	models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/checkpoint-inference-check.sh
 
-# This is identity verification, not a host-Python checkpoint smoke. Keeping it
-# in the default lane makes a dirty copied source/artifact fail before Docker.
+# This is identity verification, not host-Python inference. Keeping it in the
+# default lane makes a dirty copied source or artifact fail before Docker.
 check/e01-runner-inputs:
 	@models/e_01_jvae_nmrexp/runner/check-inputs.sh
 

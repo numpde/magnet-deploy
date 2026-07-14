@@ -623,7 +623,7 @@ work.
 
    Consume the checked-in E01 target lock in an isolated persistent runner
    image; add the verified model component release, copied-facade handoff,
-   real-checkpoint smoke test, and crash/timeout handling.
+   real-checkpoint inference check, and crash/timeout handling.
 
 6. Polling deployment
 
@@ -1627,7 +1627,8 @@ unused schema artifact.
 
 Later slices add only with their runtime topology:
 
-    make test/gpu RUNNER=...   explicit real-checkpoint GPU smoke lane
+    make runner/<runner>/<target>/checkpoint-inference/check
+                               explicit real-checkpoint inference lane
     make test/openai-live      explicit opt-in OpenAI contract probe
     make runtime/config        render and audit runtime Compose
     make runtime/build         clean-tree commit-derived image build
@@ -1635,8 +1636,8 @@ Later slices add only with their runtime topology:
     make runtime/down          stop the complete service group
 
 Default tests have no Internet access, no real credentials, and no GPU
-requirement. `test/gpu` and `test/openai-live` are separate gates and never run as
-an accidental consequence of `make test`.
+requirement. GPU checkpoint inference checks and `test/openai-live` are separate
+gates and never run as an accidental consequence of `make test`.
 
 Test ownership matrix
 ~~~~~~~~~~~~~~~~~~~~~

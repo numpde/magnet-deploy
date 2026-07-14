@@ -1,7 +1,7 @@
 E01 runner closure audit
 ========================
 
-Status: source closure pinned; CPU smoke passes; CUDA smoke implemented but not yet live-proven
+Status: source closure pinned; CPU checkpoint inference check passes; CUDA check implemented but not yet live-proven
 Date: 2026-07-13
 Sibling revision: 6f2575e1557f77d07dcf2bca8644a14a1b7190d5
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
@@ -55,8 +55,8 @@ Both targets share the same renderer and remain outside default
 available.
 
 
-What the smoke owns
--------------------
+What the checkpoint inference check owns
+-----------------------------------------
 
 `models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/tests/test_inference_explicit.py`
 is a mechanical CPU probe for one exact artifact set. It loads the fixed
@@ -64,7 +64,7 @@ checkpoint/config, resolves the tokenizer inventory and categorical
 vocabularies, constructs one NMR-only input with no SMILES, and asks the decoder
 for one non-empty token-id sequence.
 
-That is the right narrow smoke. It is not a GPU-compatibility, deterministic
+That is the right narrow check. It is not a GPU-compatibility, deterministic
 output, artifact-pairing, chemical-validity, provider-evidence, or scientific-
 acceptance attestation. The original 2026-07-13 closure audit did not rerun it;
 the repository-owned CPU lane recorded below passed on 2026-07-14.
@@ -96,7 +96,7 @@ renames are recoverable, not one atomically observable release operation. A
 hard kill can therefore leave visible multi-output drift; `check` fails closed
 and the next `write` repairs it.
 
-The old live-worktree copier and its host-Python smoke invocation were removed.
+The old live-worktree copier and its host-Python inference invocation were removed.
 The 48 selected leaves are a reviewed projection, not proof that static import
 analysis found a globally minimal dependency closure.
 
@@ -166,7 +166,7 @@ artifact identities. The CPU lane passed on 2026-07-14 with Python 3.12.12 and
 Torch 2.12.0+cpu. The CUDA lane additionally requires one explicit NVIDIA GPU
 UUID and fails rather than falling back to CPU; its live image/runtime-driver
 compatibility remains unproven until the maintained command passes on a GPU
-host. Host Python remains unsupported. Do not put a host smoke into the source
+host. Host Python remains unsupported. Do not put host inference into the source
 renderer.
 
 A networkless, read-only probe loaded the exact checkpoint with
@@ -175,7 +175,7 @@ A networkless, read-only probe loaded the exact checkpoint with
 and Torch `2.12.0+cpu`; the payload had the expected `ckpt_meta`, `model` and
 `train_stats` keys. That older result remains narrow restricted-loader
 compatibility evidence; the repository-owned CPU lane now supplies the
-inference smoke. Neither result is an attestation for the CUDA composition. A
+checkpoint inference check. Neither result is an attestation for the CUDA composition. A
 future unsupported checkpoint must fail closed, never retry with
 `weights_only=False` or a process-global allowlist.
 
@@ -190,7 +190,7 @@ execution must not be presented as scientific acceptance.
 Pre-load verification boundary
 ------------------------------
 
-The CPU smoke verifier runs before config parsing, config-driven model
+The CPU inference-input verifier runs before config parsing, config-driven model
 construction or checkpoint deserialization. It rejects symlinks and special
 files, then verifies the static six-file candidate pairing. Root-owned image
 layers plus the maintained non-root, read-only runtime keep those paths stable
@@ -206,7 +206,7 @@ a writable source checkout or host bind mount is insufficient. The verifier
 rejects bad identity and filesystem posture. It does not claim to create
 immutability.
 
-The smoke's static `sha256sum` file is now justified by its first consumer. It
+The inference check's static `sha256sum` file is now justified by its first consumer. It
 records mechanical test evidence, not artifact approval, provenance or a
 `model_release_fingerprint`; do not reuse it as aggregate release identity.
 
@@ -219,7 +219,7 @@ Owning corrections
   arrives.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
   revision-pinned source projection, E01 target dependency locks, CPU/CUDA
-  image composition, immutable smoke-artifact packaging and read-only runtime
+  image composition, immutable inference-input packaging and read-only runtime
   lanes; it also owns future release verification.
 - `~/repos/magnet` owns the completed seed, normalization-validation and
   tokenizer-import corrections and must preserve those inference contracts.
@@ -228,7 +228,7 @@ Owning corrections
   provider-serving or release checkpoint load; it must reject invalid
   filesystem posture rather than claim to create it.
 
-Do not hand-edit the copied `magnet/` tree. Do not promote the happy-path smoke
+Do not hand-edit the copied `magnet/` tree. Do not promote the narrow inference check
 to release verification or infer provider scientific policy from its fixture.
 
 
@@ -248,12 +248,13 @@ Open decisions
 
 1. Who has authority to approve the six candidate files above as one compatible
    model component rather than merely observed research outputs?
-2. The CPU smoke consumes verified, root-owned image layers under a read-only
-   runtime. Will provider-serving images preserve that boundary, or will the
-   Magnet facade eventually accept retained verified objects/bytes?
+2. The CPU checkpoint inference check consumes verified, root-owned image
+   layers under a read-only runtime. Will provider-serving images preserve that
+   boundary, or will the Magnet facade eventually accept retained verified
+   objects/bytes?
 3. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
-   belong to the approved component, based on a passing CPU checkpoint smoke
-   and GPU compatibility lane rather than copied research environment intent?
+   belong to the approved component, based on the passing CPU check and a
+   future passing CUDA check rather than copied research environment intent?
 4. The resolved config also references `nuc_vocab.json`, while the current
    facade consumes only its configured proton id plus `mult_vocab.json` and
    `solvent_vocab.json`. Must a model release bind every training-config

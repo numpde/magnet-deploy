@@ -82,8 +82,8 @@
 !magnet/utils/torch.py
 !runner/
 !runner/build-requirements.lock
-!runner/checkpoint-smoke-entrypoint.sh
-!runner/checkpoint-smoke.sha256
+!runner/checkpoint-inference-entrypoint.sh
+!runner/checkpoint-inference-inputs.sha256
 !runner/magnet-closure.sha256
 !runner/targets/
 !runner/targets/cpu-x86_64/

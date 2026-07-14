@@ -196,7 +196,7 @@ equivalence to the pinned sibling files. Source reproducibility, seed coverage,
 normalization validation and tokenizer import ownership are closed; artifact
 trust/pairing, a maintained runner image and scientific acceptance remain open.
 Do not patch the copied tree locally or derive provider scientific acceptance
-policy from its smoke fixture.
+policy from its mechanical inference fixture.
 
 
 What is not needed now

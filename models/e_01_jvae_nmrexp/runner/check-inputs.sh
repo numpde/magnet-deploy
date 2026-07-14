@@ -5,12 +5,12 @@ export LC_ALL=C
 readonly runner_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")")"
 readonly model_root="$(realpath -e -- "$runner_root/..")"
 readonly source_manifest="$runner_root/magnet-closure.sha256"
-readonly smoke_manifest="$runner_root/checkpoint-smoke.sha256"
+readonly inference_inputs="$runner_root/checkpoint-inference-inputs.sha256"
 readonly build_lock="$runner_root/build-requirements.lock"
 readonly expected_source_sha256=7dd01bd6cf7e1acdcaee0f0802983e6d1e4565873bf9441afdecc0cf0dc74809
-readonly expected_smoke_sha256=c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
-readonly expected_cpu_context_sha256=4b3351ba2cb28c75aae2812e95358c551cd7786148418fddd5482cb0b13d2cac
-readonly expected_cuda13_context_sha256=07f8d2f5fa25388d3e40fcff431543982415706dd742ec97a5018563a2234fee
+readonly expected_inference_inputs_sha256=c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
+readonly expected_cpu_context_sha256=e61143fd59e9f7dda4a8982be29a6dbf02755409ce4b4a5f0bf8cb00d1146376
+readonly expected_cuda13_context_sha256=e9168836beff58a64e071780573dcdd34f93bc1c0f0ec40a1a9258d2d5a8e7aa
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -36,31 +36,31 @@ for path in \
     "$model_root/magnet_closure.paths" \
     "$model_root/render_magnet_closure.sh" \
     "$build_lock" \
-    "$runner_root/checkpoint-smoke-entrypoint.sh" \
+    "$runner_root/checkpoint-inference-entrypoint.sh" \
     "$source_manifest" \
-    "$smoke_manifest"; do
+    "$inference_inputs"; do
     require_file "$path"
 done
 
 for target in cpu-x86_64 cuda13-x86_64; do
     target_root="$runner_root/targets/$target"
     for name in Dockerfile.runner Dockerfile.runner.dockerignore \
-        checkpoint-smoke.compose.yml checkpoint-smoke.sh requirements.lock; do
+        checkpoint-inference-check.compose.yml checkpoint-inference-check.sh requirements.lock; do
         require_file "$target_root/$name"
     done
 done
-require_file "$runner_root/targets/cuda13-x86_64/checkpoint-smoke.py"
+require_file "$runner_root/targets/cuda13-x86_64/checkpoint-inference-check.py"
 
 cpu_context="$runner_root/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 cuda13_context="$runner_root/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
-for path in "$source_manifest" "$smoke_manifest" "$cpu_context" "$cuda13_context"; do
+for path in "$source_manifest" "$inference_inputs" "$cpu_context" "$cuda13_context"; do
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
         fail "generated input must be non-executable: $path"
 done
 [[ "$(sha256sum "$source_manifest")" == "$expected_source_sha256  $source_manifest" ]] ||
     fail 'source manifest differs from its reviewed identity'
-[[ "$(sha256sum "$smoke_manifest")" == "$expected_smoke_sha256  $smoke_manifest" ]] ||
-    fail 'checkpoint smoke manifest differs from its reviewed identity'
+[[ "$(sha256sum "$inference_inputs")" == "$expected_inference_inputs_sha256  $inference_inputs" ]] ||
+    fail 'checkpoint inference check manifest differs from its reviewed identity'
 [[ "$(sha256sum "$cpu_context")" == "$expected_cpu_context_sha256  $cpu_context" ]] ||
     fail 'CPU Docker context differs from its reviewed identity'
 [[ "$(sha256sum "$cuda13_context")" == "$expected_cuda13_context_sha256  $cuda13_context" ]] ||
@@ -68,7 +68,7 @@ done
 
 cd "$model_root"
 sha256sum --check --strict --quiet "$source_manifest"
-sha256sum --check --strict --quiet "$smoke_manifest"
+sha256sum --check --strict --quiet "$inference_inputs"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -76,11 +76,11 @@ sed 's#^#magnet/#' magnet_closure.paths > "$tmp/expected-source-paths"
 sed -E 's/^[0-9a-f]{64}  //' "$source_manifest" > "$tmp/source-paths"
 cmp "$tmp/expected-source-paths" "$tmp/source-paths"
 
-sed -E 's/^[0-9a-f]{64}  //' "$smoke_manifest" > "$tmp/smoke-paths"
-[[ "$(wc -l < "$tmp/smoke-paths")" == 6 ]] || fail 'checkpoint smoke must bind six artifacts'
-sort -o "$tmp/smoke-paths" "$tmp/smoke-paths"
-[[ -z "$(comm -23 "$tmp/smoke-paths" "$tmp/source-paths")" ]] ||
-    fail 'checkpoint smoke artifact is outside the source closure'
+sed -E 's/^[0-9a-f]{64}  //' "$inference_inputs" > "$tmp/inference-input-paths"
+[[ "$(wc -l < "$tmp/inference-input-paths")" == 6 ]] || fail 'checkpoint inference check must bind six artifacts'
+sort -o "$tmp/inference-input-paths" "$tmp/inference-input-paths"
+[[ -z "$(comm -23 "$tmp/inference-input-paths" "$tmp/source-paths")" ]] ||
+    fail 'checkpoint inference check artifact is outside the source closure'
 
 for context in "$cpu_context" "$cuda13_context"; do
     sed -n '/^!magnet\/.*[^\/]$/s/^!//p' "$context" > "$tmp/context-paths"
@@ -105,9 +105,9 @@ for target in cpu-x86_64 cuda13-x86_64; do
 done
 
 docker compose \
-    -f "$runner_root/targets/cpu-x86_64/checkpoint-smoke.compose.yml" \
+    -f "$runner_root/targets/cpu-x86_64/checkpoint-inference-check.compose.yml" \
     config --quiet
 GPU_DEVICE=GPU-00000000-0000-0000-0000-000000000000 \
     docker compose \
-        -f "$runner_root/targets/cuda13-x86_64/checkpoint-smoke.compose.yml" \
+        -f "$runner_root/targets/cuda13-x86_64/checkpoint-inference-check.compose.yml" \
         config --quiet

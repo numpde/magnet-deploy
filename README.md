@@ -56,11 +56,11 @@ capabilities.
 E01 owns explicit CPU and CUDA checkpoint-compatibility lanes:
 
 ```text
-make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke
-make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke GPU_DEVICE=GPU-<uuid>
+make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check
+make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>
 ```
 
-Cold builds may fetch only locked inputs; both smoke runtimes are networkless.
+Cold builds may fetch only locked inputs; inference execution is networkless.
 The CUDA lane requires one canonical NVIDIA GPU UUID on the Make command line
 and exposes only that device. These commands prove mechanical import,
 checkpoint-load, and inference compatibility, not artifact approval,

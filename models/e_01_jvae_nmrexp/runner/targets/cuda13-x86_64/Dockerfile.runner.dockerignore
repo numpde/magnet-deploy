@@ -82,10 +82,10 @@
 !magnet/utils/torch.py
 !runner/
 !runner/build-requirements.lock
-!runner/checkpoint-smoke-entrypoint.sh
-!runner/checkpoint-smoke.sha256
+!runner/checkpoint-inference-entrypoint.sh
+!runner/checkpoint-inference-inputs.sha256
 !runner/magnet-closure.sha256
 !runner/targets/
 !runner/targets/cuda13-x86_64/
-!runner/targets/cuda13-x86_64/checkpoint-smoke.py
+!runner/targets/cuda13-x86_64/checkpoint-inference-check.py
 !runner/targets/cuda13-x86_64/requirements.lock

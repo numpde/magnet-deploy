@@ -4,7 +4,7 @@ version = "0"
 requires-python = "==3.12.*"
 dependencies = [
     # Exact dependencies exercised by the copied inference closure. These are
-    # reviewed candidates until the target image passes checkpoint smoke.
+    # reviewed candidates until the target image passes the checkpoint inference check.
     "grimace-py==0.1.16",
     "inclusive==0.0.2",
     "numpy==2.3.5",

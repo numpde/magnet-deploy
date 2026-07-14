@@ -2,7 +2,7 @@
 set -eu
 
 readonly component_root=/opt/e01
-readonly artifact_manifest="$component_root/runner/checkpoint-smoke.sha256"
+readonly artifact_manifest="$component_root/runner/checkpoint-inference-inputs.sha256"
 readonly source_manifest="$component_root/runner/magnet-closure.sha256"
 
 fail() {
@@ -13,7 +13,7 @@ fail() {
 [ -d "$component_root" ] && [ ! -L "$component_root" ] ||
     fail "expected a non-symlink component root: $component_root"
 [ -f "$artifact_manifest" ] && [ ! -L "$artifact_manifest" ] ||
-    fail "expected a regular non-symlink smoke manifest: $artifact_manifest"
+    fail "expected regular non-symlink checkpoint inference inputs: $artifact_manifest"
 [ -f "$source_manifest" ] && [ ! -L "$source_manifest" ] ||
     fail "expected a regular non-symlink source manifest: $source_manifest"
 
@@ -29,5 +29,5 @@ cd "$component_root"
 sha256sum --check --strict --quiet -- "$source_manifest"
 sha256sum --check --strict -- "$artifact_manifest"
 
-[ "$#" -gt 0 ] || fail 'checkpoint-smoke image requires an explicit command'
+[ "$#" -gt 0 ] || fail 'checkpoint-inference-check image requires an explicit command'
 exec "$@"

@@ -92,7 +92,7 @@ def main() -> None:
         stdout=subprocess.PIPE,
     ).stdout.strip()
     print(
-        f"CUDA smoke OK: uuid={expected_uuid}; name={properties.name}; "
+        f"CUDA checkpoint inference OK: uuid={expected_uuid}; name={properties.name}; "
         f"capability={properties.major}.{properties.minor}; driver={driver}; "
         f"torch={torch.__version__}; cuda={torch.version.cuda}",
         flush=True,

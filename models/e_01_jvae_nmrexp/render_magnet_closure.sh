@@ -5,9 +5,9 @@ export LC_ALL=C
 readonly REVISION="6f2575e1557f77d07dcf2bca8644a14a1b7190d5"
 readonly EXPECTED_CLOSURE_SHA256="54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f"
 readonly EXPECTED_SOURCE_MANIFEST_SHA256="7dd01bd6cf7e1acdcaee0f0802983e6d1e4565873bf9441afdecc0cf0dc74809"
-readonly EXPECTED_SMOKE_MANIFEST_SHA256="c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996"
-readonly EXPECTED_CPU_CONTEXT_SHA256="4b3351ba2cb28c75aae2812e95358c551cd7786148418fddd5482cb0b13d2cac"
-readonly EXPECTED_CUDA13_CONTEXT_SHA256="07f8d2f5fa25388d3e40fcff431543982415706dd742ec97a5018563a2234fee"
+readonly EXPECTED_INFERENCE_INPUTS_SHA256="c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996"
+readonly EXPECTED_CPU_CONTEXT_SHA256="e61143fd59e9f7dda4a8982be29a6dbf02755409ce4b4a5f0bf8cb00d1146376"
+readonly EXPECTED_CUDA13_CONTEXT_SHA256="e9168836beff58a64e071780573dcdd34f93bc1c0f0ec40a1a9258d2d5a8e7aa"
 readonly SOURCE_PREFIX="src/magnet"
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -15,7 +15,7 @@ readonly PATHS_FILE="$SCRIPT_DIR/magnet_closure.paths"
 readonly DESTINATION="$SCRIPT_DIR/magnet"
 readonly OLD="$DESTINATION.old"
 readonly SOURCE_MANIFEST="$SCRIPT_DIR/runner/magnet-closure.sha256"
-readonly SMOKE_MANIFEST="$SCRIPT_DIR/runner/checkpoint-smoke.sha256"
+readonly INFERENCE_INPUTS="$SCRIPT_DIR/runner/checkpoint-inference-inputs.sha256"
 readonly CPU_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 readonly CUDA13_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
 readonly MAGNET_DIR="${MAGNET_DIR:-$HOME/repos/magnet}"
@@ -30,11 +30,11 @@ readonly ACTION=$1
 [[ "$ACTION" == --check || "$ACTION" == --write ]] || die "action must be --check or --write"
 [[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
 git -C "$MAGNET_DIR" rev-parse --git-dir >/dev/null 2>&1 || die "not a Git checkout: $MAGNET_DIR"
-[[ -f "$SMOKE_MANIFEST" && ! -L "$SMOKE_MANIFEST" ]] ||
-    die "not a regular checkpoint smoke manifest: $SMOKE_MANIFEST"
-smoke_manifest_digest=$(sha256sum "$SMOKE_MANIFEST")
-[[ ${smoke_manifest_digest%% *} == "$EXPECTED_SMOKE_MANIFEST_SHA256" ]] ||
-    die "checkpoint smoke manifest differs from its reviewed identity"
+[[ -f "$INFERENCE_INPUTS" && ! -L "$INFERENCE_INPUTS" ]] ||
+    die "not a regular checkpoint inference check manifest: $INFERENCE_INPUTS"
+inference_inputs_digest=$(sha256sum "$INFERENCE_INPUTS")
+[[ ${inference_inputs_digest%% *} == "$EXPECTED_INFERENCE_INPUTS_SHA256" ]] ||
+    die "checkpoint inference check manifest differs from its reviewed identity"
 
 # Lock the reviewed manifest inode rather than following a predictable name in
 # a shared temporary directory. Checks may coexist; writes exclude all peers.
@@ -153,8 +153,8 @@ render_runner_context_ignore() {
         '!magnet/' \
         '!runner/' \
         '!runner/build-requirements.lock' \
-        '!runner/checkpoint-smoke-entrypoint.sh' \
-        '!runner/checkpoint-smoke.sha256' \
+        '!runner/checkpoint-inference-entrypoint.sh' \
+        '!runner/checkpoint-inference-inputs.sha256' \
         '!runner/magnet-closure.sha256' \
         '!runner/targets/' \
         "!runner/targets/$target/" \
@@ -236,7 +236,7 @@ if [[ "$ACTION" == --check ]]; then
         cpu-x86_64 "$EXPECTED_CPU_CONTEXT_SHA256"
     render_runner_context_ignore \
         "$work/cuda13.Dockerfile.runner.dockerignore" \
-        cuda13-x86_64 "$EXPECTED_CUDA13_CONTEXT_SHA256" checkpoint-smoke.py
+        cuda13-x86_64 "$EXPECTED_CUDA13_CONTEXT_SHA256" checkpoint-inference-check.py
     check_context_policy "$work/cpu.Dockerfile.runner.dockerignore" "$CPU_CONTEXT_IGNORE"
     check_context_policy "$work/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
     printf 'e01 closure matches %s\n' "$REVISION"
@@ -267,7 +267,7 @@ render_runner_context_ignore \
     cpu-x86_64 "$EXPECTED_CPU_CONTEXT_SHA256"
 render_runner_context_ignore \
     "$work/cuda13.Dockerfile.runner.dockerignore" \
-    cuda13-x86_64 "$EXPECTED_CUDA13_CONTEXT_SHA256" checkpoint-smoke.py
+    cuda13-x86_64 "$EXPECTED_CUDA13_CONTEXT_SHA256" checkpoint-inference-check.py
 chmod 0644 \
     "$work/magnet-closure.sha256" \
     "$work/cpu.Dockerfile.runner.dockerignore" \

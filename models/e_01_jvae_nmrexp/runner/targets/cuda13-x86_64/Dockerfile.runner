@@ -10,8 +10,8 @@ COPY runner/targets/cuda13-x86_64/requirements.lock /tmp/requirements.lock
 # contributes only the selected device and compatible NVIDIA driver, so an
 # additional CUDA base image would duplicate runtime bytes without authority.
 # Serialize package downloads to bound builder network demand.
-# Retain completed downloads when install/check fails. Copy installed files out
-# of the cache mount before clearing it after a successful install transaction.
+# Keep completed downloads in disposable BuildKit state across transactions;
+# exact hashes remain authoritative while daemon GC owns disk reclamation.
 RUN --mount=type=cache,id=magnet-deploy-e01-cuda13-x86_64-uv,target=/root/.cache/uv,sharing=locked \
     export UV_CONCURRENT_DOWNLOADS=1 UV_LINK_MODE=copy; \
     uv pip install \
@@ -32,18 +32,17 @@ RUN --mount=type=cache,id=magnet-deploy-e01-cuda13-x86_64-uv,target=/root/.cache
         --no-python-downloads \
         -r /tmp/requirements.lock \
     && uv pip check --system \
-    && rm -f /tmp/build-requirements.lock /tmp/requirements.lock \
-    && uv cache clean
+    && rm -f /tmp/build-requirements.lock /tmp/requirements.lock
 
 WORKDIR /opt/e01
 COPY --chown=0:0 magnet/ magnet/
-COPY --chown=0:0 runner/checkpoint-smoke.sha256 runner/magnet-closure.sha256 runner/checkpoint-smoke-entrypoint.sh runner/
-COPY --chown=0:0 runner/targets/cuda13-x86_64/checkpoint-smoke.py runner/targets/cuda13-x86_64/
-# Validate the complete copied tree before trusting its entrypoint or smoke.
+COPY --chown=0:0 runner/checkpoint-inference-inputs.sha256 runner/magnet-closure.sha256 runner/checkpoint-inference-entrypoint.sh runner/
+COPY --chown=0:0 runner/targets/cuda13-x86_64/checkpoint-inference-check.py runner/targets/cuda13-x86_64/
+# Validate the complete copied tree before trusting its entrypoint or inference.
 RUN test -z "$(find /opt/e01 -xdev ! -type d ! -type f -print -quit)" \
     && find /opt/e01 -xdev -type d -exec chmod 0555 {} + \
     && find /opt/e01 -xdev -type f -exec chmod 0444 {} + \
-    && chmod 0555 runner/checkpoint-smoke-entrypoint.sh
+    && chmod 0555 runner/checkpoint-inference-entrypoint.sh
 
 ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -57,4 +56,4 @@ ENV HOME=/tmp \
 # Torch derives a cache path through getpwuid(); use the base image's named
 # nobody account rather than an anonymous numeric identity.
 USER 65534:65534
-ENTRYPOINT ["/opt/e01/runner/checkpoint-smoke-entrypoint.sh"]
+ENTRYPOINT ["/opt/e01/runner/checkpoint-inference-entrypoint.sh"]

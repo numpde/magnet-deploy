@@ -1,5 +1,5 @@
 services:
-  checkpoint-smoke:
+  checkpoint-inference-check:
     platform: linux/amd64
     build:
       context: ../../..
@@ -34,4 +34,4 @@ services:
     command:
       - python
       - -P
-      - runner/targets/cuda13-x86_64/checkpoint-smoke.py
+      - runner/targets/cuda13-x86_64/checkpoint-inference-check.py
