@@ -81,10 +81,10 @@
 !magnet/utils/timing.py
 !magnet/utils/torch.py
 !runner/
+!runner/build-requirements.lock
 !runner/checkpoint-smoke-entrypoint.sh
 !runner/checkpoint-smoke.sha256
 !runner/magnet-closure.sha256
 !runner/targets/
 !runner/targets/cpu-x86_64/
-!runner/targets/cpu-x86_64/build-requirements.lock
 !runner/targets/cpu-x86_64/requirements.lock

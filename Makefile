@@ -17,16 +17,18 @@ override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
+override GPU_DEVICE_INPUT := $(value GPU_DEVICE)
+override GPU_DEVICE_INPUT_ORIGIN := $(origin GPU_DEVICE)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let the raw selectors cross into a recipe environment.
-unexport RUNNER TARGET
-export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
+unexport RUNNER TARGET GPU_DEVICE
+export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -40,6 +42,7 @@ help:
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
 		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke' \
+		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke GPU_DEVICE=GPU-<uuid>' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'' \
@@ -59,10 +62,13 @@ help:
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
-		'E01 CPU checkpoint compatibility (networked build, networkless runtime):' \
+		'E01 checkpoint compatibility (networked build, networkless runtime):' \
 		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke' \
 		'                                Build the locked CPU image and exercise the exact six-artifact NMR smoke.' \
 		'                                Mechanical compatibility only; not release approval or scientific acceptance.' \
+		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke GPU_DEVICE=GPU-<uuid>' \
+		'                                Build the locked CUDA 13 image and smoke exactly one selected NVIDIA GPU.' \
+		'                                These lanes prove mechanical compatibility, not release or scientific approval.' \
 		'' \
 		'Provider/test dependency lock (networked):' \
 		'  make lock/check               Resolve and byte-check requirements.lock without checkout writes.' \
@@ -113,11 +119,15 @@ runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
 runner/lock/write runner/lock/check runner/lock/upgrade:
 	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
 
-# Runtime composition is still model/target-specific. One real CPU consumer is
-# not enough evidence for a generic image protocol or target command parser.
+# Runtime composition stays model/target-specific. Two hardware consumers do
+# not establish a generic image protocol or target command parser.
 runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke:
 	@$(NON_ROOT_GUARD); \
 	models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/checkpoint-smoke.sh
+
+runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke:
+	@$(NON_ROOT_GUARD); \
+	models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/checkpoint-smoke.sh
 
 # This is identity verification, not a host-Python checkpoint smoke. Keeping it
 # in the default lane makes a dirty copied source/artifact fail before Docker.

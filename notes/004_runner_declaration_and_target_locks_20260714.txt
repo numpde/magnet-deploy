@@ -1,7 +1,7 @@
 Runner declarations and target dependency locks
 ===============================================
 
-Status: generic lock mechanics and E01 CPU checkpoint smoke implemented
+Status: generic locks plus E01 CPU/CUDA checkpoint-smoke composition implemented
 Date: 2026-07-14
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 First declaration audit: notes/003_e01_runner_closure_audit_20260713.txt
@@ -38,23 +38,29 @@ environment:
 The first runtime consumer adds only its model/target-owned facts:
 
     models/e_01_jvae_nmrexp/runner/
+      build-requirements.lock
       check-inputs.sh
       checkpoint-smoke-entrypoint.sh
       checkpoint-smoke.sha256
       magnet-closure.sha256
       targets/cpu-x86_64/
-        build-requirements.lock
         Dockerfile.runner
         Dockerfile.runner.dockerignore
         checkpoint-smoke.compose.yml
         checkpoint-smoke.sh
+      targets/cuda13-x86_64/
+        Dockerfile.runner
+        Dockerfile.runner.dockerignore
+        checkpoint-smoke.compose.yml
+        checkpoint-smoke.py
+        checkpoint-smoke.sh
 
 `RUNNER` names a checked-in executable-runner kind, not a runtime `runner_id`
 or model-release fingerprint. `TARGET` is an opaque, closed profile key.
-`cuda13-x86_64` is currently an opaque Python dependency-resolution profile:
-it selects cu130 Torch wheels for x86_64. It does not name or prove the eventual
-CUDA runtime/driver ABI. Generic code does not parse it into build arguments or
-infer it from the host.
+`cuda13-x86_64` selects cu130 Torch wheels for x86_64 and owns one explicit GPU
+compatibility consumer. Its name does not prove a CUDA runtime/driver ABI;
+only a live passing lane records that narrow fact. Generic code does not parse
+it into build arguments or infer it from the host.
 
 The filesystem is the declaration inventory. Shared repository checks audit
 every matching lock declaration structurally; they contain no E01, Torch,
@@ -78,6 +84,7 @@ The host Makefile is the public entrypoint:
     make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
     make runner/lock/upgrade RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
     make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke
+    make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke GPU_DEVICE=GPU-<uuid>
 
 `runner/list` validates and prints the selector pairs represented by the current
 filesystem declaration tree. This is operator enumeration only: it does not
@@ -141,17 +148,20 @@ packages remain wheel-only. Locks contain exact versions and hashes without
 embedding index URLs; each target-specific resolver/runtime Dockerfile owns its
 explicit PyTorch index.
 
-The CPU image installs the exact CPU lock. Its separate one-line
-`build-requirements.lock` pins the setuptools backend used to build the Antlr
-source exception without build isolation; this prevents that exception from
-fetching an unconstrained build backend. The image context admits exactly the
-48 leaves in `magnet_closure.paths`; `render_magnet_closure.sh` derives and
-checks both the Docker ignore projection and a standard 48-entry source-hash
-manifest. Ignored or untracked research files cannot reach the daemon, and the
-entrypoint verifies the admitted source bytes before import. The image also
-packages a static six-entry `sha256sum` manifest. Its entrypoint rejects
-symlinks and special files, verifies all six identities before Python starts,
-and only then executes the explicit checkpoint test. The maintained Compose
+Both target Dockerfiles install their exact target lock. The runner-level
+one-line `build-requirements.lock` pins their common setuptools backend for the
+Antlr source exception without build isolation. An executed install transaction
+retains completed downloads when install/check fails, then clears its target
+cache on success. Retained data remains disposable BuildKit state: GC may
+remove it at any time, and repeated failed transactions are not hard-bounded
+here. Each context admits exactly the 48 leaves in
+`magnet_closure.paths` plus shared runner inputs and its target-owned inputs;
+`render_magnet_closure.sh` derives both Docker ignore projections and the shared
+48-entry source-hash manifest. Ignored or untracked research files cannot reach
+the daemon, and the shared entrypoint verifies the admitted source bytes before
+import. Each image definition packages the same static six-entry `sha256sum`
+manifest, rejects symlinks and special files, verifies all six identities before
+Python starts, and only then executes its checkpoint smoke. The maintained Compose
 lane supplies the other half of that consumption binding: no artifact mounts,
 a read-only root filesystem, a named non-root identity, no network or Linux
 capabilities, `no-new-privileges`, and bounded CPU, memory/swap, PIDs and tmpfs.
@@ -159,7 +169,7 @@ It pins `linux/amd64`. A target-local host script serializes the target,
 qualifies Compose ownership by canonical-checkout digest, separates build from
 run, and owns bounded teardown after success, failure or timeout.
 
-On 2026-07-14 that lane built Python 3.12.12 with Torch 2.12.0+cpu from the
+On 2026-07-14 the CPU lane built Python 3.12.12 with Torch 2.12.0+cpu from the
 checked-in lock and passed the exact NMR checkpoint inference test. The first
 run also exposed and rejected an anonymous numeric UID: Torch calls
 `getpwuid()` while deriving its cache path. The corrected image uses the base
@@ -182,11 +192,12 @@ scientific behavior, or demonstrate CUDA/runtime-driver compatibility. The
 static smoke manifest records the mechanically exercised candidate pairing; it
 is not the future approved model-component manifest.
 
-The next compatibility consumer is the CUDA image and live GPU lane.
+The CUDA composition exists, but live GPU compatibility is not yet evidence
+until its maintained command passes on an explicitly selected device.
 Model-specific Dockerfiles, entrypoints, verification and smoke commands remain
-under the declaration. Shared provider framing and lifecycle enter
-`magnet_provider/` only with the first provider-serving consumer, not because a
-one-shot model test happens to run in a container.
+under the declaration. After that proof, shared provider framing and lifecycle
+enter `magnet_provider/` only with the first provider-serving consumer, not
+because a one-shot model test happens to run in a container.
 
 There is deliberately no target-selection manifest/parser, registry, plugin
 base class, inheritance, matrix generator, shared CUDA catalog, universal lock,

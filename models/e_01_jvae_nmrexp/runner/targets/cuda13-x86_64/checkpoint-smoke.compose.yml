@@ -1,0 +1,37 @@
+services:
+  checkpoint-smoke:
+    platform: linux/amd64
+    build:
+      context: ../../..
+      dockerfile: runner/targets/cuda13-x86_64/Dockerfile.runner
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids:
+                - "${GPU_DEVICE:?set GPU_DEVICE to one NVIDIA GPU UUID}"
+              capabilities:
+                - gpu
+    network_mode: none
+    read_only: true
+    user: "65534:65534"
+    init: true
+    pids_limit: 256
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 4.0
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777,uid=65534,gid=65534
+    environment:
+      EXPECTED_GPU_UUID: "${GPU_DEVICE}"
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      OMP_NUM_THREADS: "4"
+    command:
+      - python
+      - -P
+      - runner/targets/cuda13-x86_64/checkpoint-smoke.py

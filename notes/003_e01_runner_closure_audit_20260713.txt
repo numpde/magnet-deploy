@@ -1,7 +1,7 @@
 E01 runner closure audit
 ========================
 
-Status: source closure pinned and CPU checkpoint smoke passes; release remains blocked
+Status: source closure pinned; CPU smoke passes; CUDA smoke implemented but not yet live-proven
 Date: 2026-07-13
 Sibling revision: 6f2575e1557f77d07dcf2bca8644a14a1b7190d5
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
@@ -155,16 +155,16 @@ manifest:
 
 This repository has separate exact Python dependency locks for the E01
 `cpu-x86_64` and `cuda13-x86_64` targets under
-`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/`. The CPU lock now
-has a model-local image consumer. Its exact Docker context and source-hash
-manifest are derived from the 48-leaf projection. Startup rejects symlinks and
-special files, verifies the complete source projection plus the six observed
-artifact identities, then the maintained networkless,
-read-only, non-root lane executes the exact NMR inference test. On 2026-07-14
-that lane passed with Python 3.12.12 and Torch 2.12.0+cpu. Host Python remains
-unsupported. The CUDA lock is still only a resolution candidate until the
-GPU-specific compatibility lane passes. Do not put a host smoke into the
-source renderer.
+`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/`. Both locks now
+have model-local image consumers whose exact Docker contexts and source-hash
+manifest derive from the 48-leaf projection. Startup rejects symlinks and
+special files and verifies the complete source projection plus the six observed
+artifact identities. The CPU lane passed on 2026-07-14 with Python 3.12.12 and
+Torch 2.12.0+cpu. The CUDA lane additionally requires one explicit NVIDIA GPU
+UUID and fails rather than falling back to CPU; its live image/runtime-driver
+compatibility remains unproven until the maintained command passes on a GPU
+host. Host Python remains unsupported. Do not put a host smoke into the source
+renderer.
 
 A networkless, read-only probe loaded the exact checkpoint with
 `weights_only=True` under the maintained sibling CPU image
@@ -172,7 +172,7 @@ A networkless, read-only probe loaded the exact checkpoint with
 and Torch `2.12.0+cpu`; the payload had the expected `ckpt_meta`, `model` and
 `train_stats` keys. That older result remains narrow restricted-loader
 compatibility evidence; the repository-owned CPU lane now supplies the
-inference smoke. Neither result is an attestation for the unbuilt GPU image. A
+inference smoke. Neither result is an attestation for the CUDA composition. A
 future unsupported checkpoint must fail closed, never retry with
 `weights_only=False` or a process-global allowlist.
 
@@ -215,9 +215,9 @@ Owning corrections
   runner framing and lifecycle when the first provider-serving consumer
   arrives.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
-  revision-pinned source projection, E01 target dependency locks, CPU image
-  composition, immutable smoke-artifact packaging and read-only runtime lane;
-  it also owns future release verification and CUDA composition.
+  revision-pinned source projection, E01 target dependency locks, CPU/CUDA
+  image composition, immutable smoke-artifact packaging and read-only runtime
+  lanes; it also owns future release verification.
 - `~/repos/magnet` owns the completed seed, normalization-validation and
   tokenizer-import corrections and must preserve those inference contracts.
 - The future deploy release verifier owns reviewed artifact digests and exact
@@ -234,8 +234,8 @@ Next order
 
 1. Review and approve the checkpoint plus its complete paired artifact manifest;
    verify those identities before provider-serving or release deserialization.
-2. Add the CUDA image and live GPU compatibility lane without widening CPU
-   smoke evidence into a cross-target claim.
+2. Run the maintained CUDA lane on one explicitly selected GPU and record only
+   the observed image, driver, device and inference compatibility facts.
 3. Keep provider scientific acceptance blocked until its ranges, precision,
    evidence, ordering, allowed labels/elements, and atom maximum are approved.
 

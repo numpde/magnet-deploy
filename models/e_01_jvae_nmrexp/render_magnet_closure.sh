@@ -6,7 +6,8 @@ readonly REVISION="6f2575e1557f77d07dcf2bca8644a14a1b7190d5"
 readonly EXPECTED_CLOSURE_SHA256="54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f"
 readonly EXPECTED_SOURCE_MANIFEST_SHA256="7dd01bd6cf7e1acdcaee0f0802983e6d1e4565873bf9441afdecc0cf0dc74809"
 readonly EXPECTED_SMOKE_MANIFEST_SHA256="c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996"
-readonly EXPECTED_RUNNER_CONTEXT_SHA256="ff2bc258cf6d30400056230d310690c48a209a3d7fa5ed7fd0ad8684b900c9f0"
+readonly EXPECTED_CPU_CONTEXT_SHA256="4b3351ba2cb28c75aae2812e95358c551cd7786148418fddd5482cb0b13d2cac"
+readonly EXPECTED_CUDA13_CONTEXT_SHA256="07f8d2f5fa25388d3e40fcff431543982415706dd742ec97a5018563a2234fee"
 readonly SOURCE_PREFIX="src/magnet"
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -15,7 +16,8 @@ readonly DESTINATION="$SCRIPT_DIR/magnet"
 readonly OLD="$DESTINATION.old"
 readonly SOURCE_MANIFEST="$SCRIPT_DIR/runner/magnet-closure.sha256"
 readonly SMOKE_MANIFEST="$SCRIPT_DIR/runner/checkpoint-smoke.sha256"
-readonly RUNNER_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
+readonly CPU_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
+readonly CUDA13_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
 readonly MAGNET_DIR="${MAGNET_DIR:-$HOME/repos/magnet}"
 
 die() {
@@ -121,7 +123,8 @@ tree_manifest() {
 }
 
 render_runner_context_ignore() {
-    local output=$1 path parent digest
+    local output=$1 target=$2 expected_digest=$3 path parent digest admitted
+    shift 3
     local unsorted="$output.unsorted"
 
     : > "$unsorted"
@@ -138,18 +141,31 @@ render_runner_context_ignore() {
     printf '%s\n' \
         '!magnet/' \
         '!runner/' \
+        '!runner/build-requirements.lock' \
         '!runner/checkpoint-smoke-entrypoint.sh' \
         '!runner/checkpoint-smoke.sha256' \
         '!runner/magnet-closure.sha256' \
         '!runner/targets/' \
-        '!runner/targets/cpu-x86_64/' \
-        '!runner/targets/cpu-x86_64/build-requirements.lock' \
-        '!runner/targets/cpu-x86_64/requirements.lock' >> "$unsorted"
+        "!runner/targets/$target/" \
+        "!runner/targets/$target/requirements.lock" >> "$unsorted"
+    for admitted in "$@"; do
+        printf '!runner/targets/%s/%s\n' "$target" "$admitted" >> "$unsorted"
+    done
     LC_ALL=C sort -u "$unsorted" >> "$output"
     rm "$unsorted"
     digest=$(sha256sum "$output")
-    [[ ${digest%% *} == "$EXPECTED_RUNNER_CONTEXT_SHA256" ]] || die \
-        "runner context policy differs from its reviewed identity"
+    [[ ${digest%% *} == "$expected_digest" ]] || die \
+        "$target context policy differs from its reviewed identity"
+}
+
+check_context_policy() {
+    local rendered=$1 installed=$2
+
+    [[ -f "$installed" && ! -L "$installed" ]] ||
+        die "not a regular runner context policy: $installed"
+    [[ "$(stat -c %a "$installed")" == 644 ]] ||
+        die "runner context policy must have mode 0644: $installed"
+    diff -u "$rendered" "$installed"
 }
 
 render_source_manifest() {
@@ -204,12 +220,14 @@ if [[ "$ACTION" == --check ]]; then
     [[ "$(stat -c %a "$SOURCE_MANIFEST")" == 644 ]] ||
         die "source manifest must have mode 0644: $SOURCE_MANIFEST"
     diff -u "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-    render_runner_context_ignore "$work/Dockerfile.runner.dockerignore"
-    [[ -f "$RUNNER_CONTEXT_IGNORE" && ! -L "$RUNNER_CONTEXT_IGNORE" ]] ||
-        die "not a regular runner context policy: $RUNNER_CONTEXT_IGNORE"
-    [[ "$(stat -c %a "$RUNNER_CONTEXT_IGNORE")" == 644 ]] ||
-        die "runner context policy must have mode 0644: $RUNNER_CONTEXT_IGNORE"
-    diff -u "$work/Dockerfile.runner.dockerignore" "$RUNNER_CONTEXT_IGNORE"
+    render_runner_context_ignore \
+        "$work/cpu.Dockerfile.runner.dockerignore" \
+        cpu-x86_64 "$EXPECTED_CPU_CONTEXT_SHA256"
+    render_runner_context_ignore \
+        "$work/cuda13.Dockerfile.runner.dockerignore" \
+        cuda13-x86_64 "$EXPECTED_CUDA13_CONTEXT_SHA256" checkpoint-smoke.py
+    check_context_policy "$work/cpu.Dockerfile.runner.dockerignore" "$CPU_CONTEXT_IGNORE"
+    check_context_policy "$work/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
     printf 'e01 closure matches %s\n' "$REVISION"
     exit 0
 fi
@@ -233,8 +251,16 @@ cleanup() {
 trap cleanup EXIT
 
 render "$work" "$candidate"
-render_runner_context_ignore "$work/Dockerfile.runner.dockerignore"
-chmod 0644 "$work/magnet-closure.sha256" "$work/Dockerfile.runner.dockerignore"
+render_runner_context_ignore \
+    "$work/cpu.Dockerfile.runner.dockerignore" \
+    cpu-x86_64 "$EXPECTED_CPU_CONTEXT_SHA256"
+render_runner_context_ignore \
+    "$work/cuda13.Dockerfile.runner.dockerignore" \
+    cuda13-x86_64 "$EXPECTED_CUDA13_CONTEXT_SHA256" checkpoint-smoke.py
+chmod 0644 \
+    "$work/magnet-closure.sha256" \
+    "$work/cpu.Dockerfile.runner.dockerignore" \
+    "$work/cuda13.Dockerfile.runner.dockerignore"
 
 [[ ! -e "$DESTINATION" && ! -L "$DESTINATION" || \
     -d "$DESTINATION" && ! -L "$DESTINATION" ]] || die "invalid destination tree: $DESTINATION"
@@ -257,10 +283,11 @@ if [[ -d "$DESTINATION" ]]; then
     old_saved=1
 fi
 mv --no-copy "$candidate" "$DESTINATION"
-# Publish the context projection only after its source tree is complete. A hard
+# Publish context projections only after their source tree is complete. A hard
 # kill between these renames is visible to --check, never silently permissive.
 mv -f "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-mv -f "$work/Dockerfile.runner.dockerignore" "$RUNNER_CONTEXT_IGNORE"
+mv -f "$work/cpu.Dockerfile.runner.dockerignore" "$CPU_CONTEXT_IGNORE"
+mv -f "$work/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
 # Installation is the commit point. Cleanup may leave OLD behind and fail, but
 # must never replace the complete new tree with an OLD tree deletion has begun.
 old_saved=0

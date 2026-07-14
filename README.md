@@ -53,6 +53,19 @@ make runner/lock/upgrade RUNNER=<runner> TARGET=<target>
 declaration tree. It does not choose a target or inspect host CPU/GPU
 capabilities.
 
+E01 owns explicit CPU and CUDA checkpoint-compatibility lanes:
+
+```text
+make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke
+make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-smoke GPU_DEVICE=GPU-<uuid>
+```
+
+Cold builds may fetch only locked inputs; both smoke runtimes are networkless.
+The CUDA lane requires one canonical NVIDIA GPU UUID on the Make command line
+and exposes only that device. These commands prove mechanical import,
+checkpoint-load, and inference compatibility, not artifact approval,
+provenance, or scientific acceptance.
+
 Verify the upstream contract projection against the pinned Git object in an
 explicit sibling checkout (the checkout itself may be newer or dirty):
 
@@ -60,4 +73,4 @@ explicit sibling checkout (the checkout itself may be newer or dirty):
 make upstream-contracts/check NMR_API_V1_DIR=/absolute/path/to/nmr-api-v1
 ```
 
-Production provider, OpenAI, GPU, and polling entrypoints do not exist yet.
+Production provider, OpenAI, and polling entrypoints do not exist yet.
