@@ -320,6 +320,11 @@ hold without terminal delivery. The fake does not
 implement e01 interpretation, invent accepted semantics, or pretend to validate
 model execution.
 
+`RunAuthority` verifies the externally supplied generation fingerprint once.
+Created-at admission is then a direct predicate over that validated frozen
+identity; there is no second binding value or repeated identity hash inside
+`run_one`.
+
 4. E01 analysis
 ~~~~~~~~~~~~~~~
 

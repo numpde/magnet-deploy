@@ -37,33 +37,27 @@ class CreatedAtWindowTests(unittest.TestCase):
                 not_after=NOT_BEFORE + timedelta(days=1),
             )
         )
-        fingerprint = run_generation_fingerprint(identity)
-
         self.assertFalse(
             run_generation_admits(
                 identity,
-                expected_fingerprint=fingerprint,
                 created_at=NOT_BEFORE - timedelta(microseconds=1),
             )
         )
         self.assertTrue(
             run_generation_admits(
                 identity,
-                expected_fingerprint=fingerprint,
                 created_at=NOT_BEFORE,
             )
         )
         self.assertTrue(
             run_generation_admits(
                 identity,
-                expected_fingerprint=fingerprint,
                 created_at=NOT_BEFORE + timedelta(days=1, microseconds=-1),
             )
         )
         self.assertFalse(
             run_generation_admits(
                 identity,
-                expected_fingerprint=fingerprint,
                 created_at=NOT_BEFORE + timedelta(days=1),
             )
         )
@@ -96,7 +90,6 @@ class CreatedAtWindowTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             run_generation_admits(
                 identity,
-                expected_fingerprint=run_generation_fingerprint(identity),
                 created_at=datetime(2026, 7, 1),
             )
 
@@ -105,7 +98,6 @@ class CreatedAtWindowTests(unittest.TestCase):
         self.assertTrue(
             run_generation_admits(
                 identity,
-                expected_fingerprint=run_generation_fingerprint(identity),
                 created_at=NOT_BEFORE + timedelta(days=365),
             )
         )

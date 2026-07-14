@@ -85,7 +85,7 @@ The runtime has three trust domains:
 
 controller
   Owns the Server A signing key, protocol client, polling, deterministic
-  attempt identity, bounded in-memory AttemptContexts, scheduling, retries,
+  attempt identity, bounded in-memory lifecycle state, scheduling, retries,
   and terminal submission. It is the only writer of attempt state. Its generic
   lifecycle delegates one verified Job to the selected model-specific analysis
   component; it does not encode e01 interpretation or model phases in the
@@ -134,8 +134,8 @@ For one discovered Job, the controller:
 2. Derives `provider_attempt_key` from provider, run-generation, Job, and
    feed-retained input identity.
 3. Reserves admission and `(provider_ref, provider_attempt_key)` synchronously
-   in one `reading_input` AttemptContext before the input-read await. A duplicate
-   local observation makes no Server A call.
+   as `reading_input` before the input-read await. A duplicate local observation
+   makes no Server A call.
 4. Fetches the canonical input envelope and binds its Server A schema, bytes,
    fingerprint, and length to the retained feed facts. Stale or exhausted
    nonmutating reads remove the context and release admission.
@@ -337,11 +337,10 @@ microseconds are zero, and six fractional digits otherwise. Open-ended scope
 retains an explicit JSON null. Exact vectors live in
 `contracts/vectors/run_generations.v1.json`.
 
-Admission is fingerprint-bound: recompute and compare the complete identity
-with the fingerprint retained by run authority, then evaluate the created-at
-window in one synchronous operation. The frozen identity validates once at
-construction; successful admission returns only the primitive authority facts
-that the controller retains across later await boundaries.
+Run authority verifies its supplied fingerprint against the complete identity
+once at construction. Admission then evaluates the frozen identity's created-at
+window synchronously. Before later await boundaries, the controller retains
+only the primitive authority facts it needs.
 
 Job/input facts, attempt keys, feed/polling tuning, retry/deadline policy,
 process/host/runner facts, credentials, URLs, key ids, nonces, clocks, and random
@@ -376,10 +375,9 @@ run generation or another explicit, reviewed identity input.
 In-memory state and restart behavior
 ------------------------------------
 
-One controller event loop is the sole mutator of an AttemptContext map. Async
-tasks and callbacks only enqueue correlated events; they never mutate contexts
-directly. An AttemptContext contains only bounded generic lifecycle data needed
-to finish one live attempt:
+One controller-owned serialization point applies lifecycle changes; asynchronous
+completions never mutate attempt state independently. Each live attempt retains
+only bounded generic data needed to finish it:
 
 - canonical feed/input identity;
 - provider_attempt_key and server execution_attempt_ref;
@@ -406,7 +404,8 @@ that reservation without starting an attempt. Provider-input, interpretation,
 semantic, and model outcomes are internal to `analyzing`; the e01 component
 returns only success, fixed failure, or privacy-safe indeterminate hold. Once
 terminal intent exists it cannot be replaced. Transitions are explicit and
-tested. Components return events; they do not mutate the context directly.
+tested. Components return bounded outcomes; they do not mutate controller state
+directly.
 
 All contexts disappear on exit, crash, reboot, or container replacement. On
 restart, start replay is authoritative:
@@ -440,19 +439,18 @@ audit policy must be decided before it exists.
 Async analysis and shared runner mechanics
 ------------------------------------------
 
-The generic controller is an asynchronous service around one state-owning event
-loop. Server A deliveries, one bounded analysis operation, deadlines, and retry
-timers produce correlated events. This is not event sourcing; events are
-ephemeral process messages.
+The generic controller becomes asynchronous only around concrete Server A
+deliveries, one bounded analysis operation, deadlines, and retry timers. Those
+operations require correlation and one serialized lifecycle owner, but do not
+yet justify a named event system.
 
-`ProviderAnalysisProcessor` is a controller-resident e01 coordinator. It uses
-separate interpreter and runner IPC clients but exposes only one bounded
-analysis operation to the generic lifecycle. E01 owns proposal/semantic state
-and runner request/result meaning. Dependency-light framing, correlation,
-boot generation, one-request ownership and shutdown mechanics are shared
-runner mechanics under `magnet_provider/` when their first runtime consumer
-arrives; they are not E01 model code. The controller image contains no Torch,
-RDKit, checkpoint, or copied Magnet import.
+`ProviderAnalysisProcessor` exposes one bounded analysis operation to the
+generic lifecycle. E01 owns proposal/semantic state and runner request/result
+meaning. Its first real implementation may introduce interpreter and runner
+collaborators internally. Dependency-light framing, correlation, request
+ownership, and shutdown mechanics become shared runner code only when a second
+real consumer demonstrates common semantics. The controller image contains no
+Torch, RDKit, checkpoint, or copied Magnet import.
 
 GPU runners are persistent containers. The deployment supervisor alone creates
 and assigns them. Each loads one verified model release, binds one GPU, handles
@@ -1134,8 +1132,13 @@ at least three exact input/output vectors, including Unicode-independent ASCII
 facts and changed input/run-generation cases. Server A treats the key as opaque.
 Never create a new key automatically after any ambiguous request.
 
-Controller and attempt state
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Deferred controller concurrency
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The current implementation is the linear, fake-backed `run_one(...)` slice.
+The remainder of this section records lifecycle constraints for later polling
+and shutdown work; it does not reserve an event API, reducer, context type, or
+module graph before those mechanisms have a runnable consumer.
 
 Controller lifecycle is:
 
@@ -1151,20 +1154,13 @@ processor's immutable analysis-kind and aggregate-release identity with the
 run authority. A mismatch is fatal configuration/release drift and makes no
 start or analysis call.
 
-Processor readiness is revocable. Generic
-`analysis_processor_ready(processor_epoch, processor_generation,
-analysis_kind, provider_release_fingerprint)` and
-`analysis_processor_unready(processor_epoch, processor_generation)` events do
-not expose interpreter or runner phases or repeat configured capacity. A
-processor epoch is the base64url-without-padding encoding of 16 random bytes
-created when that processor starts. Within an epoch, readiness generations are
-positive, monotonically increasing integers. A validated greater generation
-becomes current; an unready event revokes readiness only when both epoch and
-generation equal the current identity. Events from another epoch, an older
-generation, or an unready future generation are protocol drift and make no
-state change. Polling, admission, and new start delivery stop while already
-prepared terminal delivery continues. A fresh validated ready generation
-returns to `ready`.
+Processor readiness is revocable and binds one opaque processor boot identity,
+a monotonic readiness generation, analysis kind, and provider-release
+fingerprint. Revocation applies only to the current identity; stale, foreign, or
+future readiness observations are protocol drift and make no state change.
+Readiness does not expose interpreter/runner phases or repeat configured
+capacity. Polling, admission, and new start delivery stop while already prepared
+terminal delivery continues. A fresh validated generation returns to `ready`.
 
 The existing admission reservation, not a second lease type, binds processor
 generation, analysis kind, and provider-release fingerprint. The controller
@@ -1199,7 +1195,8 @@ deployment supervisor independently proves old service processes terminated
 before it starts a replacement controller; that external fence cannot
 retroactively make an unacknowledged controller shutdown clean.
 
-AttemptContext is keyed by `(provider_ref, provider_attempt_key)` and has one of:
+Concurrent work must retain `(provider_ref, provider_attempt_key)` and one of
+these lifecycle facts:
 
     reading_input
     start_pending
@@ -1208,32 +1205,17 @@ AttemptContext is keyed by `(provider_ref, provider_attempt_key)` and has one of
     acknowledged
     held
 
-State transitions are pure functions returning a new frozen context plus
-effects. Only the controller event loop applies them. Effects start Server A
-input reads or delivery, one analysis operation, timer, or log tasks; completed
-tasks enqueue correlated events. Reserve the key and insert `reading_input`
-synchronously before starting the input-read effect. This is the admission
-point: no uncounted concurrent input read may exist.
+One controller-owned serialization point must apply lifecycle transitions.
+Reserve the key and account for `reading_input` before starting asynchronous
+input work; no uncounted concurrent read may exist. The implementation may use
+direct tasks, a small event loop, or another local mechanism when concurrency
+makes that choice concrete.
 
-Context-scoped operation events are:
-
-    input_succeeded | input_unavailable | input_stale | input_deadline_reached
-    start_succeeded | start_rejected | start_deadline_reached(delivery_certainty)
-    analysis_succeeded | analysis_failed | analysis_indeterminate
-    analysis_deadline_reached
-    retry_due
-    terminal_succeeded | terminal_rejected | terminal_deadline_reached
-
-`controller_epoch` is the base64url-without-padding encoding of 16 random bytes
-created at controller boot. Each context operation owns a positive monotonically
-increasing generation scoped to that context, operation name, and controller
-epoch. Boot epochs are opaque equality tokens; they are never ordered. Every
-context-scoped asynchronous event carries controller epoch, context id,
-operation name, and operation generation. Stale, duplicate, unknown-context,
-wrong-state, wrong-epoch, and wrong-generation events make no state change and
-emit one bounded diagnostic. Interpreter intent ids and runner boot generations
-are internal e01 processor correlations; it maps their terminal meaning to the
-three generic analysis events without exposing raw errors.
+Whatever correlation mechanism is chosen must reject stale, duplicate,
+unknown-context, and wrong-operation completions without changing state, and
+emit only bounded diagnostics. Interpreter and runner correlation remains
+internal to the e01 processor; the generic controller receives only success,
+fixed failure, or indeterminate analysis.
 
 This table is normative together with the admission, shutdown, and HTTP outcome
 rules; no row overrides those surrounding invariants:
@@ -1296,38 +1278,14 @@ from held in v1.
 Runner scheduling and IPC
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use length-prefixed canonical JSON over TCP on private Compose networks. The
-four-byte unsigned big-endian length excludes the prefix. Reject zero length,
-frames over the configured maximum, non-canonical JSON, duplicate keys,
-unknown fields/messages, and correlation drift by closing the connection.
-Do not build a general RPC framework.
-
-The runner protocol has exactly:
-
-    processor_hello
-    processor_shutdown
-    runner_ready
-    run_request
-    run_accepted
-    run_result
-    runner_stopped
-
-The envelope, framing, correlation, boot generation, ownership, and shutdown
-rules are shared runner mechanics. E01 owns coordinator and request/result
-payload meaning; another model does not inherit E01 scientific semantics.
-
-`processor_hello` binds protocol version, processor epoch, aggregate provider-
-release fingerprint, expected runner/model component digest, and frame limit.
-`runner_ready` echoes runner id, a fresh boot generation, both release digests,
-and configured GPU slot. Runner boot generation is another opaque random
-base64url token with equality semantics only. `run_request`, `run_accepted`,
-and `run_result` use processor-owned request correlation; they do not carry
-controller or run-generation identity. `run_result` is a success observation or
-a bounded classified model error, never an exception dump.
-`processor_shutdown` carries processor epoch and deadline; `runner_stopped`
-echoes the boot generation only after the runner has stopped accepting work and
-released request/model ownership. This is a protocol-quiescence acknowledgment,
-not proof that the runner OS process has terminated.
+Choose transport and framing with the first provider-serving runner. The
+boundary must be private, bounded, versioned, release-attested, correlated, and
+strict about unknown or malformed messages. It must distinguish request
+acceptance from result delivery and acknowledge shutdown only after request and
+model ownership are released. Do not build a general RPC framework or reserve
+wire-message names before that consumer exists. Any genuinely shared mechanics
+own framing, correlation, boot identity, and shutdown; E01 owns request/result
+meaning.
 
 One persistent runner handles one request at a time and owns no queue. V1 has
 exactly one configured E01 declaration instance and one admitted context, so
@@ -1343,12 +1301,12 @@ Docker Compose is the sole runner lifecycle owner. A runner exits if its
 processor connection is lost. Its connection watchdog must terminate the
 runner process with a nonzero exit even if generation is executing; the Compose
 supervisor then owns replacement. During graceful shutdown the e01 processor
-sends `processor_shutdown`, stops dispatching, and waits for `runner_stopped`
+stops dispatching and waits for a generation-bound quiescence acknowledgment
 until the same shutdown deadline. If that deadline expires it closes the
 connection; the watchdog terminates the old runner. The processor reports the
 analysis as indeterminate before closing the channel; the generic controller
-moves its `analyzing` context to held and never retries it automatically. A
-forced close is not a clean runner stop: the controller exits nonzero, and the
+moves its analyzing work to held and never retries it automatically. A forced
+close is not a clean runner stop: the controller exits nonzero, and the
 deployment supervisor must observe the old container's termination before
 starting its replacement.
 `restart: on-failure` creates a new container process and therefore a new boot
@@ -1363,14 +1321,13 @@ or invalid structured output is classified as the fixed e01 unavailable or
 rejected failure selected by the release policy. Indeterminate is reserved for
 ambiguous runner acceptance/execution or shutdown before a local task can be
 joined and classified; an unjoinable task forces nonzero exit and holds the
-attempt. Interpreter IPC includes generation-bound
-`interpreter_shutdown(deadline)` and `interpreter_stopped`; the latter proves
-protocol quiescence and local task release, not OS termination. Connection loss
-keeps the processor unready. If that acknowledgment misses the deadline, the
-controller holds affected attempts and exits nonzero. A replacement controller
-validates the new connection's protocol/release readiness attestation; the
-deployment supervisor, not the controller, guarantees the old interpreter
-generation was terminated before replacement starts.
+attempt. A generation-bound interpreter quiescence acknowledgment proves local
+task release, not OS termination. Connection loss keeps the processor unready.
+If that acknowledgment misses the deadline, the controller holds affected
+attempts and exits nonzero. A replacement controller validates the new
+connection's protocol/release readiness attestation; the deployment supervisor,
+not the controller, guarantees the old interpreter generation was terminated
+before replacement starts.
 
 HTTP outcome table
 ~~~~~~~~~~~~~~~~~~
@@ -1610,10 +1567,10 @@ does not justify a parallel unused schema artifact.
 Deferred seams, not current features
 ------------------------------------
 
-The versioned protocol client, interpreter request/response boundary, runner
-request/response boundary, and AttemptContext transition function are the
-intended replacement seams. They permit later changes without committing to
-them now.
+The durable replacement seams are Server A delivery and one model-specific
+analysis operation. Interpreter and runner boundaries remain internal to the
+e01 processor when their first implementations arrive; no context-store or
+event-transport API is reserved now.
 
 Explicitly deferred:
 
@@ -1632,6 +1589,6 @@ Explicitly deferred:
   structures in logs.
 
 Persistence should be added only when measured restart loss or throughput makes
-it necessary. At that point, a durable implementation may replace the
-AttemptContext store and event transport while preserving the same transition,
-idempotency, interpretation, runner, and result contracts.
+it necessary. At that point it must preserve lifecycle, idempotency,
+interpretation, runner, and result semantics without inheriting an accidental
+in-memory topology.

@@ -47,7 +47,7 @@ from magnet_provider.job_input import (
 from magnet_provider.run_generation import (
     MAX_ANALYSIS_KIND_REF_BYTES,
     RunGenerationIdentity,
-    bind_run_generation,
+    run_generation_admits,
     run_generation_fingerprint,
 )
 
@@ -515,42 +515,34 @@ async def run_one(
     feed = selection.input_facts
     selected_analysis_kind = selection.analysis_kind_ref
     generation = authority.generation
+    provider_ref = generation.provider_ref
+    analysis_kind_ref = generation.analysis_kind_ref
+    provider_release_fingerprint = generation.provider_release_fingerprint
+    generation_fingerprint = authority.generation_fingerprint
     result_schema_id = authority.output_expectation.result_schema_id
     maximum_result_bytes = authority.output_expectation.maximum_result_bytes
-    allowed_failures = frozenset(
-        (failure.failure_code, failure.failure_message)
-        for failure in authority.output_expectation.allowed_failures
-    )
+    allowed_failures = authority.output_expectation.allowed_failures
     maximum_input_read_deliveries = (
         delivery_policy.maximum_input_read_deliveries
     )
     maximum_start_deliveries = delivery_policy.maximum_start_deliveries
     maximum_terminal_deliveries = delivery_policy.maximum_terminal_deliveries
-    try:
-        binding = bind_run_generation(
-            generation,
-            expected_fingerprint=authority.generation_fingerprint,
-            created_at=selection.created_at,
-        )
-    except (TypeError, ValueError):
-        raise FatalRunError("invalid_run_authority") from None
-
-    if binding is None:
+    if not run_generation_admits(generation, created_at=selection.created_at):
         return SelectionNotAdmitted("created_at_outside_generation")
-    if selected_analysis_kind != binding.analysis_kind_ref:
+    if selected_analysis_kind != analysis_kind_ref:
         return SelectionNotAdmitted("analysis_kind_mismatch")
 
     identity = analysis_processor.identity
     if type(identity) is not AnalysisProcessorIdentity:
         raise FatalRunError("processor_identity_type")
-    if identity.analysis_kind_ref != binding.analysis_kind_ref:
+    if identity.analysis_kind_ref != analysis_kind_ref:
         raise FatalRunError("processor_analysis_kind_mismatch")
-    if identity.provider_release_fingerprint != binding.provider_release_fingerprint:
+    if identity.provider_release_fingerprint != provider_release_fingerprint:
         raise FatalRunError("processor_release_mismatch")
 
     attempt_key = provider_attempt_key(
-        provider_ref=binding.provider_ref,
-        run_generation_fingerprint=binding.generation_fingerprint,
+        provider_ref=provider_ref,
+        run_generation_fingerprint=generation_fingerprint,
         job_ref=feed.job_ref,
         input_fingerprint=feed.input_fingerprint,
     )
@@ -559,7 +551,7 @@ async def run_one(
     for delivery_index in range(maximum_input_read_deliveries):
         input_read_outcome = await provider_client.read_job_input(
             job_ref=feed.job_ref,
-            analysis_kind_ref=binding.analysis_kind_ref,
+            analysis_kind_ref=analysis_kind_ref,
         )
         if type(input_read_outcome) is not JobInputReadUnavailable:
             break
@@ -583,7 +575,7 @@ async def run_one(
 
     start_command = prepare_attempt_start(
         job_ref=feed.job_ref,
-        provider_ref=binding.provider_ref,
+        provider_ref=provider_ref,
         provider_attempt_key=attempt_key,
     )
     # Retain one logical command across retries. A concrete adapter may refresh
@@ -611,7 +603,7 @@ async def run_one(
         start_receipt = parse_attempt_start_response(
             start_outcome,
             command=start_command,
-            expected_analysis_kind_ref=binding.analysis_kind_ref,
+            expected_analysis_kind_ref=analysis_kind_ref,
         )
     except InvalidStartResponse as exc:
         fatal_start_error = FatalRunError(
@@ -763,7 +755,7 @@ async def run_one(
         raise fatal_analysis_error
     failure_code = outcome.failure_code
     failure_message = outcome.failure_message
-    if (failure_code, failure_message) not in allowed_failures:
+    if outcome not in allowed_failures:
         fatal_analysis_error = FatalRunError(
             "analysis_failure_not_allowed",
             reconciliation=analysis_reconciliation,

@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
-from hmac import compare_digest
 import re
 
 from magnet_provider.canonical_json import canonical_json_bytes
@@ -47,26 +46,6 @@ class RunGenerationIdentity:
         _validate_identity(self)
 
 
-@dataclass(frozen=True, slots=True)
-class RunGenerationBinding:
-    """Primitive authority retained after one identity/admission check."""
-
-    provider_ref: str
-    analysis_kind_ref: str
-    provider_release_fingerprint: str
-    generation_fingerprint: str
-
-    def __post_init__(self) -> None:
-        if not is_bounded_resource_ref(self.provider_ref):
-            raise ValueError("provider_ref must be a bounded ASCII resource ref")
-        _require_analysis_kind_ref(self.analysis_kind_ref)
-        _require_fingerprint(
-            "provider_release_fingerprint",
-            self.provider_release_fingerprint,
-        )
-        _require_fingerprint("generation_fingerprint", self.generation_fingerprint)
-
-
 def run_generation_fingerprint(identity: RunGenerationIdentity) -> str:
     """Return the stable SHA-256 identity of one explicit run authority.
 
@@ -102,49 +81,19 @@ def _fingerprint(identity: RunGenerationIdentity) -> str:
 def run_generation_admits(
     identity: RunGenerationIdentity,
     *,
-    expected_fingerprint: str,
     created_at: datetime,
 ) -> bool:
-    """Evaluate the created-at window against the expected run identity."""
+    """Return whether one Job creation time falls inside this run's scope."""
 
-    return (
-        bind_run_generation(
-            identity,
-            expected_fingerprint=expected_fingerprint,
-            created_at=created_at,
-        )
-        is not None
-    )
-
-
-def bind_run_generation(
-    identity: RunGenerationIdentity,
-    *,
-    expected_fingerprint: str,
-    created_at: datetime,
-) -> RunGenerationBinding | None:
-    """Verify identity and admission, returning only retained primitives."""
-
-    _require_fingerprint("expected_fingerprint", expected_fingerprint)
     if type(identity) is not RunGenerationIdentity:
         raise TypeError("identity must be an exact RunGenerationIdentity")
-    measured = _fingerprint(identity)
-    if not compare_digest(measured, expected_fingerprint):
-        raise ValueError("run generation identity does not match expected fingerprint")
     _require_utc_datetime("created_at", created_at)
-    if not (
+    return (
         identity.scope.not_before <= created_at
         and (
             identity.scope.not_after is None
             or created_at < identity.scope.not_after
         )
-    ):
-        return None
-    return RunGenerationBinding(
-        provider_ref=identity.provider_ref,
-        analysis_kind_ref=identity.analysis_kind_ref,
-        provider_release_fingerprint=identity.provider_release_fingerprint,
-        generation_fingerprint=measured,
     )
 
 
