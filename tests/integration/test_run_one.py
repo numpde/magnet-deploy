@@ -61,7 +61,6 @@ from magnet_provider.controller import (
     StartNotDelivered,
     StartReconciliationNeeded,
     StaleSelection,
-    Submitted,
     TerminalReconciliationReason,
     run_one,
 )
@@ -239,7 +238,7 @@ def _delivery_policy(
     )
 
 
-class _StrictProtocolClient:
+class _ProtocolScript:
     def __init__(
         self,
         calls: list[str],
@@ -284,13 +283,9 @@ class _StrictProtocolClient:
             if input_read_outcomes is None
             else input_read_outcomes
         )
-        if not self._input_read_outcomes:
-            raise AssertionError("input-read script must not be empty")
         self._start_outcomes = (
             (_start_response(),) if start_outcomes is None else start_outcomes
         )
-        if not self._start_outcomes:
-            raise AssertionError("start script must not be empty")
         self._complete_outcomes = (
             (_complete_response(),)
             if complete_outcomes is None
@@ -299,14 +294,21 @@ class _StrictProtocolClient:
         self._fail_outcomes = (
             (_fail_response(),) if fail_outcomes is None else fail_outcomes
         )
-        if not self._complete_outcomes or not self._fail_outcomes:
-            raise AssertionError("terminal scripts must not be empty")
-        self.start_command: PreparedAttemptStart | None = None
         self.start_commands: list[PreparedAttemptStart] = []
-        self.complete_command: PreparedAttemptComplete | None = None
-        self.fail_command: PreparedAttemptFail | None = None
         self.complete_commands: list[PreparedAttemptComplete] = []
         self.fail_commands: list[PreparedAttemptFail] = []
+
+    @property
+    def start_command(self) -> PreparedAttemptStart | None:
+        return self.start_commands[-1] if self.start_commands else None
+
+    @property
+    def complete_command(self) -> PreparedAttemptComplete | None:
+        return self.complete_commands[-1] if self.complete_commands else None
+
+    @property
+    def fail_command(self) -> PreparedAttemptFail | None:
+        return self.fail_commands[-1] if self.fail_commands else None
 
     async def read_job_input(
         self,
@@ -314,10 +316,9 @@ class _StrictProtocolClient:
         job_ref: str,
         analysis_kind_ref: str,
     ) -> bytes | ProviderJobNotFound | JobInputReadUnavailable:
-        delivery_index = len(self._calls)
+        delivery_index = self._calls.count("input.read")
         if (
-            self._calls != ["input.read"] * delivery_index
-            or delivery_index >= len(self._input_read_outcomes)
+            delivery_index >= len(self._input_read_outcomes)
             or job_ref != JOB_REF
             or analysis_kind_ref != ANALYSIS_KIND_REF
         ):
@@ -336,17 +337,12 @@ class _StrictProtocolClient:
         | ExecutionAttemptConflict
     ):
         delivery_index = len(self.start_commands)
-        expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
-            "attempt.start"
-        ] * delivery_index
         if (
-            self._calls != expected_calls
-            or delivery_index >= len(self._start_outcomes)
+            delivery_index >= len(self._start_outcomes)
             or type(command) is not PreparedAttemptStart
         ):
             raise AssertionError("unexpected attempt start")
         self._calls.append("attempt.start")
-        self.start_command = command
         self.start_commands.append(command)
         return self._start_outcomes[delivery_index]
 
@@ -361,19 +357,12 @@ class _StrictProtocolClient:
         | ExecutionAttemptConflict
     ):
         delivery_index = len(self.fail_commands)
-        expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
-            "attempt.start"
-        ] * len(self.start_commands) + ["analysis.process"] + [
-            "attempt.fail"
-        ] * delivery_index
         if (
-            self._calls != expected_calls
-            or delivery_index >= len(self._fail_outcomes)
+            delivery_index >= len(self._fail_outcomes)
             or type(command) is not PreparedAttemptFail
         ):
             raise AssertionError("unexpected attempt fail")
         self._calls.append("attempt.fail")
-        self.fail_command = command
         self.fail_commands.append(command)
         return self._fail_outcomes[delivery_index]
 
@@ -388,24 +377,17 @@ class _StrictProtocolClient:
         | ExecutionAttemptConflict
     ):
         delivery_index = len(self.complete_commands)
-        expected_calls = ["input.read"] * len(self._input_read_outcomes) + [
-            "attempt.start"
-        ] * len(self.start_commands) + ["analysis.process"] + [
-            "attempt.complete"
-        ] * delivery_index
         if (
-            self._calls != expected_calls
-            or delivery_index >= len(self._complete_outcomes)
+            delivery_index >= len(self._complete_outcomes)
             or type(command) is not PreparedAttemptComplete
         ):
             raise AssertionError("unexpected attempt complete")
         self._calls.append("attempt.complete")
-        self.complete_command = command
         self.complete_commands.append(command)
         return self._complete_outcomes[delivery_index]
 
 
-class _StrictAnalysisProcessor:
+class _AnalysisScript:
     def __init__(
         self,
         calls: list[str],
@@ -424,17 +406,7 @@ class _StrictAnalysisProcessor:
         request: AnalysisRequest,
         /,
     ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
-        input_read_count = self._calls.count("input.read")
-        start_count = self._calls.count("attempt.start")
-        expected_calls = ["input.read"] * input_read_count + [
-            "attempt.start"
-        ] * start_count
-        if (
-            self._calls != expected_calls
-            or input_read_count < 1
-            or start_count < 1
-            or type(request) is not AnalysisRequest
-        ):
+        if type(request) is not AnalysisRequest:
             raise AssertionError("unexpected analysis call")
         self._calls.append("analysis.process")
         self.requests.append(request)
@@ -468,8 +440,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     ExecutionAttemptUnavailable(certainty)
                     for certainty in certainties
                 )
-                client = _StrictProtocolClient(calls, start_outcomes=start_outcomes)
-                processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+                client = _ProtocolScript(calls, start_outcomes=start_outcomes)
+                processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
                 result = await run_one(
                     _selection(),
@@ -516,8 +488,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for start_outcome in cases:
             with self.subTest(outcome_type=type(start_outcome).__name__):
                 calls: list[str] = []
-                client = _StrictProtocolClient(calls, start_outcomes=(start_outcome,))
-                processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+                client = _ProtocolScript(calls, start_outcomes=(start_outcome,))
+                processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
                 result = await run_one(
                     _selection(),
@@ -554,7 +526,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for authoritative_outcome, expected_type in cases:
             with self.subTest(outcome_type=type(authoritative_outcome).__name__):
                 calls: list[str] = []
-                client = _StrictProtocolClient(
+                client = _ProtocolScript(
                     calls,
                     start_outcomes=(
                         ExecutionAttemptUnavailable(
@@ -563,7 +535,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         authoritative_outcome,
                     ),
                 )
-                processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+                processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
                 result = await run_one(
                     _selection(),
@@ -586,7 +558,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_uncertain_start_retry_opens_fresh_analysis_once(self) -> None:
         calls: list[str] = []
-        client = _StrictProtocolClient(
+        client = _ProtocolScript(
             calls,
             start_outcomes=(
                 ExecutionAttemptUnavailable(
@@ -595,7 +567,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 _start_response(),
             ),
         )
-        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
         result = await run_one(
             _selection(),
@@ -618,8 +590,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_missing_provider_job_closes_as_stale_at_input_read(self) -> None:
         calls: list[str] = []
         client_outcome = ProviderJobNotFound()
-        client = _StrictProtocolClient(calls, input_read_outcomes=(client_outcome,))
-        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+        client = _ProtocolScript(calls, input_read_outcomes=(client_outcome,))
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
         result = await run_one(
             _selection(),
@@ -640,8 +612,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_input_read_unavailability_retries_to_exact_exhaustion(self) -> None:
         calls: list[str] = []
         client_outcomes = (JobInputReadUnavailable(), JobInputReadUnavailable())
-        client = _StrictProtocolClient(calls, input_read_outcomes=client_outcomes)
-        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+        client = _ProtocolScript(calls, input_read_outcomes=client_outcomes)
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
         authority = _authority()
 
         result = await run_one(
@@ -676,12 +648,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_input_read_unavailability_retries_to_valid_input(self) -> None:
         calls: list[str] = []
         unavailable = JobInputReadUnavailable()
-        client = _StrictProtocolClient(
+        client = _ProtocolScript(
             calls,
             input_read_outcomes=(unavailable, _input_response()),
             start_outcomes=(ProviderJobNotFound(),),
         )
-        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
         result = await run_one(
             _selection(),
@@ -727,8 +699,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         calls: list[str] = []
-        client = _StrictProtocolClient(calls)
-        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+        client = _ProtocolScript(calls)
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
         with self.assertRaises(FatalRunError) as caught:
             await run_one(
                 _selection(),
@@ -753,11 +725,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for input_read_outcome, reason in cases:
             with self.subTest(reason=reason):
                 calls: list[str] = []
-                client = _StrictProtocolClient(
+                client = _ProtocolScript(
                     calls,
                     input_read_outcomes=(input_read_outcome,),  # type: ignore[arg-type]
                 )
-                processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
+                processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
                 try:
                     await run_one(
@@ -808,9 +780,9 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         calls: list[str] = []
-        client = _StrictProtocolClient(calls)
+        client = _ProtocolScript(calls)
         outcome = AnalysisIndeterminate()
-        processor = _StrictAnalysisProcessor(calls, outcome)
+        processor = _AnalysisScript(calls, outcome)
 
         result = await run_one(
             _selection(),
@@ -871,12 +843,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         allowed_failure = next(iter(authority.output_expectation.allowed_failures))
         generation_fingerprint = authority.generation_fingerprint
         calls: list[str] = []
-        client = _StrictProtocolClient(calls)
+        client = _ProtocolScript(calls)
         # The processor and authority are deliberately constructed separately;
         # equality of their pair is policy binding, not shared fake state.
         processor_outcome = AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)
         self.assertIsNot(processor_outcome, allowed_failure)
-        processor = _StrictAnalysisProcessor(calls, processor_outcome)
+        processor = _AnalysisScript(calls, processor_outcome)
 
         result = await run_one(
             _selection(),
@@ -928,28 +900,25 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 }
             ),
         )
-        self.assertIs(type(result), Submitted)
-        self.assertIs(type(result.receipt), AttemptFailReceipt)
-        self.assertEqual(result.receipt.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
+        self.assertIs(type(result), AttemptFailReceipt)
+        self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
         self.assertEqual(
-            result.receipt.committed_at,
+            result.committed_at,
             datetime(2026, 7, 13, 12, 35, tzinfo=UTC),
         )
-        self.assertFalse(result.receipt.replayed)
+        self.assertFalse(result.replayed)
         self.assertFalse(hasattr(result, "failure_code"))
         self.assertFalse(hasattr(result, "failure_message"))
-        self.assertFalse(hasattr(result.receipt, "failure_code"))
-        self.assertFalse(hasattr(result.receipt, "failure_message"))
 
     async def test_fresh_attempt_submits_one_exact_authorized_success(self) -> None:
         authority = _authority()
         generation_fingerprint = authority.generation_fingerprint
         calls: list[str] = []
-        client = _StrictProtocolClient(calls)
+        client = _ProtocolScript(calls)
         # Policy and processor output are independent values; the controller
         # binds them by exact schema and byte ceiling, not shared fixture state.
         processor_outcome = AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
-        processor = _StrictAnalysisProcessor(calls, processor_outcome)
+        processor = _AnalysisScript(calls, processor_outcome)
 
         result = await run_one(
             _selection(),
@@ -988,15 +957,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 }
             ),
         )
-        self.assertIs(type(result), Submitted)
-        self.assertIs(type(result.receipt), AttemptCompleteReceipt)
-        self.assertEqual(result.receipt.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
-        self.assertEqual(result.receipt.analysis_result_ref, ANALYSIS_RESULT_REF)
+        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
+        self.assertEqual(result.analysis_result_ref, ANALYSIS_RESULT_REF)
         self.assertEqual(
-            result.receipt.committed_at,
+            result.committed_at,
             datetime(2026, 7, 13, 12, 35, tzinfo=UTC),
         )
-        self.assertFalse(result.receipt.replayed)
+        self.assertFalse(result.replayed)
         for forbidden in (
             "canonical_result",
             "result_schema_id",
@@ -1004,7 +972,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             "result_byte_length",
         ):
             self.assertFalse(hasattr(result, forbidden))
-            self.assertFalse(hasattr(result.receipt, forbidden))
 
     async def test_one_delivery_terminal_outcomes_preserve_intent(self) -> None:
         cases = (
@@ -1068,16 +1035,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     calls: list[str] = []
                     if result_type is CompleteReconciliationNeeded:
-                        client = _StrictProtocolClient(
+                        client = _ProtocolScript(
                             calls,
                             complete_outcomes=(terminal_outcome,),
                         )
                     else:
-                        client = _StrictProtocolClient(
+                        client = _ProtocolScript(
                             calls,
                             fail_outcomes=(terminal_outcome,),
                         )
-                    processor = _StrictAnalysisProcessor(calls, analysis_outcome)
+                    processor = _AnalysisScript(calls, analysis_outcome)
 
                     result = await run_one(
                         _selection(),
@@ -1140,16 +1107,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls: list[str] = []
                 terminal_outcomes = (unavailable, replay_response)
                 if terminal_call == "attempt.complete":
-                    client = _StrictProtocolClient(
+                    client = _ProtocolScript(
                         calls,
                         complete_outcomes=terminal_outcomes,
                     )
                 else:
-                    client = _StrictProtocolClient(
+                    client = _ProtocolScript(
                         calls,
                         fail_outcomes=terminal_outcomes,
                     )
-                processor = _StrictAnalysisProcessor(calls, analysis_outcome)
+                processor = _AnalysisScript(calls, analysis_outcome)
 
                 result = await run_one(
                     _selection(),
@@ -1161,8 +1128,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     analysis_processor=processor,
                 )
 
-                self.assertIs(type(result), Submitted)
-                self.assertTrue(result.receipt.replayed)
+                self.assertIs(
+                    type(result),
+                    AttemptCompleteReceipt
+                    if terminal_call == "attempt.complete"
+                    else AttemptFailReceipt,
+                )
+                self.assertTrue(result.replayed)
                 terminal_commands = (
                     client.complete_commands
                     if terminal_call == "attempt.complete"
@@ -1230,16 +1202,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     calls: list[str] = []
                     if result_type is CompleteReconciliationNeeded:
-                        client = _StrictProtocolClient(
+                        client = _ProtocolScript(
                             calls,
                             complete_outcomes=terminal_outcomes,
                         )
                     else:
-                        client = _StrictProtocolClient(
+                        client = _ProtocolScript(
                             calls,
                             fail_outcomes=terminal_outcomes,
                         )
-                    processor = _StrictAnalysisProcessor(calls, analysis_outcome)
+                    processor = _AnalysisScript(calls, analysis_outcome)
 
                     result = await run_one(
                         _selection(),
@@ -1303,8 +1275,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for outcome, reason, authority in cases:
             with self.subTest(reason=reason):
                 calls: list[str] = []
-                client = _StrictProtocolClient(calls)
-                processor = _StrictAnalysisProcessor(calls, outcome)
+                client = _ProtocolScript(calls)
+                processor = _AnalysisScript(calls, outcome)
 
                 with self.assertRaises(FatalRunError) as caught:
                     await run_one(
@@ -1331,8 +1303,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         calls: list[str] = []
-        client = _StrictProtocolClient(calls)
-        processor = _StrictAnalysisProcessor(calls, object())  # type: ignore[arg-type]
+        client = _ProtocolScript(calls)
+        processor = _AnalysisScript(calls, object())  # type: ignore[arg-type]
 
         with self.assertRaises(FatalRunError) as caught:
             await run_one(
@@ -1354,8 +1326,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unapproved_failure_stops_without_terminal_submission(self) -> None:
         calls: list[str] = []
-        client = _StrictProtocolClient(calls)
-        processor = _StrictAnalysisProcessor(
+        client = _ProtocolScript(calls)
+        processor = _AnalysisScript(
             calls,
             AnalysisFailed(
                 "model_execution_failed",
@@ -1393,11 +1365,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for state, result_type, disposition in cases:
             with self.subTest(state=state):
                 calls: list[str] = []
-                client = _StrictProtocolClient(
+                client = _ProtocolScript(
                     calls,
                     start_outcomes=(_start_response(state=state, replayed=True),),
                 )
-                processor = _StrictAnalysisProcessor(
+                processor = _AnalysisScript(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
                 )
@@ -1434,8 +1406,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_processor_release_mismatch_precedes_every_delivery(self) -> None:
         calls: list[str] = []
-        client = _StrictProtocolClient(calls)
-        processor = _StrictAnalysisProcessor(
+        client = _ProtocolScript(calls)
+        processor = _AnalysisScript(
             calls,
             AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
         )
@@ -1495,7 +1467,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 state=(None if expected_response is None else expected_response.state),
             ):
                 calls: list[str] = []
-                client = _StrictProtocolClient(
+                client = _ProtocolScript(
                     calls,
                     start_outcomes=(
                         ExecutionAttemptUnavailable(
@@ -1504,7 +1476,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         start_response,
                     ),
                 )
-                processor = _StrictAnalysisProcessor(
+                processor = _AnalysisScript(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
                 )
@@ -1591,11 +1563,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for complete_response, reason, evidence_type in cases:
             with self.subTest(reason=reason):
                 calls: list[str] = []
-                client = _StrictProtocolClient(
+                client = _ProtocolScript(
                     calls,
                     complete_outcomes=(complete_response,),
                 )
-                processor = _StrictAnalysisProcessor(
+                processor = _AnalysisScript(
                     calls,
                     AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
                 )
@@ -1735,8 +1707,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for fail_response, reason, evidence_type in cases:
             with self.subTest(reason=reason):
                 calls: list[str] = []
-                client = _StrictProtocolClient(calls, fail_outcomes=(fail_response,))
-                processor = _StrictAnalysisProcessor(
+                client = _ProtocolScript(calls, fail_outcomes=(fail_response,))
+                processor = _AnalysisScript(
                     calls,
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
                 )

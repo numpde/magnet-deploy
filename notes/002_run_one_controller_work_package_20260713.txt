@@ -112,16 +112,8 @@ copied Magnet tree. Code importing copied Magnet belongs to runner-only
 integration adjacent to, but outside, the copied `magnet/` directory.
 
 
-Implemented boundary
---------------------
-
-The repository now proves one bounded, fake-backed `run_one(...)` lifecycle:
-input read, exact start-command delivery, at most one generic analysis call,
-and exact complete/fail delivery. Processor identity and output policy are
-independently bound by `RunAuthority`; replay and delivery ambiguity remain
-closed results, and malformed or drifting responses retain only safe local or
-validated reconciliation evidence. The detailed state law and proof scope live
-below; this status section deliberately does not duplicate them.
+Model boundary and closure
+--------------------------
 
 Generic Server A input handling lives in `magnet_provider/job_input.py`.
 E01 freeform policy lives in `magnet_provider/e01/provider_input.py`; the
@@ -213,341 +205,48 @@ These are review sources, never runtime imports. Project only facts consumed by
 the current command/parser. Methods, paths, queries, signing, and HTTP problem
 mapping wait for the real transport adapter.
 
+Current proof and next boundary
+-------------------------------
 
-Implementation sequence
------------------------
+The repository proves one bounded fake-backed `run_one(...)` lifecycle:
+verified input read, exact start-command delivery, at most one generic analysis
+call, and exact complete or fail delivery. The controller admits only a Job
+inside validated run authority, verifies processor identity before mutation,
+and applies independently retained result-schema, result-size, and allowed-
+failure policy.
 
-Each step is independently reviewed and committed. Do not build the former
-horizontal contract foundation in advance.
+Server A operation modules own raw response bounds, strict canonical parsing,
+identity drift, and prepared command bytes. The controller owns replay,
+monotonic commit ambiguity, retry exhaustion, and the decision to submit one
+unchanging terminal intent. A possibly committed start or terminal delivery is
+never downgraded by a later non-authoritative failure. Existing in-progress and
+indeterminate analysis remain explicit reconciliation holds; neither path
+recomputes automatically.
 
-1. Ownership correction
-~~~~~~~~~~~~~~~~~~~~~~~
+Public results and fatal reconciliation evidence retain stable local identities,
+closed reasons, validated public response facts where safe, and terminal-command
+hashes. They retain no raw request, response, Job input, analysis payload, or
+untrusted failure text. Owned frozen carriers validate once; external bytes and
+port carrier types remain strict at their owning boundaries.
 
-Complete.
+The installed-package unit, contract, and integration lanes prove these laws.
+The integration double scripts collaborator outcomes and records calls; it does
+not reimplement controller sequencing. Exact response-envelope arithmetic and
+canonical codecs are tested in their operation modules rather than narrated
+here.
 
-The existing e01 freeform parser moved to
-`magnet_provider/e01/provider_input.py`, and the Server A Job-input module was
-narrowed. Behavior and vectors remain unchanged; test paths changed only with
-their owning modules. The existing package/image root includes the e01
-namespace.
-
-This step added no parser, schema, abstraction, or compatibility re-export. A
-clean break is preferable while there is no deployed import contract.
-
-2. Server A attempt values
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Start command/receipt values and terminal complete/fail command/receipt values
-are complete.
-The 4,412-byte start-response ceiling is a provider-owned defensive bound
-derived from retained text/ref limits and worst-case canonical JSON escaping;
-Server A declares no response-body ceiling for this route.
-Complete responses use a 2,551-byte provider-owned defensive ceiling derived
-from the 1,024-byte result-schema-id envelope, fixed refs/fingerprint, the
-complete-request ceiling as a conservative result-length bound, worst-case JSON
-escaping, and Server A's longest timestamp/replay spellings. This does not claim
-an upstream response limit.
-Fail responses use a 4,151-byte provider-owned defensive ceiling: every failure
-pair admitted by the 4,096-byte command-body limit still fits when the command's
-fixed envelope is replaced by the longest response envelope, which adds 55
-bytes. This likewise does not claim an upstream response limit. A structurally
-valid fail response must repeat the retained execution-attempt ref and exact
-failure pair, but only the mismatch reason survives drift; the returned pair is
-not a public value.
-
-Add only the exact values consumed by run-one:
-
-- prepared start bytes;
-- parsed, expectation-bound start receipt;
-- generic prepared completion/failure bytes;
-- separate parsed, expectation-bound complete/fail receipts;
-- the start/complete/fail request-body ceilings.
-
-Use these exact flat operation modules:
-
-    magnet_provider/job_input.py
-    magnet_provider/attempt_start.py
-    magnet_provider/attempt_outcome.py
-
-Do not put their codecs or receipts in `controller.py`, and do not grow another
-`upstream_protocol.py` bucket. Prepared commands retain exact bytes; retries
-resend those bytes rather than rebuilding them.
-
-3. Run-one lifecycle
-~~~~~~~~~~~~~~~~~~~~
-
-Complete.
-
-The bounded vertical owns `SelectedJob`, a release-bound `RunAuthority`, closed
-results for the reachable lifecycle states, and one linear `run_one(...)`.
-Keep `ProviderProtocolClient` and
-`ProviderAnalysisProcessor` beside their sole controller consumer until another
-concrete consumer warrants extraction. `RunAuthority` owns the run generation
-and one `AnalysisOutputExpectation`: an independently supplied result schema,
-provider result-byte maximum, and exact allowed failure pairs. The configured
-maximum must itself fit the exact base64-expanded complete-command envelope for
-that result schema, so impossible policy is rejected before an attempt starts.
-A success-only release may have an empty allowed-failure set. These are one
-value because all three are release-output policy, and success now gives the
-schema and size fields their first real consumer. Fake-backed tests construct
-policy separately from processor outcomes. This proves lifecycle binding, not
-production release verification.
-
-The implemented fake-backed lifecycle has this signature; bounded input-read,
-start, and terminal delivery are the three real `RunOneDeliveryPolicy`
-consumers:
-
-    async def run_one(
-        selection: SelectedJob,
-        *,
-        authority: RunAuthority,
-        delivery_policy: RunOneDeliveryPolicy,
-        provider_client: ProviderProtocolClient,
-        analysis_processor: ProviderAnalysisProcessor,
-    ) -> RunResult:
-        ...
-
-Before start, the controller compares the processor's immutable declared
-analysis-kind and provider-release identity with `RunAuthority`. Mismatch is
-fatal configuration/release drift and makes no start, processor, or terminal
-call. In this fake slice the release fingerprint is only an opaque
-lifecycle-binding value, not proof that a provider release has been verified.
-
-The current strict fake analysis processor scripts generic success, failure, or
-fieldless indeterminate. The success bytes remain opaque to the controller; an
-indeterminate outcome returns the existing attempt-identified reconciliation
-hold without terminal delivery. The fake does not
-implement e01 interpretation, invent accepted semantics, or pretend to validate
-model execution.
-
-`RunAuthority` verifies the externally supplied generation fingerprint once.
-Created-at admission is then a direct predicate over that validated frozen
-identity; there is no second binding value or repeated identity hash inside
-`run_one`.
-
-4. E01 analysis
-~~~~~~~~~~~~~~~
-
-Implement the model-specific analysis component only after its scientific
-policy and release inputs are exact. It owns:
-
-- e01 freeform discrimination;
-- the one-call interpretation contract and evidence validation;
-- accepted semantic provenance;
-- construction of the immutable runner request from accepted semantics; the
-  runner-only adapter adjacent to `models/e_01_jvae_nmrexp/magnet/` extracts
-  those accepted values, constructs `Client1HNmrInput`, and calls
-  `MoleculeInference.generate_from_nmr()` once; the processor owns this
-  operation logically but imports no copied facade;
-- runner request/observation validation;
-- the e01 generation-result document and fixed provider failure vocabulary.
-
-The controller continues to see only
+The next executable boundary is the model-specific e01 analysis processor, and
+only after its scientific policy and release inputs are exact. It owns freeform
+classification, one-call interpretation and evidence validation, accepted
+semantic provenance, construction of the runner request, runner observation
+validation, the e01 result document, and fixed provider failure vocabulary.
+The generic controller continues to see only
 `AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate`.
-OpenAI and runner topology may refine internal e01 boundaries without changing
-the Server A lifecycle.
 
-
-Run-one lifecycle
------------------
-
-The generic sequence is:
-
-1. Validate the selected Job against independently supplied run authority; an
-   inadmissible selection makes no collaborator call.
-2. Derive the stable provider attempt key from retained feed facts. This serial
-   proof creates no reservation store; the later polling controller owns
-   cross-invocation admission.
-3. Read input with bounded retry and bind raw response bytes to retained feed
-   facts.
-4. Prepare exact start bytes from the retained identity.
-5. Deliver start under the replay rules below.
-6. Return exact stale, unavailable, existing-terminal, existing-in-progress, or
-   reconciliation results when required.
-7. Give one immutable request to the analysis processor at most once in this
-   `run_one` invocation.
-8. On indeterminate analysis, submit nothing and return the exact hold result.
-   Otherwise validate the generic success/failure and prepare one terminal
-   command.
-9. Deliver only that retained command under the terminal replay rules.
-10. Return the bound receipt or exact reconciliation result. An analysis outcome
-   certifies that the processor has released request-local task ownership;
-   ambiguous runner acceptance/execution, or shutdown before a local operation
-   can be joined and classified, is `AnalysisIndeterminate`. Ordinary completed
-   interpreter unavailability is a fixed failure. The generic controller
-   neither owns nor joins processor-internal tasks. The fake-backed slice creates
-   no such tasks; concrete e01 adapters must uphold this return contract when
-   they exist.
-
-There is no phase/event/effect reducer, controller epoch, context map, queue,
-scheduler, IPC, or background task in this slice. Concurrent polling/IPC is the
-first consumer that can justify those mechanisms.
-
-
-Delivery and ambiguity
-----------------------
-
-`RunOneDeliveryPolicy` owns three required positive exact-int fields:
-`maximum_input_read_deliveries`, `maximum_start_deliveries`, and
-`maximum_terminal_deliveries`. Each counts the initial delivery and all retries.
-No inert policy knobs or production defaults are present.
-Tests remain immediate and deterministic; time, sleep, jitter, deadlines, and
-monotonic clocks enter only with the real transport adapter.
-
-Start delivery retains one monotonic local fact: whether commit remains possible
-without an authoritative start resolution (matching receipt, stale fact, or
-conflict fact). Proven non-commit does not set it. A validated 503 is a response
-but not a lifecycle resolution; Server A may already have committed before
-endpoint result validation or rendering failed. After possible transmission, a
-502, 503, 504, other retryable 5xx, disconnect, timeout, or lost response likewise
-leaves commit possible. Retry only the same exact body and attempt key. Only the
-future client adapter can prove non-commit; generic transport failure must remain
-conservative.
-
-A valid start response resolves exactly:
-
-- `in_progress, replayed=false` proves this delivery created the attempt and
-  opens analysis;
-- `in_progress, replayed=true` is existing work and is always held; replay does
-  not identify which invocation created it;
-- `succeeded|failed, replayed=true` is existing terminal state;
-- `succeeded|failed, replayed=false` is impossible under the pinned Server A
-  contract and is fatal protocol drift with start-reconciliation evidence;
-- 404 is stale even after earlier transmission uncertainty because Server A
-  checks the provider attempt key before Job lookup; a matching committed
-  attempt would have replayed instead;
-- 409 is an authoritative key/fact conflict and is held;
-- exhaustion after any unresolved transmission requires reconciliation;
-- exhaustion consisting only of proven non-commit facts is definite
-  non-delivery;
-- no path changes the attempt key.
-
-There is intentionally no same-process adoption shortcut after a lost first
-response. The current Server A response cannot distinguish an attempt created
-by this invocation from one left by an older process.
-
-Terminal delivery resends the same prepared object and exact bytes. Complete
-never becomes fail and fail never becomes complete. Matching receipt succeeds;
-not-found, conflict, definite retry exhaustion, and unknown-response exhaustion
-remain distinct. Once a response may have been lost, later retryable or
-not-found facts cannot downgrade ambiguity.
-Only exact `ExecutionAttemptUnavailable` facts trigger retry. A matching receipt
-or conflict resolves prior uncertainty; not-found resolves only when no earlier
-delivery may have committed. Exhaustion is proven not committed only when every
-unavailable fact proves non-commit.
-
-For a single terminal delivery, Server A not-found projects to
-`EXECUTION_ATTEMPT_NOT_FOUND` and conflict projects to
-`EXECUTION_ATTEMPT_CONFLICT`, while preserving the original complete or fail
-intent. Not-found is deliberately non-oracular: the operation also uses it to
-hide an execution attempt owned by another actor, so it is reconciliation rather
-than a stale-Job conclusion.
-
-An unavailable delivery proven not committed projects to
-`DELIVERY_PROVEN_NOT_COMMITTED`; an unavailable delivery whose commit remains
-possible projects to `DELIVERY_COMMIT_POSSIBLE`. Both preserve the original
-complete/fail intent and require reconciliation because the exact prepared
-terminal command is only process-local. `ExecutionAttemptUnavailable` validates
-its closed certainty enum at construction; the controller does not add a second
-forged-value branch around that owned carrier.
-
-
-Closed results
---------------
-
-Use variants that make invalid field combinations unrepresentable:
-
-- `Submitted(receipt)`;
-- `ExistingTerminal(start_receipt)`;
-- `SelectionNotAdmitted(reason)`;
-- `StaleSelection(stage)`;
-- `InputReadUnavailable(provider_attempt_key)`;
-- `StartNotDelivered(provider_attempt_key)`;
-- `StartConflict(provider_attempt_key)`;
-- `ExistingInProgress(provider_attempt_key, execution_attempt_ref)`;
-- `AnalysisReconciliationNeeded(provider_attempt_key,
-  execution_attempt_ref)`;
-- `StartReconciliationNeeded(provider_attempt_key)` for unresolved delivery;
-- `CompleteReconciliationNeeded(reason, provider_attempt_key,
-  execution_attempt_ref, terminal_command_sha256)`;
-- `FailReconciliationNeeded(reason, provider_attempt_key,
-  execution_attempt_ref, terminal_command_sha256)`.
-
-Retain no raw request/response, input, or analysis bytes in public results.
-Malformed input-read success, invalid authority, and wrong collaborator carriers
-use a typed `FatalRunError`. Its optional reconciliation field is absent before
-mutation. A structurally malformed start success carries
-`InvalidStartResponseEvidence(provider_attempt_key)` because absent or invalid
-response fields cannot be promoted into trusted values. Identity/semantic drift
-after a start response passes structural validation carries
-`DriftingStartResponseEvidence(provider_attempt_key, validated_response)`. A
-structurally malformed terminal success carries
-`InvalidCompleteResponseEvidence(provider_attempt_key, execution_attempt_ref,
-terminal_command_sha256)` or
-`InvalidFailResponseEvidence(provider_attempt_key, execution_attempt_ref,
-terminal_command_sha256)`. Structurally valid complete drift within that
-provider bound carries
-`DriftingCompleteResponseEvidence(provider_attempt_key,
-execution_attempt_ref, terminal_command_sha256,
-response: ValidatedCompleteResponse)`. The exact mismatch classification lives
-only in `FatalRunError.reason`; the evidence owns the safe reconciliation facts.
-Structurally valid fail drift carries `DriftingFailResponseEvidence` with only
-a bounded mismatch reason alongside the local safe command facts; an untrusted
-returned failure message is never promoted into public evidence. Thus fatal
-drift never discards safe evidence or fabricates fields.
-Input-read exhaustion returns `InputReadUnavailable`;
-proven-non-commit start exhaustion returns `StartNotDelivered`. Do not catch
-arbitrary programmer exceptions.
-
-Without persistence, exhausted terminal delivery returns only reconciliation
-evidence; exact retained bytes disappear when `run_one` and its process end.
-This is an explicit v1 liveness limit, not a promise of later automatic replay.
-
-
-Integration proof
------------------
-
-`tests/integration/test_run_one.py` and `make test/integration` now run in the
-existing reviewed test image and are included by `make test`; no container or
-Compose service was added. The first transcripts prove fresh start through
-acknowledged exact success and failure, independent result-schema/result-size/
-failure-policy enforcement, replayed start closure, processor-release mismatch
-before delivery, and privacy-safe malformed/drifting start and terminal-response
-projection, including both impossible fresh-terminal start states. It scripts
-raw canonical responses and logical delivery calls, not HTTP statuses.
-Fresh generic success/failure submission and one authoritative replayed response
-for each existing in-progress/terminal state are complete. The success fixture
-uses a test-only generic schema and opaque canonical bytes; no e01 parser or
-scientific schema enters the controller. An authoritative missing provider Job
-at input read now closes as stale before start or analysis. Authoritative start
-not-found and conflict outcomes likewise close before analysis while retaining
-their distinct stale-versus-hold semantics.
-Unavailable start deliveries retry one exact prepared command up to the
-configured maximum. Commit possibility never downgrades; exhaustion closes as
-definite non-delivery only when every fact proves non-commit, and otherwise
-requires reconciliation. A later matching receipt, stale fact, or conflict fact
-authoritatively resolves earlier uncertainty without transport detail; a fresh
-in-progress receipt opens analysis exactly once.
-Unavailable input reads retry the same Job-ref/analysis-kind arguments up to the
-configured maximum. A later authoritative input resolves earlier unavailability;
-exact exhaustion closes before start or analysis with only the locally derived
-attempt key and no transport or response detail.
-Authoritative terminal not-found/conflict and one-delivery terminal
-unavailability project through a two-intent by four-outcome integration matrix.
-Bounded terminal retry reuses the identical prepared command object and bytes.
-A matching replay succeeds; all-proven-non-commit exhaustion remains definite;
-any possible-commit fact makes exhaustion ambiguous; later not-found cannot
-downgrade that ambiguity; and conflict remains authoritative. Each
-reconciliation result retains only its complete/fail intent, the closed reason,
-local attempt identities, and the exact terminal command hash; no response or
-analysis payload crosses that boundary.
-
-The fake-backed generic run-one scenarios owned by this work package are
-complete. This proves lifecycle behavior only. E01 interpretation, evidence,
-model, and result tests live with the later model-specific component.
-Real HTTP failure-to-certainty projection, persistence across process loss,
-timing/backoff/deadlines, polling/IPC, and e01 science remain later capabilities
-or explicit gates.
+Still absent by design are real signed HTTP transport, production polling,
+timing/backoff/deadlines, persistence, interpreter/runner IPC, OpenAI
+dependencies, and provider-serving runtime Compose. Add each only with its first
+runnable consumer.
 
 
 Open questions and gates

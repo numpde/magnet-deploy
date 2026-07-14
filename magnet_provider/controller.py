@@ -164,15 +164,6 @@ class AnalysisRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class Submitted:
-    receipt: AttemptCompleteReceipt | AttemptFailReceipt
-
-    def __post_init__(self) -> None:
-        if type(self.receipt) not in (AttemptCompleteReceipt, AttemptFailReceipt):
-            raise ControllerValueError("terminal_receipt_type")
-
-
-@dataclass(frozen=True, slots=True)
 class ExistingInProgress:
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -490,7 +481,8 @@ async def run_one(
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
 ) -> (
-    Submitted
+    AttemptCompleteReceipt
+    | AttemptFailReceipt
     | ExistingInProgress
     | ExistingTerminal
     | SelectionNotAdmitted
@@ -744,7 +736,7 @@ async def run_one(
             del complete_outcome, complete_command
             raise fatal_complete_error
         del complete_outcome, complete_command
-        return Submitted(complete_receipt)
+        return complete_receipt
 
     if type(outcome) is not AnalysisFailed:
         fatal_analysis_error = FatalRunError(
@@ -845,7 +837,7 @@ async def run_one(
         del fail_outcome, fail_command, outcome, failure_code, failure_message
         raise fatal_fail_error
     del fail_outcome, fail_command, outcome, failure_code, failure_message
-    return Submitted(fail_receipt)
+    return fail_receipt
 
 
 def _validate_selection(value: object) -> None:
