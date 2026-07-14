@@ -104,15 +104,15 @@ runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
 runner/lock/write runner/lock/check runner/lock/upgrade:
 	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
 
-# Runtime composition stays model/target-specific. Two hardware consumers do
-# not establish a generic image protocol or target command parser.
+# Runtime composition stays model-specific. E01's closed dispatcher admits its
+# two real hardware targets without pretending they define a generic protocol.
 runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check:
 	@$(NON_ROOT_GUARD); \
-	models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/checkpoint-inference-check.sh
+	models/e_01_jvae_nmrexp/runner/checkpoint-inference-check.sh cpu-x86_64
 
 runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check:
 	@$(NON_ROOT_GUARD); \
-	models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/checkpoint-inference-check.sh
+	models/e_01_jvae_nmrexp/runner/checkpoint-inference-check.sh cuda13-x86_64
 
 # This is identity verification, not host-Python inference. Keeping it in the
 # default lane makes a dirty copied source or artifact fail before Docker.

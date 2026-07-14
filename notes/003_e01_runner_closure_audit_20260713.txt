@@ -204,9 +204,10 @@ execution must not be presented as scientific acceptance.
 Pre-load verification boundary
 ------------------------------
 
-The CPU inference-input verifier runs before config parsing, config-driven model
-construction or checkpoint deserialization. It rejects symlinks and special
-files, then verifies the static six-file candidate pairing. Root-owned image
+The shared inference-input verifier runs before config parsing, config-driven
+model construction or checkpoint deserialization in both target images. It
+rejects symlinks and special files, then verifies the static six-file candidate
+pairing. Root-owned image
 layers plus the maintained non-root, read-only runtime keep those paths stable
 when `InferenceResources.from_checkpoint()` reopens them. A writable source
 checkout or host bind mount would not provide that consumption binding.

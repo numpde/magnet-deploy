@@ -48,13 +48,11 @@ The first runtime consumer adds only its model/target-owned facts:
         Dockerfile.runner
         Dockerfile.runner.dockerignore
         checkpoint-inference-check.compose.yml
-        checkpoint-inference-check.sh
       targets/cuda13-x86_64/
         Dockerfile.runner
         Dockerfile.runner.dockerignore
         checkpoint-inference-check.compose.yml
         checkpoint-inference-check.py
-        checkpoint-inference-check.sh
 
 `RUNNER` names a checked-in executable-runner kind, not a runtime `runner_id`
 or model-release fingerprint. `TARGET` is an opaque, closed profile key.
@@ -78,12 +76,9 @@ Public operations
 The host Makefile is the public entrypoint:
 
     make runner/list
-    make runner/lock/write RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
-    make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
-    make runner/lock/upgrade RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
-    make runner/lock/write RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
-    make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
-    make runner/lock/upgrade RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
+    make runner/lock/write RUNNER=<runner> TARGET=<target>
+    make runner/lock/check RUNNER=<runner> TARGET=<target>
+    make runner/lock/upgrade RUNNER=<runner> TARGET=<target>
     make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check
     make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>
 
@@ -171,13 +166,12 @@ maintained Compose lane supplies the other half of that consumption binding:
 no artifact mounts, a read-only root filesystem, a named non-root identity, no
 network or Linux
 capabilities, `no-new-privileges`, and bounded CPU, memory/swap, PIDs and tmpfs.
-It pins `linux/amd64`. One model-local host driver serializes the selected
-target, qualifies Compose ownership by canonical-checkout digest, separates
-build from run, and owns bounded teardown after success, failure, timeout, or a
-received HUP/INT/TERM signal. Thin target scripts own only target preflight;
-CUDA therefore validates and exports its explicit GPU UUID before entering the
-shared lifecycle. The driver treats the target as an opaque directory key and
-does not select hardware, parse target semantics, or create a runner registry.
+It pins `linux/amd64`. One model-local host command accepts only the two current
+E01 targets, performs CUDA's explicit GPU-UUID preflight when selected,
+serializes the target, qualifies Compose ownership by canonical-checkout digest,
+separates build from run, and owns bounded teardown after success, failure,
+timeout, or a received HUP/INT/TERM signal. This closed command is not a generic
+runner parser, hardware selector, or registry.
 
 On 2026-07-14 the CPU lane built Python 3.12.12 with Torch 2.12.0+cpu from the
 checked-in lock and passed the exact NMR checkpoint inference test. The first

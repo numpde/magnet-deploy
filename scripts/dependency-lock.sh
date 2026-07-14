@@ -34,18 +34,25 @@ require_repo_file() {
         fail "dependency lock input escapes the repository: $path"
 }
 
-for path in "$intent" "$lock" "$compose_file" "$dockerfile" "$dockerignore"; do
-    require_repo_file "$path"
-done
-[[ -s "$lock" ]] || fail "dependency lock is empty: $lock"
-[[ "$(stat -c %s -- "$lock")" -le "$max_lock_bytes" ]] ||
-    fail "dependency lock exceeded ${max_lock_bytes} bytes: $lock"
+validate_checkout_inputs() {
+    local path
+    for path in "$intent" "$lock" "$compose_file" "$dockerfile" "$dockerignore"; do
+        require_repo_file "$path"
+    done
+    [[ -s "$lock" ]] || fail "dependency lock is empty: $lock"
+    [[ "$(stat -c %s -- "$lock")" -le "$max_lock_bytes" ]] ||
+        fail "dependency lock exceeded ${max_lock_bytes} bytes: $lock"
+}
+
+validate_checkout_inputs
 
 # Serialize the checkout transaction without inventing a global lock namespace.
 # The checkout-qualified Compose project separately owns daemon-global resources.
 exec 9<"$repo_root"
 flock -x -w "$lock_wait_seconds" 9 ||
     fail "dependency lock is busy after ${lock_wait_seconds}s: $repo_root"
+# A queued operation must baseline facts inspected after the previous writer.
+validate_checkout_inputs
 
 tmp="$(mktemp -d)"
 stage=''
@@ -86,6 +93,12 @@ stop_compose() {
     compose_started=0
 }
 
+discard_tmp() {
+    [[ -n "$tmp" ]] || return 0
+    rm -rf -- "$tmp" || return
+    tmp=''
+}
+
 cleanup() {
     local status=$?
     local cleanup_failed=0
@@ -94,7 +107,7 @@ cleanup() {
         printf '%s\n' "dependency lock cleanup failed for Compose project: $project" >&2
         cleanup_failed=1
     fi
-    if ! rm -rf -- "$tmp"; then
+    if ! discard_tmp; then
         printf '%s\n' "dependency lock cleanup failed for temporary output: $tmp" >&2
         cleanup_failed=1
     fi
@@ -113,11 +126,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 revalidate_checkout() {
-    require_repo_file "$intent"
-    require_repo_file "$lock"
-    require_repo_file "$compose_file"
-    require_repo_file "$dockerfile"
-    require_repo_file "$dockerignore"
+    validate_checkout_inputs
     cmp -s -- "$intent_snapshot" "$intent" ||
         fail "dependency lock input changed during resolution: $intent"
     cmp -s -- "$lock_snapshot" "$lock" ||
@@ -155,7 +164,7 @@ fi
 
 stage="$(mktemp "$repo_root/.requirements.lock.tmp.XXXXXX")"
 install -m 0644 -- "$rendered" "$stage"
-rm -rf -- "$tmp"
-tmp=''
+# Finish fallible cleanup before the atomic publication point.
+discard_tmp || fail "dependency lock cleanup failed for temporary output: $tmp"
 mv -f -- "$stage" "$lock"
 stage=''

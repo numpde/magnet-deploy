@@ -1553,31 +1553,9 @@ digest-pinned uv/Python lock image
 compiles that closure for Python 3.11 on x86_64 manylinux_2_17. Lock write and
 check use the same networked renderer; ordinary test execution remains
 networkless. The root lock transaction serializes one checkout, resolves from
-immutable intent/lock snapshots under bounded Compose phases, revalidates every
-live input, tears down its checkout-qualified project, and only then compares or
-atomically publishes the complete lock.
-
-The ownership correction and run-one slices grow the implemented tree only to:
-
-    magnet_provider/e01/__init__.py
-    magnet_provider/e01/provider_input.py
-    magnet_provider/job_input.py
-    magnet_provider/attempt_start.py
-    magnet_provider/attempt_outcome.py
-    magnet_provider/controller.py
-    tests/unit/test_e01_provider_input.py
-    tests/unit/test_job_input.py
-    tests/unit/test_attempt_start.py
-    tests/unit/test_attempt_outcome.py
-    tests/integration/test_run_one.py
-
-The completed ownership correction deleted `magnet_provider/contracts.py`,
-`magnet_provider/upstream_protocol.py`, `tests/unit/test_contracts.py`, and
-`tests/unit/test_upstream_protocol.py`; no compatibility re-export preserves
-the ownership lie. The existing test Dockerfile copies `tests/integration/` to
-`/test-suites/integration/`; `make test/integration` invokes the reviewed
-unittest runner there, and `make test` includes that lane. This adds no new
-container or Compose service.
+an immutable intent snapshot under bounded Compose phases, rejects drift in the
+baselined lock/build inputs, tears down its checkout-qualified project, and only
+then compares or atomically publishes the complete lock.
 
 `controller.py` initially keeps only `ProviderProtocolClient` and
 `ProviderAnalysisProcessor` beside `run_one(...)`. The first owns Server A
@@ -1608,95 +1586,25 @@ current replacement seam. Tests follow the owning slice and use fakes only at
 the two controller boundaries above. Product values are exact types, not
 structural protocols or coercing settings models.
 
-Public command surface
-~~~~~~~~~~~~~~~~~~~~~~
+Command and verification authority
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The host only orchestrates containers. Targets appear with their first
-consumer. The implemented contract-foundation slice provides:
+`make help` is the current command inventory; design notes must not duplicate
+it or reserve names for absent capabilities. The host orchestrates reviewed
+containers, and the default aggregate requires no network, credentials, GPU, or
+Docker socket inside a container. Networked lock rendering, real-checkpoint
+inference, and future live-service probes remain explicit lanes.
 
-    make upstream-contracts/write NMR_API_V1_DIR=...  rewrite pinned projection
-    make upstream-contracts/check NMR_API_V1_DIR=...  compare pinned projection
-    make lock/write            regenerate requirements.lock from pyproject.toml
-    make lock/check            networked no-write resolution and byte comparison
-    make runner/lock/write RUNNER=... TARGET=...  resolve one target lock
-    make runner/lock/check RUNNER=... TARGET=...  re-resolve and compare it
-    make runner/lock/upgrade RUNNER=... TARGET=...  deliberately upgrade transitives
-    make runner/<runner>/<target>/checkpoint-inference/check
-                               explicit real-checkpoint inference lane
-    make e01-closure/write [MAGNET_DIR=...]       rewrite pinned E01 projection
-    make e01-closure/check [MAGNET_DIR=...]       compare pinned E01 projection
-    make check/container-posture  audit reviewed container wiring
-    make check                 repository posture plus installed tests
-    make test/unit             networkless CPU unit tests
-    make test/contract         networkless exact-vector and projection tests
-    make test/integration      run-one with strict in-process collaborators
-    make test                  alias for the current aggregate
+Tests belong to the boundary whose product law they prove, not to a
+preselected file matrix. The current protocol fake proves ordered typed calls,
+exact prepared-command replay, and closed logical outcomes. The current
+analysis fake proves only generic success, failure, or indeterminate delivery;
+it must not invent e01 semantics or model observations. HTTP/signature proof
+belongs to the real adapter, and scientific proof belongs to the e01 component.
 
-Provider-owned `contracts/write` and `contracts/check` enter together when a
-release, external validator, or documentation lane first consumes a generated
-provider schema; the handwritten freeform parser does not justify a parallel
-unused schema artifact.
-
-Later slices add only with their runtime topology:
-
-    make test/openai-live      explicit opt-in OpenAI contract probe
-    make runtime/config        render and audit runtime Compose
-    make runtime/build         clean-tree commit-derived image build
-    make runtime/up            start controller, interpreter and one runner
-    make runtime/down          stop the complete service group
-
-Default tests have no Internet access, no real credentials, and no GPU
-requirement. GPU checkpoint inference checks and `test/openai-live` are separate
-gates and never run as an accidental consequence of `make test`.
-
-Test ownership matrix
-~~~~~~~~~~~~~~~~~~~~~
-
-    Test file family                         Required proof
-    ---------------------------------------  ----------------------------------
-    test_protocol_projection.py              pinned schemas/limits/ids exact
-    test_signing.py                          RFC 9421 route vectors and nonce use
-    test_attempt_identity.py                 canonical exact vectors
-    test_run_generation_vectors.py           run identity/scope exact vectors
-    e01 provider-input test                  freeform bytes, UTF-8, keys, controls
-    Server A Job-input test                  input-read identity and byte binding
-    e01 interpretation test                 spans, decimals, unknowns, bounds
-    e01 semantic-policy test                evidence, labels, ranges, ordering
-    e01 runner-integration test              facade handoff, release, observation
-    e01 result test                          exact observation and size envelope
-    tests/integration/test_run_one.py        strict single-Job transcripts
-    test_event_correlation.py                stale timer/duplicate/epoch/generation
-    test_scheduling.py                       bounds, FIFO, backpressure, held split
-    test_http_outcomes.py                    every row in HTTP outcome table
-    test_shutdown.py                         join-certified timeout/drain/hold
-    test_restart.py                          terminal skip and in_progress hold
-    test_runner_lifecycle.py                 lost ack, exit, new boot generation
-    tests/e2e/test_happy_path.py              signed HTTP/IPC complete path
-    tests/e2e/test_failure_path.py            signed HTTP/IPC failure path
-    tests/e2e/test_uncertain_commits.py       boundary-level uncertain replay
-    tests/gpu/test_e01_checkpoint.py          copied fixture through real facade
-
-The slice-2 `ProviderProtocolClient` fake validates ordered typed calls,
-canonical bodies, replay identity, and scripted logical outcomes. The
-`ProviderAnalysisProcessor` fake returns typed generic success, failure, or
-indeterminate facts; it does not invent e01 accepted semantics or model
-observations. The integration test asserts the complete redacted transcript and
-at most one analysis call where work opens. Signature and HTTP problem proof
-belong to the later real adapter.
-
-Implementation order and gates
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The six Delivery slices above are the sole implementation order. Repository
-posture, contracts, state transitions, and tests belong inside the first slice
-that uses them; they are not independent horizontal milestones.
-
-Coding may begin through the run-once and fake-Server-A paths. Production
-interpreter use is blocked by OpenAI privacy approval. Real semantic execution
-is blocked by the scientific policy/mapping artifact and trusted model release.
-Polling deployment is blocked by cutoff/backfill, fencing, egress, and secret
-rotation decisions. A blocked entrypoint fails closed; do not add placeholders
-or permissive fallbacks.
+Generated provider schemas and their write/check lanes enter together with a
+release, external validator, or other real consumer. A handwritten parser alone
+does not justify a parallel unused schema artifact.
 
 
 Deferred seams, not current features

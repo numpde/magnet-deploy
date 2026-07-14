@@ -46,7 +46,7 @@ done
 for target in cpu-x86_64 cuda13-x86_64; do
     target_root="$runner_root/targets/$target"
     for name in Dockerfile.runner Dockerfile.runner.dockerignore \
-        checkpoint-inference-check.compose.yml checkpoint-inference-check.sh requirements.lock; do
+        checkpoint-inference-check.compose.yml requirements.lock; do
         require_file "$target_root/$name"
     done
 done

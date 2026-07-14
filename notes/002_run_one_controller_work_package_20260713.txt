@@ -104,76 +104,22 @@ copied Magnet tree. Code importing copied Magnet belongs to runner-only
 integration adjacent to, but outside, the copied `magnet/` directory.
 
 
-Current facts and corrections
------------------------------
+Implemented boundary
+--------------------
 
-The repository currently owns:
+The repository now proves one bounded, fake-backed `run_one(...)` lifecycle:
+input read, exact start-command delivery, at most one generic analysis call,
+and exact complete/fail delivery. Processor identity and output policy are
+independently bound by `RunAuthority`; replay and delivery ambiguity remain
+closed results, and malformed or drifting responses retain only safe local or
+validated reconciliation evidence. The detailed state law and proof scope live
+below; this status section deliberately does not duplicate them.
 
-- strict canonical JSON;
-- bounded resource refs;
-- deterministic provider attempt keys and run-generation identity with vectors;
-- admitted feed/input facts and input-read byte/identity binding;
-- an e01 freeform-input parser under
-  `magnet_provider/e01/provider_input.py`;
-- a Server A Job-input boundary under `magnet_provider/job_input.py` with no
-  dependency on e01 policy;
-- a fieldless `ProviderJobNotFound` client fact projected at input read to
-  `StaleSelection("input_read")`, before any start or analysis work;
-- a fieldless `JobInputReadUnavailable` client fact projected to
-  `InputReadUnavailable(provider_attempt_key)` after the configured positive
-  maximum total input-read deliveries, likewise before start or analysis;
-- authoritative start facts project `ProviderJobNotFound` to
-  `StaleSelection("start")` and fieldless `ExecutionAttemptConflict` to
-  `StartConflict(provider_attempt_key)`, without opening analysis;
-- `ExecutionAttemptUnavailable` carries only exact commit certainty: proven
-  non-commit projects to `StartNotDelivered(provider_attempt_key)`, while
-  possible commit projects to `StartReconciliationNeeded(provider_attempt_key)`
-  after bounded start-delivery exhaustion;
-- malformed or wrong-carrier input-read outcomes enter a detached fatal path
-  without retaining the raw outcome or its client in the controller traceback;
-- exact retained attempt-start bodies and expectation-bound closed receipts
-  under `magnet_provider/attempt_start.py`;
-- exact retained complete/fail command bodies under
-  `magnet_provider/attempt_outcome.py`, plus command-bound terminal receipts
-  and bounded structural drift evidence. Fail-response drift retains only its
-  mismatch class; returned failure text never crosses into public evidence;
-- a bounded-input/start/terminal `run_one(...)` path under
-  `magnet_provider/controller.py`, with processor identity binding, one-snapshot
-  generation admission, replayed-start closure, and an independently supplied
-  `AnalysisOutputExpectation`. That expectation binds opaque success to an
-  exact outer schema and provider result-byte maximum, and binds failure to
-  exact allowed pairs. Success prepares one exact complete command and parses
-  the raw response against that command; it does not parse model-owned result
-  bytes. The networkless fake-backed integration lane also proves malformed and
-  structurally drifting start responses, including impossible fresh-terminal
-  states, enter the closed fatal channel without promoting raw bytes into
-  reconciliation evidence, exception text, or raw response/input traceback
-  locals. Malformed fail responses retain only local
-  attempt identity and the exact terminal-command hash; structurally valid fail
-  drift adds only its closed mismatch reason, never returned failure text.
-  Malformed complete responses likewise retain only local attempt identity and
-  the exact terminal-command hash. Structurally valid complete drift also
-  retains a defensive copy of the bounded, metadata-only validated response;
-  neither raw response nor result bytes cross into evidence or dedicated
-  traceback locals. An exact fieldless `AnalysisIndeterminate` now projects to
-  the attempt-identified `AnalysisReconciliationNeeded` hold without a terminal
-  call. Input-read retries are finite, immediate, and limited to the exact
-  fieldless unavailable fact. Start retries reuse one exact prepared command
-  and preserve commit possibility monotonically. Terminal retries likewise
-  reuse one exact prepared command, retain commit possibility monotonically,
-  and close at the configured delivery maximum.
-
-The first implementation slice corrected two ownership lies without changing
-their contracts:
-
-1. The e01 freeform contract moved to
-   `magnet_provider/e01/provider_input.py`.
-   The generic runtime may depend on an abstract analysis boundary, never on
-   the e01 contract ref or its text policy.
-2. `upstream_protocol.py` became `job_input.py` and now keeps only its actual
-   Server A Job-input role. The upstream
-   `nmr.job.specification.v1` schema fact belongs at that boundary; Server A
-   input verification must not import e01 policy.
+Generic Server A input handling lives in `magnet_provider/job_input.py`.
+E01 freeform policy lives in `magnet_provider/e01/provider_input.py`; the
+generic controller never imports it. Prepared start and terminal values live in
+their operation modules, not in the controller. This ownership is current
+architecture, not a compatibility promise for deleted module names.
 
 The pinned `~/repos/magnet` e01 inference facade and copied model closure own
 `Client1HNmrPeak`,
