@@ -27,6 +27,9 @@ class RunnerDeclarationTests(unittest.TestCase):
         for runner_root in declarations:
             runner = runner_root.parent.name
             self.assertRegex(runner, RUNNER_RE)
+            self.assertFalse(runner_root.is_symlink())
+            self.assertFalse((runner_root / "pyproject.toml").is_symlink())
+            self.assertFalse((runner_root / "targets").is_symlink())
             project = tomllib.loads(
                 (runner_root / "pyproject.toml").read_text(encoding="utf-8")
             )
@@ -79,7 +82,7 @@ class RunnerDeclarationTests(unittest.TestCase):
                 "check",
                 _selector_env("runner_one", "cpu_test")
                 | fake
-                | {"FAKE_LOCK": "new\n"},
+                | {"FAKE_EXPECT_LOCK": "old", "FAKE_LOCK": "new\n"},
             )
             self.assertEqual(mismatch.returncode, 1)
             self.assertEqual(lock.read_bytes(), b"old\n")
@@ -89,7 +92,7 @@ class RunnerDeclarationTests(unittest.TestCase):
                 "write",
                 _selector_env("runner_one", "cpu_test")
                 | fake
-                | {"FAKE_LOCK": "new\n"},
+                | {"FAKE_EXPECT_LOCK": "old", "FAKE_LOCK": "new\n"},
             )
             self.assertEqual(written.returncode, 0, written.stderr)
             self.assertEqual(lock.read_bytes(), b"new\n")
@@ -101,7 +104,7 @@ class RunnerDeclarationTests(unittest.TestCase):
                 "write",
                 _selector_env("runner_one", "cpu_test")
                 | fake
-                | {"FAKE_DOCKER_RUN_STATUS": "7"},
+                | {"FAKE_EXPECT_LOCK": "new", "FAKE_DOCKER_RUN_STATUS": "7"},
             )
             self.assertEqual(resolver_failure.returncode, 7)
             self.assertEqual(lock.read_bytes(), b"new\n")
@@ -112,17 +115,32 @@ class RunnerDeclarationTests(unittest.TestCase):
                 "check",
                 _selector_env("runner_one", "cpu_test")
                 | fake
-                | {"FAKE_LOCK": "new\n", "FAKE_DOCKER_DOWN_STATUS": "9"},
+                | {
+                    "FAKE_EXPECT_LOCK": "new",
+                    "FAKE_LOCK": "new\n",
+                    "FAKE_DOCKER_DOWN_STATUS": "9",
+                },
             )
             self.assertEqual(cleanup_failure.returncode, 1)
             self.assertIn("runner lock cleanup failed", cleanup_failure.stderr)
             self.assertEqual(lock.read_bytes(), b"new\n")
 
+            lock.unlink()
+            fresh_write = _run_script(
+                root,
+                "write",
+                _selector_env("runner_one", "cpu_test")
+                | fake
+                | {"FAKE_EXPECT_LOCK_ABSENT": "1", "FAKE_LOCK": "fresh\n"},
+            )
+            self.assertEqual(fresh_write.returncode, 0, fresh_write.stderr)
+            self.assertEqual(lock.read_bytes(), b"fresh\n")
+
             operations = [
                 "down" if " down --remove-orphans" in line else "run"
                 for line in log.read_text(encoding="utf-8").splitlines()
             ]
-            self.assertEqual(operations, ["run", "down"] * 4)
+            self.assertEqual(operations, ["run", "down"] * 5)
 
     def test_symlinked_target_input_fails_before_docker(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -185,12 +203,23 @@ def _assert_target_posture(
     case.assertTrue(from_lines)
     case.assertTrue(all("@sha256:" in line for line in from_lines))
     for required_flag in (
-        '"--python-version"',
         '"--python-platform"',
         '"--only-binary", ":all:"',
         '"--no-python-downloads"',
     ):
         case.assertIn(required_flag, dockerfile)
+    base_python = re.search(
+        r"^FROM [^ ]*/python:([0-9]+\.[0-9]+\.[0-9]+)-",
+        dockerfile,
+        re.MULTILINE,
+    )
+    requested_python = re.search(
+        r'"--python-version", "([0-9]+\.[0-9]+\.[0-9]+)"',
+        dockerfile,
+    )
+    case.assertIsNotNone(base_python)
+    case.assertIsNotNone(requested_python)
+    case.assertEqual(base_python.group(1), requested_python.group(1))
     case.assertEqual(
         (target_root / "Dockerfile.lock.dockerignore").read_text(encoding="ascii"),
         "*\n",

@@ -74,6 +74,12 @@ flock -x 9
 tmp="$(mktemp -d)"
 stage=''
 compose_started=0
+# uv treats an existing output file as the constraint set. Seed it so routine
+# check/write operations preserve the reviewed transitive closure; a new target
+# still resolves from intent alone.
+if [[ -f "$lock" ]]; then
+    cp -- "$lock" "$tmp/requirements.lock"
+fi
 readonly renderer_relative="${renderer#"$repo_root/"}"
 # The directory flock coordinates one checkout. Qualifying the daemon-global
 # Compose identity prevents another worktree's cleanup from owning our project.

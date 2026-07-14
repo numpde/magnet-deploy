@@ -6,4 +6,4 @@ COPY --from=uv /uv /usr/local/bin/uv
 # TARGET is a closed profile key, not a value decoded into platform flags.
 # OmegaConf 2.3.0's exact antlr runtime has no wheel. Name that sole pure-Python
 # source exception instead of weakening the binary-only posture globally.
-ENTRYPOINT ["uv", "pip", "compile", "--extra-index-url", "https://download.pytorch.org/whl/cpu", "--python-version", "3.12", "--python-platform", "x86_64-manylinux_2_28", "--only-binary", ":all:", "--no-binary", "antlr4-python3-runtime", "--no-cache", "--no-python-downloads", "--no-emit-index-url"]
+ENTRYPOINT ["uv", "pip", "compile", "--extra-index-url", "https://download.pytorch.org/whl/cpu", "--python-version", "3.12.12", "--python-platform", "x86_64-manylinux_2_28", "--only-binary", ":all:", "--no-binary", "antlr4-python3-runtime", "--no-cache", "--no-python-downloads", "--no-emit-index-url"]

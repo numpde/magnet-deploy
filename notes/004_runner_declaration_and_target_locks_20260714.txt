@@ -68,11 +68,13 @@ It sees one intent file read-only and one temporary output directory; it
 receives no model source, artifacts, credentials, GPU, or Docker socket. The
 selected target Dockerfile has an empty build context. `check` renders and
 byte-compares without writing the checkout. `write` renders completely, stages
-mode 0644 beside the destination, and publishes by rename only. One runner-
-directory lock serializes its project. A canonical-checkout hash keeps that
-project distinct from the same target in another worktree. Cleanup attempts
-teardown after success or failure, reports failure, and does not mask an
-earlier resolver failure.
+mode 0644 beside the destination, and publishes by rename only. When a lock
+already exists, both operations seed the resolver with it so uv preserves the
+reviewed transitive versions; creating a new target resolves from intent alone.
+One runner-directory lock serializes its project. A canonical-checkout hash
+keeps that project distinct from the same target in another worktree. Cleanup
+attempts teardown after success or failure, reports failure, and does not mask
+an earlier resolver failure.
 
 
 Current E01 declaration
@@ -90,7 +92,7 @@ audit; ProArt was unavailable for re-observation, so only the checkpoint smoke
 may promote it from resolution candidate to runtime evidence.
 
 The CPU target selects `torch==2.12.0+cpu`; the CUDA target selects
-`torch==2.12.0+cu130`. Both currently resolve Python 3.12 for
+`torch==2.12.0+cu130`. Both resolve Python 3.12.12 for
 `x86_64-manylinux_2_28`. OmegaConf 2.3.0 requires
 `antlr4-python3-runtime==4.9.*`, which has no usable wheel, so that exact
 pure-Python package is the sole named source-distribution exception. Other
