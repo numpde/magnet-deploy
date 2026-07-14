@@ -10,7 +10,12 @@ identity, and separately parses the provider-owned freeform payload. The active
 implementation contract is
 `notes/001_gpu_provider_pull_worker_design_20260710.txt`.
 
-## Supported command
+## Operator map
+
+Run `make help` for the current hot path, runner inventory, maintenance lanes,
+their network behavior, and the checkout artifacts they may replace.
+
+The supported verification command is:
 
 ```text
 make check
@@ -38,10 +43,15 @@ selector boundary documented in
 `notes/004_runner_declaration_and_target_locks_20260714.txt`:
 
 ```text
+make runner/list
 make runner/lock/write RUNNER=<runner> TARGET=<target>
 make runner/lock/check RUNNER=<runner> TARGET=<target>
 make runner/lock/upgrade RUNNER=<runner> TARGET=<target>
 ```
+
+`runner/list` derives copyable selector pairs from the current filesystem
+declaration tree. It does not choose a target or inspect host CPU/GPU
+capabilities.
 
 Verify the upstream contract projection against the pinned Git object in an
 explicit sibling checkout (the checkout itself may be newer or dirty):

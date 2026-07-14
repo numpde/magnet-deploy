@@ -26,34 +26,54 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check runner/lock/write runner/lock/check runner/lock/upgrade upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
-		'magnet-deploy verification' \
+		'magnet-deploy operator lanes' \
 		'' \
-		'  make lock/write               Resolve and rewrite the exact dependency lock (networked).' \
-		'  make lock/check               Resolve and byte-check the dependency lock (networked).' \
-		'  make runner/lock/write RUNNER=name TARGET=name' \
-		'                                Resolve one runner target lock (networked).' \
-		'  make runner/lock/check RUNNER=name TARGET=name' \
-		'                                Re-resolve and byte-check one runner target lock.' \
-		'  make runner/lock/upgrade RUNNER=name TARGET=name' \
-		'                                Deliberately upgrade one target transitive closure.' \
+		'Operating rules:' \
+		'  Docker-backed lanes refuse root. Check lanes do not write the checkout.' \
+		'  Resolver lanes are networked. Test runtimes are networkless; cold image builds may fetch pinned inputs.' \
+		'' \
+		'Hot path:' \
+		'  make check                    Run supported local verification; no lock resolution or sibling access.' \
+		'                                Includes selector, repository/posture, unit, contract, and integration checks.' \
+		'  make test                     Exact alias for make check.' \
+		'' \
+		'Runner dependency locks (networked):' \
+		'  make runner/list              List current filesystem declarations; no Docker or network.' \
+		'                                Choose one exact printed pair; there is no default or hardware detection.' \
+		'  Lock artifact: models/<RUNNER>/runner/targets/<TARGET>/requirements.lock' \
+		'  make runner/lock/check RUNNER=<runner> TARGET=<target>' \
+		'                                Resolve with existing version preferences; byte-check without checkout writes.' \
+		'  make runner/lock/write RUNNER=<runner> TARGET=<target>' \
+		'                                Resolve with existing version preferences; atomically replace the target lock.' \
+		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
+		'                                Resolve without existing version preferences; atomically replace the target lock.' \
+		'' \
+		'Provider/test dependency lock (networked):' \
+		'  make lock/check               Resolve and byte-check requirements.lock without checkout writes.' \
+		'  make lock/write               Resolve and replace requirements.lock.' \
+		'' \
+		'Pinned sibling projections:' \
 		'  make upstream-contracts/check NMR_API_V1_DIR=/abs/path' \
-		'                                Compare the pinned nmr-api contract projection.' \
+		'                                Check contracts/upstream/nmr_api_v1 against the pinned Git commit.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
-		'                                Rewrite the pinned nmr-api contract projection.' \
+		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
 		'  make e01-closure/check [MAGNET_DIR=/abs/path]' \
-		'                                Compare the pinned e01 closure (default: ~/repos/magnet).' \
+		'                                Check the copied E01 source closure (default: ~/repos/magnet).' \
 		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
-		'                                Rewrite the pinned e01 closure (default: ~/repos/magnet).' \
-		'  make check                    Run the supported repository checks.' \
-		'  make check/container-posture  Build and audit the hardened CPU check lane.' \
-		'  make test/unit                Run installed-package unit tests without network.' \
-		'  make test/contract            Run installed-package contract tests without network.' \
-		'  make test/integration         Run fake-backed lifecycle tests without network.' \
-		'  make test                     Alias for make check at the current slice.'
+		'                                Replace models/e_01_jvae_nmrexp/magnet (default: ~/repos/magnet).' \
+		'' \
+		'Focused checks (included by make check):' \
+		'  make check/container-posture  Run repository and container-posture checks.' \
+		'  make test/unit                Run installed-package unit tests.' \
+		'  make test/contract            Run installed-package contract tests.' \
+		'  make test/integration         Run fake-backed lifecycle tests.'
+
+runner/list:
+	@scripts/list-runner-targets.sh
 
 # Both lock lanes render through the same pinned service and temporary output.
 # The checkout is updated only after successful resolution; check never writes it.
@@ -131,6 +151,12 @@ check/container-posture:
 # so a shell-only selector test cannot prove that capture is non-evaluating.
 check/runner-selector:
 	@tmp="$$(mktemp -d)"; diagnostic="$$tmp/diagnostic"; trap 'rm -rf "$$tmp"' EXIT; \
+	$(MAKE) --no-print-directory help > "$$tmp/help" 2> "$$tmp/help.stderr"; \
+	$(MAKE) --no-print-directory > "$$tmp/default" 2> "$$tmp/default.stderr"; \
+	cmp "$$tmp/help" "$$tmp/default"; \
+	if [[ -s "$$tmp/help.stderr" || -s "$$tmp/default.stderr" ]]; then \
+		printf '%s\n' 'make help or the default target wrote unexpected stderr' >&2; exit 2; \
+	fi; \
 	if $(MAKE) --no-print-directory runner/lock/check \
 		'RUNNER=$$(shell touch '"$$tmp"'/expanded)' TARGET=probe > /dev/null 2> "$$diagnostic"; then \
 		printf '%s\n' 'malicious RUNNER unexpectedly passed validation' >&2; exit 2; \
@@ -140,7 +166,15 @@ check/runner-selector:
 	fi; \
 	if ! grep -Fq 'RUNNER must match ^[a-z0-9][a-z0-9_]*$$' "$$diagnostic"; then \
 		printf '%s\n' 'malicious RUNNER did not reach selector validation' >&2; exit 2; \
-	fi
+	fi; \
+	for target in help runner/list; do \
+		rm -f "$$tmp/expanded"; \
+		$(MAKE) --no-print-directory "$$target" \
+			'RUNNER=$$(shell touch '"$$tmp"'/expanded)' TARGET=probe >/dev/null; \
+		if [[ -e "$$tmp/expanded" ]]; then \
+			printf '%s\n' "GNU Make evaluated RUNNER while rendering $$target" >&2; exit 2; \
+		fi; \
+	done
 
 test/unit:
 	@$(NON_ROOT_GUARD); \

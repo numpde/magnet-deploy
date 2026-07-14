@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import unittest
 
 
@@ -110,6 +111,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!repository_checks/",
                 "!repository_checks/**",
                 "!scripts/",
+                "!scripts/list-runner-targets.sh",
                 "!scripts/runner-lock.sh",
             },
         )
@@ -275,8 +277,43 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("runner/lock/write:", makefile)
         self.assertIn("runner/lock/check:", makefile)
         self.assertIn("runner/lock/upgrade:", makefile)
+        self.assertIn("runner/list:", makefile)
+        self.assertIn("scripts/list-runner-targets.sh", makefile)
         self.assertIn("check/runner-selector:", makefile)
         self.assertIn('scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"', makefile)
+
+        help_recipe = makefile.split("help:", 1)[1].split("\nrunner/list:", 1)[0]
+        self.assertEqual(
+            set(re.findall(r"'  make ([^ ]+)", help_recipe)),
+            {
+                "check",
+                "runner/list",
+                "runner/lock/check",
+                "runner/lock/write",
+                "runner/lock/upgrade",
+                "lock/check",
+                "lock/write",
+                "upstream-contracts/check",
+                "upstream-contracts/write",
+                "e01-closure/check",
+                "e01-closure/write",
+                "check/container-posture",
+                "test/unit",
+                "test/contract",
+                "test/integration",
+                "test",
+            },
+        )
+        for operator_fact in (
+            "Resolver lanes are networked.",
+            "Check lanes do not write the checkout.",
+            "models/<RUNNER>/runner/targets/<TARGET>/requirements.lock",
+            "contracts/upstream/nmr_api_v1",
+            "models/e_01_jvae_nmrexp/magnet",
+            "Exact alias for make check.",
+        ):
+            with self.subTest(operator_fact=operator_fact):
+                self.assertIn(operator_fact, help_recipe)
 
         runner_script = (
             REVIEWED_ROOT / "scripts/runner-lock.sh"
@@ -313,6 +350,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn(
             "containers/runner-lock/seed-and-compile.sh "
             "/reviewed-root/containers/runner-lock/seed-and-compile.sh",
+            dockerfile,
+        )
+        self.assertIn(
+            "scripts/list-runner-targets.sh "
+            "/reviewed-root/scripts/list-runner-targets.sh",
             dockerfile,
         )
 

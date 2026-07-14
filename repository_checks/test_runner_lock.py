@@ -13,6 +13,7 @@ import unittest
 
 REVIEWED_ROOT = Path("/reviewed-root")
 MODELS_ROOT = REVIEWED_ROOT / "models"
+RUNNER_LIST = REVIEWED_ROOT / "scripts/list-runner-targets.sh"
 RUNNER_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 PIN_RE = re.compile(r"^([a-z0-9][a-z0-9.-]*)==([^\s\\]+) \\$")
@@ -20,6 +21,68 @@ HASH_RE = re.compile(r"^    --hash=sha256:[0-9a-f]{64}( \\)?$")
 
 
 class RunnerDeclarationTests(unittest.TestCase):
+    def test_runner_inventory_is_generic_deterministic_and_current(self) -> None:
+        current = _run_inventory(REVIEWED_ROOT)
+        expected = [
+            f"RUNNER={runner_root.parent.name} TARGET={target_root.name}"
+            for runner_root in _declarations()
+            for target_root in sorted((runner_root / "targets").iterdir())
+            if target_root.is_dir() and not target_root.is_symlink()
+        ]
+        self.assertEqual(current.returncode, 0, current.stderr)
+        self.assertEqual(current.stdout.splitlines(), expected)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _copy_inventory_script(root)
+            _write_inventory_declaration(root, "zeta_runner", ("gpu_b", "cpu_a"))
+            _write_inventory_declaration(root, "alpha_runner", ("target_b", "target_a"))
+
+            generic = _run_inventory(root)
+
+            self.assertEqual(generic.returncode, 0, generic.stderr)
+            self.assertEqual(
+                generic.stdout.splitlines(),
+                [
+                    "RUNNER=alpha_runner TARGET=target_a",
+                    "RUNNER=alpha_runner TARGET=target_b",
+                    "RUNNER=zeta_runner TARGET=cpu_a",
+                    "RUNNER=zeta_runner TARGET=gpu_b",
+                ],
+            )
+
+    def test_runner_inventory_rejects_malformed_tree_without_partial_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+
+            empty = parent / "empty"
+            _copy_inventory_script(empty)
+            (empty / "models").mkdir()
+
+            no_targets = parent / "no-targets"
+            _copy_inventory_script(no_targets)
+            _write_inventory_declaration(no_targets, "runner_one", ())
+
+            invalid_name = parent / "invalid-name"
+            _copy_inventory_script(invalid_name)
+            _write_inventory_declaration(invalid_name, "alpha_runner", ("cpu",))
+            _write_inventory_declaration(invalid_name, "bad-name", ("cpu",))
+
+            symlinked = parent / "symlinked"
+            _copy_inventory_script(symlinked)
+            runner_root = symlinked / "models/runner_one/runner"
+            (runner_root / "targets").mkdir(parents=True)
+            (runner_root / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+            outside = parent / "outside-target"
+            outside.mkdir()
+            (runner_root / "targets/cpu").symlink_to(outside, target_is_directory=True)
+
+            for root in (empty, no_targets, invalid_name, symlinked):
+                with self.subTest(root=root.name):
+                    result = _run_inventory(root)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+
     def test_every_declaration_and_target_is_complete_and_locked(self) -> None:
         declarations = _declarations()
         self.assertTrue(declarations)
@@ -383,6 +446,38 @@ def _fixture_repo(root: Path, *, initial_lock: bytes) -> tuple[Path, Path]:
     lock.write_bytes(_fixture_lock(initial_lock))
 
     return root, lock
+
+
+def _copy_inventory_script(root: Path) -> None:
+    script = root / "scripts/list-runner-targets.sh"
+    script.parent.mkdir(parents=True)
+    shutil.copy2(RUNNER_LIST, script)
+
+
+def _write_inventory_declaration(
+    root: Path,
+    runner: str,
+    targets: tuple[str, ...],
+) -> None:
+    runner_root = root / "models" / runner / "runner"
+    (runner_root / "targets").mkdir(parents=True)
+    (runner_root / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+    for target in targets:
+        target_root = runner_root / "targets" / target
+        target_root.mkdir()
+        (target_root / "Dockerfile.lock").write_text("FROM example.invalid\n", encoding="ascii")
+        (target_root / "Dockerfile.lock.dockerignore").write_text("*\n", encoding="ascii")
+
+
+def _run_inventory(root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(root / "scripts/list-runner-targets.sh")],
+        cwd=root,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
 
 
 def _fixture_lock(body: bytes) -> bytes:

@@ -53,6 +53,7 @@ Public operations
 
 The host Makefile is the public entrypoint:
 
+    make runner/list
     make runner/lock/write RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
     make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
     make runner/lock/upgrade RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
@@ -60,10 +61,14 @@ The host Makefile is the public entrypoint:
     make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
     make runner/lock/upgrade RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
 
-Both selectors must be literal command-line values. There are no environment
-defaults, aliases, host/GPU detection, nearest matches, or user-supplied paths.
-The shared boundary validates their grammar, derives paths below `models/`,
-rejects missing/symlinked/escaping inputs, and only then invokes Docker.
+`runner/list` validates and prints the selector pairs represented by the current
+filesystem declaration tree. This is operator enumeration only: it does not
+choose a pair, infer target semantics, parse runner intent, or create a registry
+or discovery protocol. Both mutation/check selectors must still be literal
+command-line values. There are no environment defaults, aliases, host/GPU
+detection, nearest matches, or user-supplied paths. The shared resolution
+boundary validates their grammar, derives paths below `models/`, rejects
+missing/symlinked/escaping inputs, and only then invokes Docker.
 
 All three operations use the same deliberately networked, non-root resolver.
 It sees read-only snapshots of one intent file and one possibly empty existing
