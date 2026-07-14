@@ -36,6 +36,7 @@ for path in \
     "$model_root/magnet_closure.paths" \
     "$model_root/render_magnet_closure.sh" \
     "$build_lock" \
+    "$runner_root/checkpoint-inference-check.sh" \
     "$runner_root/checkpoint-inference-entrypoint.sh" \
     "$source_manifest" \
     "$inference_inputs"; do

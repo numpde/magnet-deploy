@@ -12,8 +12,8 @@ from magnet_provider.resource_ref import MAX_RESOURCE_REF_BYTES, is_bounded_reso
 # Server A deliberately treats resource kinds as an extensible namespace. Keep
 # its envelope here without freezing today's kinds into provider identity.
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
-_DOMAIN = b"magnet.e01.provider_attempt.v1\0"
-_KEY_PREFIX = "magnet-e01.v1:"
+_DOMAIN = b"magnet.provider_attempt.v1\0"
+_KEY_PREFIX = "magnet-provider.v1:"
 
 # Upstream stores resource refs as unbounded text. This provider-owned ceiling
 # bounds identity work and retained state without borrowing a transport-body

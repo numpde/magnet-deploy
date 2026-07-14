@@ -111,6 +111,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!repository_checks/",
                 "!repository_checks/**",
                 "!scripts/",
+                "!scripts/dependency-lock.sh",
                 "!scripts/list-runner-targets.sh",
                 "!scripts/runner-lock.sh",
             },
@@ -215,7 +216,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "read_only: true",
             "- ALL",
             "- no-new-privileges:true",
-            "../pyproject.toml:/work/pyproject.toml:ro",
+            "${DEPENDENCY_LOCK_INTENT:?set DEPENDENCY_LOCK_INTENT}:/work/pyproject.toml:ro",
             "--generate-hashes",
             "x86_64-manylinux_2_17",
             "--only-binary",
@@ -280,8 +281,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             {"check/runner-selector", "check/container-posture"},
             check_dependencies,
         )
-        self.assertIn("override LOCK_COMPOSE_FILE := compose/lock.yml", makefile)
-        self.assertEqual(makefile.count("$(LOCK_COMPOSE_CMD) run --build"), 2)
+        self.assertIn("scripts/dependency-lock.sh write", makefile)
+        self.assertIn("scripts/dependency-lock.sh check", makefile)
         self.assertIn("runner/lock/write:", makefile)
         self.assertIn("runner/lock/check:", makefile)
         self.assertIn("runner/lock/upgrade:", makefile)
@@ -345,6 +346,20 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             with self.subTest(deadline=deadline):
                 self.assertIn(deadline, runner_script)
 
+        dependency_lock_script = (
+            REVIEWED_ROOT / "scripts/dependency-lock.sh"
+        ).read_text(encoding="utf-8")
+        for transaction_fact in (
+            'flock -x -w "$lock_wait_seconds"',
+            'readonly project="magnet-deploy-${repo_digest:0:12}-dependency-lock"',
+            'DEPENDENCY_LOCK_INTENT="$intent_snapshot"',
+            'timeout --foreground --kill-after=30s "$deadline"',
+            'cmp -s -- "$lock_snapshot" "$lock"',
+            'mv -f -- "$stage" "$lock"',
+        ):
+            with self.subTest(transaction_fact=transaction_fact):
+                self.assertIn(transaction_fact, dependency_lock_script)
+
         dockerfile = (
             REVIEWED_ROOT / "containers/test/Dockerfile"
         ).read_text(encoding="utf-8")
@@ -372,6 +387,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn(
             "scripts/list-runner-targets.sh "
             "/reviewed-root/scripts/list-runner-targets.sh",
+            dockerfile,
+        )
+        self.assertIn(
+            "scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh",
             dockerfile,
         )
 

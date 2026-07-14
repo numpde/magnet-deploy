@@ -56,6 +56,7 @@ containers/runner-lock/*
 !repository_checks/**
 !scripts/
 scripts/*
+!scripts/dependency-lock.sh
 !scripts/list-runner-targets.sh
 !scripts/runner-lock.sh
 !models/

@@ -39,7 +39,6 @@ COPY --chown=0:0 runner/checkpoint-inference-inputs.sha256 runner/magnet-closure
 # The verifier cannot protect startup if it is itself a symlink. Reject the
 # complete copied tree before making that file the image entrypoint.
 RUN test -z "$(find /opt/e01 -xdev ! -type d ! -type f -print -quit)" \
-    && chmod 0555 runner/checkpoint-inference-entrypoint.sh \
     && find /opt/e01 -xdev -type d -exec chmod 0555 {} + \
     && find /opt/e01 -xdev -type f -exec chmod 0444 {} + \
     && chmod 0555 runner/checkpoint-inference-entrypoint.sh

@@ -6,9 +6,6 @@ override DOCKER_COMPOSE := docker compose
 override TEST_COMPOSE_PROJECT := magnet-deploy-test
 override TEST_COMPOSE_FILE := compose/test.yml
 override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
-override LOCK_COMPOSE_PROJECT := magnet-deploy-lock
-override LOCK_COMPOSE_FILE := compose/lock.yml
-override LOCK_COMPOSE_CMD := LOCK_UID="$$(id -u)" LOCK_GID="$$(id -g)" $(DOCKER_COMPOSE) -p $(LOCK_COMPOSE_PROJECT) -f $(LOCK_COMPOSE_FILE)
 override NMR_API_V1_REVISION := 22affd6b0887ec4148791848c4d53421b5b0343a
 
 # Command-line selectors are untrusted Make syntax. Capture their literal values
@@ -93,23 +90,11 @@ help:
 runner/list:
 	@scripts/list-runner-targets.sh
 
-# Both lock lanes render through the same pinned service and temporary output.
-# The checkout is updated only after successful resolution; check never writes it.
 lock/write:
-	@$(NON_ROOT_GUARD); \
-	tmp="$$(mktemp -d)"; checkout_tmp=".requirements.lock.tmp.$$$$"; \
-	trap 'rm -rf "$$tmp" "$$checkout_tmp"' EXIT; \
-	cp requirements.lock "$$tmp/requirements.lock"; \
-	$(LOCK_COMPOSE_CMD) run --build --rm --no-deps --volume "$$tmp:/out" dependency-lock-renderer; \
-	install -m 0644 "$$tmp/requirements.lock" "$$checkout_tmp"; \
-	mv -f "$$checkout_tmp" requirements.lock
+	@scripts/dependency-lock.sh write
 
 lock/check:
-	@$(NON_ROOT_GUARD); \
-	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
-	cp requirements.lock "$$tmp/requirements.lock"; \
-	$(LOCK_COMPOSE_CMD) run --build --rm --no-deps --volume "$$tmp:/out" dependency-lock-renderer; \
-	cmp requirements.lock "$$tmp/requirements.lock"
+	@scripts/dependency-lock.sh check
 
 # The script owns literal-selector validation and the no-partial-write boundary.
 # Keeping it behind Make preserves one reviewed operator entrypoint.

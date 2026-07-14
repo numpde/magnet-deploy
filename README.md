@@ -2,13 +2,12 @@
 
 Deployment repository for verified Magnet model providers.
 
-The current implementation provides the hardened CPU verification lane, strict
-canonical JSON, deterministic attempt identity, and a byte-checked projection
-of the pinned upstream provider schemas. It also owns deterministic
-run-generation identity and created-at scope, verifies Server A input-read
-identity, and separately parses the provider-owned freeform payload. The active
-implementation contract is
-`notes/001_gpu_provider_pull_worker_design_20260710.txt`.
+The current implementation provides strict provider identity and run-one
+lifecycle mechanics, a byte-checked projection of the pinned Server A provider
+contracts, and explicit CPU/CUDA E01 checkpoint-inference checks. The normative
+architecture is `notes/001_gpu_provider_pull_worker_design_20260710.txt`;
+implemented run-one, E01 closure, and runner-target facts live in notes 002,
+003, and 004 respectively.
 
 ## Operator map
 
@@ -36,7 +35,9 @@ make lock/check
 
 Both commands use the same digest-pinned uv/Python container and fixed target
 platform. `lock/check` renders into temporary storage and never updates the
-checkout.
+checkout. Both serialize one checkout, consume immutable input snapshots, use
+checkout-qualified Compose state and bounded phases, and require successful
+teardown before comparison or atomic publication.
 
 Each model runner owns a separate target lock. Maintain it through the generic
 selector boundary documented in

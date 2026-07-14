@@ -22,7 +22,7 @@ from magnet_provider.canonical_json import canonical_json_bytes
 
 JOB_REF = "job:one"
 PROVIDER_REF = "provider:one"
-ATTEMPT_KEY = "magnet-e01.v1:" + "a" * 64
+ATTEMPT_KEY = "magnet-provider.v1:" + "a" * 64
 EXECUTION_REF = "execution_attempt:sha256:" + "b" * 64
 
 

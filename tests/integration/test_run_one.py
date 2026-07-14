@@ -903,7 +903,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             replayed=False,
         )
         evidence = DriftingCompleteResponseEvidence(
-            "magnet-e01.v1:" + "3" * 64,
+            "magnet-provider.v1:" + "3" * 64,
             EXECUTION_ATTEMPT_REF,
             "sha256:" + "4" * 64,
             source,
@@ -967,7 +967,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     def test_fail_evidence_is_copied_and_revalidated_by_fatal_error(self) -> None:
         evidence = DriftingFailResponseEvidence(
             "failure_message_mismatch",
-            "magnet-e01.v1:" + "3" * 64,
+            "magnet-provider.v1:" + "3" * 64,
             EXECUTION_ATTEMPT_REF,
             "sha256:" + "4" * 64,
         )
@@ -994,7 +994,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             replayed=False,
         )
         evidence = DriftingStartResponseEvidence(
-            "magnet-e01.v1:" + "3" * 64,
+            "magnet-provider.v1:" + "3" * 64,
             source,
         )
         object.__setattr__(source, "job_ref", "job:mutated_source")
@@ -1534,7 +1534,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ControllerValueError) as caught:
                     result_type(
                         reason="execution_attempt_not_found",  # type: ignore[arg-type]
-                        provider_attempt_key="magnet-e01.v1:" + "1" * 64,
+                        provider_attempt_key="magnet-provider.v1:" + "1" * 64,
                         execution_attempt_ref=EXECUTION_ATTEMPT_REF,
                         terminal_command_sha256="sha256:" + "2" * 64,
                     )
@@ -1546,7 +1546,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
                 source = result_type(
                     reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                    provider_attempt_key="magnet-e01.v1:" + "1" * 64,
+                    provider_attempt_key="magnet-provider.v1:" + "1" * 64,
                     execution_attempt_ref=EXECUTION_ATTEMPT_REF,
                     terminal_command_sha256="sha256:" + "2" * 64,
                 )

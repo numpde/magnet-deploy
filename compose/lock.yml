@@ -6,7 +6,6 @@ services:
     build:
       context: ..
       dockerfile: containers/lock/Dockerfile
-    image: magnet-deploy/dependency-lock-renderer:local
     user: "${LOCK_UID:?set LOCK_UID}:${LOCK_GID:?set LOCK_GID}"
     read_only: true
     cap_drop:
@@ -20,7 +19,7 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
     volumes:
-      - ../pyproject.toml:/work/pyproject.toml:ro
+      - "${DEPENDENCY_LOCK_INTENT:?set DEPENDENCY_LOCK_INTENT}:/work/pyproject.toml:ro"
     command:
       - pip
       - compile

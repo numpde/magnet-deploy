@@ -317,8 +317,10 @@ For version 1, derive `run_generation_fingerprint` from canonical JSON:
       }
     }
 
-Hash `"magnet.e01.run_generation.v1\0" || canonical_material` with SHA-256
-and render `sha256:` plus lowercase hex. The provider ref independently binds
+Hash `"magnet.run_generation.v1\0" || canonical_material` with SHA-256 and
+render `sha256:` plus lowercase hex. The generic domain names the lifecycle
+fact; provider ref and analysis-kind ref bind the concrete product identity.
+The provider ref independently binds
 the run authority to its principal. The analysis-kind ref is exact non-empty
 printable text without surrounding whitespace and is capped at 1,024 UTF-8
 bytes; the verified provider release, not this identity type, owns which
@@ -1121,10 +1123,13 @@ Attempt-key vectors
 The key material is canonical JSON with keys shown in the earlier section.
 Finish the previously open encoding choice as follows:
 
-    digest = SHA256("magnet.e01.provider_attempt.v1\0" || canonical_key_material)
-    provider_attempt_key = "magnet-e01.v1:" + lowercase_hex(digest)
+    digest = SHA256("magnet.provider_attempt.v1\0" || canonical_key_material)
+    provider_attempt_key = "magnet-provider.v1:" + lowercase_hex(digest)
 
-This is 78 ASCII characters and fits Server A's 128-character grammar. Commit
+This is 83 ASCII characters and fits Server A's 128-character grammar. The
+domain remains deployment-wide because provider, release, analysis-kind, Job,
+and input identity are already explicit key material; an E01 outer namespace
+would falsely couple the generic lifecycle to one analysis. Commit
 at least three exact input/output vectors, including Unicode-independent ASCII
 facts and changed input/run-generation cases. Server A treats the key as opaque.
 Never create a new key automatically after any ambiguous request.
@@ -1547,7 +1552,10 @@ is its generated exact closure; do not add a parallel `requirements.in`. The
 digest-pinned uv/Python lock image
 compiles that closure for Python 3.11 on x86_64 manylinux_2_17. Lock write and
 check use the same networked renderer; ordinary test execution remains
-networkless.
+networkless. The root lock transaction serializes one checkout, resolves from
+immutable intent/lock snapshots under bounded Compose phases, revalidates every
+live input, tears down its checkout-qualified project, and only then compares or
+atomically publishes the complete lock.
 
 The ownership correction and run-one slices grow the implemented tree only to:
 
@@ -1585,9 +1593,11 @@ polling or IPC gives it a real consumer. Do not add `ports.py`, fake-only
 `server_a.py`, YAML config, entrypoint, or global fake modules.
 
 Not yet justified are interpretation-response parsing, e01 semantic/result
-modules, runner integration, polling, scheduler, IPC, or persistence packages;
-production/runtime Compose; OpenAI dependencies; or generic service/repository
-layers. Add each only with its first runnable consumer. The OpenAI SDK and
+modules, provider-serving runner IPC, polling, scheduler, or persistence
+packages; production/runtime Compose; OpenAI dependencies; or generic
+service/repository layers. The implemented model-local CPU/CUDA images remain
+mechanical checkpoint checks, not the deferred provider-serving runner. Add
+each later mechanism only with its first runnable consumer. The OpenAI SDK and
 ordinary structured-output parsing enter with the real e01 adapter. Do not add
 LangChain, an agents SDK, prompt chains, tool loops, model routing, or fallback
 orchestration.
@@ -1611,6 +1621,8 @@ consumer. The implemented contract-foundation slice provides:
     make runner/lock/write RUNNER=... TARGET=...  resolve one target lock
     make runner/lock/check RUNNER=... TARGET=...  re-resolve and compare it
     make runner/lock/upgrade RUNNER=... TARGET=...  deliberately upgrade transitives
+    make runner/<runner>/<target>/checkpoint-inference/check
+                               explicit real-checkpoint inference lane
     make e01-closure/write [MAGNET_DIR=...]       rewrite pinned E01 projection
     make e01-closure/check [MAGNET_DIR=...]       compare pinned E01 projection
     make check/container-posture  audit reviewed container wiring
@@ -1627,8 +1639,6 @@ unused schema artifact.
 
 Later slices add only with their runtime topology:
 
-    make runner/<runner>/<target>/checkpoint-inference/check
-                               explicit real-checkpoint inference lane
     make test/openai-live      explicit opt-in OpenAI contract probe
     make runtime/config        render and audit runtime Compose
     make runtime/build         clean-tree commit-derived image build

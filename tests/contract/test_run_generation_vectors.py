@@ -34,7 +34,7 @@ def _vectors() -> list[dict[str, object]]:
     document = parse_canonical_json_bytes(raw[:-1])
     if type(document) is not dict or set(document) != {"schema_id", "vectors"}:
         raise ValueError("run-generation vector document has the wrong shape")
-    if document["schema_id"] != "magnet.e01.run_generation_vectors.v1":
+    if document["schema_id"] != "magnet.run_generation_vectors.v1":
         raise ValueError("run-generation vector document has the wrong schema_id")
     vectors = document["vectors"]
     if type(vectors) is not list or not vectors:
@@ -106,7 +106,7 @@ class RunGenerationVectorTests(unittest.TestCase):
                 vector["canonical_material"],
             )
             digest = sha256(
-                b"magnet.e01.run_generation.v1\0" + canonical_material
+                b"magnet.run_generation.v1\0" + canonical_material
             ).hexdigest()
             self.assertEqual(digest, vector["digest_hex"])
             expected_fingerprint = "sha256:" + digest

@@ -14,7 +14,7 @@ from magnet_provider.resource_ref import is_bounded_resource_ref
 
 MAX_ANALYSIS_KIND_REF_BYTES = 1024
 MAX_GENERATION_ID_BYTES = 64
-_DOMAIN = b"magnet.e01.run_generation.v1\0"
+_DOMAIN = b"magnet.run_generation.v1\0"
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _GENERATION_ID = re.compile(
     r"[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?",

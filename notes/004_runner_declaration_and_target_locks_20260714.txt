@@ -40,6 +40,7 @@ The first runtime consumer adds only its model/target-owned facts:
     models/e_01_jvae_nmrexp/runner/
       build-requirements.lock
       check-inputs.sh
+      checkpoint-inference-check.sh
       checkpoint-inference-entrypoint.sh
       checkpoint-inference-inputs.sha256
       magnet-closure.sha256
@@ -170,9 +171,13 @@ maintained Compose lane supplies the other half of that consumption binding:
 no artifact mounts, a read-only root filesystem, a named non-root identity, no
 network or Linux
 capabilities, `no-new-privileges`, and bounded CPU, memory/swap, PIDs and tmpfs.
-It pins `linux/amd64`. A target-local host script serializes the target,
-qualifies Compose ownership by canonical-checkout digest, separates build from
-run, and owns bounded teardown after success, failure or timeout.
+It pins `linux/amd64`. One model-local host driver serializes the selected
+target, qualifies Compose ownership by canonical-checkout digest, separates
+build from run, and owns bounded teardown after success, failure, timeout, or a
+received HUP/INT/TERM signal. Thin target scripts own only target preflight;
+CUDA therefore validates and exports its explicit GPU UUID before entering the
+shared lifecycle. The driver treats the target as an opaque directory key and
+does not select hardware, parse target semantics, or create a runner registry.
 
 On 2026-07-14 the CPU lane built Python 3.12.12 with Torch 2.12.0+cpu from the
 checked-in lock and passed the exact NMR checkpoint inference test. The first

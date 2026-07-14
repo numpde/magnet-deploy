@@ -126,9 +126,10 @@ repository or loadable by PyTorch is not deployment trust.
 The renderer's aggregate digest identifies the exact selected bytes; it is
 not approval of those bytes or proof of semantic pairing. A release verifier
 must verify the approved checkpoint, config, tokenizer inventory, categorical
-vocabularies and normalization binding before `torch.load`. The future runner
-image must expose verified code and artifacts read-only rather than relying on
-Git modes in this source checkout.
+vocabularies and normalization binding before `torch.load`. The maintained
+checkpoint-check images expose the observed code and artifacts read-only; a
+future provider-serving runner must preserve that boundary and add release
+approval rather than relying on Git modes in a source checkout.
 
 The current inference facade consumes this candidate pairing of six exact
 files. These identities are audit evidence, not an approved model-component

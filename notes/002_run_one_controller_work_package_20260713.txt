@@ -193,8 +193,9 @@ worktree by accident.
 The dated, digest-bound audit of the copied closure is recorded in
 `notes/003_e01_runner_closure_audit_20260713.txt`. It confirms exact current
 equivalence to the pinned sibling files. Source reproducibility, seed coverage,
-normalization validation and tokenizer import ownership are closed; artifact
-trust/pairing, a maintained runner image and scientific acceptance remain open.
+normalization validation, tokenizer import ownership, and maintained CPU/CUDA
+checkpoint-check images are closed; artifact approval/pairing, a
+provider-serving runner release, and scientific acceptance remain open.
 Do not patch the copied tree locally or derive provider scientific acceptance
 policy from its mechanical inference fixture.
 

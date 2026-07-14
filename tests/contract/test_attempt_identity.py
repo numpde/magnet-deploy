@@ -13,7 +13,7 @@ from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical
 
 
 VECTOR_PATH = Path("/contracts/vectors/attempt_keys.v1.json")
-KEY_PATTERN = re.compile(r"magnet-e01\.v1:[0-9a-f]{64}", re.ASCII)
+KEY_PATTERN = re.compile(r"magnet-provider\.v1:[0-9a-f]{64}", re.ASCII)
 
 
 def _vectors() -> list[dict[str, object]]:
@@ -25,7 +25,7 @@ def _vectors() -> list[dict[str, object]]:
     document = parse_canonical_json_bytes(raw[:-1])
     if type(document) is not dict or set(document) != {"schema_id", "vectors"}:
         raise ValueError("attempt-key vector document has the wrong shape")
-    if document["schema_id"] != "magnet.e01.attempt_key_vectors.v1":
+    if document["schema_id"] != "magnet.provider_attempt_key_vectors.v1":
         raise ValueError("attempt-key vector document has the wrong schema_id")
     vectors = document["vectors"]
     if type(vectors) is not list or not vectors:
@@ -70,11 +70,11 @@ class AttemptIdentityVectorsTests(unittest.TestCase):
             )
             canonical = canonical_json_bytes({"v": 1, **material})  # type: ignore[arg-type]
             self.assertEqual(canonical.decode("utf-8"), vector["canonical_material"])
-            digest = sha256(b"magnet.e01.provider_attempt.v1\0" + canonical).hexdigest()
+            digest = sha256(b"magnet.provider_attempt.v1\0" + canonical).hexdigest()
             self.assertEqual(digest, vector["digest_hex"])
             key = provider_attempt_key(**material)  # type: ignore[arg-type]
             self.assertEqual(key, vector["provider_attempt_key"])
-            self.assertEqual(len(key), 78)
+            self.assertEqual(len(key), 83)
             self.assertIsNotNone(KEY_PATTERN.fullmatch(key))
             keys.add(key)
         self.assertEqual(len(keys), len(_vectors()))
