@@ -9,10 +9,11 @@ COPY runner/targets/cuda13-x86_64/requirements.lock /tmp/requirements.lock
 # The cu130 Torch lock already owns its CUDA user-space libraries. The host
 # contributes only the selected device and compatible NVIDIA driver, so an
 # additional CUDA base image would duplicate runtime bytes without authority.
+# Serialize package downloads to bound builder network demand.
 # Retain completed downloads when install/check fails. Copy installed files out
 # of the cache mount before clearing it after a successful install transaction.
 RUN --mount=type=cache,id=magnet-deploy-e01-cuda13-x86_64-uv,target=/root/.cache/uv,sharing=locked \
-    export UV_LINK_MODE=copy; \
+    export UV_CONCURRENT_DOWNLOADS=1 UV_LINK_MODE=copy; \
     uv pip install \
         --system \
         --no-deps \

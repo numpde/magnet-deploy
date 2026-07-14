@@ -150,11 +150,13 @@ explicit PyTorch index.
 
 Both target Dockerfiles install their exact target lock. The runner-level
 one-line `build-requirements.lock` pins their common setuptools backend for the
-Antlr source exception without build isolation. An executed install transaction
-retains completed downloads when install/check fails, then clears its target
-cache on success. Retained data remains disposable BuildKit state: GC may
-remove it at any time, and repeated failed transactions are not hard-bounded
-here. Each context admits exactly the 48 leaves in
+Antlr source exception without build isolation. Both locked installs permit at
+most one in-flight package download; this bounds transfer concurrency without
+extending the target build deadline. An executed install transaction retains
+completed downloads when install/check fails, then clears its target cache on
+success. Retained data remains disposable BuildKit state: GC may remove it at
+any time, and repeated failed transactions are not hard-bounded here. Each
+context admits exactly the 48 leaves in
 `magnet_closure.paths` plus shared runner inputs and its target-owned inputs;
 `render_magnet_closure.sh` derives both Docker ignore projections and the shared
 48-entry source-hash manifest. Ignored or untracked research files cannot reach
