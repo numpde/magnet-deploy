@@ -93,12 +93,23 @@ resolve_closure() {
     done
 }
 
+# Git transports regular-file executable intent, not the checkout's umask bits.
+normalized_git_file_mode() {
+    local mode
+    mode=$(stat -c %a -- "$1")
+    if (( (8#$mode & 0100) != 0 )); then
+        printf '100755\n'
+    else
+        printf '100644\n'
+    fi
+}
+
 tree_manifest() {
     local root=$1 output=$2 entry rel mode sha
 
     [[ -d "$root" && ! -L "$root" ]] || die "not a regular directory: $root"
     : > "$output.unsorted"
-    printf '.\td\t%s\n' "$(stat -c %a "$root")" >> "$output.unsorted"
+    printf '.\td\n' >> "$output.unsorted"
     # A process-substitution producer can fail without failing the loop. Record
     # the walk first so an unreadable or disappearing subtree fails closed.
     find "$root" -mindepth 1 -print0 > "$output.entries"
@@ -109,9 +120,9 @@ tree_manifest() {
         if [[ -L "$entry" ]]; then
             die "symlink is not allowed in closure: $rel"
         elif [[ -d "$entry" ]]; then
-            printf '%s\td\t%s\n' "$rel" "$(stat -c %a "$entry")" >> "$output.unsorted"
+            printf '%s\td\n' "$rel" >> "$output.unsorted"
         elif [[ -f "$entry" ]]; then
-            mode=$(stat -c %a "$entry")
+            mode=$(normalized_git_file_mode "$entry")
             sha=$(sha256sum "$entry")
             printf '%s\tf\t%s\t%s\n' "$rel" "$mode" "${sha%% *}" >> "$output.unsorted"
         else
@@ -163,8 +174,8 @@ check_context_policy() {
 
     [[ -f "$installed" && ! -L "$installed" ]] ||
         die "not a regular runner context policy: $installed"
-    [[ "$(stat -c %a "$installed")" == 644 ]] ||
-        die "runner context policy must have mode 0644: $installed"
+    [[ "$(normalized_git_file_mode "$installed")" == 100644 ]] ||
+        die "runner context policy must be non-executable: $installed"
     diff -u "$rendered" "$installed"
 }
 
@@ -217,8 +228,8 @@ if [[ "$ACTION" == --check ]]; then
     compare_trees "$work/magnet" "$DESTINATION" "$work"
     [[ -f "$SOURCE_MANIFEST" && ! -L "$SOURCE_MANIFEST" ]] ||
         die "not a regular source manifest: $SOURCE_MANIFEST"
-    [[ "$(stat -c %a "$SOURCE_MANIFEST")" == 644 ]] ||
-        die "source manifest must have mode 0644: $SOURCE_MANIFEST"
+    [[ "$(normalized_git_file_mode "$SOURCE_MANIFEST")" == 100644 ]] ||
+        die "source manifest must be non-executable: $SOURCE_MANIFEST"
     diff -u "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
     render_runner_context_ignore \
         "$work/cpu.Dockerfile.runner.dockerignore" \

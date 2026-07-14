@@ -21,6 +21,17 @@ require_file() {
     [[ -f "$1" && ! -L "$1" ]] || fail "expected a regular non-symlink file: $1"
 }
 
+# Git transports regular-file executable intent, not the checkout's umask bits.
+normalized_git_file_mode() {
+    local mode
+    mode=$(stat -c %a -- "$1")
+    if (( (8#$mode & 0100) != 0 )); then
+        printf '100755\n'
+    else
+        printf '100644\n'
+    fi
+}
+
 for path in \
     "$model_root/magnet_closure.paths" \
     "$model_root/render_magnet_closure.sh" \
@@ -43,7 +54,8 @@ require_file "$runner_root/targets/cuda13-x86_64/checkpoint-smoke.py"
 cpu_context="$runner_root/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 cuda13_context="$runner_root/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
 for path in "$source_manifest" "$smoke_manifest" "$cpu_context" "$cuda13_context"; do
-    [[ "$(stat -c %a "$path")" == 644 ]] || fail "generated input must have mode 0644: $path"
+    [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
+        fail "generated input must be non-executable: $path"
 done
 [[ "$(sha256sum "$source_manifest")" == "$expected_source_sha256  $source_manifest" ]] ||
     fail 'source manifest differs from its reviewed identity'

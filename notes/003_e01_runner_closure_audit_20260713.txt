@@ -37,17 +37,20 @@ enter the identity. SHA-256 of that complete manifest is:
 
 `models/e_01_jvae_nmrexp/render_magnet_closure.sh` rejects any change to that
 identity before rendering. Its no-write lane compares the complete installed
-tree: root, directories, regular files, exact modes and file SHA-256 values. It
-also rejects symlinks, special files, unsupported path delimiters, missing
-files, extra files and extra empty directories. This establishes reproducible
-source closure equivalence. It does not establish that the artifacts form a
-trusted runner release.
+tree: root, directories, regular files, normalized Git executable modes and
+file SHA-256 values. Checkout umask-derived directory and other permission bits
+are not Git identity. The lane also rejects symlinks, special files, unsupported
+path delimiters, missing files, extra files and extra empty directories. This
+establishes reproducible source closure equivalence. It does not establish that
+the artifacts form a trusted runner release.
 
 After regeneration, `make e01-closure/check MAGNET_DIR=~/repos/magnet` passed
 against the committed destination projection: 48 regular files, no extra empty
-directories, directories at `0755`, and files at their Git `0644`/`0755` modes.
-The completed-install-plus-saved-old recovery vector also converged to this
-tree. Both targets share the same renderer and remain outside default
+directories, and files at their normalized Git executable modes. The write
+lane still emits directories at `0755` and files at Git `0644`/`0755`; a later
+checkout may add or remove non-identity permission bits through its umask. The
+completed-install-plus-saved-old recovery vector also converged to this tree.
+Both targets share the same renderer and remain outside default
 `make check` because a deploy checkout does not imply the sibling Git object is
 available.
 
