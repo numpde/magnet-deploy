@@ -8,11 +8,11 @@ COPY runner/targets/cpu-x86_64/requirements.lock /tmp/requirements.lock
 
 # Antlr 4.9.3 is the lock's sole sdist. Install its exact locked setuptools
 # backend first so the source exception cannot fetch an unconstrained backend.
-# Serialize package downloads to bound builder network demand.
+# Limit package download parallelism on weak builder links.
 # Keep completed downloads in disposable BuildKit state across transactions;
 # exact hashes remain authoritative while daemon GC owns disk reclamation.
 RUN --mount=type=cache,id=magnet-deploy-e01-cpu-x86_64-uv,target=/root/.cache/uv,sharing=locked \
-    export UV_CONCURRENT_DOWNLOADS=1 UV_LINK_MODE=copy; \
+    export UV_CONCURRENT_DOWNLOADS=2 UV_LINK_MODE=copy; \
     uv pip install \
         --system \
         --no-deps \

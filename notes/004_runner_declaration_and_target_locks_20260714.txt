@@ -151,7 +151,7 @@ explicit PyTorch index.
 Both target Dockerfiles install their exact target lock. The runner-level
 one-line `build-requirements.lock` pins their common setuptools backend for the
 Antlr source exception without build isolation. Both locked installs permit at
-most one in-flight package download and retain completed artifacts across
+most two in-flight package downloads and retain completed artifacts across
 failed and successful transactions. Retained data remains disposable BuildKit
 state: GC may remove it at any time, and repeated transactions are not
 hard-bounded here. Each target waits at most ten minutes for its host lock.
