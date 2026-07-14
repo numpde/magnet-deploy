@@ -39,6 +39,7 @@ contracts/upstream/nmr_api_v1/schemas/*
 compose/*
 !compose/test.yml
 !compose/lock.yml
+!compose/runner-lock.yml
 !containers/
 containers/*
 !containers/test/
@@ -50,6 +51,23 @@ containers/lock/*
 !containers/lock/Dockerfile.dockerignore
 !repository_checks/
 !repository_checks/**
+!scripts/
+scripts/*
+!scripts/runner-lock.sh
+!models/
+models/*
+!models/*/
+models/*/*
+!models/*/runner/
+models/*/runner/*
+!models/*/runner/pyproject.toml
+!models/*/runner/targets/
+models/*/runner/targets/*
+!models/*/runner/targets/*/
+models/*/runner/targets/*/*
+!models/*/runner/targets/*/Dockerfile.lock
+!models/*/runner/targets/*/Dockerfile.lock.dockerignore
+!models/*/runner/targets/*/requirements.lock
 
 **/__pycache__
 **/*.py[cod]

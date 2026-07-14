@@ -1,0 +1,9 @@
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+FROM ghcr.io/astral-sh/uv@sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d AS uv
+FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
+COPY --from=uv /uv /usr/local/bin/uv
+
+# TARGET is a closed profile key, not a value decoded into platform flags.
+# OmegaConf 2.3.0's exact antlr runtime has no wheel. Name that sole pure-Python
+# source exception instead of weakening the binary-only posture globally.
+ENTRYPOINT ["uv", "pip", "compile", "--extra-index-url", "https://download.pytorch.org/whl/cpu", "--python-version", "3.12", "--python-platform", "x86_64-manylinux_2_28", "--only-binary", ":all:", "--no-binary", "antlr4-python3-runtime", "--no-cache", "--no-python-downloads", "--no-emit-index-url"]

@@ -435,8 +435,8 @@ not automatic restart behavior. Its fencing, model-identity, OpenAI-cost, and
 audit policy must be decided before it exists.
 
 
-Async analysis and runners
---------------------------
+Async analysis and shared runner mechanics
+------------------------------------------
 
 The generic controller is an asynchronous service around one state-owning event
 loop. Server A deliveries, one bounded analysis operation, deadlines, and retry
@@ -445,10 +445,12 @@ ephemeral process messages.
 
 `ProviderAnalysisProcessor` is a controller-resident e01 coordinator. It uses
 separate interpreter and runner IPC clients but exposes only one bounded
-analysis operation to the generic lifecycle. It owns proposal/semantic state,
-its runner FIFO, runner generations, and internal correlation. It contains no
-Server A client or mutation capability. The controller image contains no
-Torch, RDKit, checkpoint, or copied Magnet import.
+analysis operation to the generic lifecycle. E01 owns proposal/semantic state
+and runner request/result meaning. Dependency-light framing, correlation,
+boot generation, one-request ownership and shutdown mechanics are shared
+runner mechanics under `magnet_provider/` when their first runtime consumer
+arrives; they are not E01 model code. The controller image contains no Torch,
+RDKit, checkpoint, or copied Magnet import.
 
 GPU runners are persistent containers. The deployment supervisor alone creates
 and assigns them. Each loads one verified model release, binds one GPU, handles
@@ -456,9 +458,9 @@ one request at a time, and advertises readiness. Never fork after CUDA
 initialization or share one model across worker threads. Runners own no durable
 backlog and never poll Server A.
 
-V1 configures exactly one runner, so the controller derives an admitted-context
-limit of one during validated startup. Readiness does not carry a second
-capacity value. The one slot counts `reading_input`, `start_pending`,
+V1 configures exactly one instance of the E01 runner declaration, so the
+controller derives an admitted-context limit of one during validated startup.
+Readiness does not carry a second capacity value. The one slot counts `reading_input`, `start_pending`,
 `analyzing`, `terminal_pending`, and held contexts originating from admission.
 Rediscovered in-progress attempts use the separate bounded replay-hold pool. At
 either bound, discovery pauses. Do not add a queue service, scheduler framework,
@@ -558,11 +560,15 @@ replaceable `magnet/` subtree. Avoid a generic plugin system, repository
 interfaces without a current replacement seam, or one shared mega-model
 spanning all boundaries.
 
-Use one host Makefile as the public command surface, one locked dependency
-closure, one provider image family with explicit targets, one test Compose file,
-and one runtime Compose file until a real second consumer justifies more. CI and
-developers invoke the same Make targets. Containers receive explicit argv;
-configuration is validated once into immutable typed objects.
+Use one host Makefile as the public command surface. The root
+`pyproject.toml`/`requirements.lock` pair owns only the dependency-light
+provider and test environment. Each heavy runner declaration owns one exact
+lock per admitted target under `models/<RUNNER>/runner/targets/<TARGET>/`;
+CPU and CUDA closures are not one universal lock. Target-lock mechanics are
+specified in `notes/004_runner_declaration_and_target_locks_20260714.txt`.
+Runtime Compose enters only with its first runtime consumer. CI and developers
+invoke the same Make targets. Containers receive explicit argv; configuration
+is validated once into immutable typed objects.
 
 
 Verification strategy
@@ -613,16 +619,18 @@ work.
    prompt/schema identity, privacy gate, credential/egress controls, and live
    opt-in probe. Keep the fake runner.
 
-5. One real runner
+5. First E01 runner declaration
 
-   Add the isolated persistent GPU runner, verified model component release,
-   copied-facade handoff, real-checkpoint smoke test, and crash/timeout handling.
+   Consume the checked-in E01 target lock in an isolated persistent runner
+   image; add the verified model component release, copied-facade handoff,
+   real-checkpoint smoke test, and crash/timeout handling.
 
 6. Polling deployment
 
    Decide cutoff/backfill policy, enable bounded feed scanning, add production
-   container/host controls, and deploy one controller with exactly one runner.
-   More runners require a later design revision backed by measured need.
+   container/host controls, and deploy one controller with exactly one E01
+   runner instance. More configured instances require a later design revision
+   backed by measured need; generic lock mechanics do not imply a registry.
 
 Each slice must leave one runnable vertical path and remove temporary duplicate
 sources of truth before the next begins.
@@ -1280,8 +1288,8 @@ It can only retry those bytes or move to acknowledged/held. `acknowledged` and
 is removed from the map and releases its admission slot. There is no transition
 from held in v1.
 
-E01 scheduling and IPC
-~~~~~~~~~~~~~~~~~~~~~~
+Runner scheduling and IPC
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Use length-prefixed canonical JSON over TCP on private Compose networks. The
 four-byte unsigned big-endian length excludes the prefix. Reject zero length,
@@ -1299,6 +1307,10 @@ The runner protocol has exactly:
     run_result
     runner_stopped
 
+The envelope, framing, correlation, boot generation, ownership, and shutdown
+rules are shared runner mechanics. E01 owns coordinator and request/result
+payload meaning; another model does not inherit E01 scientific semantics.
+
 `processor_hello` binds protocol version, processor epoch, aggregate provider-
 release fingerprint, expected runner/model component digest, and frame limit.
 `runner_ready` echoes runner id, a fresh boot generation, both release digests,
@@ -1313,9 +1325,9 @@ released request/model ownership. This is a protocol-quiescence acknowledgment,
 not proof that the runner OS process has terminated.
 
 One persistent runner handles one request at a time and owns no queue. V1 has
-exactly one configured runner and one admitted context, so the e01 processor
-dispatches its sole accepted request directly and owns no queue either. A
-context that becomes held retains its admission slot. Rediscovered in_progress
+exactly one configured E01 declaration instance and one admitted context, so
+the e01 processor dispatches its sole accepted request directly and owns no
+queue. A context that becomes held retains its admission slot. Rediscovered in_progress
 attempts use the separate
 `limits.replay_holds` pool. Already-admitted terminal work always progresses
 while polling is paused. The generic controller observes only verified
@@ -1496,52 +1508,21 @@ Repository file map
 ~~~~~~~~~~~~~~~~~~~
 
 Grow the repository by delivery slice; do not scaffold the final module graph.
-The implemented contract-foundation tree is:
+The current ownership tree is intentionally compact:
 
-    .dockerignore
-    .gitignore
-    AGENTS.md
-    README.md
-    Makefile
-    pyproject.toml
-    requirements.lock
-    containers/lock/Dockerfile
-    containers/test/Dockerfile
-    compose/lock.yml
-    compose/test.yml
-    contracts/upstream/nmr_api_v1/manifest.json
-    contracts/upstream/nmr_api_v1/route_facts/execution_attempt_start.v1.json
-    contracts/upstream/nmr_api_v1/route_facts/execution_attempt_complete.v1.json
-    contracts/upstream/nmr_api_v1/route_facts/execution_attempt_fail.v1.json
-    contracts/upstream/nmr_api_v1/schemas/*.json
-    contracts/vectors/attempt_keys.v1.json
-    contracts/vectors/run_generations.v1.json
-    magnet_provider/__init__.py
-    magnet_provider/canonical_json.py
-    magnet_provider/e01/__init__.py
-    magnet_provider/e01/provider_input.py
-    magnet_provider/job_input.py
-    magnet_provider/attempt_identity.py
-    magnet_provider/attempt_start.py
-    magnet_provider/attempt_outcome.py
-    magnet_provider/resource_ref.py
-    magnet_provider/run_generation.py
-    repository_checks/__init__.py
-    repository_checks/render_upstream_projection.py
-    repository_checks/run_unittest.py
-    repository_checks/test_container_posture.py
-    repository_checks/test_dependency_lock.py
-    repository_checks/test_render_upstream_projection.py
-    repository_checks/test_unittest_runner.py
-    tests/contract/test_protocol_projection.py
-    tests/contract/test_attempt_identity.py
-    tests/contract/test_run_generation_vectors.py
-    tests/unit/test_e01_provider_input.py
-    tests/unit/test_attempt_start.py
-    tests/unit/test_attempt_outcome.py
-    tests/unit/test_canonical_json.py
-    tests/unit/test_job_input.py
-    tests/unit/test_run_generation.py
+    magnet_provider/                 dependency-light provider lifecycle
+    magnet_provider/e01/             E01 provider/scientific policy
+    models/e_01_jvae_nmrexp/magnet/  rendered research-owned inference closure
+    models/e_01_jvae_nmrexp/runner/  E01 heavy dependency and target inputs
+    compose/                          reviewed container orchestration
+    contracts/                        pinned upstream and provider vectors
+    repository_checks/                repository/container/lock posture
+    tests/                             product-law tests by owning boundary
+
+Exact E01 closure identity lives in
+`notes/003_e01_runner_closure_audit_20260713.txt`; generic runner-target lock
+ownership lives in
+`notes/004_runner_declaration_and_target_locks_20260714.txt`.
 
 `magnet_provider/__init__.py` and `magnet_provider/e01/__init__.py` are empty
 package markers, not re-export catalogs. The ownership correction is complete:
@@ -1560,9 +1541,10 @@ never a literal template directory.
 The test image is the current CPU execution environment. `.dockerignore` keeps
 `.git`, credentials, caches, large model/checkpoint material, and runtime state
 out of its copied context; `.gitignore` independently keeps caches, credentials,
-rendered config, and runtime artifacts out of version control. `pyproject.toml`
-is dependency intent and `requirements.lock` is the generated exact closure; do
-not add a parallel `requirements.in`. The digest-pinned uv/Python lock image
+rendered config, and runtime artifacts out of version control. Root
+`pyproject.toml` is provider/test dependency intent and root `requirements.lock`
+is its generated exact closure; do not add a parallel `requirements.in`. The
+digest-pinned uv/Python lock image
 compiles that closure for Python 3.11 on x86_64 manylinux_2_17. Lock write and
 check use the same networked renderer; ordinary test execution remains
 networkless.
@@ -1626,9 +1608,15 @@ consumer. The implemented contract-foundation slice provides:
     make upstream-contracts/check NMR_API_V1_DIR=...  compare pinned projection
     make lock/write            regenerate requirements.lock from pyproject.toml
     make lock/check            networked no-write resolution and byte comparison
+    make runner/lock/write RUNNER=... TARGET=...  resolve one target lock
+    make runner/lock/check RUNNER=... TARGET=...  re-resolve and compare it
+    make e01-closure/write [MAGNET_DIR=...]       rewrite pinned E01 projection
+    make e01-closure/check [MAGNET_DIR=...]       compare pinned E01 projection
+    make check/container-posture  audit reviewed container wiring
     make check                 repository posture plus installed tests
     make test/unit             networkless CPU unit tests
     make test/contract         networkless exact-vector and projection tests
+    make test/integration      run-one with strict in-process collaborators
     make test                  alias for the current aggregate
 
 Provider-owned `contracts/write` and `contracts/check` enter together when a
@@ -1636,14 +1624,9 @@ release, external validator, or documentation lane first consumes a generated
 provider schema; the handwritten freeform parser does not justify a parallel
 unused schema artifact.
 
-Slice 2 adds:
-
-    make test/integration      run-one with strict in-process collaborators
-    make test                  extend the aggregate with integration tests
-
 Later slices add only with their runtime topology:
 
-    make test/gpu              explicit real-checkpoint GPU smoke lane
+    make test/gpu RUNNER=...   explicit real-checkpoint GPU smoke lane
     make test/openai-live      explicit opt-in OpenAI contract probe
     make runtime/config        render and audit runtime Compose
     make runtime/build         clean-tree commit-derived image build

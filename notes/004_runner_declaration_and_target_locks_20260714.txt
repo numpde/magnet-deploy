@@ -1,0 +1,120 @@
+Runner declarations and target dependency locks
+===============================================
+
+Status: generic lock mechanics implemented; runner images remain unbuilt
+Date: 2026-07-14
+Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
+First declaration audit: notes/003_e01_runner_closure_audit_20260713.txt
+
+
+Purpose
+-------
+
+Define the reusable build-time boundary for heavy model runners. E01 is the
+first checked-in declaration, not the definition of runner mechanics. This
+note creates no runner registry, discovery protocol, plugin API, or additional
+configured runner instance.
+
+
+Ownership and tree law
+----------------------
+
+Root `~/repos/magnet-deploy/pyproject.toml` and
+`~/repos/magnet-deploy/requirements.lock` own only the dependency-light provider
+and test environment. They are not checkpoint-runtime compatibility evidence.
+
+Each runner declaration lives below `models/<RUNNER>/runner/`. It owns heavy
+dependency intent and target-specific build facts. Each directory below
+`targets/<TARGET>/` owns one exact generated Python closure and its resolver
+environment:
+
+    models/<RUNNER>/runner/
+      pyproject.toml
+      targets/<TARGET>/
+        Dockerfile.lock
+        Dockerfile.lock.dockerignore
+        requirements.lock
+
+`RUNNER` names a checked-in executable-runner kind, not a runtime `runner_id`
+or model-release fingerprint. `TARGET` is an opaque, closed profile key.
+`cuda13-x86_64` is currently an opaque Python dependency-resolution profile:
+it selects cu130 Torch wheels for x86_64. It does not name or prove the eventual
+CUDA runtime/driver ABI. Generic code does not parse it into build arguments or
+infer it from the host.
+
+The filesystem is the declaration inventory. Repository checks audit every
+matching runner and target structurally; they contain no E01, Torch, target, or
+version matrix. Runtime commands still require an exact selected pair and do
+not auto-discover, alias, normalize, or choose one.
+
+
+Public operations
+-----------------
+
+The host Makefile is the public entrypoint:
+
+    make runner/lock/write RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
+    make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
+    make runner/lock/write RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
+    make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
+
+Both selectors must be literal command-line values. There are no environment
+defaults, aliases, host/GPU detection, nearest matches, or user-supplied paths.
+The shared boundary validates their grammar, derives paths below `models/`,
+rejects missing/symlinked/escaping inputs, and only then invokes Docker.
+
+Both actions use the same deliberately networked, non-root, bounded resolver.
+It sees one intent file read-only and one temporary output directory; it
+receives no model source, artifacts, credentials, GPU, or Docker socket. The
+selected target Dockerfile has an empty build context. `check` renders and
+byte-compares without writing the checkout. `write` renders completely, stages
+mode 0644 beside the destination, and publishes by rename only. One runner-
+directory lock serializes its project. A canonical-checkout hash keeps that
+project distinct from the same target in another worktree. Cleanup attempts
+teardown after success or failure, reports failure, and does not mask an
+earlier resolver failure.
+
+
+Current E01 declaration
+-----------------------
+
+`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/pyproject.toml` pins only
+packages exercised by the copied explicit inference closure, including the
+lazy `sigfig` import in
+`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/utils/misc.py`. The
+pre-existing candidate pins were informed by a 2026-07-13 package observation
+from ProArt's `magnet-gpu` environment, not copied as an environment snapshot;
+that external observation is compatibility evidence, not a replayable source
+of truth. `sigfig==1.3.19` is the current wheel candidate added by this import
+audit; ProArt was unavailable for re-observation, so only the checkpoint smoke
+may promote it from resolution candidate to runtime evidence.
+
+The CPU target selects `torch==2.12.0+cpu`; the CUDA target selects
+`torch==2.12.0+cu130`. Both currently resolve Python 3.12 for
+`x86_64-manylinux_2_28`. OmegaConf 2.3.0 requires
+`antlr4-python3-runtime==4.9.*`, which has no usable wheel, so that exact
+pure-Python package is the sole named source-distribution exception. Other
+packages remain wheel-only. Locks contain exact versions and hashes without
+embedding index URLs; each target Dockerfile owns its PyTorch index.
+
+
+Limits and next consumer
+------------------------
+
+A target lock is a resolved Python dependency closure. It does not approve the
+six E01 artifacts, identify or authenticate a model release, prove pairing,
+bind verification to consumption, prove importability, or demonstrate CPU/GPU
+checkpoint execution. Compatible direct versions also do not prove that newly
+resolved transitive versions preserve the working ProArt behavior.
+
+The next consumer must build the E01 image from one selected lock and run the
+exact CPU checkpoint smoke. Only then may the CUDA image and live GPU lane claim
+runtime compatibility. Model-specific Dockerfiles, entrypoints, verification,
+and smoke commands remain under the declaration. Shared runtime framing and
+lifecycle enter `magnet_provider/` only with that first real consumer.
+
+There is deliberately no target manifest/parser, registry, plugin base class,
+inheritance, matrix generator, shared CUDA catalog, universal lock, or
+ARG-driven multi-model Dockerfile. Small target-Dockerfile duplication keeps
+materially different indexes and platform facts explicit. Extract it only when
+a later real target demonstrates a better common boundary.

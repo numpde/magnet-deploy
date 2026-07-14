@@ -1,0 +1,33 @@
+# Dependency resolution is networked, but it receives only one reviewed runner
+# intent file and a temporary output mount. Target facts stay in the selected,
+# digest-pinned Dockerfile rather than arriving as free-form build arguments.
+services:
+  runner-lock-renderer:
+    build:
+      context: ..
+      dockerfile: "${RUNNER_LOCK_DOCKERFILE:?set RUNNER_LOCK_DOCKERFILE}"
+    user: "${LOCK_UID:?set LOCK_UID}:${LOCK_GID:?set LOCK_GID}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "1.0"
+    mem_limit: 1g
+    memswap_limit: 1g
+    tmpfs:
+      - /tmp:size=256m,mode=1777,noexec,nosuid,nodev
+    volumes:
+      - "${RUNNER_LOCK_INTENT:?set RUNNER_LOCK_INTENT}:/work/pyproject.toml:ro"
+      - "${RUNNER_LOCK_OUTPUT:?set RUNNER_LOCK_OUTPUT}:/out"
+    command:
+      - /work/pyproject.toml
+      - --group
+      - "/work/pyproject.toml:${RUNNER_LOCK_TARGET:?set RUNNER_LOCK_TARGET}"
+      - --generate-hashes
+      - --no-annotate
+      - --custom-compile-command
+      - "${RUNNER_LOCK_COMMAND:?set RUNNER_LOCK_COMMAND}"
+      - --output-file
+      - /out/requirements.lock

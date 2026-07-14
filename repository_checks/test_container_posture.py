@@ -58,9 +58,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
         self.assertEqual(lines[0], "*")
-        allowed = {line for line in lines if line.startswith("!")}
+        # Static context admission is deliberately review-locked. Runner names
+        # and targets remain structural below models/, not copied into this set.
         self.assertEqual(
-            allowed,
+            {
+                line
+                for line in lines
+                if line.startswith("!") and not line.startswith("!models")
+            },
             {
                 "!.dockerignore",
                 "!Makefile",
@@ -93,6 +98,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!compose/",
                 "!compose/test.yml",
                 "!compose/lock.yml",
+                "!compose/runner-lock.yml",
                 "!containers/",
                 "!containers/test/",
                 "!containers/test/Dockerfile",
@@ -101,18 +107,48 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!containers/lock/Dockerfile.dockerignore",
                 "!repository_checks/",
                 "!repository_checks/**",
+                "!scripts/",
+                "!scripts/runner-lock.sh",
             },
         )
+        self.assertEqual(
+            {line for line in lines if line.startswith("!models")},
+            {
+                "!models/",
+                "!models/*/",
+                "!models/*/runner/",
+                "!models/*/runner/pyproject.toml",
+                "!models/*/runner/targets/",
+                "!models/*/runner/targets/*/",
+                "!models/*/runner/targets/*/Dockerfile.lock",
+                "!models/*/runner/targets/*/Dockerfile.lock.dockerignore",
+                "!models/*/runner/targets/*/requirements.lock",
+            },
+        )
+        for required in (
+            "models/*/*",
+            "models/*/runner/*",
+            "models/*/runner/targets/*/*",
+            "!models/*/runner/pyproject.toml",
+            "!models/*/runner/targets/*/Dockerfile.lock",
+            "!models/*/runner/targets/*/Dockerfile.lock.dockerignore",
+            "!models/*/runner/targets/*/requirements.lock",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, lines)
+        self.assertFalse(any("e_01_jvae_nmrexp" in line for line in lines))
+        self.assertNotIn("!models/**", lines)
         for required_exclusion in (
-            "compose/*",
             "contracts/*",
             "contracts/vectors/*",
             "contracts/upstream/*",
             "contracts/upstream/nmr_api_v1/schemas/*",
             "contracts/upstream/nmr_api_v1/route_facts/*",
+            "compose/*",
             "containers/*",
             "containers/test/*",
             "containers/lock/*",
+            "scripts/*",
         ):
             self.assertIn(required_exclusion, lines)
 
@@ -186,6 +222,30 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, lock_compose)
 
+        runner_lock_compose = (
+            REVIEWED_ROOT / "compose/runner-lock.yml"
+        ).read_text(encoding="utf-8")
+        for required in (
+            '${RUNNER_LOCK_DOCKERFILE:?set RUNNER_LOCK_DOCKERFILE}',
+            '${LOCK_UID:?set LOCK_UID}:${LOCK_GID:?set LOCK_GID}',
+            "read_only: true",
+            "- ALL",
+            "- no-new-privileges:true",
+            '${RUNNER_LOCK_INTENT:?set RUNNER_LOCK_INTENT}:/work/pyproject.toml:ro',
+            '${RUNNER_LOCK_OUTPUT:?set RUNNER_LOCK_OUTPUT}:/out',
+            "--generate-hashes",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, runner_lock_compose)
+        for forbidden in (
+            "/var/run/docker.sock",
+            "privileged:",
+            "../models",
+            "device_requests:",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, runner_lock_compose)
+
     def test_make_fixes_the_reviewed_compose_path_and_refuses_root(self) -> None:
         makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
@@ -203,12 +263,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("git -C \"$$NMR_API_V1_DIR\" archive", makefile)
         self.assertEqual(makefile.count("GIT_NO_REPLACE_OBJECTS=1 git -C"), 2)
         self.assertIn("--source-revision $(NMR_API_V1_REVISION)", makefile)
-        self.assertIn(
-            "check: check/container-posture test/unit test/contract test/integration",
-            makefile,
-        )
+        self.assertIn("check: check/runner-selector check/container-posture", makefile)
         self.assertIn("override LOCK_COMPOSE_FILE := compose/lock.yml", makefile)
         self.assertEqual(makefile.count("$(LOCK_COMPOSE_CMD) run --build"), 2)
+        self.assertIn("runner/lock/write:", makefile)
+        self.assertIn("runner/lock/check:", makefile)
+        self.assertIn("check/runner-selector:", makefile)
+        self.assertIn('scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"', makefile)
 
         dockerfile = (
             REVIEWED_ROOT / "containers/test/Dockerfile"

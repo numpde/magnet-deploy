@@ -11,11 +11,22 @@ override LOCK_COMPOSE_FILE := compose/lock.yml
 override LOCK_COMPOSE_CMD := LOCK_UID="$$(id -u)" LOCK_GID="$$(id -g)" $(DOCKER_COMPOSE) -p $(LOCK_COMPOSE_PROJECT) -f $(LOCK_COMPOSE_FILE)
 override NMR_API_V1_REVISION := 22affd6b0887ec4148791848c4d53421b5b0343a
 
+# Command-line selectors are untrusted Make syntax. Capture their literal values
+# once; the runner-lock boundary validates them before using them as path keys.
+override RUNNER_INPUT := $(value RUNNER)
+override TARGET_INPUT := $(value TARGET)
+override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
+override TARGET_INPUT_ORIGIN := $(origin TARGET)
+# GNU Make auto-exports command-line variables and expands recursive values in
+# the process. Never let the raw selectors cross into a recipe environment.
+unexport RUNNER TARGET
+export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
+
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/container-posture test/unit test/contract test/integration check test
+.PHONY: help lock/write lock/check runner/lock/write runner/lock/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -23,6 +34,10 @@ help:
 		'' \
 		'  make lock/write               Resolve and rewrite the exact dependency lock (networked).' \
 		'  make lock/check               Resolve and byte-check the dependency lock (networked).' \
+		'  make runner/lock/write RUNNER=name TARGET=name' \
+		'                                Resolve one runner target lock (networked).' \
+		'  make runner/lock/check RUNNER=name TARGET=name' \
+		'                                Re-resolve and byte-check one runner target lock.' \
 		'  make upstream-contracts/check NMR_API_V1_DIR=/abs/path' \
 		'                                Compare the pinned nmr-api contract projection.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
@@ -55,6 +70,13 @@ lock/check:
 	cp requirements.lock "$$tmp/requirements.lock"; \
 	$(LOCK_COMPOSE_CMD) run --build --rm --no-deps --volume "$$tmp:/out" dependency-lock-renderer; \
 	cmp requirements.lock "$$tmp/requirements.lock"
+
+# The script owns literal-selector validation and the no-partial-write boundary.
+# Keeping it behind Make preserves one reviewed operator entrypoint.
+runner/lock/write: override RUNNER_LOCK_ACTION := write
+runner/lock/check: override RUNNER_LOCK_ACTION := check
+runner/lock/write runner/lock/check:
+	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
 
 # Exporting the pinned Git object makes dirty or newer sibling worktrees
 # irrelevant. Python still runs only in the reviewed networkless container.
@@ -102,6 +124,21 @@ check/container-posture:
 		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
 		/test-suites/repository
 
+# Exercise GNU Make itself: command-line variables are recursive Make syntax,
+# so a shell-only selector test cannot prove that capture is non-evaluating.
+check/runner-selector:
+	@tmp="$$(mktemp -d)"; diagnostic="$$tmp/diagnostic"; trap 'rm -rf "$$tmp"' EXIT; \
+	if $(MAKE) --no-print-directory runner/lock/check \
+		'RUNNER=$$(shell touch '"$$tmp"'/expanded)' TARGET=probe > /dev/null 2> "$$diagnostic"; then \
+		printf '%s\n' 'malicious RUNNER unexpectedly passed validation' >&2; exit 2; \
+	fi; \
+	if [[ -e "$$tmp/expanded" ]]; then \
+		printf '%s\n' 'GNU Make evaluated RUNNER before validation' >&2; exit 2; \
+	fi; \
+	if ! grep -Fq 'RUNNER must match ^[a-z0-9][a-z0-9_]*$$' "$$diagnostic"; then \
+		printf '%s\n' 'malicious RUNNER did not reach selector validation' >&2; exit 2; \
+	fi
+
 test/unit:
 	@$(NON_ROOT_GUARD); \
 	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
@@ -120,6 +157,6 @@ test/integration:
 		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
 		/test-suites/integration
 
-check: check/container-posture test/unit test/contract test/integration
+check: check/runner-selector check/container-posture test/unit test/contract test/integration
 
 test: check

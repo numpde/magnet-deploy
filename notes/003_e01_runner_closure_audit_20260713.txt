@@ -5,6 +5,7 @@ Status: deterministic source closure pinned; runner release remains blocked
 Date: 2026-07-13
 Sibling revision: 6f2575e1557f77d07dcf2bca8644a14a1b7190d5
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
+Runner-target design: notes/004_runner_declaration_and_target_locks_20260714.txt
 
 
 Purpose
@@ -148,11 +149,15 @@ manifest:
 2. Maintained checkpoint execution environment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This repository does not yet have a reviewed heavy runner image containing the
-exact Torch, PyG and RDKit runtime required by the checkpoint. Host Python is
-not a supported substitute. The explicit CPU checkpoint smoke therefore
-remains a later first-consumer check of that image, followed by the GPU-specific
-compatibility lane. Do not put a host smoke into the source renderer.
+This repository now has separate exact Python dependency locks for the E01
+`cpu-x86_64` and `cuda13-x86_64` targets under
+`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/`. They are
+resolved compatibility candidates, not proof that the checkpoint runs. There
+is still no reviewed
+heavy runner image consuming either lock. Host Python is not a supported
+substitute. The explicit CPU checkpoint smoke therefore remains the first
+consumer check of that image, followed by the GPU-specific compatibility lane.
+Do not put a host smoke into the source renderer.
 
 A networkless, read-only probe loaded the exact checkpoint with
 `weights_only=True` under the maintained sibling CPU image
@@ -198,9 +203,12 @@ verification before that first consumer exists. This audit creates no
 Owning corrections
 ------------------
 
-- `~/repos/magnet-deploy` owns the completed revision-pinned source projection,
-  plus future immutable artifact packaging, release verification and read-only
-  runtime mounts.
+- `~/repos/magnet-deploy/magnet_provider/` will own dependency-light shared
+  runner framing and lifecycle when the first runtime consumer arrives.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
+  revision-pinned source projection, E01 target dependency locks, and future
+  heavy composition, immutable artifact packaging, release verification and
+  read-only runtime mounts.
 - `~/repos/magnet` owns the completed seed, normalization-validation and
   tokenizer-import corrections and must preserve those inference contracts.
 - The future deploy release verifier owns reviewed artifact digests and exact

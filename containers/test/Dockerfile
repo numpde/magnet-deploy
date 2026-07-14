@@ -3,6 +3,13 @@
 # source-tree imports cannot make an uninstalled package appear healthy.
 FROM docker.io/library/python:3.11-slim-bookworm@sha256:721dc13fd1be0a771e54b72097634291d628d0007dee9da777e2ce676a9c998f AS python_unit_runner
 
+# The context policy may expose runner declarations, never their sibling model
+# source or artifacts. Inspect the effective context rather than mirroring its
+# allowlist in a test constant.
+RUN --mount=type=bind,source=.,target=/context,ro \
+    test -n "$(find /context/models -mindepth 2 -maxdepth 2 -type d -name runner -print -quit)" \
+    && test -z "$(find /context/models -mindepth 2 -maxdepth 2 ! -name runner -print -quit)"
+
 ENV HOME=/tmp \
     PYTHONHASHSEED=0 \
     PYTHONSAFEPATH=1 \
@@ -30,12 +37,19 @@ COPY --chown=65532:65532 contracts/vectors/attempt_keys.v1.json /contracts/vecto
 COPY --chown=65532:65532 contracts/vectors/run_generations.v1.json /contracts/vectors/run_generations.v1.json
 COPY --chown=65532:65532 contracts/upstream/nmr_api_v1 /contracts/upstream/nmr_api_v1
 COPY --chown=65532:65532 repository_checks /test-suites/repository
+# This executable lives in the image because the runtime's writable filesystems
+# are deliberately noexec. It lets repository tests exercise publication and
+# cleanup semantics without granting them a Docker daemon.
+COPY --chmod=755 repository_checks/fixtures/fake-docker.sh /test-tools/docker
 COPY --chown=65532:65532 .dockerignore Makefile pyproject.toml requirements.lock /reviewed-root/
 COPY --chown=65532:65532 compose/test.yml /reviewed-root/compose/test.yml
 COPY --chown=65532:65532 compose/lock.yml /reviewed-root/compose/lock.yml
+COPY --chown=65532:65532 compose/runner-lock.yml /reviewed-root/compose/runner-lock.yml
 COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/test/Dockerfile
 COPY --chown=65532:65532 containers/lock/Dockerfile /reviewed-root/containers/lock/Dockerfile
 COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/containers/lock/Dockerfile.dockerignore
+COPY --chown=65532:65532 scripts/runner-lock.sh /reviewed-root/scripts/runner-lock.sh
+COPY --chown=65532:65532 models /reviewed-root/models
 
 USER 65532:65532
 WORKDIR /tmp
