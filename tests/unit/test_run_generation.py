@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta, timezone
 import unittest
-from unittest.mock import patch
 
 from magnet_provider.run_generation import (
     CreatedAtWindow,
     MAX_ANALYSIS_KIND_REF_BYTES,
     MAX_GENERATION_ID_BYTES,
-    RunGenerationBinding,
     RunGenerationIdentity,
-    bind_run_generation,
     run_generation_admits,
     run_generation_fingerprint,
 )
@@ -113,85 +109,6 @@ class CreatedAtWindowTests(unittest.TestCase):
                 created_at=NOT_BEFORE + timedelta(days=365),
             )
         )
-
-    def test_binding_retains_only_one_admitted_primitive_snapshot(self) -> None:
-        identity = _identity()
-        fingerprint = run_generation_fingerprint(identity)
-        def mutate_after_measurement(measured: str, expected: str) -> bool:
-            object.__setattr__(identity, "provider_ref", "provider:other")
-            return measured == expected
-
-        with patch(
-            "magnet_provider.run_generation.compare_digest",
-            side_effect=mutate_after_measurement,
-        ):
-            binding = bind_run_generation(
-                identity,
-                expected_fingerprint=fingerprint,
-                created_at=NOT_BEFORE,
-            )
-
-        self.assertIs(type(binding), RunGenerationBinding)
-        self.assertEqual(binding.provider_ref, "provider:magnet_e01")
-        self.assertEqual(binding.analysis_kind_ref, "mol_from_1h_peaks")
-        self.assertEqual(
-            binding.provider_release_fingerprint,
-            "sha256:" + "a" * 64,
-        )
-        self.assertEqual(binding.generation_fingerprint, fingerprint)
-
-        # The binding comes from the measured snapshot, not a post-check reread
-        # of the caller-owned carrier.
-        self.assertEqual(binding.provider_ref, "provider:magnet_e01")
-
-    def test_frozen_and_forged_window_is_rejected_at_admission(self) -> None:
-        subject = CreatedAtWindow(not_before=NOT_BEFORE)
-        with self.assertRaises(FrozenInstanceError):
-            subject.not_before = NOT_BEFORE + timedelta(days=1)
-
-        identity = _identity(scope=subject)
-        fingerprint = run_generation_fingerprint(identity)
-        object.__setattr__(subject, "not_before", datetime(2026, 7, 1))
-        with self.assertRaises(TypeError):
-            run_generation_admits(
-                identity,
-                expected_fingerprint=fingerprint,
-                created_at=NOT_BEFORE,
-            )
-
-    def test_valid_scope_widening_cannot_drift_from_retained_fingerprint(self) -> None:
-        scope = CreatedAtWindow(not_before=NOT_BEFORE)
-        identity = _identity(scope=scope)
-        fingerprint = run_generation_fingerprint(identity)
-        object.__setattr__(scope, "not_before", NOT_BEFORE - timedelta(days=1))
-
-        with self.assertRaises(ValueError):
-            run_generation_admits(
-                identity,
-                expected_fingerprint=fingerprint,
-                created_at=NOT_BEFORE - timedelta(hours=1),
-            )
-
-    def test_admission_uses_the_same_scope_snapshot_as_its_fingerprint(self) -> None:
-        scope = CreatedAtWindow(not_before=NOT_BEFORE)
-        identity = _identity(scope=scope)
-        fingerprint = run_generation_fingerprint(identity)
-
-        def widen_after_measurement(measured: str, expected: str) -> bool:
-            object.__setattr__(scope, "not_before", NOT_BEFORE - timedelta(days=1))
-            return measured == expected
-
-        with patch(
-            "magnet_provider.run_generation.compare_digest",
-            side_effect=widen_after_measurement,
-        ):
-            self.assertFalse(
-                run_generation_admits(
-                    identity,
-                    expected_fingerprint=fingerprint,
-                    created_at=NOT_BEFORE - timedelta(hours=1),
-                )
-            )
 
 
 class RunGenerationIdentityTests(unittest.TestCase):
@@ -300,21 +217,6 @@ class RunGenerationIdentityTests(unittest.TestCase):
                 generation_id=baseline.generation_id,
                 scope=baseline.scope,
             )
-
-    def test_frozen_and_forged_identity_is_revalidated_before_hashing(self) -> None:
-        subject = _identity()
-        with self.assertRaises(FrozenInstanceError):
-            subject.provider_ref = "provider:other"
-
-        object.__setattr__(subject, "provider_ref", "private value")
-        with self.assertRaises(ValueError) as caught:
-            run_generation_fingerprint(subject)
-        self.assertNotIn("private value", str(caught.exception))
-
-        valid = _identity()
-        object.__setattr__(valid.scope, "not_after", NOT_BEFORE)
-        with self.assertRaises(ValueError):
-            run_generation_fingerprint(valid)
 
 
 if __name__ == "__main__":

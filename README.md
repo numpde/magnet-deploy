@@ -35,9 +35,10 @@ make lock/check
 
 Both commands use the same digest-pinned uv/Python container and fixed target
 platform. `lock/check` renders into temporary storage and never updates the
-checkout. Both serialize one checkout, consume immutable input snapshots, use
-checkout-qualified Compose state and bounded phases, and require successful
-teardown before comparison or atomic publication.
+checkout. Both serialize one checkout, resolve from an immutable intent
+snapshot, reject drift in live lock/build inputs, use checkout-qualified
+Compose state and bounded phases, and require successful teardown before
+comparison or atomic publication.
 
 Each model runner owns a separate target lock. Maintain it through the generic
 selector boundary documented in

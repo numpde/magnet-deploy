@@ -64,7 +64,7 @@ class PreparedAttemptStartTests(unittest.TestCase):
         )
         self.assertEqual(command.canonical_body, _command().canonical_body)
 
-    def test_rejects_invalid_fields_and_forged_body(self) -> None:
+    def test_rejects_invalid_fields_and_body(self) -> None:
         cases = (
             ({"job_ref": "bad"}, "invalid_job_ref"),
             ({"provider_ref": "bad"}, "invalid_provider_ref"),
@@ -209,25 +209,13 @@ class AttemptStartResponseTests(unittest.TestCase):
             )
         self.assertNotIn("private", str(caught.exception))
 
-    def test_rejects_forged_command_before_response_parsing(self) -> None:
-        command = _command()
-        object.__setattr__(command, "canonical_body", b"{}")
-        with self.assertRaises(AttemptStartError) as caught:
-            parse_attempt_start_response(
-                _response(),
-                command=command,
-                expected_analysis_kind_ref="mol_from_1h_peaks",
-            )
-        self.assertNotIsInstance(caught.exception, InvalidStartResponse)
-        self.assertEqual(caught.exception.reason, "canonical_body_mismatch")
-
+    def test_rejects_invalid_expected_analysis_kind_before_response_parsing(self) -> None:
         with self.assertRaises(AttemptStartError) as caught:
             parse_attempt_start_response(
                 _response(),
                 command=_command(),
                 expected_analysis_kind_ref="",
             )
-        self.assertNotIsInstance(caught.exception, InvalidStartResponse)
         self.assertEqual(caught.exception.reason, "invalid_analysis_kind_ref")
 
     def test_started_at_is_evidence_not_a_local_freshness_check(self) -> None:

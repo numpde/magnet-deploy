@@ -51,6 +51,14 @@ provider-release identity belong once in `RunAuthority` and in the processor
 identity checked against it. The request carries no Server A client or mutation
 capability.
 
+These exact frozen values are owned in-process carriers, not a second wire
+format. Their public constructors validate once; later consumers verify the
+exact carrier type and trust the constructed fields. Raw Server A bytes remain
+strictly parsed and bounded, and release policy remains independently checked.
+The controller does not copy or revalidate owned values solely to defend
+against deliberate `object.__setattr__` sabotage: doing so duplicates every
+contract without protecting a real trust boundary.
+
 The e01 processor owns semantic correctness and privacy-safe failure
 construction, including result canonicality. The controller cannot make
 arbitrary model-specific bytes or text safe. It rejects wrong carriers, an
@@ -434,9 +442,9 @@ An unavailable delivery proven not committed projects to
 `DELIVERY_PROVEN_NOT_COMMITTED`; an unavailable delivery whose commit remains
 possible projects to `DELIVERY_COMMIT_POSSIBLE`. Both preserve the original
 complete/fail intent and require reconciliation because the exact prepared
-terminal command is only process-local. An invalid certainty is a fatal
-protocol-client contract violation and conservatively retains commit-possible
-reconciliation evidence.
+terminal command is only process-local. `ExecutionAttemptUnavailable` validates
+its closed certainty enum at construction; the controller does not add a second
+forged-value branch around that owned carrier.
 
 
 Closed results
@@ -527,8 +535,7 @@ any possible-commit fact makes exhaustion ambiguous; later not-found cannot
 downgrade that ambiguity; and conflict remains authoritative. Each
 reconciliation result retains only its complete/fail intent, the closed reason,
 local attempt identities, and the exact terminal command hash; no response or
-analysis payload crosses that boundary. Forged delivery certainty is fatal,
-conservative, and traceback-scrubbed for both intents.
+analysis payload crosses that boundary.
 
 The fake-backed generic run-one scenarios owned by this work package are
 complete. This proves lifecycle behavior only. E01 interpretation, evidence,

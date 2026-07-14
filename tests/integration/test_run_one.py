@@ -508,63 +508,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             "execution_attempt_commit_certainty",
         )
 
-        calls: list[str] = []
-        forged_outcome = ExecutionAttemptUnavailable(
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-        )
-        object.__setattr__(
-            forged_outcome,
-            "commit_certainty",
-            "private forged certainty",
-        )
-        client = _StrictProtocolClient(calls, start_outcomes=(forged_outcome,))
-        processor = _StrictAnalysisProcessor(calls, AnalysisIndeterminate())
-        try:
-            await run_one(
-                _selection(),
-                authority=_authority(),
-                delivery_policy=_delivery_policy(),
-                provider_client=client,
-                analysis_processor=processor,
-            )
-        except FatalRunError as exc:
-            caught = exc
-        else:
-            self.fail("forged start certainty must be fatal")
-        self.assertEqual(
-            caught.reason,
-            "execution_attempt_commit_certainty",
-        )
-        self.assertEqual(
-            caught.reconciliation,
-            StartReconciliationNeeded(
-                client.start_command.provider_attempt_key  # type: ignore[union-attr]
-            ),
-        )
-        self.assertEqual(calls, ["input.read", "attempt.start"])
-        self.assertEqual(processor.requests, [])
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
-        self.assertIsNone(caught.__cause__)
-        self.assertIsNone(caught.__context__)
-        found_run_one = False
-        traceback = caught.__traceback__
-        while traceback is not None:
-            if traceback.tb_frame.f_code.co_name == "run_one":
-                found_run_one = True
-                retained_locals = traceback.tb_frame.f_locals
-                for name in (
-                    "analysis_processor",
-                    "provider_client",
-                    "job_input",
-                    "start_outcome",
-                    "certainty",
-                ):
-                    self.assertNotIn(name, retained_locals)
-                self.assertNotIn("private forged certainty", repr(retained_locals))
-            traceback = traceback.tb_next
-        self.assertTrue(found_run_one)
-
     async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
         cases = (
             ProviderJobNotFound(),
@@ -892,61 +835,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    def test_complete_drift_evidence_owns_a_revalidated_response_copy(self) -> None:
-        source = ValidatedCompleteResponse(
-            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            analysis_result_ref=ANALYSIS_RESULT_REF,
-            result_schema_id=RESULT_SCHEMA_ID,
-            result_fingerprint=RESULT_FINGERPRINT,
-            result_byte_length=len(CANONICAL_RESULT) + 1,
-            committed_at=datetime(2026, 7, 13, 12, 35, tzinfo=UTC),
-            replayed=False,
-        )
-        evidence = DriftingCompleteResponseEvidence(
-            "magnet-provider.v1:" + "3" * 64,
-            EXECUTION_ATTEMPT_REF,
-            "sha256:" + "4" * 64,
-            source,
-        )
-        object.__setattr__(source, "result_schema_id", "mutated")
-        self.assertEqual(evidence.response.result_schema_id, RESULT_SCHEMA_ID)
-
-        fatal = FatalRunError(
-            "drifting_complete_response:result_byte_length_mismatch",
-            reconciliation=evidence,
-        )
-        object.__setattr__(evidence.response, "result_schema_id", "mutated")
-        self.assertEqual(fatal.reconciliation.response.result_schema_id, RESULT_SCHEMA_ID)
-
-        object.__setattr__(evidence.response, "execution_attempt_ref", "invalid")
-        with self.assertRaises(ControllerValueError):
-            FatalRunError(
-                "drifting_complete_response:result_byte_length_mismatch",
-                reconciliation=evidence,
-            )
-
-    def test_run_authority_owns_its_output_expectation(self) -> None:
-        generation = _generation()
-        source = AnalysisOutputExpectation(
-            result_schema_id=RESULT_SCHEMA_ID,
-            maximum_result_bytes=len(CANONICAL_RESULT),
-            allowed_failures=frozenset(),
-        )
-        authority = RunAuthority(
-            generation=generation,
-            generation_fingerprint=run_generation_fingerprint(generation),
-            output_expectation=source,
-        )
-
-        object.__setattr__(source, "result_schema_id", "test.provider.mutated.v1")
-        object.__setattr__(source, "maximum_result_bytes", 1)
-
-        self.assertEqual(authority.output_expectation.result_schema_id, RESULT_SCHEMA_ID)
-        self.assertEqual(
-            authority.output_expectation.maximum_result_bytes,
-            len(CANONICAL_RESULT),
-        )
-        self.assertEqual(authority.output_expectation.allowed_failures, frozenset())
+    def test_output_expectation_respects_terminal_envelope(self) -> None:
         transport_maximum = maximum_complete_result_bytes(
             result_schema_id=RESULT_SCHEMA_ID
         )
@@ -963,50 +852,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 allowed_failures=frozenset(),
             )
         self.assertEqual(caught.exception.reason, "maximum_result_bytes")
-
-    def test_fail_evidence_is_copied_and_revalidated_by_fatal_error(self) -> None:
-        evidence = DriftingFailResponseEvidence(
-            "failure_message_mismatch",
-            "magnet-provider.v1:" + "3" * 64,
-            EXECUTION_ATTEMPT_REF,
-            "sha256:" + "4" * 64,
-        )
-        fatal = FatalRunError("drifting_fail_response:failure_message_mismatch", reconciliation=evidence)
-        object.__setattr__(evidence, "terminal_command_sha256", "invalid")
-        self.assertEqual(
-            fatal.reconciliation.terminal_command_sha256,
-            "sha256:" + "4" * 64,
-        )
-        with self.assertRaises(ControllerValueError):
-            FatalRunError(
-                "drifting_fail_response:failure_message_mismatch",
-                reconciliation=evidence,
-            )
-
-    def test_start_drift_evidence_owns_a_revalidated_response_copy(self) -> None:
-        source = ValidatedStartResponse(
-            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            job_ref="job:other",
-            analysis_kind_ref=ANALYSIS_KIND_REF,
-            provider_ref=PROVIDER_REF,
-            state="in_progress",
-            started_at=datetime(2026, 7, 13, 12, 34, 56, tzinfo=UTC),
-            replayed=False,
-        )
-        evidence = DriftingStartResponseEvidence(
-            "magnet-provider.v1:" + "3" * 64,
-            source,
-        )
-        object.__setattr__(source, "job_ref", "job:mutated_source")
-        self.assertEqual(evidence.response.job_ref, "job:other")
-
-        fatal = FatalRunError("drifting_start_response:job_ref_mismatch", reconciliation=evidence)
-        object.__setattr__(evidence.response, "job_ref", "job:mutated_evidence")
-        self.assertEqual(fatal.reconciliation.response.job_ref, "job:other")
-
-        object.__setattr__(evidence.response, "job_ref", "invalid")
-        with self.assertRaises(ControllerValueError):
-            FatalRunError("drifting_start_response:job_ref_mismatch", reconciliation=evidence)
 
     async def test_fresh_attempt_submits_one_exact_allowed_failure(self) -> None:
         authority = _authority()
@@ -1413,121 +1258,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         ],
                     )
 
-    async def test_forged_terminal_certainty_is_fatal_and_conservative(self) -> None:
-        cases = (
-            (
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                CompleteReconciliationNeeded,
-                "attempt.complete",
-            ),
-            (
-                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
-                FailReconciliationNeeded,
-                "attempt.fail",
-            ),
-        )
-        for analysis_outcome, reconciliation_type, terminal_call in cases:
-            with self.subTest(intent=reconciliation_type.__name__):
-                calls: list[str] = []
-                forged_outcome = ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-                )
-                object.__setattr__(
-                    forged_outcome,
-                    "commit_certainty",
-                    "private forged terminal certainty",
-                )
-                if reconciliation_type is CompleteReconciliationNeeded:
-                    client = _StrictProtocolClient(
-                        calls,
-                        complete_outcomes=(forged_outcome,),
-                    )
-                else:
-                    client = _StrictProtocolClient(
-                        calls,
-                        fail_outcomes=(forged_outcome,),
-                    )
-                processor = _StrictAnalysisProcessor(calls, analysis_outcome)
-
-                try:
-                    await run_one(
-                        _selection(),
-                        authority=_authority(),
-                        delivery_policy=_delivery_policy(),
-                        provider_client=client,
-                        analysis_processor=processor,
-                    )
-                except FatalRunError as exc:
-                    caught = exc
-                else:
-                    self.fail("forged terminal certainty must be fatal")
-
-                self.assertEqual(
-                    caught.reason,
-                    "execution_attempt_commit_certainty",
-                )
-                reconciliation = caught.reconciliation
-                self.assertIs(type(reconciliation), reconciliation_type)
-                self.assertIs(
-                    reconciliation.reason,
-                    TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                )
-                self.assertEqual(
-                    reconciliation.provider_attempt_key,
-                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
-                )
-                terminal_command = (
-                    client.complete_command
-                    if reconciliation_type is CompleteReconciliationNeeded
-                    else client.fail_command
-                )
-                self.assertIsNotNone(terminal_command)
-                self.assertEqual(
-                    reconciliation.execution_attempt_ref,
-                    terminal_command.execution_attempt_ref,  # type: ignore[union-attr]
-                )
-                self.assertEqual(
-                    reconciliation.terminal_command_sha256,
-                    "sha256:"
-                    + sha256(
-                        terminal_command.canonical_body  # type: ignore[union-attr]
-                    ).hexdigest(),
-                )
-                self.assertEqual(
-                    calls,
-                    ["input.read", "attempt.start", "analysis.process", terminal_call],
-                )
-                self.assertIsNone(caught.__cause__)
-                self.assertIsNone(caught.__context__)
-                found_run_one = False
-                traceback = caught.__traceback__
-                while traceback is not None:
-                    if traceback.tb_frame.f_code.co_name == "run_one":
-                        found_run_one = True
-                        retained_locals = traceback.tb_frame.f_locals
-                        for name in (
-                            "analysis_processor",
-                            "provider_client",
-                            "complete_outcome",
-                            "complete_command",
-                            "fail_outcome",
-                            "fail_command",
-                            "outcome",
-                            "failure_code",
-                            "failure_message",
-                        ):
-                            self.assertNotIn(name, retained_locals)
-                        self.assertNotIn(
-                            "private forged terminal certainty",
-                            repr(retained_locals),
-                        )
-                    traceback = traceback.tb_next
-                self.assertTrue(found_run_one)
-                if reconciliation_type is CompleteReconciliationNeeded:
-                    self.assertIsNone(client.fail_command)
-                else:
-                    self.assertIsNone(client.complete_command)
-
     def test_terminal_reconciliation_reason_is_closed(self) -> None:
         for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
             with self.subTest(result_type=result_type.__name__):
@@ -1543,21 +1273,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     caught.exception.reason,
                     "terminal_reconciliation_reason",
                 )
-
-                source = result_type(
-                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                    provider_attempt_key="magnet-provider.v1:" + "1" * 64,
-                    execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                    terminal_command_sha256="sha256:" + "2" * 64,
-                )
-                fatal = FatalRunError("test", reconciliation=source)
-                object.__setattr__(source, "reason", "mutated")
-                self.assertIs(
-                    fatal.reconciliation.reason,  # type: ignore[union-attr]
-                    TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                )
-                with self.assertRaises(ControllerValueError):
-                    FatalRunError("test", reconciliation=source)
 
     async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:
         cases = (
@@ -1599,65 +1314,30 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
 
-    async def test_invalid_analysis_carriers_leave_no_result_bytes_in_traceback(
+    async def test_wrong_analysis_carrier_stops_before_terminal_delivery(
         self,
     ) -> None:
-        forged_success = AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
-        object.__setattr__(forged_success, "canonical_result", bytearray(b"private"))
-        cases = (
-            (object(), "analysis_outcome_type"),
-            (forged_success, "invalid_analysis_result"),
+        calls: list[str] = []
+        client = _StrictProtocolClient(calls)
+        processor = _StrictAnalysisProcessor(calls, object())  # type: ignore[arg-type]
+
+        with self.assertRaises(FatalRunError) as caught:
+            await run_one(
+                _selection(),
+                authority=_authority(),
+                delivery_policy=_delivery_policy(),
+                provider_client=client,
+                analysis_processor=processor,
+            )
+
+        self.assertEqual(caught.exception.reason, "analysis_outcome_type")
+        self.assertIs(
+            type(caught.exception.reconciliation),
+            AnalysisReconciliationNeeded,
         )
-        for outcome, reason in cases:
-            with self.subTest(reason=reason):
-                calls: list[str] = []
-                client = _StrictProtocolClient(calls)
-                processor = _StrictAnalysisProcessor(calls, outcome)  # type: ignore[arg-type]
-
-                try:
-                    await run_one(
-                        _selection(),
-                        authority=_authority(),
-                        delivery_policy=_delivery_policy(),
-                        provider_client=client,
-                        analysis_processor=processor,
-                    )
-                except FatalRunError as exc:
-                    caught = exc
-                else:
-                    self.fail("invalid analysis carrier did not stop run_one")
-
-                self.assertEqual(caught.reason, reason)
-                self.assertIs(type(caught.reconciliation), AnalysisReconciliationNeeded)
-                self.assertEqual(
-                    calls,
-                    ["input.read", "attempt.start", "analysis.process"],
-                )
-                self.assertIsNone(client.complete_command)
-                self.assertIsNone(client.fail_command)
-                self.assertIsNone(caught.__cause__)
-                self.assertIsNone(caught.__context__)
-                traceback = caught.__traceback__
-                found_run_one = False
-                while traceback is not None:
-                    if traceback.tb_frame.f_code.co_name == "run_one":
-                        found_run_one = True
-                        retained_locals = traceback.tb_frame.f_locals
-                        for name in (
-                            "analysis_processor",
-                            "outcome",
-                            "outcome_schema_id",
-                            "canonical_result",
-                        ):
-                            self.assertNotIn(name, retained_locals)
-                        for retained in retained_locals.values():
-                            self.assertIsNot(type(retained), AnalysisSucceeded)
-                            if type(retained) is bytes:
-                                self.assertNotIn(b"private", retained)
-                            if type(retained) is bytearray:
-                                self.assertNotIn(b"private", retained)
-                    traceback = traceback.tb_next
-                self.assertTrue(found_run_one)
+        self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
 
     async def test_unapproved_failure_stops_without_terminal_submission(self) -> None:
         calls: list[str] = []

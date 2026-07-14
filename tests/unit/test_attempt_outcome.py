@@ -177,7 +177,7 @@ class PreparedAttemptCompleteTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.reason, "invalid_result_schema_id")
 
-    def test_rejects_invalid_fields_and_forged_body(self) -> None:
+    def test_rejects_invalid_fields_and_body(self) -> None:
         cases = (
             ({"execution_attempt_ref": "bad"}, "invalid_execution_attempt_ref"),
             ({"result_schema_id": " hidden "}, "invalid_result_schema_id"),
@@ -357,15 +357,6 @@ class AttemptCompleteResponseTests(unittest.TestCase):
             parse_attempt_complete_response(response + b"x", command=command)
         self.assertEqual(caught.exception.reason, "response_too_large")
 
-    def test_rejects_forged_command_before_response_parsing(self) -> None:
-        command = _complete_command()
-        object.__setattr__(command, "canonical_body", b"{}")
-        with self.assertRaises(AttemptOutcomeError) as caught:
-            parse_attempt_complete_response(b"private response", command=command)
-        self.assertNotIsInstance(caught.exception, InvalidCompleteResponse)
-        self.assertEqual(caught.exception.reason, "canonical_body_mismatch")
-        self.assertNotIn("private", str(caught.exception))
-
     def test_committed_at_is_evidence_not_a_freshness_check(self) -> None:
         receipt = parse_attempt_complete_response(
             _complete_response(committed_at="2000-01-01T00:00:00Z"),
@@ -410,7 +401,7 @@ class PreparedAttemptFailTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.reason, "fail_body_too_large")
 
-    def test_rejects_invalid_fields_and_forged_body(self) -> None:
+    def test_rejects_invalid_fields_and_body(self) -> None:
         cases = (
             ({"execution_attempt_ref": "bad"}, "invalid_execution_attempt_ref"),
             ({"failure_code": ""}, "invalid_failure_code"),
@@ -542,15 +533,6 @@ class AttemptFailResponseTests(unittest.TestCase):
         with self.assertRaises(InvalidFailResponse) as caught:
             parse_attempt_fail_response(response + b"x", command=command)
         self.assertEqual(caught.exception.reason, "response_too_large")
-
-    def test_rejects_forged_command_before_response_parsing(self) -> None:
-        command = _fail_command()
-        object.__setattr__(command, "canonical_body", b"{}")
-        with self.assertRaises(AttemptOutcomeError) as caught:
-            parse_attempt_fail_response(b"private response", command=command)
-        self.assertNotIsInstance(caught.exception, InvalidFailResponse)
-        self.assertEqual(caught.exception.reason, "canonical_body_mismatch")
-        self.assertNotIn("private", str(caught.exception))
 
     def test_committed_at_is_evidence_not_a_freshness_check(self) -> None:
         receipt = parse_attempt_fail_response(

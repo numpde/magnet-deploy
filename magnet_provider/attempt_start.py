@@ -73,7 +73,7 @@ class PreparedAttemptStart:
     canonical_body: bytes
 
     def __post_init__(self) -> None:
-        _snapshot_prepared(self)
+        _validate_prepared(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +87,7 @@ class ValidatedStartResponse:
     replayed: bool
 
     def __post_init__(self) -> None:
-        _snapshot_response(self)
+        _validate_response(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +109,8 @@ class StartResponseDrift(AttemptStartError):
     """A structurally safe response contradicts retained start authority."""
 
     def __init__(self, reason: str, *, response: ValidatedStartResponse) -> None:
-        _snapshot_response(response)
+        if type(response) is not ValidatedStartResponse:
+            raise AttemptStartError("validated_response_type")
         self.response = response
         super().__init__(reason)
 
@@ -148,7 +149,8 @@ def parse_attempt_start_response(
 ) -> AttemptStartReceipt:
     """Return a bound receipt or bounded structural evidence of protocol drift."""
 
-    snapshot = _snapshot_prepared(command)
+    if type(command) is not PreparedAttemptStart:
+        raise AttemptStartError("command_type")
     _require_analysis_kind_ref(expected_analysis_kind_ref)
     if type(response_bytes) is not bytes:
         raise InvalidStartResponse("response_type")
@@ -175,9 +177,9 @@ def parse_attempt_start_response(
         )
     except AttemptStartError as exc:
         raise InvalidStartResponse(exc.reason) from None
-    if response.job_ref != snapshot[0]:
+    if response.job_ref != command.job_ref:
         raise StartResponseDrift("job_ref_mismatch", response=response)
-    if response.provider_ref != snapshot[1]:
+    if response.provider_ref != command.provider_ref:
         raise StartResponseDrift("provider_ref_mismatch", response=response)
     if response.analysis_kind_ref != expected_analysis_kind_ref:
         raise StartResponseDrift("analysis_kind_ref_mismatch", response=response)
@@ -193,14 +195,14 @@ def parse_attempt_start_response(
     else:
         disposition = StartDisposition.REPLAYED_FAILED
     return AttemptStartReceipt(
-        provider_attempt_key=snapshot[2],
+        provider_attempt_key=command.provider_attempt_key,
         execution_attempt_ref=response.execution_attempt_ref,
         started_at=response.started_at,
         disposition=disposition,
     )
 
 
-def _snapshot_prepared(value: object) -> tuple[str, str, str, bytes]:
+def _validate_prepared(value: object) -> None:
     if type(value) is not PreparedAttemptStart:
         raise AttemptStartError("command_type")
     _require_resource_ref("job_ref", value.job_ref)
@@ -217,15 +219,9 @@ def _snapshot_prepared(value: object) -> tuple[str, str, str, bytes]:
         raise AttemptStartError("canonical_body_mismatch")
     if len(value.canonical_body) > MAX_ATTEMPT_START_BODY_BYTES:
         raise AttemptStartError("body_too_large")
-    return (
-        value.job_ref,
-        value.provider_ref,
-        value.provider_attempt_key,
-        value.canonical_body,
-    )
 
 
-def _snapshot_response(value: object) -> tuple[object, ...]:
+def _validate_response(value: object) -> None:
     if type(value) is not ValidatedStartResponse:
         raise AttemptStartError("validated_response_type")
     _require_execution_attempt_ref(value.execution_attempt_ref)
@@ -241,15 +237,6 @@ def _snapshot_response(value: object) -> tuple[object, ...]:
     _require_utc_datetime(value.started_at)
     if type(value.replayed) is not bool:
         raise AttemptStartError("replayed_type")
-    return (
-        value.execution_attempt_ref,
-        value.job_ref,
-        value.analysis_kind_ref,
-        value.provider_ref,
-        value.state,
-        value.started_at,
-        value.replayed,
-    )
 
 
 def _render_body(*, job_ref: str, provider_ref: str, provider_attempt_key: str) -> bytes:

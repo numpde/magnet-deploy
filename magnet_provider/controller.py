@@ -29,7 +29,6 @@ from magnet_provider.attempt_outcome import (
     prepare_attempt_fail,
 )
 from magnet_provider.attempt_start import (
-    AttemptStartError,
     AttemptStartReceipt,
     InvalidStartResponse,
     PreparedAttemptStart,
@@ -84,8 +83,7 @@ class SelectedJob:
     created_at: datetime
 
     def __post_init__(self) -> None:
-        feed, _, _ = _snapshot_selection(self)
-        object.__setattr__(self, "input_facts", feed)
+        _validate_selection(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +92,7 @@ class AnalysisFailed:
     failure_message: str
 
     def __post_init__(self) -> None:
-        _snapshot_failure(self)
+        _validate_failure(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +101,7 @@ class AnalysisSucceeded:
     canonical_result: bytes
 
     def __post_init__(self) -> None:
-        _snapshot_success(self)
+        _validate_success(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,16 +116,7 @@ class AnalysisOutputExpectation:
     allowed_failures: frozenset[AnalysisFailed]
 
     def __post_init__(self) -> None:
-        result_schema_id, maximum_result_bytes, failure_pairs = (
-            _snapshot_output_expectation(self)
-        )
-        # Own fresh nested values: frozen dataclasses can still be forged via
-        # object.__setattr__, so policy must not share caller-owned fake state.
-        object.__setattr__(
-            self,
-            "allowed_failures",
-            frozenset(AnalysisFailed(*pair) for pair in failure_pairs),
-        )
+        _validate_output_expectation(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,25 +126,13 @@ class RunAuthority:
     output_expectation: AnalysisOutputExpectation
 
     def __post_init__(self) -> None:
-        generation, fingerprint, output_expectation = _snapshot_authority_fields(self)
+        _validate_authority(self)
         try:
-            measured = run_generation_fingerprint(generation)
+            measured = run_generation_fingerprint(self.generation)
         except (TypeError, ValueError):
             raise ControllerValueError("invalid_run_generation") from None
-        if not compare_digest(measured, fingerprint):
+        if not compare_digest(measured, self.generation_fingerprint):
             raise ControllerValueError("run_generation_fingerprint_mismatch")
-        result_schema_id, maximum_result_bytes, failure_pairs = output_expectation
-        object.__setattr__(
-            self,
-            "output_expectation",
-            AnalysisOutputExpectation(
-                result_schema_id=result_schema_id,
-                maximum_result_bytes=maximum_result_bytes,
-                allowed_failures=frozenset(
-                    AnalysisFailed(*pair) for pair in failure_pairs
-                ),
-            ),
-        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -165,7 +142,7 @@ class RunOneDeliveryPolicy:
     maximum_terminal_deliveries: int
 
     def __post_init__(self) -> None:
-        _snapshot_delivery_policy(self)
+        _validate_delivery_policy(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,7 +151,7 @@ class AnalysisProcessorIdentity:
     provider_release_fingerprint: str
 
     def __post_init__(self) -> None:
-        _snapshot_processor_identity(self)
+        _validate_processor_identity(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,8 +160,7 @@ class AnalysisRequest:
     job_input: VerifiedCanonicalJobInput
 
     def __post_init__(self) -> None:
-        _, job_input = _snapshot_analysis_request(self)
-        object.__setattr__(self, "job_input", job_input)
+        _validate_analysis_request(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +168,8 @@ class Submitted:
     receipt: AttemptCompleteReceipt | AttemptFailReceipt
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "receipt", _snapshot_terminal_receipt(self.receipt))
+        if type(self.receipt) not in (AttemptCompleteReceipt, AttemptFailReceipt):
+            raise ControllerValueError("terminal_receipt_type")
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,13 +187,13 @@ class ExistingTerminal:
     start_receipt: AttemptStartReceipt
 
     def __post_init__(self) -> None:
-        receipt = _snapshot_start_receipt(self.start_receipt)
-        if receipt.disposition not in {
+        if type(self.start_receipt) is not AttemptStartReceipt:
+            raise ControllerValueError("start_receipt_type")
+        if self.start_receipt.disposition not in {
             StartDisposition.REPLAYED_SUCCEEDED,
             StartDisposition.REPLAYED_FAILED,
         }:
             raise ControllerValueError("existing_terminal_receipt")
-        object.__setattr__(self, "start_receipt", receipt)
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,7 +263,7 @@ class CompleteReconciliationNeeded:
     def __post_init__(self) -> None:
         if type(self.reason) is not TerminalReconciliationReason:
             raise ControllerValueError("terminal_reconciliation_reason")
-        _snapshot_terminal_evidence_fields(self)
+        _validate_terminal_evidence_fields(self)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -299,7 +276,7 @@ class FailReconciliationNeeded:
     def __post_init__(self) -> None:
         if type(self.reason) is not TerminalReconciliationReason:
             raise ControllerValueError("terminal_reconciliation_reason")
-        _snapshot_terminal_evidence_fields(self)
+        _validate_terminal_evidence_fields(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,7 +304,8 @@ class DriftingStartResponseEvidence:
 
     def __post_init__(self) -> None:
         _require_attempt_key(self.provider_attempt_key)
-        object.__setattr__(self, "response", _snapshot_start_response(self.response))
+        if type(self.response) is not ValidatedStartResponse:
+            raise ControllerValueError("validated_start_response_type")
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,7 +315,7 @@ class InvalidFailResponseEvidence:
     terminal_command_sha256: str
 
     def __post_init__(self) -> None:
-        _snapshot_terminal_evidence_fields(self)
+        _validate_terminal_evidence_fields(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,7 +325,7 @@ class InvalidCompleteResponseEvidence:
     terminal_command_sha256: str
 
     def __post_init__(self) -> None:
-        _snapshot_terminal_evidence_fields(self)
+        _validate_terminal_evidence_fields(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,12 +336,9 @@ class DriftingCompleteResponseEvidence:
     response: ValidatedCompleteResponse
 
     def __post_init__(self) -> None:
-        _snapshot_terminal_evidence_fields(self)
-        object.__setattr__(
-            self,
-            "response",
-            _snapshot_complete_response(self.response),
-        )
+        _validate_terminal_evidence_fields(self)
+        if type(self.response) is not ValidatedCompleteResponse:
+            raise ControllerValueError("validated_complete_response_type")
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,7 +351,7 @@ class DriftingFailResponseEvidence:
     def __post_init__(self) -> None:
         if type(self.reason) is not str or self.reason not in _FAIL_DRIFT_REASONS:
             raise ControllerValueError("fail_drift_reason")
-        _snapshot_terminal_evidence_fields(self)
+        _validate_terminal_evidence_fields(self)
 
 
 class FatalRunError(RuntimeError):
@@ -402,8 +377,19 @@ class FatalRunError(RuntimeError):
     ) -> None:
         if type(reason) is not str or not reason:
             raise ControllerValueError("fatal_reason")
-        if reconciliation is not None:
-            reconciliation = _snapshot_reconciliation(reconciliation)
+        if reconciliation is not None and type(reconciliation) not in (
+            StartReconciliationNeeded,
+            AnalysisReconciliationNeeded,
+            CompleteReconciliationNeeded,
+            FailReconciliationNeeded,
+            InvalidStartResponseEvidence,
+            DriftingStartResponseEvidence,
+            InvalidCompleteResponseEvidence,
+            DriftingCompleteResponseEvidence,
+            InvalidFailResponseEvidence,
+            DriftingFailResponseEvidence,
+        ):
+            raise ControllerValueError("fatal_reconciliation_type")
         self.reason = reason
         self.reconciliation = reconciliation
         super().__init__(f"run one stopped: {reason}")
@@ -431,16 +417,6 @@ class ExecutionAttemptUnavailable:
     def __post_init__(self) -> None:
         if type(self.commit_certainty) is not ExecutionAttemptCommitCertainty:
             raise ControllerValueError("execution_attempt_commit_certainty")
-
-
-def _terminal_unavailability_reason(
-    certainty: object,
-) -> TerminalReconciliationReason | None:
-    if certainty is ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED:
-        return TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
-    if certainty is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE:
-        return TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -529,25 +505,35 @@ async def run_one(
 ):
     """Run one admitted Job through bounded Server A lifecycle deliveries."""
 
+    if type(selection) is not SelectedJob:
+        raise FatalRunError("selection_type")
+    if type(authority) is not RunAuthority:
+        raise FatalRunError("authority_type")
+    if type(delivery_policy) is not RunOneDeliveryPolicy:
+        raise FatalRunError("delivery_policy_type")
+
+    feed = selection.input_facts
+    selected_analysis_kind = selection.analysis_kind_ref
+    generation = authority.generation
+    result_schema_id = authority.output_expectation.result_schema_id
+    maximum_result_bytes = authority.output_expectation.maximum_result_bytes
+    allowed_failures = frozenset(
+        (failure.failure_code, failure.failure_message)
+        for failure in authority.output_expectation.allowed_failures
+    )
+    maximum_input_read_deliveries = (
+        delivery_policy.maximum_input_read_deliveries
+    )
+    maximum_start_deliveries = delivery_policy.maximum_start_deliveries
+    maximum_terminal_deliveries = delivery_policy.maximum_terminal_deliveries
     try:
-        feed, selected_analysis_kind, created_at = _snapshot_selection(selection)
-        generation, generation_fingerprint, output_expectation = (
-            _snapshot_authority_fields(authority)
-        )
-        (
-            maximum_input_read_deliveries,
-            maximum_start_deliveries,
-            maximum_terminal_deliveries,
-        ) = _snapshot_delivery_policy(delivery_policy)
-        result_schema_id, maximum_result_bytes, allowed_failures = output_expectation
         binding = bind_run_generation(
             generation,
-            expected_fingerprint=generation_fingerprint,
-            created_at=created_at,
+            expected_fingerprint=authority.generation_fingerprint,
+            created_at=selection.created_at,
         )
-    except (ControllerValueError, TypeError, ValueError) as exc:
-        reason = exc.reason if type(exc) is ControllerValueError else "invalid_run_authority"
-        raise FatalRunError(reason) from None
+    except (TypeError, ValueError):
+        raise FatalRunError("invalid_run_authority") from None
 
     if binding is None:
         return SelectionNotAdmitted("created_at_outside_generation")
@@ -557,13 +543,9 @@ async def run_one(
     identity = analysis_processor.identity
     if type(identity) is not AnalysisProcessorIdentity:
         raise FatalRunError("processor_identity_type")
-    try:
-        processor_analysis_kind, processor_release = _snapshot_processor_identity(identity)
-    except ControllerValueError as exc:
-        raise FatalRunError(exc.reason) from None
-    if processor_analysis_kind != binding.analysis_kind_ref:
+    if identity.analysis_kind_ref != binding.analysis_kind_ref:
         raise FatalRunError("processor_analysis_kind_mismatch")
-    if processor_release != binding.provider_release_fingerprint:
+    if identity.provider_release_fingerprint != binding.provider_release_fingerprint:
         raise FatalRunError("processor_release_mismatch")
 
     attempt_key = provider_attempt_key(
@@ -611,16 +593,11 @@ async def run_one(
         start_outcome = await provider_client.start_attempt(start_command)
         if type(start_outcome) is not ExecutionAttemptUnavailable:
             break
-        certainty = start_outcome.commit_certainty
-        if certainty is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE:
+        if (
+            start_outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        ):
             commit_possible = True
-        elif certainty is not ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED:
-            fatal_certainty_error = FatalRunError(
-                "execution_attempt_commit_certainty",
-                reconciliation=StartReconciliationNeeded(attempt_key),
-            )
-            del analysis_processor, provider_client, job_input, start_outcome, certainty
-            raise fatal_certainty_error
         if delivery_index + 1 == maximum_start_deliveries:
             if commit_possible:
                 return StartReconciliationNeeded(attempt_key)
@@ -672,30 +649,19 @@ async def run_one(
     if type(outcome) is AnalysisIndeterminate:
         return analysis_reconciliation
     if type(outcome) is AnalysisSucceeded:
-        fatal_analysis_error: FatalRunError | None = None
-        try:
-            outcome_schema_id, canonical_result = _snapshot_success(outcome)
-        except ControllerValueError as exc:
-            fatal_analysis_error = FatalRunError(
-                exc.reason,
-                reconciliation=analysis_reconciliation,
-            )
-        if fatal_analysis_error is not None:
-            del outcome
-            raise fatal_analysis_error
-        if outcome_schema_id != result_schema_id:
+        if outcome.result_schema_id != result_schema_id:
             fatal_analysis_error = FatalRunError(
                 "analysis_result_schema_not_allowed",
                 reconciliation=analysis_reconciliation,
             )
-            del outcome, outcome_schema_id, canonical_result
+            del outcome
             raise fatal_analysis_error
-        if len(canonical_result) > maximum_result_bytes:
+        if len(outcome.canonical_result) > maximum_result_bytes:
             fatal_analysis_error = FatalRunError(
                 "analysis_result_too_large",
                 reconciliation=analysis_reconciliation,
             )
-            del outcome, outcome_schema_id, canonical_result
+            del outcome
             raise fatal_analysis_error
 
         # Authority already proved this schema/size pair fits the exact
@@ -703,37 +669,23 @@ async def run_one(
         # processor result that can honestly be projected as a run outcome.
         complete_command = prepare_attempt_complete(
             execution_attempt_ref=start_receipt.execution_attempt_ref,
-            result_schema_id=outcome_schema_id,
-            canonical_result=canonical_result,
+            result_schema_id=outcome.result_schema_id,
+            canonical_result=outcome.canonical_result,
         )
         terminal_command_sha256 = (
             "sha256:" + sha256(complete_command.canonical_body).hexdigest()
         )
-        del outcome, outcome_schema_id, canonical_result, allowed_failures
+        del outcome, allowed_failures
 
         terminal_commit_possible = False
         for delivery_index in range(maximum_terminal_deliveries):
             complete_outcome = await provider_client.complete_attempt(complete_command)
             if type(complete_outcome) is not ExecutionAttemptUnavailable:
                 break
-            reason = _terminal_unavailability_reason(
+            if (
                 complete_outcome.commit_certainty
-            )
-            if reason is None:
-                # An invalid certainty cannot establish non-commit; preserve
-                # the conservative fact after releasing the private command.
-                del provider_client, complete_outcome, complete_command
-                reconciliation = CompleteReconciliationNeeded(
-                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                    provider_attempt_key=attempt_key,
-                    execution_attempt_ref=start_receipt.execution_attempt_ref,
-                    terminal_command_sha256=terminal_command_sha256,
-                )
-                raise FatalRunError(
-                    "execution_attempt_commit_certainty",
-                    reconciliation=reconciliation,
-                )
-            if reason is TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE:
+                is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ):
                 terminal_commit_possible = True
             if delivery_index + 1 == maximum_terminal_deliveries:
                 exhausted_reason = (
@@ -809,17 +761,8 @@ async def run_one(
         )
         del outcome
         raise fatal_analysis_error
-    fatal_analysis_error = None
-    try:
-        failure_code, failure_message = _snapshot_failure(outcome)
-    except ControllerValueError as exc:
-        fatal_analysis_error = FatalRunError(
-            exc.reason,
-            reconciliation=analysis_reconciliation,
-        )
-    if fatal_analysis_error is not None:
-        del outcome
-        raise fatal_analysis_error
+    failure_code = outcome.failure_code
+    failure_message = outcome.failure_message
     if (failure_code, failure_message) not in allowed_failures:
         fatal_analysis_error = FatalRunError(
             "analysis_failure_not_allowed",
@@ -842,21 +785,10 @@ async def run_one(
         fail_outcome = await provider_client.fail_attempt(fail_command)
         if type(fail_outcome) is not ExecutionAttemptUnavailable:
             break
-        reason = _terminal_unavailability_reason(fail_outcome.commit_certainty)
-        if reason is None:
-            del provider_client, fail_outcome, fail_command
-            del outcome, failure_code, failure_message
-            reconciliation = FailReconciliationNeeded(
-                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            )
-            raise FatalRunError(
-                "execution_attempt_commit_certainty",
-                reconciliation=reconciliation,
-            )
-        if reason is TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE:
+        if (
+            fail_outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        ):
             terminal_commit_possible = True
         if delivery_index + 1 == maximum_terminal_deliveries:
             exhausted_reason = (
@@ -924,143 +856,107 @@ async def run_one(
     return Submitted(fail_receipt)
 
 
-def _snapshot_selection(
-    value: object,
-) -> tuple[AdmittedFeedInputFacts, str, datetime]:
+def _validate_selection(value: object) -> None:
     if type(value) is not SelectedJob:
         raise ControllerValueError("selection_type")
     if type(value.input_facts) is not AdmittedFeedInputFacts:
         raise ControllerValueError("input_facts_type")
-    try:
-        feed = AdmittedFeedInputFacts(
-            job_ref=value.input_facts.job_ref,
-            input_schema_id=value.input_facts.input_schema_id,
-            input_fingerprint=value.input_facts.input_fingerprint,
-            input_byte_length=value.input_facts.input_byte_length,
-        )
-    except JobInputError:
-        raise ControllerValueError("invalid_input_facts") from None
     _require_analysis_kind(value.analysis_kind_ref)
     if type(value.created_at) is not datetime or value.created_at.tzinfo is not UTC:
         raise ControllerValueError("created_at")
-    return feed, value.analysis_kind_ref, value.created_at
 
 
-def _snapshot_authority_fields(
-    value: object,
-) -> tuple[
-    RunGenerationIdentity,
-    str,
-    tuple[str, int, frozenset[tuple[str, str]]],
-]:
+def _validate_authority(value: object) -> None:
     if type(value) is not RunAuthority:
         raise ControllerValueError("authority_type")
-    generation = value.generation
-    fingerprint = value.generation_fingerprint
-    expectation = value.output_expectation
-    if type(generation) is not RunGenerationIdentity:
+    if type(value.generation) is not RunGenerationIdentity:
         raise ControllerValueError("run_generation_type")
-    if type(fingerprint) is not str or _FINGERPRINT.fullmatch(fingerprint) is None:
+    if (
+        type(value.generation_fingerprint) is not str
+        or _FINGERPRINT.fullmatch(value.generation_fingerprint) is None
+    ):
         raise ControllerValueError("generation_fingerprint")
-    return generation, fingerprint, _snapshot_output_expectation(expectation)
+    if type(value.output_expectation) is not AnalysisOutputExpectation:
+        raise ControllerValueError("output_expectation_type")
 
 
-def _snapshot_delivery_policy(value: object) -> tuple[int, int, int]:
+def _validate_delivery_policy(value: object) -> None:
     if type(value) is not RunOneDeliveryPolicy:
         raise ControllerValueError("delivery_policy_type")
-    input_read_maximum = value.maximum_input_read_deliveries
-    if type(input_read_maximum) is not int or input_read_maximum < 1:
+    if (
+        type(value.maximum_input_read_deliveries) is not int
+        or value.maximum_input_read_deliveries < 1
+    ):
         raise ControllerValueError("maximum_input_read_deliveries")
-    start_maximum = value.maximum_start_deliveries
-    if type(start_maximum) is not int or start_maximum < 1:
+    if (
+        type(value.maximum_start_deliveries) is not int
+        or value.maximum_start_deliveries < 1
+    ):
         raise ControllerValueError("maximum_start_deliveries")
-    terminal_maximum = value.maximum_terminal_deliveries
-    if type(terminal_maximum) is not int or terminal_maximum < 1:
+    if (
+        type(value.maximum_terminal_deliveries) is not int
+        or value.maximum_terminal_deliveries < 1
+    ):
         raise ControllerValueError("maximum_terminal_deliveries")
-    return input_read_maximum, start_maximum, terminal_maximum
 
 
-def _snapshot_output_expectation(
-    value: object,
-) -> tuple[str, int, frozenset[tuple[str, str]]]:
+def _validate_output_expectation(value: object) -> None:
     if type(value) is not AnalysisOutputExpectation:
         raise ControllerValueError("output_expectation_type")
-    result_schema_id = value.result_schema_id
-    maximum_result_bytes = value.maximum_result_bytes
-    transport_maximum = _maximum_result_bytes_for_schema(result_schema_id)
+    transport_maximum = _maximum_result_bytes_for_schema(value.result_schema_id)
     if (
-        type(maximum_result_bytes) is not int
-        or maximum_result_bytes <= 0
-        or maximum_result_bytes > transport_maximum
+        type(value.maximum_result_bytes) is not int
+        or value.maximum_result_bytes <= 0
+        or value.maximum_result_bytes > transport_maximum
     ):
         raise ControllerValueError("maximum_result_bytes")
-    failures = value.allowed_failures
-    if type(failures) is not frozenset:
+    if type(value.allowed_failures) is not frozenset or any(
+        type(failure) is not AnalysisFailed for failure in value.allowed_failures
+    ):
         raise ControllerValueError("allowed_failures")
-    return (
-        result_schema_id,
-        maximum_result_bytes,
-        frozenset(_snapshot_failure(failure) for failure in failures),
-    )
 
 
-def _snapshot_processor_identity(value: object) -> tuple[str, str]:
+def _validate_processor_identity(value: object) -> None:
     if type(value) is not AnalysisProcessorIdentity:
         raise ControllerValueError("processor_identity_type")
-    analysis_kind = value.analysis_kind_ref
-    release = value.provider_release_fingerprint
-    _require_analysis_kind(analysis_kind)
-    if type(release) is not str or _FINGERPRINT.fullmatch(release) is None:
+    _require_analysis_kind(value.analysis_kind_ref)
+    if (
+        type(value.provider_release_fingerprint) is not str
+        or _FINGERPRINT.fullmatch(value.provider_release_fingerprint) is None
+    ):
         raise ControllerValueError("processor_release_fingerprint")
-    return analysis_kind, release
 
 
-def _snapshot_analysis_request(value: object) -> tuple[str, VerifiedCanonicalJobInput]:
+def _validate_analysis_request(value: object) -> None:
     if type(value) is not AnalysisRequest:
         raise ControllerValueError("analysis_request_type")
     _require_attempt_key(value.provider_attempt_key)
     if type(value.job_input) is not VerifiedCanonicalJobInput:
         raise ControllerValueError("verified_job_input_type")
-    try:
-        job_input = VerifiedCanonicalJobInput(
-            job_ref=value.job_input.job_ref,
-            input_fingerprint=value.job_input.input_fingerprint,
-            input_byte_length=value.job_input.input_byte_length,
-            canonical_input=value.job_input.canonical_input,
-        )
-    except JobInputError:
-        raise ControllerValueError("invalid_verified_job_input") from None
-    return value.provider_attempt_key, job_input
 
 
-def _snapshot_failure(value: object) -> tuple[str, str]:
+def _validate_failure(value: object) -> None:
     if type(value) is not AnalysisFailed:
         raise ControllerValueError("analysis_failure_type")
-    failure_code = value.failure_code
-    failure_message = value.failure_message
     # Every execution-attempt ref has the same encoded width. Preparing against
     # this sentinel reuses the real Server A joint body validator before any
     # attempt is opened, instead of duplicating its accounting here.
     try:
         prepare_attempt_fail(
             execution_attempt_ref=_TERMINAL_VALIDATION_EXECUTION_REF,
-            failure_code=failure_code,
-            failure_message=failure_message,
+            failure_code=value.failure_code,
+            failure_message=value.failure_message,
         )
     except AttemptOutcomeError:
         raise ControllerValueError("invalid_analysis_failure") from None
-    return failure_code, failure_message
 
 
-def _snapshot_success(value: object) -> tuple[str, bytes]:
+def _validate_success(value: object) -> None:
     if type(value) is not AnalysisSucceeded:
         raise ControllerValueError("analysis_success_type")
-    result_schema_id = value.result_schema_id
-    canonical_result = value.canonical_result
-    _maximum_result_bytes_for_schema(result_schema_id)
-    if type(canonical_result) is not bytes or not canonical_result:
+    _maximum_result_bytes_for_schema(value.result_schema_id)
+    if type(value.canonical_result) is not bytes or not value.canonical_result:
         raise ControllerValueError("invalid_analysis_result")
-    return result_schema_id, canonical_result
 
 
 def _maximum_result_bytes_for_schema(value: object) -> int:
@@ -1074,189 +970,14 @@ def _maximum_result_bytes_for_schema(value: object) -> int:
         raise ControllerValueError("result_schema_id") from None
 
 
-def _snapshot_start_receipt(value: object) -> AttemptStartReceipt:
-    if type(value) is not AttemptStartReceipt:
-        raise ControllerValueError("start_receipt_type")
-    try:
-        return AttemptStartReceipt(
-            provider_attempt_key=value.provider_attempt_key,
-            execution_attempt_ref=value.execution_attempt_ref,
-            started_at=value.started_at,
-            disposition=value.disposition,
-        )
-    except ValueError:
-        raise ControllerValueError("invalid_start_receipt") from None
-
-
-def _snapshot_start_response(value: object) -> ValidatedStartResponse:
-    if type(value) is not ValidatedStartResponse:
-        raise ControllerValueError("validated_start_response_type")
-    try:
-        return ValidatedStartResponse(
-            execution_attempt_ref=value.execution_attempt_ref,
-            job_ref=value.job_ref,
-            analysis_kind_ref=value.analysis_kind_ref,
-            provider_ref=value.provider_ref,
-            state=value.state,
-            started_at=value.started_at,
-            replayed=value.replayed,
-        )
-    except AttemptStartError:
-        raise ControllerValueError("invalid_validated_start_response") from None
-
-
-def _snapshot_fail_receipt(value: object) -> AttemptFailReceipt:
-    if type(value) is not AttemptFailReceipt:
-        raise ControllerValueError("fail_receipt_type")
-    try:
-        return AttemptFailReceipt(
-            execution_attempt_ref=value.execution_attempt_ref,
-            committed_at=value.committed_at,
-            replayed=value.replayed,
-        )
-    except ValueError:
-        raise ControllerValueError("invalid_fail_receipt") from None
-
-
-def _snapshot_complete_receipt(value: object) -> AttemptCompleteReceipt:
-    if type(value) is not AttemptCompleteReceipt:
-        raise ControllerValueError("complete_receipt_type")
-    try:
-        return AttemptCompleteReceipt(
-            execution_attempt_ref=value.execution_attempt_ref,
-            analysis_result_ref=value.analysis_result_ref,
-            committed_at=value.committed_at,
-            replayed=value.replayed,
-        )
-    except ValueError:
-        raise ControllerValueError("invalid_complete_receipt") from None
-
-
-def _snapshot_terminal_receipt(
-    value: object,
-) -> AttemptCompleteReceipt | AttemptFailReceipt:
-    if type(value) is AttemptCompleteReceipt:
-        return _snapshot_complete_receipt(value)
-    if type(value) is AttemptFailReceipt:
-        return _snapshot_fail_receipt(value)
-    raise ControllerValueError("terminal_receipt_type")
-
-
-def _snapshot_reconciliation(
-    value: object,
-) -> (
-    StartReconciliationNeeded
-    | AnalysisReconciliationNeeded
-    | CompleteReconciliationNeeded
-    | FailReconciliationNeeded
-    | InvalidStartResponseEvidence
-    | DriftingStartResponseEvidence
-    | InvalidCompleteResponseEvidence
-    | DriftingCompleteResponseEvidence
-    | InvalidFailResponseEvidence
-    | DriftingFailResponseEvidence
-):
-    if type(value) is StartReconciliationNeeded:
-        return StartReconciliationNeeded(value.provider_attempt_key)
-    if type(value) is AnalysisReconciliationNeeded:
-        return AnalysisReconciliationNeeded(
-            provider_attempt_key=value.provider_attempt_key,
-            execution_attempt_ref=value.execution_attempt_ref,
-        )
-    if type(value) is CompleteReconciliationNeeded:
-        reason = value.reason
-        attempt_key, execution_ref, command_sha256 = (
-            _snapshot_terminal_evidence_fields(value)
-        )
-        return CompleteReconciliationNeeded(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_ref,
-            terminal_command_sha256=command_sha256,
-        )
-    if type(value) is FailReconciliationNeeded:
-        reason = value.reason
-        attempt_key, execution_ref, command_sha256 = (
-            _snapshot_terminal_evidence_fields(value)
-        )
-        return FailReconciliationNeeded(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_ref,
-            terminal_command_sha256=command_sha256,
-        )
-    if type(value) is InvalidStartResponseEvidence:
-        return InvalidStartResponseEvidence(value.provider_attempt_key)
-    if type(value) is DriftingStartResponseEvidence:
-        return DriftingStartResponseEvidence(value.provider_attempt_key, value.response)
-    if type(value) is InvalidCompleteResponseEvidence:
-        attempt_key, execution_ref, command_sha256 = (
-            _snapshot_terminal_evidence_fields(value)
-        )
-        return InvalidCompleteResponseEvidence(
-            attempt_key,
-            execution_ref,
-            command_sha256,
-        )
-    if type(value) is DriftingCompleteResponseEvidence:
-        attempt_key, execution_ref, command_sha256 = (
-            _snapshot_terminal_evidence_fields(value)
-        )
-        return DriftingCompleteResponseEvidence(
-            attempt_key,
-            execution_ref,
-            command_sha256,
-            value.response,
-        )
-    if type(value) is InvalidFailResponseEvidence:
-        attempt_key, execution_ref, command_sha256 = (
-            _snapshot_terminal_evidence_fields(value)
-        )
-        return InvalidFailResponseEvidence(
-            attempt_key,
-            execution_ref,
-            command_sha256,
-        )
-    if type(value) is DriftingFailResponseEvidence:
-        reason = value.reason
-        attempt_key, execution_ref, command_sha256 = (
-            _snapshot_terminal_evidence_fields(value)
-        )
-        return DriftingFailResponseEvidence(
-            reason,
-            attempt_key,
-            execution_ref,
-            command_sha256,
-        )
-    raise ControllerValueError("fatal_reconciliation_type")
-
-
-def _snapshot_terminal_evidence_fields(value: object) -> tuple[str, str, str]:
-    attempt_key = value.provider_attempt_key
-    execution_ref = value.execution_attempt_ref
-    fingerprint = value.terminal_command_sha256
-    _require_attempt_key(attempt_key)
-    _require_execution_attempt_ref(execution_ref)
-    if type(fingerprint) is not str or _FINGERPRINT.fullmatch(fingerprint) is None:
+def _validate_terminal_evidence_fields(value: object) -> None:
+    _require_attempt_key(value.provider_attempt_key)
+    _require_execution_attempt_ref(value.execution_attempt_ref)
+    if (
+        type(value.terminal_command_sha256) is not str
+        or _FINGERPRINT.fullmatch(value.terminal_command_sha256) is None
+    ):
         raise ControllerValueError("terminal_command_sha256")
-    return attempt_key, execution_ref, fingerprint
-
-
-def _snapshot_complete_response(value: object) -> ValidatedCompleteResponse:
-    if type(value) is not ValidatedCompleteResponse:
-        raise ControllerValueError("validated_complete_response_type")
-    try:
-        return ValidatedCompleteResponse(
-            execution_attempt_ref=value.execution_attempt_ref,
-            analysis_result_ref=value.analysis_result_ref,
-            result_schema_id=value.result_schema_id,
-            result_fingerprint=value.result_fingerprint,
-            result_byte_length=value.result_byte_length,
-            committed_at=value.committed_at,
-            replayed=value.replayed,
-        )
-    except AttemptOutcomeError:
-        raise ControllerValueError("invalid_validated_complete_response") from None
 
 
 def _require_attempt_key(value: object) -> None:

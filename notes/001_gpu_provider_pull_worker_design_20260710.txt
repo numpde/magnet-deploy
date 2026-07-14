@@ -339,9 +339,9 @@ retains an explicit JSON null. Exact vectors live in
 
 Admission is fingerprint-bound: recompute and compare the complete identity
 with the fingerprint retained by run authority, then evaluate the created-at
-window in one synchronous operation. Constructor validation alone is
-insufficient because a forged but still valid wider scope must not drift from
-the retained fingerprint.
+window in one synchronous operation. The frozen identity validates once at
+construction; successful admission returns only the primitive authority facts
+that the controller retains across later await boundaries.
 
 Job/input facts, attempt keys, feed/polling tuning, retry/deadline policy,
 process/host/runner facts, credentials, URLs, key ids, nonces, clocks, and random

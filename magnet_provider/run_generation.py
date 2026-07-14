@@ -30,7 +30,7 @@ class CreatedAtWindow:
     not_after: datetime | None = None
 
     def __post_init__(self) -> None:
-        _snapshot_window(self)
+        _validate_window(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,12 +44,12 @@ class RunGenerationIdentity:
     scope: CreatedAtWindow
 
     def __post_init__(self) -> None:
-        _snapshot_identity(self)
+        _validate_identity(self)
 
 
 @dataclass(frozen=True, slots=True)
 class RunGenerationBinding:
-    """Primitive authority retained after one identity/admission snapshot."""
+    """Primitive authority retained after one identity/admission check."""
 
     provider_ref: str
     analysis_kind_ref: str
@@ -67,16 +67,6 @@ class RunGenerationBinding:
         _require_fingerprint("generation_fingerprint", self.generation_fingerprint)
 
 
-@dataclass(frozen=True, slots=True)
-class _RunGenerationSnapshot:
-    provider_ref: str
-    analysis_kind_ref: str
-    provider_release_fingerprint: str
-    generation_id: str
-    not_before: datetime
-    not_after: datetime | None
-
-
 def run_generation_fingerprint(identity: RunGenerationIdentity) -> str:
     """Return the stable SHA-256 identity of one explicit run authority.
 
@@ -84,24 +74,25 @@ def run_generation_fingerprint(identity: RunGenerationIdentity) -> str:
     They must not create a new generation or silently expand its admission scope.
     """
 
-    snapshot = _snapshot_identity(identity)
-    return _fingerprint(snapshot)
+    if type(identity) is not RunGenerationIdentity:
+        raise TypeError("identity must be an exact RunGenerationIdentity")
+    return _fingerprint(identity)
 
 
-def _fingerprint(snapshot: _RunGenerationSnapshot) -> str:
+def _fingerprint(identity: RunGenerationIdentity) -> str:
     material = {
         "v": 1,
-        "provider_ref": snapshot.provider_ref,
-        "analysis_kind_ref": snapshot.analysis_kind_ref,
-        "provider_release_fingerprint": snapshot.provider_release_fingerprint,
-        "generation_id": snapshot.generation_id,
+        "provider_ref": identity.provider_ref,
+        "analysis_kind_ref": identity.analysis_kind_ref,
+        "provider_release_fingerprint": identity.provider_release_fingerprint,
+        "generation_id": identity.generation_id,
         "scope": {
             "kind": "created_at_window",
-            "not_before": _render_utc(snapshot.not_before),
+            "not_before": _render_utc(identity.scope.not_before),
             "not_after": (
                 None
-                if snapshot.not_after is None
-                else _render_utc(snapshot.not_after)
+                if identity.scope.not_after is None
+                else _render_utc(identity.scope.not_after)
             ),
         },
     }
@@ -114,12 +105,7 @@ def run_generation_admits(
     expected_fingerprint: str,
     created_at: datetime,
 ) -> bool:
-    """Evaluate the created-at window only after binding its current snapshot.
-
-    Recomputing here prevents a valid-but-widened forged scope from drifting
-    away from the fingerprint retained by future run authority composition.
-    This operation is deliberately synchronous and contains no await boundary.
-    """
+    """Evaluate the created-at window against the expected run identity."""
 
     return (
         bind_run_generation(
@@ -137,25 +123,27 @@ def bind_run_generation(
     expected_fingerprint: str,
     created_at: datetime,
 ) -> RunGenerationBinding | None:
-    """Bind identity and admission once, returning only retained primitives."""
+    """Verify identity and admission, returning only retained primitives."""
 
     _require_fingerprint("expected_fingerprint", expected_fingerprint)
-    # The same primitive snapshot drives fingerprinting, scope admission, and
-    # every fact a controller may retain across later await boundaries.
-    snapshot = _snapshot_identity(identity)
-    measured = _fingerprint(snapshot)
+    if type(identity) is not RunGenerationIdentity:
+        raise TypeError("identity must be an exact RunGenerationIdentity")
+    measured = _fingerprint(identity)
     if not compare_digest(measured, expected_fingerprint):
         raise ValueError("run generation identity does not match expected fingerprint")
     _require_utc_datetime("created_at", created_at)
     if not (
-        snapshot.not_before <= created_at
-        and (snapshot.not_after is None or created_at < snapshot.not_after)
+        identity.scope.not_before <= created_at
+        and (
+            identity.scope.not_after is None
+            or created_at < identity.scope.not_after
+        )
     ):
         return None
     return RunGenerationBinding(
-        provider_ref=snapshot.provider_ref,
-        analysis_kind_ref=snapshot.analysis_kind_ref,
-        provider_release_fingerprint=snapshot.provider_release_fingerprint,
+        provider_ref=identity.provider_ref,
+        analysis_kind_ref=identity.analysis_kind_ref,
+        provider_release_fingerprint=identity.provider_release_fingerprint,
         generation_fingerprint=measured,
     )
 
@@ -167,14 +155,15 @@ def _require_fingerprint(name: str, value: object) -> None:
         raise ValueError(f"{name} must be lowercase sha256:<64 hex>")
 
 
-def _snapshot_identity(value: object) -> _RunGenerationSnapshot:
+def _validate_identity(value: object) -> None:
     if type(value) is not RunGenerationIdentity:
         raise TypeError("identity must be an exact RunGenerationIdentity")
     provider_ref = value.provider_ref
     analysis_kind_ref = value.analysis_kind_ref
     provider_release_fingerprint = value.provider_release_fingerprint
     generation_id = value.generation_id
-    not_before, not_after = _snapshot_window(value.scope)
+    if type(value.scope) is not CreatedAtWindow:
+        raise TypeError("scope must be an exact CreatedAtWindow")
 
     if type(provider_ref) is not str:
         raise TypeError("provider_ref must be an exact str")
@@ -195,17 +184,9 @@ def _snapshot_identity(value: object) -> _RunGenerationSnapshot:
             "generation_id must be 1-64 lowercase ASCII letters, digits, "
             "dot, underscore, or hyphen, with alphanumeric ends"
         )
-    return _RunGenerationSnapshot(
-        provider_ref=provider_ref,
-        analysis_kind_ref=analysis_kind_ref,
-        provider_release_fingerprint=provider_release_fingerprint,
-        generation_id=generation_id,
-        not_before=not_before,
-        not_after=not_after,
-    )
 
 
-def _snapshot_window(value: object) -> tuple[datetime, datetime | None]:
+def _validate_window(value: object) -> None:
     if type(value) is not CreatedAtWindow:
         raise TypeError("scope must be an exact CreatedAtWindow")
     not_before = value.not_before
@@ -215,7 +196,6 @@ def _snapshot_window(value: object) -> tuple[datetime, datetime | None]:
         _require_utc_datetime("not_after", not_after)
         if not_after <= not_before:
             raise ValueError("not_after must be later than not_before")
-    return not_before, not_after
 
 
 def _require_analysis_kind_ref(value: object) -> None:

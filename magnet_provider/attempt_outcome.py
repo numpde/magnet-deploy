@@ -91,7 +91,7 @@ class ValidatedCompleteResponse:
     replayed: bool
 
     def __post_init__(self) -> None:
-        _snapshot_complete_response(self)
+        _validate_complete_response(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,14 +102,15 @@ class AttemptCompleteReceipt:
     replayed: bool
 
     def __post_init__(self) -> None:
-        _snapshot_complete_receipt(self)
+        _validate_complete_receipt(self)
 
 
 class CompleteResponseDrift(AttemptOutcomeError):
     """A safe complete response contradicts the retained complete command."""
 
     def __init__(self, reason: str, *, response: ValidatedCompleteResponse) -> None:
-        _snapshot_complete_response(response)
+        if type(response) is not ValidatedCompleteResponse:
+            raise AttemptOutcomeError("validated_complete_response_type")
         self.response = response
         super().__init__(reason)
 
@@ -125,7 +126,7 @@ class AttemptFailReceipt:
     replayed: bool
 
     def __post_init__(self) -> None:
-        _snapshot_fail_receipt(self)
+        _validate_fail_receipt(self)
 
 
 class FailResponseDrift(AttemptOutcomeError):
@@ -140,7 +141,7 @@ class PreparedAttemptComplete:
     canonical_body: bytes
 
     def __post_init__(self) -> None:
-        _snapshot_complete(self)
+        _validate_complete_command(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +152,7 @@ class PreparedAttemptFail:
     canonical_body: bytes
 
     def __post_init__(self) -> None:
-        _snapshot_fail(self)
+        _validate_fail_command(self)
 
 
 def prepare_attempt_complete(
@@ -220,8 +221,9 @@ def parse_attempt_complete_response(
 ) -> AttemptCompleteReceipt:
     """Return a command-bound complete receipt or bounded drift evidence."""
 
-    snapshot = _snapshot_complete(command)
-    expected_fingerprint = _fingerprint(snapshot[2])
+    if type(command) is not PreparedAttemptComplete:
+        raise AttemptOutcomeError("complete_command_type")
+    expected_fingerprint = _fingerprint(command.canonical_result)
     if type(response_bytes) is not bytes:
         raise InvalidCompleteResponse("response_type")
     if len(response_bytes) > MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES:
@@ -255,13 +257,13 @@ def parse_attempt_complete_response(
     )
     if response.analysis_result_ref != response_relative_ref:
         raise CompleteResponseDrift("incoherent_analysis_result_ref", response=response)
-    if response.execution_attempt_ref != snapshot[0]:
+    if response.execution_attempt_ref != command.execution_attempt_ref:
         raise CompleteResponseDrift("execution_attempt_ref_mismatch", response=response)
-    if response.result_schema_id != snapshot[1]:
+    if response.result_schema_id != command.result_schema_id:
         raise CompleteResponseDrift("result_schema_id_mismatch", response=response)
     if response.result_fingerprint != expected_fingerprint:
         raise CompleteResponseDrift("result_fingerprint_mismatch", response=response)
-    if response.result_byte_length != len(snapshot[2]):
+    if response.result_byte_length != len(command.canonical_result):
         raise CompleteResponseDrift("result_byte_length_mismatch", response=response)
     return AttemptCompleteReceipt(
         execution_attempt_ref=response.execution_attempt_ref,
@@ -278,7 +280,8 @@ def parse_attempt_fail_response(
 ) -> AttemptFailReceipt:
     """Return a command-bound fail receipt without retaining returned text."""
 
-    snapshot = _snapshot_fail(command)
+    if type(command) is not PreparedAttemptFail:
+        raise AttemptOutcomeError("fail_command_type")
     if type(response_bytes) is not bytes:
         raise InvalidFailResponse("response_type")
     if len(response_bytes) > MAX_ATTEMPT_FAIL_RESPONSE_BYTES:
@@ -296,11 +299,11 @@ def parse_attempt_fail_response(
         response = _validated_fail_response(document)
     except AttemptOutcomeError as exc:
         raise InvalidFailResponse(exc.reason) from None
-    if response[0] != snapshot[0]:
+    if response[0] != command.execution_attempt_ref:
         raise FailResponseDrift("execution_attempt_ref_mismatch")
-    if response[1] != snapshot[1]:
+    if response[1] != command.failure_code:
         raise FailResponseDrift("failure_code_mismatch")
-    if response[2] != snapshot[2]:
+    if response[2] != command.failure_message:
         raise FailResponseDrift("failure_message_mismatch")
     return AttemptFailReceipt(
         execution_attempt_ref=response[0],
@@ -309,9 +312,7 @@ def parse_attempt_fail_response(
     )
 
 
-def _snapshot_complete(
-    value: object,
-) -> tuple[str, str, bytes, bytes]:
+def _validate_complete_command(value: object) -> None:
     if type(value) is not PreparedAttemptComplete:
         raise AttemptOutcomeError("complete_command_type")
     if type(value.canonical_body) is not bytes:
@@ -323,15 +324,9 @@ def _snapshot_complete(
     )
     if value.canonical_body != expected:
         raise AttemptOutcomeError("canonical_body_mismatch")
-    return (
-        value.execution_attempt_ref,
-        value.result_schema_id,
-        value.canonical_result,
-        value.canonical_body,
-    )
 
 
-def _snapshot_fail(value: object) -> tuple[str, str, str, bytes]:
+def _validate_fail_command(value: object) -> None:
     if type(value) is not PreparedAttemptFail:
         raise AttemptOutcomeError("fail_command_type")
     if type(value.canonical_body) is not bytes:
@@ -343,15 +338,9 @@ def _snapshot_fail(value: object) -> tuple[str, str, str, bytes]:
     )
     if value.canonical_body != expected:
         raise AttemptOutcomeError("canonical_body_mismatch")
-    return (
-        value.execution_attempt_ref,
-        value.failure_code,
-        value.failure_message,
-        value.canonical_body,
-    )
 
 
-def _snapshot_complete_response(value: object) -> tuple[object, ...]:
+def _validate_complete_response(value: object) -> None:
     if type(value) is not ValidatedCompleteResponse:
         raise AttemptOutcomeError("validated_complete_response_type")
     _require_execution_attempt_ref(value.execution_attempt_ref)
@@ -370,18 +359,9 @@ def _snapshot_complete_response(value: object) -> tuple[object, ...]:
     _require_utc_datetime("committed_at", value.committed_at)
     if type(value.replayed) is not bool:
         raise AttemptOutcomeError("replayed_type")
-    return (
-        value.execution_attempt_ref,
-        value.analysis_result_ref,
-        value.result_schema_id,
-        value.result_fingerprint,
-        value.result_byte_length,
-        value.committed_at,
-        value.replayed,
-    )
 
 
-def _snapshot_complete_receipt(value: object) -> tuple[object, ...]:
+def _validate_complete_receipt(value: object) -> None:
     if type(value) is not AttemptCompleteReceipt:
         raise AttemptOutcomeError("complete_receipt_type")
     _require_execution_attempt_ref(value.execution_attempt_ref)
@@ -389,26 +369,15 @@ def _snapshot_complete_receipt(value: object) -> tuple[object, ...]:
     _require_utc_datetime("committed_at", value.committed_at)
     if type(value.replayed) is not bool:
         raise AttemptOutcomeError("replayed_type")
-    return (
-        value.execution_attempt_ref,
-        value.analysis_result_ref,
-        value.committed_at,
-        value.replayed,
-    )
 
 
-def _snapshot_fail_receipt(value: object) -> tuple[object, ...]:
+def _validate_fail_receipt(value: object) -> None:
     if type(value) is not AttemptFailReceipt:
         raise AttemptOutcomeError("fail_receipt_type")
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_utc_datetime("committed_at", value.committed_at)
     if type(value.replayed) is not bool:
         raise AttemptOutcomeError("replayed_type")
-    return (
-        value.execution_attempt_ref,
-        value.committed_at,
-        value.replayed,
-    )
 
 
 def _validated_fail_response(
