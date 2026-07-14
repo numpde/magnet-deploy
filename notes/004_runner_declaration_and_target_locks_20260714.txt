@@ -55,26 +55,43 @@ The host Makefile is the public entrypoint:
 
     make runner/lock/write RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
     make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
+    make runner/lock/upgrade RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
     make runner/lock/write RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
     make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
+    make runner/lock/upgrade RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
 
 Both selectors must be literal command-line values. There are no environment
 defaults, aliases, host/GPU detection, nearest matches, or user-supplied paths.
 The shared boundary validates their grammar, derives paths below `models/`,
 rejects missing/symlinked/escaping inputs, and only then invokes Docker.
 
-Both actions use the same deliberately networked, non-root, bounded resolver.
-It sees one intent file read-only and one temporary output directory; it
-receives no model source, artifacts, credentials, GPU, or Docker socket. The
-selected target Dockerfile has an empty build context. `check` renders and
-byte-compares without writing the checkout. `write` renders completely, stages
-mode 0644 beside the destination, and publishes by rename only. When a lock
-already exists, both operations seed the resolver with it so uv preserves the
-reviewed transitive versions; creating a new target resolves from intent alone.
-One runner-directory lock serializes its project. A canonical-checkout hash
-keeps that project distinct from the same target in another worktree. Cleanup
-attempts teardown after success or failure, reports failure, and does not mask
-an earlier resolver failure.
+All three operations use the same deliberately networked, non-root resolver.
+It sees read-only snapshots of one intent file and one possibly empty existing
+lock; it receives no model source, artifacts, credentials, GPU, or Docker
+socket. The shared
+`~/repos/magnet-deploy/containers/runner-lock/seed-and-compile.sh` compiler is
+the only repository payload admitted to the selected Dockerfile's build
+context. Resolver writes are confined to 40 MiB container tmpfs, leaving rewrite
+headroom around the 16 MiB artifact limit. Existing seeds and the exact stdout
+lock are both rejected above that artifact limit before publication.
+
+`check` renders and byte-compares without writing the checkout. `write` renders
+completely, stages mode 0644 beside the destination, and publishes by rename
+only. Both present the existing lock to uv as version preferences, preserving
+reviewed transitive versions when they remain compatible while allowing changed
+direct intent to supersede an old pin. A new target resolves from intent alone.
+`upgrade` requires an existing lock but deliberately passes an empty seed, then
+uses the same atomic publication boundary. The generated header always names
+`write`, the stable operation that reproduces the newly reviewed closure.
+
+One runner-directory lock serializes its project, with a ten-minute acquisition
+deadline. A canonical-checkout hash keeps the project distinct from the same
+target in another worktree. Image construction and resolution each have a
+fifteen-minute deadline; teardown has one minute. The intent and seed are
+consumed from immutable snapshots; live build/config inputs are baselined before
+image construction and revalidated before comparison or publication. Teardown
+must succeed before comparison or publication. The exit trap retries it after
+earlier failures without masking an earlier resolver failure.
 
 
 Current E01 declaration

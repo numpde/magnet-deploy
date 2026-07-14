@@ -10,7 +10,8 @@ fail() {
     exit 2
 }
 
-[[ "$action" == check || "$action" == write ]] || fail 'runner lock action must be check or write'
+[[ "$action" == check || "$action" == write || "$action" == upgrade ]] ||
+    fail 'runner lock action must be check, write, or upgrade'
 [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]] || fail 'RUNNER must be set on the make command line'
 [[ "${TARGET_INPUT_ORIGIN:-}" == 'command line' ]] || fail 'TARGET must be set on the make command line'
 [[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] || fail 'RUNNER must match ^[a-z0-9][a-z0-9_]*$'
@@ -30,6 +31,10 @@ readonly intent="$runner_root/pyproject.toml"
 readonly renderer="$target_root/Dockerfile.lock"
 readonly renderer_ignore="$target_root/Dockerfile.lock.dockerignore"
 readonly lock="$target_root/requirements.lock"
+readonly compiler="$repo_root/containers/runner-lock/seed-and-compile.sh"
+readonly compose_file="$repo_root/compose/runner-lock.yml"
+readonly max_lock_bytes=$((16 * 1024 * 1024))
+readonly public_command="make runner/lock/write RUNNER=$runner TARGET=$target"
 
 require_owned_directory() {
     local path="$1"
@@ -48,6 +53,14 @@ require_owned_file() {
     [[ "$resolved" == "$models_root/"* ]] || fail "runner file escapes models/: $path"
 }
 
+require_repo_file() {
+    local path="$1"
+    [[ -f "$path" && ! -L "$path" ]] || fail "expected a regular non-symlink repository file: $path"
+    local resolved
+    resolved="$(realpath -e -- "$path")"
+    [[ "$resolved" == "$repo_root/"* ]] || fail "shared runner lock file escapes the repository: $path"
+}
+
 [[ -d "$models_root" && ! -L "$models_root" ]] || fail "expected a non-symlink models directory: $models_root"
 readonly resolved_models_root="$(realpath -e -- "$models_root")"
 [[ "$resolved_models_root" == "$models_root" ]] || fail 'models/ must not resolve outside the repository root'
@@ -56,45 +69,55 @@ require_owned_directory "$model_root"
 require_owned_directory "$runner_root"
 require_owned_directory "$targets_root"
 require_owned_directory "$target_root"
-require_owned_file "$intent"
-require_owned_file "$renderer"
-require_owned_file "$renderer_ignore"
-
-if [[ -e "$lock" || -L "$lock" ]]; then
-    require_owned_file "$lock"
-elif [[ "$action" == check ]]; then
-    fail "runner target lock does not exist: $lock"
-fi
 
 # Serialize the fixed Compose project on the runner directory itself. Unlike
 # the intent file, this directory is not normally replaced by an atomic editor.
 exec 9<"$runner_root"
-flock -x 9
+readonly lock_wait_seconds=600
+flock -x -w "$lock_wait_seconds" 9 || fail "runner lock is busy after ${lock_wait_seconds}s: $runner_root"
+
+# Validate mutable inputs after acquiring the operation lock: a queued command
+# must not act on facts inspected before another writer completed.
+require_owned_directory "$model_root"
+require_owned_directory "$runner_root"
+require_owned_directory "$targets_root"
+require_owned_directory "$target_root"
+require_owned_file "$intent"
+require_owned_file "$renderer"
+require_owned_file "$renderer_ignore"
+require_repo_file "$compiler"
+require_repo_file "$compose_file"
+if [[ -e "$lock" || -L "$lock" ]]; then
+    require_owned_file "$lock"
+    [[ -s "$lock" ]] || fail "existing runner target lock is empty: $lock"
+    [[ "$(stat -c %s -- "$lock")" -le "$max_lock_bytes" ]] ||
+        fail "existing runner target lock exceeded ${max_lock_bytes} bytes: $lock"
+    [[ "$(sed -n '2p' "$lock")" == "#    $public_command" ]] ||
+        fail "existing runner target lock does not belong to RUNNER=$runner TARGET=$target: $lock"
+elif [[ "$action" == check || "$action" == upgrade ]]; then
+    fail "runner target lock does not exist: $lock"
+fi
 
 tmp="$(mktemp -d)"
 stage=''
 compose_started=0
-# uv treats an existing output file as the constraint set. Seed it so routine
-# check/write operations preserve the reviewed transitive closure; a new target
-# still resolves from intent alone.
-if [[ -f "$lock" ]]; then
-    cp -- "$lock" "$tmp/requirements.lock"
-fi
-readonly renderer_relative="${renderer#"$repo_root/"}"
-# The directory flock coordinates one checkout. Qualifying the daemon-global
-# Compose identity prevents another worktree's cleanup from owning our project.
-readonly project="magnet-deploy-${checkout_key}-runner-lock-${runner}-${target}"
-readonly public_command="make runner/lock/write RUNNER=$runner TARGET=$target"
+readonly intent_snapshot="$tmp/pyproject.toml"
+readonly renderer_snapshot="$tmp/Dockerfile.lock"
+readonly renderer_ignore_snapshot="$tmp/Dockerfile.lock.dockerignore"
+readonly compiler_snapshot="$tmp/seed-and-compile.sh"
+readonly compose_snapshot="$tmp/runner-lock.yml"
+readonly lock_snapshot="$tmp/requirements.current"
+readonly seed="$tmp/requirements.seed"
+readonly rendered="$tmp/requirements.rendered"
+readonly build_timeout=15m
+readonly resolve_timeout=15m
+readonly cleanup_timeout=60s
+readonly lock_existed="$([[ -f "$lock" ]] && printf 1 || printf 0)"
 
-runner_compose() {
-    LOCK_UID="$(id -u)" \
-    LOCK_GID="$(id -g)" \
-    RUNNER_LOCK_DOCKERFILE="$renderer_relative" \
-    RUNNER_LOCK_INTENT="$intent" \
-    RUNNER_LOCK_OUTPUT="$tmp" \
-    RUNNER_LOCK_TARGET="$target" \
-    RUNNER_LOCK_COMMAND="$public_command" \
-        docker compose -p "$project" -f "$repo_root/compose/runner-lock.yml" "$@"
+discard_tmp() {
+    [[ -n "$tmp" ]] || return 0
+    rm -rf -- "$tmp" || return
+    tmp=''
 }
 
 cleanup() {
@@ -102,12 +125,12 @@ cleanup() {
     local cleanup_failed=0
     trap - EXIT
     if [[ "$compose_started" == 1 ]]; then
-        if ! runner_compose down --remove-orphans >/dev/null; then
+        if ! stop_compose; then
             printf '%s\n' "runner lock cleanup failed for Compose project: $project" >&2
             cleanup_failed=1
         fi
     fi
-    if ! rm -rf -- "$tmp"; then
+    if ! discard_tmp; then
         printf '%s\n' "runner lock cleanup failed for temporary output: $tmp" >&2
         cleanup_failed=1
     fi
@@ -124,19 +147,111 @@ cleanup() {
 }
 trap cleanup EXIT
 
-compose_started=1
-# uv writes the complete generated lock to stdout as well as /out. Keep the
-# operator lane readable while retaining resolver diagnostics on stderr.
-runner_compose run --build --rm --no-deps runner-lock-renderer >/dev/null
+# The intent and seed are immutable resolver inputs. Build/config inputs are
+# baselined here and must still match before a result can be accepted.
+cp -- "$intent" "$intent_snapshot"
+cp -- "$renderer" "$renderer_snapshot"
+cp -- "$renderer_ignore" "$renderer_ignore_snapshot"
+cp -- "$compiler" "$compiler_snapshot"
+cp -- "$compose_file" "$compose_snapshot"
+: > "$seed"
+if [[ "$lock_existed" == 1 ]]; then
+    cp -- "$lock" "$lock_snapshot"
+    if [[ "$action" != upgrade ]]; then
+        cp -- "$lock" "$seed"
+    fi
+fi
+readonly renderer_relative="${renderer#"$repo_root/"}"
+# The directory flock coordinates one checkout. Qualifying the daemon-global
+# Compose identity prevents another worktree's cleanup from owning our project.
+readonly project="magnet-deploy-${checkout_key}-runner-lock-${runner}-${target}"
 
-readonly rendered="$tmp/requirements.lock"
-require_owned_output() {
-    [[ -f "$rendered" && ! -L "$rendered" ]] || fail 'lock renderer did not produce one regular requirements.lock'
-    local entry_count
-    entry_count="$(find "$tmp" -mindepth 1 -maxdepth 1 -printf x | wc -c)"
-    [[ "$entry_count" == 1 ]] || fail 'lock renderer produced unexpected output files'
+runner_compose() {
+    local deadline="$1"
+    shift
+    env \
+        LOCK_UID="$(id -u)" \
+        LOCK_GID="$(id -g)" \
+        RUNNER_LOCK_DOCKERFILE="$renderer_relative" \
+        RUNNER_LOCK_INTENT="$intent_snapshot" \
+        RUNNER_LOCK_SEED="$seed" \
+        RUNNER_LOCK_TARGET="$target" \
+        RUNNER_LOCK_COMMAND="$public_command" \
+        timeout --foreground --kill-after=30s "$deadline" \
+        docker compose -p "$project" -f "$compose_file" "$@"
 }
+
+stop_compose() {
+    [[ "$compose_started" == 1 ]] || return 0
+    runner_compose "$cleanup_timeout" down --remove-orphans >/dev/null || return
+    compose_started=0
+}
+
+compose_started=1
+# Build progress is Compose output, not renderer output. Keep image construction
+# as a separate phase so the following stdout stream has one owner and can be
+# validated byte-for-byte as the generated lock.
+runner_compose "$build_timeout" build runner-lock-renderer >&2
+# The container writes only to capped tmpfs. uv also emits the exact lock on
+# stdout; cap that host capture independently and retain diagnostics on stderr.
+set +e
+runner_compose "$resolve_timeout" run --rm --no-deps --no-TTY runner-lock-renderer |
+    head -c "$((max_lock_bytes + 1))" > "$rendered"
+pipeline_status=("${PIPESTATUS[@]}")
+set -e
+readonly compose_status="${pipeline_status[0]}"
+readonly capture_status="${pipeline_status[1]}"
+
+require_owned_output() {
+    [[ -s "$rendered" && ! -L "$rendered" ]] || fail 'lock renderer did not produce one non-empty regular requirements.lock'
+    local rendered_bytes
+    rendered_bytes="$(stat -c %s -- "$rendered")"
+    [[ "$rendered_bytes" -le "$max_lock_bytes" ]] ||
+        fail "lock renderer exceeded ${max_lock_bytes} bytes"
+    [[ "$(sed -n '2p' "$rendered")" == "#    $public_command" ]] ||
+        fail 'lock renderer did not emit the canonical command header'
+}
+[[ "$(stat -c %s -- "$rendered")" -le "$max_lock_bytes" ]] ||
+    fail "lock renderer exceeded ${max_lock_bytes} bytes"
+if [[ "$compose_status" != 0 ]]; then exit "$compose_status"; fi
+[[ "$capture_status" == 0 ]] || fail 'failed to capture lock renderer output'
 require_owned_output
+
+revalidate_checkout() {
+    # An editor may atomically replace any input while Docker is active.
+    require_owned_directory "$model_root"
+    require_owned_directory "$runner_root"
+    require_owned_directory "$targets_root"
+    require_owned_directory "$target_root"
+    require_owned_file "$intent"
+    require_owned_file "$renderer"
+    require_owned_file "$renderer_ignore"
+    require_repo_file "$compiler"
+    require_repo_file "$compose_file"
+    cmp -s -- "$intent_snapshot" "$intent" || fail "runner intent changed during lock operation: $intent"
+    cmp -s -- "$renderer_snapshot" "$renderer" || fail "lock Dockerfile changed during lock operation: $renderer"
+    cmp -s -- "$renderer_ignore_snapshot" "$renderer_ignore" ||
+        fail "lock Docker ignore changed during lock operation: $renderer_ignore"
+    cmp -s -- "$compiler_snapshot" "$compiler" ||
+        fail "runner lock compiler changed during lock operation: $compiler"
+    cmp -s -- "$compose_snapshot" "$compose_file" ||
+        fail "runner lock Compose file changed during lock operation: $compose_file"
+    if [[ "$lock_existed" == 1 ]]; then
+        require_owned_file "$lock"
+        cmp -s -- "$lock_snapshot" "$lock" || fail "runner lock changed during lock operation: $lock"
+    elif [[ -e "$lock" || -L "$lock" ]]; then
+        fail "runner lock appeared during lock operation: $lock"
+    fi
+}
+revalidate_checkout
+
+# No checkout mutation follows a failed teardown. This keeps a nonzero write or
+# upgrade result synonymous with "the reviewed lock was not published."
+if ! stop_compose; then
+    printf '%s\n' "runner lock cleanup failed for Compose project: $project" >&2
+    exit 1
+fi
+revalidate_checkout
 
 if [[ "$action" == check ]]; then
     cmp -- "$lock" "$rendered"
@@ -145,6 +260,9 @@ fi
 
 stage="$(mktemp "$target_root/.requirements.lock.tmp.XXXXXX")"
 install -m 0644 -- "$rendered" "$stage"
+# A successful return must not conceal any fallible cleanup after publication.
+# Dispose of resolver state while the old reviewed lock is still authoritative.
+discard_tmp || fail "runner lock cleanup failed for temporary output: $tmp"
 # The stage lives beside the lock, so this cannot degrade into a cross-device
 # copy: mv publishes it with one rename on every supported coreutils version.
 mv -f -- "$stage" "$lock"

@@ -49,6 +49,9 @@ containers/test/*
 containers/lock/*
 !containers/lock/Dockerfile
 !containers/lock/Dockerfile.dockerignore
+!containers/runner-lock/
+containers/runner-lock/*
+!containers/runner-lock/seed-and-compile.sh
 !repository_checks/
 !repository_checks/**
 !scripts/

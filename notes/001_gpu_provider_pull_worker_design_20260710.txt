@@ -1610,6 +1610,7 @@ consumer. The implemented contract-foundation slice provides:
     make lock/check            networked no-write resolution and byte comparison
     make runner/lock/write RUNNER=... TARGET=...  resolve one target lock
     make runner/lock/check RUNNER=... TARGET=...  re-resolve and compare it
+    make runner/lock/upgrade RUNNER=... TARGET=...  deliberately upgrade transitives
     make e01-closure/write [MAGNET_DIR=...]       rewrite pinned E01 projection
     make e01-closure/check [MAGNET_DIR=...]       compare pinned E01 projection
     make check/container-posture  audit reviewed container wiring

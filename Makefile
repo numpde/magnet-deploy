@@ -26,7 +26,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check runner/lock/write runner/lock/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help lock/write lock/check runner/lock/write runner/lock/check runner/lock/upgrade upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -38,6 +38,8 @@ help:
 		'                                Resolve one runner target lock (networked).' \
 		'  make runner/lock/check RUNNER=name TARGET=name' \
 		'                                Re-resolve and byte-check one runner target lock.' \
+		'  make runner/lock/upgrade RUNNER=name TARGET=name' \
+		'                                Deliberately upgrade one target transitive closure.' \
 		'  make upstream-contracts/check NMR_API_V1_DIR=/abs/path' \
 		'                                Compare the pinned nmr-api contract projection.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
@@ -75,7 +77,8 @@ lock/check:
 # Keeping it behind Make preserves one reviewed operator entrypoint.
 runner/lock/write: override RUNNER_LOCK_ACTION := write
 runner/lock/check: override RUNNER_LOCK_ACTION := check
-runner/lock/write runner/lock/check:
+runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
+runner/lock/write runner/lock/check runner/lock/upgrade:
 	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
 
 # Exporting the pinned Git object makes dirty or newer sibling worktrees

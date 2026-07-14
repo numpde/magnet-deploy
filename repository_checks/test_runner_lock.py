@@ -85,7 +85,7 @@ class RunnerDeclarationTests(unittest.TestCase):
                 | {"FAKE_EXPECT_LOCK": "old", "FAKE_LOCK": "new\n"},
             )
             self.assertEqual(mismatch.returncode, 1)
-            self.assertEqual(lock.read_bytes(), b"old\n")
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
 
             written = _run_script(
                 root,
@@ -95,7 +95,7 @@ class RunnerDeclarationTests(unittest.TestCase):
                 | {"FAKE_EXPECT_LOCK": "old", "FAKE_LOCK": "new\n"},
             )
             self.assertEqual(written.returncode, 0, written.stderr)
-            self.assertEqual(lock.read_bytes(), b"new\n")
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
             self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o644)
             self.assertEqual(list(lock.parent.glob(".requirements.lock.tmp.*")), [])
 
@@ -107,25 +107,55 @@ class RunnerDeclarationTests(unittest.TestCase):
                 | {"FAKE_EXPECT_LOCK": "new", "FAKE_DOCKER_RUN_STATUS": "7"},
             )
             self.assertEqual(resolver_failure.returncode, 7)
-            self.assertEqual(lock.read_bytes(), b"new\n")
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
+            self.assertEqual(list(lock.parent.glob(".requirements.lock.tmp.*")), [])
+
+            build_failure = _run_script(
+                root,
+                "write",
+                _selector_env("runner_one", "cpu_test")
+                | fake
+                | {"FAKE_DOCKER_BUILD_STATUS": "6"},
+            )
+            self.assertEqual(build_failure.returncode, 6)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
             self.assertEqual(list(lock.parent.glob(".requirements.lock.tmp.*")), [])
 
             cleanup_failure = _run_script(
                 root,
-                "check",
+                "write",
                 _selector_env("runner_one", "cpu_test")
                 | fake
                 | {
                     "FAKE_EXPECT_LOCK": "new",
-                    "FAKE_LOCK": "new\n",
+                    "FAKE_LOCK": "must-not-publish\n",
                     "FAKE_DOCKER_DOWN_STATUS": "9",
                 },
             )
             self.assertEqual(cleanup_failure.returncode, 1)
             self.assertIn("runner lock cleanup failed", cleanup_failure.stderr)
-            self.assertEqual(lock.read_bytes(), b"new\n")
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
+
+            oversized = _run_script(
+                root,
+                "write",
+                _selector_env("runner_one", "cpu_test")
+                | fake
+                | {"FAKE_EXPECT_LOCK": "new", "FAKE_LOCK_BYTES": "16777217"},
+            )
+            self.assertEqual(oversized.returncode, 2)
+            self.assertIn("lock renderer exceeded 16777216 bytes", oversized.stderr)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
 
             lock.unlink()
+            missing_upgrade = _run_script(
+                root,
+                "upgrade",
+                _selector_env("runner_one", "cpu_test") | fake,
+            )
+            self.assertEqual(missing_upgrade.returncode, 2)
+            self.assertIn("runner target lock does not exist", missing_upgrade.stderr)
+
             fresh_write = _run_script(
                 root,
                 "write",
@@ -134,13 +164,102 @@ class RunnerDeclarationTests(unittest.TestCase):
                 | {"FAKE_EXPECT_LOCK_ABSENT": "1", "FAKE_LOCK": "fresh\n"},
             )
             self.assertEqual(fresh_write.returncode, 0, fresh_write.stderr)
-            self.assertEqual(lock.read_bytes(), b"fresh\n")
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"fresh\n"))
+
+            upgraded = _run_script(
+                root,
+                "upgrade",
+                _selector_env("runner_one", "cpu_test")
+                | fake
+                | {"FAKE_EXPECT_LOCK_ABSENT": "1", "FAKE_LOCK": "upgraded\n"},
+            )
+            self.assertEqual(upgraded.returncode, 0, upgraded.stderr)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"upgraded\n"))
+
+            intent = root / "models/runner_one/runner/pyproject.toml"
+            drifted = _run_script(
+                root,
+                "write",
+                _selector_env("runner_one", "cpu_test")
+                | fake
+                | {
+                    "FAKE_EXPECT_LOCK": "upgraded",
+                    "FAKE_LOCK": "drifted\n",
+                    "FAKE_MUTATE_PATH": str(intent),
+                },
+            )
+            self.assertEqual(drifted.returncode, 2)
+            self.assertIn("runner intent changed during lock operation", drifted.stderr)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"upgraded\n"))
 
             operations = [
-                "down" if " down --remove-orphans" in line else "run"
+                "down"
+                if " down --remove-orphans" in line
+                else "build"
+                if " build runner-lock-renderer" in line
+                else "run"
                 for line in log.read_text(encoding="utf-8").splitlines()
             ]
-            self.assertEqual(operations, ["run", "down"] * 5)
+            self.assertEqual(
+                operations,
+                ["build", "run", "down"] * 3
+                + ["build", "down"]
+                + ["build", "run", "down", "down"]
+                + ["build", "run", "down"] * 4,
+            )
+
+    def test_invalid_existing_lock_fails_before_docker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = (
+                ("empty", b"", "existing runner target lock is empty"),
+                (
+                    "wrong-target",
+                    b"# generated\n"
+                    b"#    make runner/lock/write RUNNER=runner_one TARGET=other\nold\n",
+                    "does not belong to RUNNER=runner_one TARGET=cpu_test",
+                ),
+                (
+                    "oversized",
+                    b"x" * (16 * 1024 * 1024 + 1),
+                    "existing runner target lock exceeded 16777216 bytes",
+                ),
+            )
+            for name, content, expected in cases:
+                with self.subTest(name=name):
+                    root, lock = _fixture_repo(Path(tmp) / name, initial_lock=b"old\n")
+                    lock.write_bytes(content)
+                    marker = root / "docker-ran"
+
+                    result = _run_script(
+                        root,
+                        "write",
+                        _selector_env("runner_one", "cpu_test")
+                        | {"FAKE_DOCKER_MARKER": str(marker)},
+                    )
+
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(expected, result.stderr)
+                    self.assertFalse(marker.exists())
+
+    def test_compose_drift_prevents_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, lock = _fixture_repo(Path(tmp), initial_lock=b"old\n")
+            compose = root / "compose/runner-lock.yml"
+
+            result = _run_script(
+                root,
+                "write",
+                _selector_env("runner_one", "cpu_test")
+                | {
+                    "FAKE_EXPECT_LOCK": "old",
+                    "FAKE_LOCK": "must-not-publish\n",
+                    "FAKE_MUTATE_PATH": str(compose),
+                },
+            )
+
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("runner lock Compose file changed during lock operation", result.stderr)
+            self.assertEqual(lock.read_bytes(), _fixture_lock(b"old\n"))
 
     def test_symlinked_target_input_fails_before_docker(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -208,6 +327,11 @@ def _assert_target_posture(
         '"--no-python-downloads"',
     ):
         case.assertIn(required_flag, dockerfile)
+    case.assertIn(
+        "COPY --chmod=0555 containers/runner-lock/seed-and-compile.sh "
+        "/usr/local/bin/runner-lock-compile",
+        dockerfile,
+    )
     base_python = re.search(
         r"^FROM [^ ]*/python:([0-9]+\.[0-9]+\.[0-9]+)-",
         dockerfile,
@@ -222,7 +346,12 @@ def _assert_target_posture(
     case.assertEqual(base_python.group(1), requested_python.group(1))
     case.assertEqual(
         (target_root / "Dockerfile.lock.dockerignore").read_text(encoding="ascii"),
-        "*\n",
+        "*\n"
+        "!containers/\n"
+        "containers/*\n"
+        "!containers/runner-lock/\n"
+        "containers/runner-lock/*\n"
+        "!containers/runner-lock/seed-and-compile.sh\n",
     )
 
     lock_text = (target_root / "requirements.lock").read_text(encoding="utf-8")
@@ -236,6 +365,12 @@ def _assert_target_posture(
 def _fixture_repo(root: Path, *, initial_lock: bytes) -> tuple[Path, Path]:
     (root / "scripts").mkdir(parents=True)
     shutil.copy2(REVIEWED_ROOT / "scripts/runner-lock.sh", root / "scripts/runner-lock.sh")
+    compiler = root / "containers/runner-lock/seed-and-compile.sh"
+    compiler.parent.mkdir(parents=True)
+    shutil.copy2(
+        REVIEWED_ROOT / "containers/runner-lock/seed-and-compile.sh",
+        compiler,
+    )
     (root / "compose").mkdir()
     (root / "compose/runner-lock.yml").write_text("services: {}\n", encoding="utf-8")
     runner_root = root / "models/runner_one/runner"
@@ -245,9 +380,17 @@ def _fixture_repo(root: Path, *, initial_lock: bytes) -> tuple[Path, Path]:
     (target_root / "Dockerfile.lock").write_text("FROM example.invalid@sha256:" + ("0" * 64) + "\n", encoding="ascii")
     (target_root / "Dockerfile.lock.dockerignore").write_text("*\n", encoding="ascii")
     lock = target_root / "requirements.lock"
-    lock.write_bytes(initial_lock)
+    lock.write_bytes(_fixture_lock(initial_lock))
 
     return root, lock
+
+
+def _fixture_lock(body: bytes) -> bytes:
+    return (
+        b"# This file was autogenerated by the fixture:\n"
+        b"#    make runner/lock/write RUNNER=runner_one TARGET=cpu_test\n"
+        + body
+    )
 
 
 def _selector_env(runner: str, target: str) -> dict[str, str]:

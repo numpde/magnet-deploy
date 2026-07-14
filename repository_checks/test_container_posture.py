@@ -105,6 +105,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!containers/lock/",
                 "!containers/lock/Dockerfile",
                 "!containers/lock/Dockerfile.dockerignore",
+                "!containers/runner-lock/",
+                "!containers/runner-lock/seed-and-compile.sh",
                 "!repository_checks/",
                 "!repository_checks/**",
                 "!scripts/",
@@ -148,6 +150,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "containers/*",
             "containers/test/*",
             "containers/lock/*",
+            "containers/runner-lock/*",
             "scripts/*",
         ):
             self.assertIn(required_exclusion, lines)
@@ -232,7 +235,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "- ALL",
             "- no-new-privileges:true",
             '${RUNNER_LOCK_INTENT:?set RUNNER_LOCK_INTENT}:/work/pyproject.toml:ro',
-            '${RUNNER_LOCK_OUTPUT:?set RUNNER_LOCK_OUTPUT}:/out',
+            '${RUNNER_LOCK_SEED:?set RUNNER_LOCK_SEED}:/seed/requirements.lock:ro',
+            "/out:size=40m,mode=1777,noexec,nosuid,nodev",
             "--generate-hashes",
         ):
             with self.subTest(required=required):
@@ -242,6 +246,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "privileged:",
             "../models",
             "device_requests:",
+            "RUNNER_LOCK_OUTPUT",
+            "RUNNER_LOCK_CONSTRAINTS",
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, runner_lock_compose)
@@ -268,8 +274,22 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(makefile.count("$(LOCK_COMPOSE_CMD) run --build"), 2)
         self.assertIn("runner/lock/write:", makefile)
         self.assertIn("runner/lock/check:", makefile)
+        self.assertIn("runner/lock/upgrade:", makefile)
         self.assertIn("check/runner-selector:", makefile)
         self.assertIn('scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"', makefile)
+
+        runner_script = (
+            REVIEWED_ROOT / "scripts/runner-lock.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn("--no-TTY runner-lock-renderer", runner_script)
+        for deadline in (
+            "readonly build_timeout=15m",
+            "readonly resolve_timeout=15m",
+            "readonly cleanup_timeout=60s",
+            'timeout --foreground --kill-after=30s "$deadline"',
+        ):
+            with self.subTest(deadline=deadline):
+                self.assertIn(deadline, runner_script)
 
         dockerfile = (
             REVIEWED_ROOT / "containers/test/Dockerfile"
@@ -288,6 +308,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         self.assertIn(
             "contracts/upstream/nmr_api_v1 /contracts/upstream/nmr_api_v1",
+            dockerfile,
+        )
+        self.assertIn(
+            "containers/runner-lock/seed-and-compile.sh "
+            "/reviewed-root/containers/runner-lock/seed-and-compile.sh",
             dockerfile,
         )
 

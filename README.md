@@ -33,6 +33,16 @@ Both commands use the same digest-pinned uv/Python container and fixed target
 platform. `lock/check` renders into temporary storage and never updates the
 checkout.
 
+Each model runner owns a separate target lock. Maintain it through the generic
+selector boundary documented in
+`notes/004_runner_declaration_and_target_locks_20260714.txt`:
+
+```text
+make runner/lock/write RUNNER=<runner> TARGET=<target>
+make runner/lock/check RUNNER=<runner> TARGET=<target>
+make runner/lock/upgrade RUNNER=<runner> TARGET=<target>
+```
+
 Verify the upstream contract projection against the pinned Git object in an
 explicit sibling checkout (the checkout itself may be newer or dirty):
 
