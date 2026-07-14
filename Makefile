@@ -26,7 +26,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -39,12 +39,13 @@ help:
 		'Examples:' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
+		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'' \
 		'Hot path:' \
 		'  make check                    Run supported local verification; no lock resolution or sibling access.' \
-		'                                Includes selector, repository/posture, unit, contract, and integration checks.' \
+		'                                Includes runner-input identity, selector/posture, unit, contract, and integration.' \
 		'  make test                     Exact alias for make check.' \
 		'' \
 		'Runner dependency locks (networked):' \
@@ -58,6 +59,11 @@ help:
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
+		'E01 CPU checkpoint compatibility (networked build, networkless runtime):' \
+		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke' \
+		'                                Build the locked CPU image and exercise the exact six-artifact NMR smoke.' \
+		'                                Mechanical compatibility only; not release approval or scientific acceptance.' \
+		'' \
 		'Provider/test dependency lock (networked):' \
 		'  make lock/check               Resolve and byte-check requirements.lock without checkout writes.' \
 		'  make lock/write               Resolve and replace requirements.lock.' \
@@ -68,9 +74,9 @@ help:
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
 		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
 		'  make e01-closure/check [MAGNET_DIR=/abs/path]' \
-		'                                Check the copied E01 source closure (default: ~/repos/magnet).' \
+		'                                Check E01 source plus derived runner hashes/context (default: ~/repos/magnet).' \
 		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
-		'                                Replace models/e_01_jvae_nmrexp/magnet (default: ~/repos/magnet).' \
+		'                                Replace E01 source plus derived runner hashes/context (default: ~/repos/magnet).' \
 		'' \
 		'Focused checks (included by make check):' \
 		'  make check/container-posture  Run repository and container-posture checks.' \
@@ -106,6 +112,17 @@ runner/lock/check: override RUNNER_LOCK_ACTION := check
 runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
 runner/lock/write runner/lock/check runner/lock/upgrade:
 	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
+
+# Runtime composition is still model/target-specific. One real CPU consumer is
+# not enough evidence for a generic image protocol or target command parser.
+runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke:
+	@$(NON_ROOT_GUARD); \
+	models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/checkpoint-smoke.sh
+
+# This is identity verification, not a host-Python checkpoint smoke. Keeping it
+# in the default lane makes a dirty copied source/artifact fail before Docker.
+check/e01-runner-inputs:
+	@models/e_01_jvae_nmrexp/runner/check-inputs.sh
 
 # Exporting the pinned Git object makes dirty or newer sibling worktrees
 # irrelevant. Python still runs only in the reviewed networkless container.
@@ -200,6 +217,6 @@ test/integration:
 		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
 		/test-suites/integration
 
-check: check/runner-selector check/container-posture test/unit test/contract test/integration
+check: check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration
 
 test: check

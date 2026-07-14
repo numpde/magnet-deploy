@@ -271,7 +271,15 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("git -C \"$$NMR_API_V1_DIR\" archive", makefile)
         self.assertEqual(makefile.count("GIT_NO_REPLACE_OBJECTS=1 git -C"), 2)
         self.assertIn("--source-revision $(NMR_API_V1_REVISION)", makefile)
-        self.assertIn("check: check/runner-selector check/container-posture", makefile)
+        check_dependencies = set(
+            next(
+                line for line in makefile.splitlines() if line.startswith("check: ")
+            ).split()[1:]
+        )
+        self.assertLessEqual(
+            {"check/runner-selector", "check/container-posture"},
+            check_dependencies,
+        )
         self.assertIn("override LOCK_COMPOSE_FILE := compose/lock.yml", makefile)
         self.assertEqual(makefile.count("$(LOCK_COMPOSE_CMD) run --build"), 2)
         self.assertIn("runner/lock/write:", makefile)
@@ -283,8 +291,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn('scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"', makefile)
 
         help_recipe = makefile.split("help:", 1)[1].split("\nrunner/list:", 1)[0]
-        self.assertEqual(
-            set(re.findall(r"'  make ([^ ]+)", help_recipe)),
+        help_targets = set(re.findall(r"'  make ([^ ']+)", help_recipe))
+        phony_targets = set(
+            next(
+                line for line in makefile.splitlines() if line.startswith(".PHONY: ")
+            ).split()[1:]
+        )
+        self.assertLessEqual(help_targets, phony_targets)
+        self.assertLessEqual(
             {
                 "check",
                 "runner/list",
@@ -303,13 +317,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "test/integration",
                 "test",
             },
+            help_targets,
         )
         for operator_fact in (
             "Resolver lanes are networked.",
             "Check lanes do not write the checkout.",
             "models/<RUNNER>/runner/targets/<TARGET>/requirements.lock",
             "contracts/upstream/nmr_api_v1",
-            "models/e_01_jvae_nmrexp/magnet",
+            "E01 source plus derived runner hashes/context",
             "Exact alias for make check.",
             'NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"',
             'MAGNET_DIR="$$HOME/repos/magnet"',

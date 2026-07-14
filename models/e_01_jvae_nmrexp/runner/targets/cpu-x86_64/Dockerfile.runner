@@ -1,0 +1,56 @@
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+FROM ghcr.io/astral-sh/uv@sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d AS uv
+FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
+
+COPY --from=uv /uv /usr/local/bin/uv
+COPY runner/targets/cpu-x86_64/build-requirements.lock /tmp/build-requirements.lock
+COPY runner/targets/cpu-x86_64/requirements.lock /tmp/requirements.lock
+
+# Antlr 4.9.3 is the lock's sole sdist. Install its exact locked setuptools
+# backend first so the source exception cannot fetch an unconstrained backend.
+RUN uv pip install \
+        --system \
+        --no-cache \
+        --no-deps \
+        --require-hashes \
+        --only-binary=:all: \
+        --no-python-downloads \
+        -r /tmp/build-requirements.lock \
+    && uv pip install \
+        --system \
+        --no-cache \
+        --no-deps \
+        --require-hashes \
+        --extra-index-url https://download.pytorch.org/whl/cpu \
+        --only-binary=:all: \
+        --no-binary=antlr4-python3-runtime \
+        --no-build-isolation-package=antlr4-python3-runtime \
+        --no-python-downloads \
+        -r /tmp/requirements.lock \
+    && rm -f /tmp/build-requirements.lock /tmp/requirements.lock
+RUN uv pip check --system
+
+WORKDIR /opt/e01
+COPY --chown=0:0 magnet/ magnet/
+COPY --chown=0:0 runner/checkpoint-smoke.sha256 runner/magnet-closure.sha256 runner/checkpoint-smoke-entrypoint.sh runner/
+# The verifier cannot protect startup if it is itself a symlink. Reject the
+# complete copied tree before making that file the image entrypoint.
+RUN test -z "$(find /opt/e01 -xdev ! -type d ! -type f -print -quit)" \
+    && chmod 0555 runner/checkpoint-smoke-entrypoint.sh \
+    && find /opt/e01 -xdev -type d -exec chmod 0555 {} + \
+    && find /opt/e01 -xdev -type f -exec chmod 0444 {} + \
+    && chmod 0555 runner/checkpoint-smoke-entrypoint.sh
+
+ENV HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/opt/e01 \
+    PYTHONUNBUFFERED=1 \
+    TOKENIZERS_PARALLELISM=false \
+    UV_NO_CACHE=1 \
+    UV_NO_PYTHON_DOWNLOADS=1 \
+    XDG_CACHE_HOME=/tmp/cache
+
+# The base image's named nobody identity matters: Torch calls getpwuid() while
+# deriving its cache path even when no compilation cache is ultimately used.
+USER 65534:65534
+ENTRYPOINT ["/opt/e01/runner/checkpoint-smoke-entrypoint.sh"]

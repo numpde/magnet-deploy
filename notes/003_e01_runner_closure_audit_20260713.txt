@@ -1,7 +1,7 @@
 E01 runner closure audit
 ========================
 
-Status: deterministic source closure pinned; runner release remains blocked
+Status: source closure pinned and CPU checkpoint smoke passes; release remains blocked
 Date: 2026-07-13
 Sibling revision: 6f2575e1557f77d07dcf2bca8644a14a1b7190d5
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
@@ -63,7 +63,8 @@ for one non-empty token-id sequence.
 
 That is the right narrow smoke. It is not a GPU-compatibility, deterministic
 output, artifact-pairing, chemical-validity, provider-evidence, or scientific-
-acceptance attestation. This audit did not rerun the checkpoint smoke.
+acceptance attestation. The original 2026-07-13 closure audit did not rerun it;
+the repository-owned CPU lane recorded below passed on 2026-07-14.
 
 
 Corrections completed at the source boundary
@@ -83,11 +84,14 @@ mechanical defects found by the first audit:
 
 The deploy-owned renderer now exports only the reviewed Git object, verifies
 the aggregate manifest above, and offers explicit `check` and `write` actions.
-`check` never repairs or replaces the checkout. `write` stages on the
-destination filesystem, serializes writers, preserves ambiguous interrupted
-states for operator review, and restores the prior tree after an ordinary
-cutover failure. The two directory renames are recoverable, not an atomically
-observable release operation.
+It also derives the runtime source-hash manifest and exact Docker-context policy
+from that same projection. `check` never repairs or replaces the checkout.
+`write` stages on the destination filesystem, serializes writers, preserves
+ambiguous interrupted states for operator review, and restores the prior tree
+after an ordinary tree-cutover failure. The tree cutover and two generated-file
+renames are recoverable, not one atomically observable release operation. A
+hard kill can therefore leave visible multi-output drift; `check` fails closed
+and the next `write` repairs it.
 
 The old live-worktree copier and its host-Python smoke invocation were removed.
 The 48 selected leaves are a reviewed projection, not proof that static import
@@ -149,22 +153,26 @@ manifest:
 2. Maintained checkpoint execution environment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This repository now has separate exact Python dependency locks for the E01
+This repository has separate exact Python dependency locks for the E01
 `cpu-x86_64` and `cuda13-x86_64` targets under
-`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/`. They are
-resolved compatibility candidates, not proof that the checkpoint runs. There
-is still no reviewed
-heavy runner image consuming either lock. Host Python is not a supported
-substitute. The explicit CPU checkpoint smoke therefore remains the first
-consumer check of that image, followed by the GPU-specific compatibility lane.
-Do not put a host smoke into the source renderer.
+`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/`. The CPU lock now
+has a model-local image consumer. Its exact Docker context and source-hash
+manifest are derived from the 48-leaf projection. Startup rejects symlinks and
+special files, verifies the complete source projection plus the six observed
+artifact identities, then the maintained networkless,
+read-only, non-root lane executes the exact NMR inference test. On 2026-07-14
+that lane passed with Python 3.12.12 and Torch 2.12.0+cpu. Host Python remains
+unsupported. The CUDA lock is still only a resolution candidate until the
+GPU-specific compatibility lane passes. Do not put a host smoke into the
+source renderer.
 
 A networkless, read-only probe loaded the exact checkpoint with
 `weights_only=True` under the maintained sibling CPU image
 `sha256:9a6598608a2872ff3663dc61e8c5b87f835f74573264fe02ece536539de4715a`
 and Torch `2.12.0+cpu`; the payload had the expected `ckpt_meta`, `model` and
-`train_stats` keys. This is narrow restricted-loader compatibility evidence,
-not an inference smoke or an attestation for the unbuilt GPU runner image. A
+`train_stats` keys. That older result remains narrow restricted-loader
+compatibility evidence; the repository-owned CPU lane now supplies the
+inference smoke. Neither result is an attestation for the unbuilt GPU image. A
 future unsupported checkpoint must fail closed, never retry with
 `weights_only=False` or a process-global allowlist.
 
@@ -179,12 +187,12 @@ execution must not be presented as scientific acceptance.
 Pre-load verification boundary
 ------------------------------
 
-The verifier enters with the first heavy runner startup adapter, before config
-parsing, config-driven model construction, or checkpoint deserialization.
-It must verify the approved component projection locally before readiness and
-make the model consume the verified objects. Hashing a pathname and then
-letting `InferenceResources.from_checkpoint()` reopen that path is not a
-consumption binding: the bytes can change between verification and use.
+The CPU smoke verifier runs before config parsing, config-driven model
+construction or checkpoint deserialization. It rejects symlinks and special
+files, then verifies the static six-file candidate pairing. Root-owned image
+layers plus the maintained non-root, read-only runtime keep those paths stable
+when `InferenceResources.from_checkpoint()` reopens them. A writable source
+checkout or host bind mount would not provide that consumption binding.
 
 For the checkpoint, the narrow option is to hash one opened regular-file
 descriptor, rewind it, and pass that same seekable object to `torch.load`. The
@@ -195,26 +203,27 @@ a writable source checkout or host bind mount is insufficient. The verifier
 rejects bad identity and filesystem posture. It does not claim to create
 immutability.
 
-Do not add a detached digest helper, placeholder manifest, or controller-side
-verification before that first consumer exists. This audit creates no
-`model_release_fingerprint`.
+The smoke's static `sha256sum` file is now justified by its first consumer. It
+records mechanical test evidence, not artifact approval, provenance or a
+`model_release_fingerprint`; do not reuse it as aggregate release identity.
 
 
 Owning corrections
 ------------------
 
 - `~/repos/magnet-deploy/magnet_provider/` will own dependency-light shared
-  runner framing and lifecycle when the first runtime consumer arrives.
+  runner framing and lifecycle when the first provider-serving consumer
+  arrives.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
-  revision-pinned source projection, E01 target dependency locks, and future
-  heavy composition, immutable artifact packaging, release verification and
-  read-only runtime mounts.
+  revision-pinned source projection, E01 target dependency locks, CPU image
+  composition, immutable smoke-artifact packaging and read-only runtime lane;
+  it also owns future release verification and CUDA composition.
 - `~/repos/magnet` owns the completed seed, normalization-validation and
   tokenizer-import corrections and must preserve those inference contracts.
 - The future deploy release verifier owns reviewed artifact digests and exact
   checkpoint/config/tokenizer/vocabulary/normalization pairing before any
-  checkpoint load; it must reject invalid filesystem posture rather than claim
-  to create it.
+  provider-serving or release checkpoint load; it must reject invalid
+  filesystem posture rather than claim to create it.
 
 Do not hand-edit the copied `magnet/` tree. Do not promote the happy-path smoke
 to release verification or infer provider scientific policy from its fixture.
@@ -224,9 +233,9 @@ Next order
 ----------
 
 1. Review and approve the checkpoint plus its complete paired artifact manifest;
-   verify those identities before checkpoint deserialization.
-2. Build the reviewed heavy runner image, run the explicit CPU checkpoint smoke,
-   then add the GPU compatibility lane.
+   verify those identities before provider-serving or release deserialization.
+2. Add the CUDA image and live GPU compatibility lane without widening CPU
+   smoke evidence into a cross-target claim.
 3. Keep provider scientific acceptance blocked until its ranges, precision,
    evidence, ordering, allowed labels/elements, and atom maximum are approved.
 
@@ -236,9 +245,9 @@ Open decisions
 
 1. Who has authority to approve the six candidate files above as one compatible
    model component rather than merely observed research outputs?
-2. Will the runner consume a content-addressed image layer, or will the Magnet
-   facade accept already verified file objects/bytes so identity and use cannot
-   drift?
+2. The CPU smoke consumes verified, root-owned image layers under a read-only
+   runtime. Will provider-serving images preserve that boundary, or will the
+   Magnet facade eventually accept retained verified objects/bytes?
 3. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
    belong to the approved component, based on a passing CPU checkpoint smoke
    and GPU compatibility lane rather than copied research environment intent?
@@ -256,3 +265,8 @@ Open decisions
    content-addressed directory law define `model_release_fingerprint`? The
    source-closure digest cannot be reused: it identifies selected source bytes,
    not an approved model component.
+8. The copied explicit test uses greedy decoding but does not pass the public
+   inference seed while the configured formula ordering is random. Its broad
+   branch/count/non-empty assertions passed and do not claim an exact output.
+   Should `~/repos/magnet` set `seed=0` so future mechanical failures reproduce
+   the same owned encoder ordering?

@@ -1,7 +1,7 @@
 Runner declarations and target dependency locks
 ===============================================
 
-Status: generic lock mechanics implemented; runner images remain unbuilt
+Status: generic lock mechanics and E01 CPU checkpoint smoke implemented
 Date: 2026-07-14
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 First declaration audit: notes/003_e01_runner_closure_audit_20260713.txt
@@ -35,6 +35,20 @@ environment:
         Dockerfile.lock.dockerignore
         requirements.lock
 
+The first runtime consumer adds only its model/target-owned facts:
+
+    models/e_01_jvae_nmrexp/runner/
+      check-inputs.sh
+      checkpoint-smoke-entrypoint.sh
+      checkpoint-smoke.sha256
+      magnet-closure.sha256
+      targets/cpu-x86_64/
+        build-requirements.lock
+        Dockerfile.runner
+        Dockerfile.runner.dockerignore
+        checkpoint-smoke.compose.yml
+        checkpoint-smoke.sh
+
 `RUNNER` names a checked-in executable-runner kind, not a runtime `runner_id`
 or model-release fingerprint. `TARGET` is an opaque, closed profile key.
 `cuda13-x86_64` is currently an opaque Python dependency-resolution profile:
@@ -42,10 +56,13 @@ it selects cu130 Torch wheels for x86_64. It does not name or prove the eventual
 CUDA runtime/driver ABI. Generic code does not parse it into build arguments or
 infer it from the host.
 
-The filesystem is the declaration inventory. Repository checks audit every
-matching runner and target structurally; they contain no E01, Torch, target, or
-version matrix. Runtime commands still require an exact selected pair and do
-not auto-discover, alias, normalize, or choose one.
+The filesystem is the declaration inventory. Shared repository checks audit
+every matching lock declaration structurally; they contain no E01, Torch,
+target, or version matrix. The first runtime bundle instead owns its offline
+posture/identity check at
+`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/check-inputs.sh`.
+Runtime commands still require an exact selected pair and do not auto-discover,
+alias, normalize, or choose one.
 
 
 Public operations
@@ -60,6 +77,7 @@ The host Makefile is the public entrypoint:
     make runner/lock/write RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
     make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
     make runner/lock/upgrade RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64
+    make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-smoke
 
 `runner/list` validates and prints the selector pairs represented by the current
 filesystem declaration tree. This is operator enumeration only: it does not
@@ -109,9 +127,10 @@ lazy `sigfig` import in
 pre-existing candidate pins were informed by a 2026-07-13 package observation
 from ProArt's `magnet-gpu` environment, not copied as an environment snapshot;
 that external observation is compatibility evidence, not a replayable source
-of truth. `sigfig==1.3.19` is the current wheel candidate added by this import
-audit; ProArt was unavailable for re-observation, so only the checkpoint smoke
-may promote it from resolution candidate to runtime evidence.
+of truth. `sigfig==1.3.19` is the wheel candidate added by this import audit.
+The passing image build and `uv pip check` establish install/metadata closure,
+but the exact NMR smoke does not visibly exercise that lazy formatting path;
+its behavioral compatibility therefore remains unproven.
 
 The CPU target selects `torch==2.12.0+cpu`; the CUDA target selects
 `torch==2.12.0+cu130`. Both resolve Python 3.12.12 for
@@ -119,26 +138,58 @@ The CPU target selects `torch==2.12.0+cpu`; the CUDA target selects
 `antlr4-python3-runtime==4.9.*`, which has no usable wheel, so that exact
 pure-Python package is the sole named source-distribution exception. Other
 packages remain wheel-only. Locks contain exact versions and hashes without
-embedding index URLs; each target Dockerfile owns its PyTorch index.
+embedding index URLs; each target-specific resolver/runtime Dockerfile owns its
+explicit PyTorch index.
+
+The CPU image installs the exact CPU lock. Its separate one-line
+`build-requirements.lock` pins the setuptools backend used to build the Antlr
+source exception without build isolation; this prevents that exception from
+fetching an unconstrained build backend. The image context admits exactly the
+48 leaves in `magnet_closure.paths`; `render_magnet_closure.sh` derives and
+checks both the Docker ignore projection and a standard 48-entry source-hash
+manifest. Ignored or untracked research files cannot reach the daemon, and the
+entrypoint verifies the admitted source bytes before import. The image also
+packages a static six-entry `sha256sum` manifest. Its entrypoint rejects
+symlinks and special files, verifies all six identities before Python starts,
+and only then executes the explicit checkpoint test. The maintained Compose
+lane supplies the other half of that consumption binding: no artifact mounts,
+a read-only root filesystem, a named non-root identity, no network or Linux
+capabilities, `no-new-privileges`, and bounded CPU, memory/swap, PIDs and tmpfs.
+It pins `linux/amd64`. A target-local host script serializes the target,
+qualifies Compose ownership by canonical-checkout digest, separates build from
+run, and owns bounded teardown after success, failure or timeout.
+
+On 2026-07-14 that lane built Python 3.12.12 with Torch 2.12.0+cpu from the
+checked-in lock and passed the exact NMR checkpoint inference test. The first
+run also exposed and rejected an anonymous numeric UID: Torch calls
+`getpwuid()` while deriving its cache path. The corrected image uses the base
+image's named `nobody` identity. This is direct CPU import/load/inference
+evidence for the locked closure, not a claim about other hosts or targets.
+The copied test does not yet pass the facade's explicit seed while its formula
+ordering is random. Its compatibility assertions intentionally avoid an exact
+token sequence; making that upstream test's owned ordering repeatable remains
+an open decision in the closure audit.
 
 
 Limits and next consumer
 ------------------------
 
-A target lock is a resolved Python dependency closure. It does not approve the
-six E01 artifacts, identify or authenticate a model release, prove pairing,
-bind verification to consumption, prove importability, or demonstrate CPU/GPU
-checkpoint execution. Compatible direct versions also do not prove that newly
-resolved transitive versions preserve the working ProArt behavior.
+A target lock alone remains only a resolved Python dependency closure. The
+passing CPU lane adds exact import/load/inference evidence and binds its six
+observed artifact identities to that read-only image execution. It does not
+grant provenance or release approval, define `model_release_fingerprint`, prove
+scientific behavior, or demonstrate CUDA/runtime-driver compatibility. The
+static smoke manifest records the mechanically exercised candidate pairing; it
+is not the future approved model-component manifest.
 
-The next consumer must build the E01 image from one selected lock and run the
-exact CPU checkpoint smoke. Only then may the CUDA image and live GPU lane claim
-runtime compatibility. Model-specific Dockerfiles, entrypoints, verification,
-and smoke commands remain under the declaration. Shared runtime framing and
-lifecycle enter `magnet_provider/` only with that first real consumer.
+The next compatibility consumer is the CUDA image and live GPU lane.
+Model-specific Dockerfiles, entrypoints, verification and smoke commands remain
+under the declaration. Shared provider framing and lifecycle enter
+`magnet_provider/` only with the first provider-serving consumer, not because a
+one-shot model test happens to run in a container.
 
-There is deliberately no target manifest/parser, registry, plugin base class,
-inheritance, matrix generator, shared CUDA catalog, universal lock, or
-ARG-driven multi-model Dockerfile. Small target-Dockerfile duplication keeps
+There is deliberately no target-selection manifest/parser, registry, plugin
+base class, inheritance, matrix generator, shared CUDA catalog, universal lock,
+or ARG-driven multi-model Dockerfile. Small target-Dockerfile duplication keeps
 materially different indexes and platform facts explicit. Extract it only when
 a later real target demonstrates a better common boundary.
