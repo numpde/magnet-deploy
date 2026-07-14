@@ -36,6 +36,12 @@ help:
 		'  Docker-backed lanes refuse root. Check lanes do not write the checkout.' \
 		'  Resolver lanes are networked. Test runtimes are networkless; cold image builds may fetch pinned inputs.' \
 		'' \
+		'Examples:' \
+		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
+		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
+		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
+		'' \
 		'Hot path:' \
 		'  make check                    Run supported local verification; no lock resolution or sibling access.' \
 		'                                Includes selector, repository/posture, unit, contract, and integration checks.' \

@@ -21,6 +21,21 @@ HASH_RE = re.compile(r"^    --hash=sha256:[0-9a-f]{64}( \\)?$")
 
 
 class RunnerDeclarationTests(unittest.TestCase):
+    def test_help_runner_examples_are_current_inventory_pairs(self) -> None:
+        makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
+        examples = {
+            f"RUNNER={runner} TARGET={target}"
+            for runner, target in re.findall(
+                r"make runner/lock/check RUNNER=([a-z0-9][a-z0-9_]*) "
+                r"TARGET=([a-z0-9][a-z0-9_-]*)",
+                makefile,
+            )
+        }
+        inventory = set(_run_inventory(REVIEWED_ROOT).stdout.splitlines())
+
+        self.assertTrue(examples)
+        self.assertLessEqual(examples, inventory)
+
     def test_runner_inventory_is_generic_deterministic_and_current(self) -> None:
         current = _run_inventory(REVIEWED_ROOT)
         expected = [

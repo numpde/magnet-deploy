@@ -311,6 +311,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "contracts/upstream/nmr_api_v1",
             "models/e_01_jvae_nmrexp/magnet",
             "Exact alias for make check.",
+            'NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"',
+            'MAGNET_DIR="$$HOME/repos/magnet"',
         ):
             with self.subTest(operator_fact=operator_fact):
                 self.assertIn(operator_fact, help_recipe)
