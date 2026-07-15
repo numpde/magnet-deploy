@@ -1,4 +1,4 @@
-"""Persistent CPU inference worker for one private E01 owner session."""
+"""Persistent inference worker for one private E01 owner session."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import socket
 from typing import cast
 
 from omegaconf import OmegaConf
+import torch
 
 from magnet import PATHS
 from magnet.stairway.e_01_jvae_nmrexp.inference import (
@@ -37,6 +38,7 @@ from magnet_provider.e01.runner_session import (
 
 
 EXECUTION_FAILURE_STATUS = 70
+EXECUTION_DEVICES = ("cpu", "cuda:0")
 
 _COMPONENT_ROOT = Path("/opt/e01")
 _RUN_ROOT = _COMPONENT_ROOT / (
@@ -65,8 +67,9 @@ class GenerationRejected(ValueError):
     """The loaded component cannot safely execute this generation request."""
 
 
-def serve(connection: socket.socket) -> int:
-    inference = _load_inference()
+def serve(connection: socket.socket, *, device: str) -> int:
+    inference = _load_inference(device=device)
+    _require_loaded_device(inference, expected=torch.device(device))
     return _serve_loaded(connection, inference=inference)
 
 
@@ -152,7 +155,7 @@ def _serve_loaded(
         send_document(connection, response_json)
 
 
-def _load_inference() -> MoleculeInference:
+def _load_inference(*, device: str) -> MoleculeInference:
     cfg = OmegaConf.load(_RUN_CONFIG_PATH)
     return MoleculeInference.from_checkpoint(
         ckpt_path=_CHECKPOINT_PATH,
@@ -165,8 +168,24 @@ def _load_inference() -> MoleculeInference:
             cfg.nmr_vocab.path,
             base=PATHS.DATASETS,
         ).parent,
-        device="cpu",
+        device=device,
     )
+
+
+def _require_loaded_device(
+    inference: MoleculeInference,
+    *,
+    expected: torch.device,
+) -> None:
+    """Refuse readiness unless the complete loaded model matches composition."""
+
+    model = inference.resources.model
+    if (
+        inference.resources.device != expected
+        or any(value.device != expected for value in model.parameters())
+        or any(value.device != expected for value in model.buffers())
+    ):
+        raise RuntimeError("loaded inference is outside the selected device")
 
 
 def _parse_generate_command(
@@ -242,6 +261,11 @@ def _execute_generation(
             decode=decode_config,
             seed=seed,
         )
+        # A success response means this request is mechanically quiescent,
+        # including device work that Python may otherwise have queued. A CUDA
+        # fault instead poisons the boot; process exit is then the resource fence.
+        if inference.resources.device.type == "cuda":
+            torch.cuda.synchronize(inference.resources.device)
     except Exception:
         # Model/library exceptions may contain private scientific values. The
         # correlated wire response carries only the closed failure schema.
@@ -498,10 +522,11 @@ def _parse_decimal_float(value: JsonValue, field_name: str) -> float:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--session-fd", type=int, required=True)
+    parser.add_argument("--device", choices=EXECUTION_DEVICES, required=True)
     arguments = parser.parse_args()
     try:
         with socket.socket(fileno=arguments.session_fd) as connection:
-            return serve(connection)
+            return serve(connection, device=arguments.device)
     except RunnerSessionClosed:
         return 72
 

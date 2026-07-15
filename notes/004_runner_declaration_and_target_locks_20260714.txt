@@ -1,8 +1,8 @@
 Runner declarations and target dependency locks
 ===============================================
 
-Status: generic locks plus E01 CPU/CUDA checkpoint inference checks implemented
-Date: 2026-07-14
+Status: generic locks plus E01 CPU/CUDA checkpoint-backed serving checks implemented
+Date: 2026-07-16
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 First declaration audit: notes/003_e01_runner_closure_audit_20260713.txt
 
@@ -194,23 +194,32 @@ inference check. This is one observed mechanical compatibility result for the
 reviewed development bundle, not scientific acceptance, an aggregate
 production release or a supported GPU/driver matrix.
 
+On 2026-07-16 the CPU lane and the selected ProArt RTX 2000 Ada CUDA lane ran
+the same framed serving-session proof. Both loaded the real checkpoint only in
+the supervised heavy worker, generated successfully, classified bad input,
+reused the loaded boot after rejection, exercised bounded-response and
+execution-failure branches, and proved owner-loss fencing. CUDA used the exact
+selected visible GPU and synchronized device work before each success response.
+The target-local CUDA launcher retains only GPU/runtime preflight and reporting;
+it no longer performs a duplicate direct model load.
 
 Limits and next consumer
 ------------------------
 
 A target lock alone remains only a resolved Python dependency closure. The
-passing CPU and selected-GPU CUDA lanes add exact import/load/inference evidence
-and bind the six-file reviewed development bundle to read-only image execution.
+passing CPU and selected-GPU CUDA lanes add exact framed serving evidence and
+bind the six-file reviewed development bundle to read-only image execution.
 Repository review of the pinned projection authorizes that mechanical bundle;
 no second independent model-component approval list is planned. These lanes do
 not prove scientific behavior or establish a supported CUDA/runtime-driver
 matrix.
 
-Model-specific Dockerfiles, entrypoints, verification and inference commands
-remain under the declaration. The first dependency-light serving command,
-codec, session, and client remain under `magnet_provider/e01/`. Move genuinely
-model-neutral mechanics to flat `magnet_provider/` only after another runner
-proves the same lifecycle; a one-shot model check does not justify them.
+Model-specific Dockerfiles, entrypoints, verification and serving commands
+remain under the declaration. The dependency-light session contract remains
+under `magnet_provider/e01/`; the heavy worker and input interpreter remain in
+the model-owned runner. Move genuinely model-neutral mechanics to flat
+`magnet_provider/` only after another runner proves the same lifecycle; one
+model's serving proof does not justify them.
 
 There is deliberately no target-selection manifest/parser, registry, plugin
 base class, inheritance, matrix generator, shared CUDA catalog, universal lock,

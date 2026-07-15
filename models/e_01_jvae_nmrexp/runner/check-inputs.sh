@@ -77,19 +77,9 @@ sort -o "$tmp/inference-input-paths" "$tmp/inference-input-paths"
 [[ -z "$(comm -23 "$tmp/inference-input-paths" "$tmp/source-paths")" ]] ||
     fail 'checkpoint inference check artifact is outside the source closure'
 
-for target in cpu-x86_64 cuda13-x86_64; do
-    context="$runner_root/targets/$target/Dockerfile.runner.dockerignore"
-    if [[ "$target" == cpu-x86_64 ]]; then
-        sed -n '/^!models\/e_01_jvae_nmrexp\/magnet\/.*[^\/]$/s#^!models/e_01_jvae_nmrexp/##p' \
-            "$context" > "$tmp/context-paths"
-    else
-        sed -n '/^!magnet\/.*[^\/]$/s/^!//p' "$context" > "$tmp/context-paths"
-    fi
-    cmp "$tmp/source-paths" "$tmp/context-paths"
-    [[ "$(sed -n '1p' "$context")" == '*' ]] || fail "Docker context must deny by default: $context"
-    [[ -z "$(sed -n '2,$p' "$context" | grep -F '*' || true)" ]] ||
-        fail "Docker context may admit exact paths only: $context"
-done
+# This local-only mode shares the writer's exact path projection. Default
+# checks therefore catch any admitted provider/runner leaf, not only Magnet.
+"$model_root/render_magnet_closure.sh" --check-contexts
 
 while IFS= read -r line; do
     for target in cpu-x86_64 cuda13-x86_64; do

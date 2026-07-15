@@ -3,8 +3,8 @@ FROM ghcr.io/astral-sh/uv@sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e3
 FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
 
 COPY --from=uv /uv /usr/local/bin/uv
-COPY runner/build-requirements.lock /tmp/build-requirements.lock
-COPY runner/targets/cuda13-x86_64/requirements.lock /tmp/requirements.lock
+COPY models/e_01_jvae_nmrexp/runner/build-requirements.lock /tmp/build-requirements.lock
+COPY models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/requirements.lock /tmp/requirements.lock
 
 # The cu130 Torch lock already owns its CUDA user-space libraries. The host
 # contributes only the selected device and compatible NVIDIA driver, so an
@@ -35,9 +35,11 @@ RUN --mount=type=cache,id=magnet-deploy-e01-cuda13-x86_64-uv,target=/root/.cache
     && rm -f /tmp/build-requirements.lock /tmp/requirements.lock
 
 WORKDIR /opt/e01
-COPY --chown=0:0 magnet/ magnet/
-COPY --chown=0:0 runner/checkpoint-inference-inputs.sha256 runner/magnet-closure.sha256 runner/checkpoint-inference-entrypoint.sh runner/
-COPY --chown=0:0 runner/targets/cuda13-x86_64/checkpoint-inference-check.py runner/targets/cuda13-x86_64/
+COPY --chown=0:0 models/e_01_jvae_nmrexp/magnet/ magnet/
+# Keep the protocol and serving implementation identical across execution
+# targets; only target composition selects CUDA and its runtime proof.
+COPY --chown=0:0 magnet_provider/ magnet_provider/
+COPY --chown=0:0 models/e_01_jvae_nmrexp/runner/ runner/
 # Validate the complete copied tree before trusting its entrypoint or inference.
 RUN test -z "$(find /opt/e01 -xdev ! -type d ! -type f -print -quit)" \
     && find /opt/e01 -xdev -type d -exec chmod 0555 {} + \

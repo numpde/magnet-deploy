@@ -2,8 +2,8 @@ services:
   checkpoint-inference-check:
     platform: linux/amd64
     build:
-      context: ../../..
-      dockerfile: runner/targets/cuda13-x86_64/Dockerfile.runner
+      context: ../../../../..
+      dockerfile: models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/Dockerfile.runner
     deploy:
       resources:
         reservations:

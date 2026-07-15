@@ -24,3 +24,5 @@ services:
       - python
       - -P
       - runner/serving_session_check.py
+      - --device
+      - cpu

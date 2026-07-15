@@ -59,14 +59,14 @@ help:
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
-		'E01 checkpoint compatibility (networked build, networkless runtime):' \
+		'E01 checkpoint-backed serving compatibility (networked build, networkless runtime):' \
 		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check' \
-		'                                Load the six bound artifacts and run one framed CPU serving request.' \
-		'                                Proves model readiness, facade inference, idle return, and owner fencing.' \
-		'                                Mechanical compatibility only; not release approval or scientific acceptance.' \
+		'                                Run the framed serving session on CPU with the six bound artifacts.' \
+		'                                Proves readiness, rejection/reuse, idle return, and owner fencing.' \
 		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>' \
-		'                                Build the locked CUDA 13 image and run inference on one selected NVIDIA GPU.' \
-		'                                These lanes prove mechanical compatibility, not release or scientific approval.' \
+		'                                Run the same framed serving session on one selected NVIDIA GPU.' \
+		'                                Also proves exact GPU visibility and quiescence before success responses.' \
+		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
 		'' \
 		'Provider/test dependency lock (networked):' \
 		'  make lock/check               Resolve and byte-check requirements.lock without checkout writes.' \

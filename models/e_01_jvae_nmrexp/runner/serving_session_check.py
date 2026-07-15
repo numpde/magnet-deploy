@@ -1,7 +1,8 @@
-"""Exercise one real CPU request through the E01 serving process boundary."""
+"""Exercise one real request through the E01 serving process boundary."""
 
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 import socket
@@ -29,6 +30,7 @@ from runner.input_interpreter import (
     interpret_freeform_json,
 )
 from runner.serving_worker import (
+    EXECUTION_DEVICES,
     EXECUTION_FAILURE_STATUS,
     _loaded_response_token_bounds,
     _generation_response_ceiling_bytes,
@@ -39,7 +41,7 @@ from runner.serving_worker import (
 _ROOT = Path("/opt/e01")
 
 
-def main() -> int:
+def main(*, device: str) -> int:
     _check_bad_input_rejection()
     request_json = validate_generate_request(_build_generation_request())
     _check_response_capacity(request_json)
@@ -60,6 +62,8 @@ def main() -> int:
                 str(_ROOT / "runner/serving_worker.py"),
                 "--session-fd",
                 str(worker.fileno()),
+                "--device",
+                device,
             ],
             pass_fds=(worker.fileno(),),
         )
@@ -358,6 +362,7 @@ def _fake_resources() -> SimpleNamespace:
             multiplicity_vocabulary=vocabulary,
             solvent_vocabulary=vocabulary,
         ),
+        device=SimpleNamespace(type="cpu"),
         tokenizer=_CapacityTokenizer(),
         token_contract=SimpleNamespace(
             vocab_size=9,
@@ -391,4 +396,7 @@ class _FailingInference:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--device", choices=EXECUTION_DEVICES, required=True)
+    arguments = parser.parse_args()
+    raise SystemExit(main(device=arguments.device))

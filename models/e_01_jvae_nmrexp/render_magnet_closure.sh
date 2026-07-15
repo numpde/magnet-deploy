@@ -17,7 +17,7 @@ readonly INFERENCE_INPUTS="$SCRIPT_DIR/runner/checkpoint-inference-inputs.sha256
 readonly CPU_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 readonly CUDA13_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
 readonly MAGNET_DIR="${MAGNET_DIR:-$HOME/repos/magnet}"
-readonly -a CPU_SERVING_INPUTS=(
+readonly -a SERVING_INPUTS=(
     magnet_provider/__init__.py
     magnet_provider/canonical_json.py
     magnet_provider/e01/__init__.py
@@ -36,11 +36,15 @@ die() {
     exit 2
 }
 
-[[ $# -eq 1 ]] || die "usage: $0 --check|--write"
+[[ $# -eq 1 ]] || die "usage: $0 --check|--write|--check-contexts"
 readonly ACTION=$1
-[[ "$ACTION" == --check || "$ACTION" == --write ]] || die "action must be --check or --write"
-[[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
-git -C "$MAGNET_DIR" rev-parse --git-dir >/dev/null 2>&1 || die "not a Git checkout: $MAGNET_DIR"
+[[ "$ACTION" == --check || "$ACTION" == --write || "$ACTION" == --check-contexts ]] ||
+    die "action must be --check, --write or --check-contexts"
+if [[ "$ACTION" != --check-contexts ]]; then
+    [[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
+    git -C "$MAGNET_DIR" rev-parse --git-dir >/dev/null 2>&1 ||
+        die "not a Git checkout: $MAGNET_DIR"
+fi
 [[ -f "$INFERENCE_INPUTS" && ! -L "$INFERENCE_INPUTS" ]] ||
     die "not a regular checkpoint inference check manifest: $INFERENCE_INPUTS"
 inference_inputs_digest=$(sha256sum "$INFERENCE_INPUTS")
@@ -50,10 +54,10 @@ inference_inputs_digest=$(sha256sum "$INFERENCE_INPUTS")
 # Lock the reviewed manifest inode rather than following a predictable name in
 # a shared temporary directory. Checks may coexist; writes exclude all peers.
 exec 9<"$PATHS_FILE"
-if [[ "$ACTION" == --check ]]; then
-    flock -s 9
-else
+if [[ "$ACTION" == --write ]]; then
     flock -x 9
+else
+    flock -s 9
 fi
 
 git_object() {
@@ -80,7 +84,9 @@ for path in "${paths[@]}"; do
     previous=$path
 done
 
-git_object cat-file -e "$REVISION^{commit}"
+if [[ "$ACTION" != --check-contexts ]]; then
+    git_object cat-file -e "$REVISION^{commit}"
+fi
 
 resolve_closure() {
     local output=$1 objects=$2 path git_path entry metadata returned mode kind oid sha
@@ -195,6 +201,37 @@ check_context_policy() {
     diff -u "$rendered" "$installed"
 }
 
+render_context_policies() {
+    local parent=$1
+
+    render_runner_context_ignore \
+        "$parent/cpu.Dockerfile.runner.dockerignore" \
+        cpu-x86_64 "models/e_01_jvae_nmrexp/" \
+        "${SERVING_INPUTS[@]}"
+    render_runner_context_ignore \
+        "$parent/cuda13.Dockerfile.runner.dockerignore" \
+        cuda13-x86_64 "models/e_01_jvae_nmrexp/" \
+        "${SERVING_INPUTS[@]}" \
+        models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/checkpoint-inference-check.py
+}
+
+check_context_policies() {
+    local parent=$1
+
+    check_context_policy \
+        "$parent/cpu.Dockerfile.runner.dockerignore" "$CPU_CONTEXT_IGNORE"
+    check_context_policy \
+        "$parent/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
+}
+
+if [[ "$ACTION" == --check-contexts ]]; then
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    render_context_policies "$work"
+    check_context_policies "$work"
+    exit 0
+fi
+
 render_source_manifest() {
     local closure=$1 output=$2 mode sha path
 
@@ -247,16 +284,8 @@ if [[ "$ACTION" == --check ]]; then
     [[ "$(normalized_git_file_mode "$SOURCE_MANIFEST")" == 100644 ]] ||
         die "source manifest must be non-executable: $SOURCE_MANIFEST"
     diff -u "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-    render_runner_context_ignore \
-        "$work/cpu.Dockerfile.runner.dockerignore" \
-        cpu-x86_64 "models/e_01_jvae_nmrexp/" \
-        "${CPU_SERVING_INPUTS[@]}"
-    render_runner_context_ignore \
-        "$work/cuda13.Dockerfile.runner.dockerignore" \
-        cuda13-x86_64 "" \
-        runner/targets/cuda13-x86_64/checkpoint-inference-check.py
-    check_context_policy "$work/cpu.Dockerfile.runner.dockerignore" "$CPU_CONTEXT_IGNORE"
-    check_context_policy "$work/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
+    render_context_policies "$work"
+    check_context_policies "$work"
     printf 'e01 closure matches %s\n' "$REVISION"
     exit 0
 fi
@@ -280,14 +309,7 @@ cleanup() {
 trap cleanup EXIT
 
 render "$work" "$candidate"
-render_runner_context_ignore \
-    "$work/cpu.Dockerfile.runner.dockerignore" \
-    cpu-x86_64 "models/e_01_jvae_nmrexp/" \
-    "${CPU_SERVING_INPUTS[@]}"
-render_runner_context_ignore \
-    "$work/cuda13.Dockerfile.runner.dockerignore" \
-    cuda13-x86_64 "" \
-    runner/targets/cuda13-x86_64/checkpoint-inference-check.py
+render_context_policies "$work"
 chmod 0644 \
     "$work/magnet-closure.sha256" \
     "$work/cpu.Dockerfile.runner.dockerignore" \
