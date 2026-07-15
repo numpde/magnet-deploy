@@ -1,9 +1,10 @@
 Run-one controller work package
 ===============================
 
-Status: fake-backed generic run-one lifecycle complete, including bounded
-input-read/start/terminal delivery, ambiguity closure, and privacy-safe response
-evidence; real transport and scientific execution remain gated
+Status: generic run-one lifecycle complete, including bounded delivery,
+ambiguity closure, and privacy-safe response evidence; the signed HTTP adapter
+is implemented separately; runtime composition and scientific execution remain
+gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -19,7 +20,7 @@ first consumer.
 
 The fake-backed in-process run-one proof is complete. It proves Server A
 identity, replay, ambiguity, and exact terminal-command reuse. The package does
-not claim signed HTTP, OpenAI, IPC, GPU, or scientific correctness.
+not claim runtime composition, OpenAI, IPC, GPU, or scientific correctness.
 
 
 Architectural correction
@@ -170,9 +171,7 @@ Pinned Server A authorities
 
 Use the parent design's pinned nmr-api-v1 revision. Relevant review sources are:
 
-- selected-Job and input-read schemas:
-  `~/repos/nmr-api-v1/nmr_api/provider/schemas/jobs_list_response.v1.schema.json`
-  and
+- input-read schema:
   `~/repos/nmr-api-v1/nmr_api/provider/schemas/job_input_read_response.v1.schema.json`,
   plus the required Job-ref/analysis-kind query pair in
   `~/repos/nmr-api-v1/nmr_api/provider/job_input_read_request.py`, and the
@@ -203,8 +202,9 @@ Use the parent design's pinned nmr-api-v1 revision. Relevant review sources are:
   `~/repos/nmr-api-v1/nmr_api/provider/routes.py`.
 
 These are review sources, never runtime imports. Project only facts consumed by
-the current command/parser. Methods, paths, queries, signing, and HTTP problem
-mapping wait for the real transport adapter.
+the current command/parser. The later signed HTTP adapter implements methods,
+paths, queries, signing, and HTTP problem mapping; this controller note does not
+duplicate that adapter's wire-profile detail.
 
 Current proof and next boundary
 -------------------------------
@@ -236,18 +236,19 @@ not reimplement controller sequencing. Exact response-envelope arithmetic and
 canonical codecs are tested in their operation modules rather than narrated
 here.
 
-The next executable boundary is the model-specific e01 analysis processor, and
-only after its scientific policy and release inputs are exact. It owns freeform
-classification, one-call interpretation and evidence validation, accepted
-semantic provenance, construction of the runner request, runner observation
-validation, the e01 result document, and fixed provider failure vocabulary.
-The generic controller continues to see only
+The next executable boundary is runtime composition around the generic
+controller and the model-specific e01 analysis processor, added only as their
+first runnable consumer makes each dependency real. The e01 processor owns
+freeform classification, one-call interpretation and evidence validation,
+accepted semantic provenance, construction of the runner request, runner
+observation validation, the e01 result document, and fixed provider failure
+vocabulary. The generic controller continues to see only
 `AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate`.
 
-Still absent by design are real signed HTTP transport, production polling,
-timing/backoff/deadlines, persistence, interpreter/runner IPC, OpenAI
-dependencies, and provider-serving runtime Compose. Add each only with its first
-runnable consumer.
+Still absent by design are runtime HTTP composition, production polling,
+retry pacing and aggregate deadlines, persistence, interpreter/runner IPC,
+OpenAI dependencies, and provider-serving runtime Compose. Add each only with
+its first runnable consumer.
 
 
 Open questions and gates

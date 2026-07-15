@@ -685,7 +685,7 @@ Pinned inputs
 - interpreter IPC protocol: magnet.interpreter.ipc.v1
 - runner IPC protocol: magnet.runner.ipc.v1
 
-Copy the eight generated provider JSON Schemas from the pinned nmr-api-v1
+Copy the seven consumed provider JSON Schemas from the pinned nmr-api-v1
 revision into this repository with a manifest containing source revision,
 relative source path, byte length, and SHA-256. This is the first projection
 tranche. Four route facts join this same manifest with their first consumers:
@@ -749,9 +749,11 @@ The reviewed upstream authorities at that revision are:
 These paths identify the upstream facts to project and test; they are not
 runtime dependencies of this repository.
 
-The pinned signing profile uses Ed25519, tag `nmr-api-v1`, one fresh URL-safe
-base64 nonce of at least 16 random bytes per HTTP attempt, and integer `created`
-and `expires` parameters with lifetime at most 300 seconds. Verification allows
+The pinned signing profile uses Ed25519, tag `nmr-api-v1`, and accepts a fresh
+URL-safe base64 nonce representing at least 16 random bytes per HTTP attempt.
+This provider emits exactly 16 bytes to keep the signed field bounded. It uses
+integer `created` and `expires` parameters with lifetime at most 300 seconds.
+Verification allows
 at most 30 seconds of clock skew before `created` and after `expires`. The server
 profile conditionally covers `range`, `if-match`, and `if-none-match` when those
 headers are present. This provider emits none of them, so its signed vectors
@@ -1406,14 +1408,11 @@ not create invalid-response evidence, but it cannot erase possible-commit
 evidence accumulated by an earlier delivery of the same mutation.
 
 HTTP retries preserve canonical query/body and logical identity but create a
-new nonce, dates, and signature. Backoff is full jitter over
-`min(retry_cap, retry_base * 2**attempt)`, bounded by the operation deadline.
-Defaults are three attempts, base 0.5 seconds, cap 8 seconds; terminal retries
-continue within a 60-second terminal deadline because exact replay is safe.
-The current controller implements bounded delivery counts and the HTTP adapter
-implements one total timeout per delivery. Jitter, retry pacing, and aggregate
-operation deadlines are not implemented yet; they remain controller-policy
-work required before live weak-link operation, never adapter-local sleeps.
+new nonce, dates, and signature. The current controller implements bounded
+delivery counts and the HTTP adapter implements one HTTP-I/O timeout per
+delivery. Retry pacing and aggregate operation deadlines are not implemented
+yet. Their algorithm and release values remain controller policy required
+before live weak-link operation, never adapter-local sleeps.
 
 Start success verifies job_ref, provider_ref, the selected release's supported
 analysis_kind_ref, execution_attempt_ref, state, started_at, and replayed. Only
@@ -1570,6 +1569,9 @@ Open implementation questions at this boundary:
   phase/pool settings, and deterministic closure?
 - Which reviewed release values fix retry pacing and aggregate input/start/
   terminal deadlines for the weak-link deployment?
+- When Server A publishes distinct product-result and HTTP-envelope maxima,
+  which release fact owns the product ceiling? Project both independently and
+  admit only their minimum; do not infer product policy from envelope capacity.
 - Which bounded operational sink, if any, owns validated public request ids?
   Do not widen lifecycle outcomes before that consumer exists.
 

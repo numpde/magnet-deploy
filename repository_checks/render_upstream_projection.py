@@ -51,7 +51,6 @@ SCHEMA_FILENAMES = (
     "execution_attempt_start_request.v1.schema.json",
     "execution_attempt_start_response.v1.schema.json",
     "job_input_read_response.v1.schema.json",
-    "jobs_list_response.v1.schema.json",
 )
 
 
@@ -66,14 +65,6 @@ def render(*, source_root: Path, output_parent: Path, source_revision: str) -> P
 
     entries: list[dict[str, object]] = []
     source_directory = source_root / SCHEMA_SOURCE_DIRECTORY
-    actual_files = {
-        path.name
-        for path in source_directory.iterdir()
-        if path.is_file() and not path.is_symlink() and path.suffix == ".json"
-    }
-    if actual_files != set(SCHEMA_FILENAMES):
-        raise ValueError("upstream provider schema closure differs from the pinned set")
-
     for filename in SCHEMA_FILENAMES:
         source = source_directory / filename
         if source.is_symlink() or not source.is_file():

@@ -76,7 +76,7 @@ async def verify(source_root: Path) -> None:
             origin="https://NMR.EXAMPLE:8443",
             credential_ref=_CREDENTIAL_REF,
             private_key=private_key,
-            delivery_timeout_seconds=30,
+            http_io_timeout_seconds=30,
             clock=lambda: _CREATED,
             nonce_source=lambda: b"0123456789abcdef",
         )

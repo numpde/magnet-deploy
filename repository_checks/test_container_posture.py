@@ -94,7 +94,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_start_request.v1.schema.json",
                 "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_start_response.v1.schema.json",
                 "!contracts/upstream/nmr_api_v1/schemas/job_input_read_response.v1.schema.json",
-                "!contracts/upstream/nmr_api_v1/schemas/jobs_list_response.v1.schema.json",
                 "!tests/",
                 "!tests/**",
                 "!compose/",

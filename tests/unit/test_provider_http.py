@@ -21,7 +21,7 @@ from magnet_provider.controller import (
     ExecutionAttemptUnavailable,
     JobInputReadUnavailable,
     ProviderJobNotFound,
-    ProviderProtocolError,
+    ProviderProtocolFailure,
 )
 from magnet_provider.provider_http import ProviderHttpClient
 
@@ -185,27 +185,32 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIs(type(outcome), ExecutionAttemptNotFound)
 
-    async def test_invalid_success_envelope_is_protocol_fatal(self) -> None:
+    async def test_invalid_success_envelope_is_protocol_failure(self) -> None:
         response = httpx.Response(
             200,
             headers={"content-type": "text/plain"},
             stream=_BytesStream((b'{}',)),
         )
-        with self.assertRaises(ProviderProtocolError) as raised:
-            await _start_with_response(response)
-        self.assertIn("invalid content envelope", str(raised.exception))
-        self.assertTrue(raised.exception.mutation_may_have_committed)
+        outcome = await _start_with_response(response)
+        self.assertEqual(
+            outcome,
+            ProviderProtocolFailure(
+                "HTTP 200 response has an invalid content envelope",
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+            ),
+        )
 
-    async def test_authoritative_rejection_is_fatal_without_commit_ambiguity(
+    async def test_authoritative_rejection_is_failure_without_commit_ambiguity(
         self,
     ) -> None:
-        with self.assertRaises(ProviderProtocolError) as raised:
-            await _start_with_response(_problem_response(401))
+        outcome = await _start_with_response(_problem_response(401))
         self.assertEqual(
-            str(raised.exception),
-            "Server A rejected the request with HTTP 401",
+            outcome,
+            ProviderProtocolFailure(
+                "Server A rejected the request with HTTP 401",
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            ),
         )
-        self.assertFalse(raised.exception.mutation_may_have_committed)
 
     async def test_transport_certainty_distinguishes_connect_from_read_failure(
         self,
@@ -255,7 +260,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             trust_env=False,
         ) as http_client:
             with self.assertRaisesRegex(
-                ProviderProtocolError,
+                ValueError,
                 "exceeds the signed route query limit",
             ):
                 await _client(http_client).read_job_input(
@@ -263,7 +268,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     analysis_kind_ref="é" * 100,
                 )
 
-    async def test_total_delivery_timeout_is_bounded(self) -> None:
+    async def test_http_io_timeout_bounds_request_send(self) -> None:
         async def handler(_request: httpx.Request) -> httpx.Response:
             await asyncio.Future()
             raise AssertionError("unreachable")
@@ -274,7 +279,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         ) as http_client:
             outcome = await _client(
                 http_client,
-                delivery_timeout_seconds=0.01,
+                http_io_timeout_seconds=0.01,
             ).start_attempt(_start_command())
 
         self.assertEqual(
@@ -284,7 +289,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    async def test_total_delivery_timeout_includes_response_close(self) -> None:
+    async def test_http_io_timeout_bounds_response_close(self) -> None:
         response = httpx.Response(
             200,
             headers={"content-type": "application/json"},
@@ -296,8 +301,52 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         ) as http_client:
             outcome = await _client(
                 http_client,
-                delivery_timeout_seconds=0.01,
+                http_io_timeout_seconds=0.01,
             ).start_attempt(_start_command())
+
+        self.assertEqual(
+            outcome,
+            ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ),
+        )
+
+    async def test_read_timeout_cannot_hang_in_response_close(self) -> None:
+        response = httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            stream=_HangingReadAndCloseStream(),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: response),
+            trust_env=False,
+        ) as http_client:
+            outcome = await asyncio.wait_for(
+                _client(
+                    http_client,
+                    http_io_timeout_seconds=0.01,
+                ).start_attempt(_start_command()),
+                timeout=0.2,
+            )
+
+        self.assertEqual(
+            outcome,
+            ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ),
+        )
+
+    async def test_close_error_cannot_replace_primary_read_failure(self) -> None:
+        response = httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            stream=_FailingReadAndCloseStream(),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: response),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).start_attempt(_start_command())
 
         self.assertEqual(
             outcome,
@@ -331,7 +380,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     origin=_ORIGIN,
                     credential_ref=_CREDENTIAL_REF,
                     private_key=object(),  # type: ignore[arg-type]
-                    delivery_timeout_seconds=1,
+                    http_io_timeout_seconds=1,
                     clock=lambda: _CLOCK,
                 )
 
@@ -350,10 +399,28 @@ class _HangingCloseStream(_BytesStream):
         await asyncio.Future()
 
 
+class _HangingReadAndCloseStream(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        await asyncio.Future()
+        yield b"unreachable"
+
+    async def aclose(self) -> None:
+        await asyncio.Future()
+
+
+class _FailingReadAndCloseStream(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        raise httpx.ReadError("read failed")
+        yield b"unreachable"
+
+    async def aclose(self) -> None:
+        raise RuntimeError("close failed")
+
+
 def _client(
     http_client: httpx.AsyncClient,
     *,
-    delivery_timeout_seconds: float = 1,
+    http_io_timeout_seconds: float = 1,
     nonce_source=lambda: _NONCE,
 ) -> ProviderHttpClient:
     return ProviderHttpClient(
@@ -361,7 +428,7 @@ def _client(
         origin=_ORIGIN,
         credential_ref=_CREDENTIAL_REF,
         private_key=_PRIVATE_KEY,
-        delivery_timeout_seconds=delivery_timeout_seconds,
+        http_io_timeout_seconds=http_io_timeout_seconds,
         clock=lambda: _CLOCK,
         nonce_source=nonce_source,
     )

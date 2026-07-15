@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -399,25 +399,23 @@ class JobInputReadUnavailable:
     """No authoritative Job input-read outcome was available."""
 
 
-class ProviderProtocolError(RuntimeError):
-    """A classified HTTP delivery fact proves this run cannot safely continue.
+class ExecutionAttemptCommitCertainty(Enum):
+    PROVEN_NOT_COMMITTED = "proven_not_committed"
+    COMMIT_POSSIBLE = "commit_possible"
 
-    Concrete adapters raise this signal with a safe message and no raw body.
-    The controller collapses this known exception's adapter traceback at the
-    lifecycle boundary. Programmer defects and unexpected dependency failures
-    deliberately remain ordinary exceptions.
-    """
 
-    def __init__(
-        self,
-        reason: str,
-        *,
-        mutation_may_have_committed: bool = False,
-    ) -> None:
-        if type(reason) is not str:
+@dataclass(frozen=True, slots=True)
+class ProviderProtocolFailure:
+    """A bounded remote response fact that makes this run unsafe to continue."""
+
+    reason: str
+    commit_certainty: ExecutionAttemptCommitCertainty
+
+    def __post_init__(self) -> None:
+        if type(self.reason) is not str:
             raise TypeError("reason must be a string")
         try:
-            encoded_reason = reason.encode("ascii")
+            encoded_reason = self.reason.encode("ascii")
         except UnicodeEncodeError:
             encoded_reason = b""
         if (
@@ -426,16 +424,10 @@ class ProviderProtocolError(RuntimeError):
             or any(byte < 0x20 or byte > 0x7E for byte in encoded_reason)
         ):
             raise ValueError("reason must be bounded printable ASCII text")
-        if type(mutation_may_have_committed) is not bool:
-            raise TypeError("mutation_may_have_committed must be a boolean")
-        self.reason = reason
-        self.mutation_may_have_committed = mutation_may_have_committed
-        super().__init__(reason)
-
-
-class ExecutionAttemptCommitCertainty(Enum):
-    PROVEN_NOT_COMMITTED = "proven_not_committed"
-    COMMIT_POSSIBLE = "commit_possible"
+        if type(self.commit_certainty) is not ExecutionAttemptCommitCertainty:
+            raise TypeError(
+                "commit_certainty must be an ExecutionAttemptCommitCertainty"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -463,7 +455,12 @@ class ProviderProtocolClient(Protocol):
         *,
         job_ref: str,
         analysis_kind_ref: str,
-    ) -> bytes | ProviderJobNotFound | JobInputReadUnavailable: ...
+    ) -> (
+        bytes
+        | ProviderJobNotFound
+        | JobInputReadUnavailable
+        | ProviderProtocolFailure
+    ): ...
 
     async def start_attempt(
         self,
@@ -474,6 +471,7 @@ class ProviderProtocolClient(Protocol):
         | ProviderJobNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ): ...
 
     async def complete_attempt(
@@ -485,6 +483,7 @@ class ProviderProtocolClient(Protocol):
         | ExecutionAttemptNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ): ...
 
     async def fail_attempt(
@@ -496,6 +495,7 @@ class ProviderProtocolClient(Protocol):
         | ExecutionAttemptNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ): ...
 
 
@@ -510,24 +510,40 @@ class ProviderAnalysisProcessor(Protocol):
     ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate: ...
 
 
-@dataclass(frozen=True, slots=True)
-class _ProviderProtocolFailure:
-    reason: str
-    mutation_may_have_committed: bool
+async def _deliver_mutation(
+    delivery: Callable[
+        [],
+        Awaitable[
+            _ProviderDelivery
+            | ExecutionAttemptUnavailable
+            | ProviderProtocolFailure
+        ],
+    ],
+    *,
+    maximum_deliveries: int,
+) -> tuple[
+    _ProviderDelivery | ExecutionAttemptUnavailable | ProviderProtocolFailure,
+    ExecutionAttemptCommitCertainty,
+]:
+    """Redeliver one immutable command and retain prior commit uncertainty."""
 
-
-async def _receive_provider_delivery(
-    delivery: Awaitable[_ProviderDelivery],
-) -> tuple[_ProviderDelivery | None, _ProviderProtocolFailure | None]:
-    """Collapse an adapter traceback to its bounded reason at the port seam."""
-
-    try:
-        return await delivery, None
-    except ProviderProtocolError as exc:
-        return None, _ProviderProtocolFailure(
-            reason=exc.reason,
-            mutation_may_have_committed=exc.mutation_may_have_committed,
-        )
+    prior_certainty = ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+    for delivery_index in range(maximum_deliveries):
+        outcome = await delivery()
+        if type(outcome) is not ExecutionAttemptUnavailable:
+            return outcome, prior_certainty
+        combined_certainty = prior_certainty
+        if (
+            outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        ):
+            combined_certainty = ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        if delivery_index + 1 == maximum_deliveries:
+            # Return the accumulated fact, not merely the final delivery's
+            # certainty: one ambiguous mutation can never become uncommitted.
+            return ExecutionAttemptUnavailable(combined_certainty), prior_certainty
+        prior_certainty = combined_certainty
+    raise AssertionError("positive maximum_deliveries was not enforced")
 
 
 async def run_one(
@@ -598,15 +614,13 @@ async def run_one(
     # Reads cannot commit lifecycle state, so a later authoritative outcome
     # resolves earlier unavailability without mutation-ambiguity history.
     for delivery_index in range(maximum_input_read_deliveries):
-        input_read_outcome, protocol_failure = await _receive_provider_delivery(
-            provider_client.read_job_input(
-                job_ref=feed.job_ref,
-                analysis_kind_ref=analysis_kind_ref,
-            )
+        input_read_outcome = await provider_client.read_job_input(
+            job_ref=feed.job_ref,
+            analysis_kind_ref=analysis_kind_ref,
         )
-        if protocol_failure is not None:
+        if type(input_read_outcome) is ProviderProtocolFailure:
             fatal_input_delivery = FatalRunError(
-                f"provider_input_delivery:{protocol_failure.reason}"
+                f"provider_input_delivery:{input_read_outcome.reason}"
             )
             del analysis_processor, provider_client
             raise fatal_input_delivery from None
@@ -637,34 +651,35 @@ async def run_one(
     )
     # Retain one logical command across retries. A concrete adapter may refresh
     # per-delivery authentication, but it must not rebuild or alter these bytes.
-    commit_possible = False
-    for delivery_index in range(maximum_start_deliveries):
-        start_outcome, protocol_failure = await _receive_provider_delivery(
-            provider_client.start_attempt(start_command)
-        )
-        if protocol_failure is not None:
-            start_reconciliation = None
-            if protocol_failure.mutation_may_have_committed:
-                start_reconciliation = InvalidStartResponseEvidence(attempt_key)
-            elif commit_possible:
-                start_reconciliation = StartReconciliationNeeded(attempt_key)
-            fatal_start_delivery = FatalRunError(
-                f"provider_start_delivery:{protocol_failure.reason}",
-                reconciliation=start_reconciliation,
-            )
-            del analysis_processor, provider_client, job_input, start_command
-            raise fatal_start_delivery from None
-        if type(start_outcome) is not ExecutionAttemptUnavailable:
-            break
+    start_outcome, prior_start_certainty = await _deliver_mutation(
+        lambda: provider_client.start_attempt(start_command),
+        maximum_deliveries=maximum_start_deliveries,
+    )
+    if type(start_outcome) is ProviderProtocolFailure:
+        start_reconciliation = None
         if (
             start_outcome.commit_certainty
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
-            commit_possible = True
-        if delivery_index + 1 == maximum_start_deliveries:
-            if commit_possible:
-                return StartReconciliationNeeded(attempt_key)
-            return StartNotDelivered(attempt_key)
+            start_reconciliation = InvalidStartResponseEvidence(attempt_key)
+        elif (
+            prior_start_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        ):
+            start_reconciliation = StartReconciliationNeeded(attempt_key)
+        fatal_start_delivery = FatalRunError(
+            f"provider_start_delivery:{start_outcome.reason}",
+            reconciliation=start_reconciliation,
+        )
+        del analysis_processor, provider_client, job_input, start_command
+        raise fatal_start_delivery from None
+    if type(start_outcome) is ExecutionAttemptUnavailable:
+        if (
+            start_outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        ):
+            return StartReconciliationNeeded(attempt_key)
+        return StartNotDelivered(attempt_key)
     if type(start_outcome) is ProviderJobNotFound:
         return StaleSelection("start")
     if type(start_outcome) is ExecutionAttemptConflict:
@@ -740,62 +755,58 @@ async def run_one(
         )
         del outcome, allowed_failures
 
-        terminal_commit_possible = False
-        for delivery_index in range(maximum_terminal_deliveries):
-            complete_outcome, protocol_failure = await _receive_provider_delivery(
-                provider_client.complete_attempt(
-                    complete_command
-                )
-            )
-            if protocol_failure is not None:
-                complete_reconciliation = None
-                if protocol_failure.mutation_may_have_committed:
-                    complete_reconciliation = InvalidCompleteResponseEvidence(
-                        attempt_key,
-                        start_receipt.execution_attempt_ref,
-                        terminal_command_sha256,
-                    )
-                elif terminal_commit_possible:
-                    complete_reconciliation = CompleteReconciliationNeeded(
-                        reason=(
-                            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-                        ),
-                        provider_attempt_key=attempt_key,
-                        execution_attempt_ref=start_receipt.execution_attempt_ref,
-                        terminal_command_sha256=terminal_command_sha256,
-                    )
-                fatal_complete_delivery = FatalRunError(
-                    f"provider_complete_delivery:{protocol_failure.reason}",
-                    reconciliation=complete_reconciliation,
-                )
-                del provider_client, complete_command
-                raise fatal_complete_delivery from None
-            if type(complete_outcome) is not ExecutionAttemptUnavailable:
-                break
+        complete_outcome, prior_terminal_certainty = await _deliver_mutation(
+            lambda: provider_client.complete_attempt(complete_command),
+            maximum_deliveries=maximum_terminal_deliveries,
+        )
+        if type(complete_outcome) is ProviderProtocolFailure:
+            complete_reconciliation = None
             if (
                 complete_outcome.commit_certainty
                 is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             ):
-                terminal_commit_possible = True
-            if delivery_index + 1 == maximum_terminal_deliveries:
-                exhausted_reason = (
-                    TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-                    if terminal_commit_possible
-                    else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                complete_reconciliation = InvalidCompleteResponseEvidence(
+                    attempt_key,
+                    start_receipt.execution_attempt_ref,
+                    terminal_command_sha256,
                 )
-                del provider_client, complete_outcome, complete_command
-                return CompleteReconciliationNeeded(
-                    reason=exhausted_reason,
+            elif (
+                prior_terminal_certainty
+                is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ):
+                complete_reconciliation = CompleteReconciliationNeeded(
+                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
                     provider_attempt_key=attempt_key,
                     execution_attempt_ref=start_receipt.execution_attempt_ref,
                     terminal_command_sha256=terminal_command_sha256,
                 )
+            fatal_complete_delivery = FatalRunError(
+                f"provider_complete_delivery:{complete_outcome.reason}",
+                reconciliation=complete_reconciliation,
+            )
+            del provider_client, complete_command
+            raise fatal_complete_delivery from None
+        if type(complete_outcome) is ExecutionAttemptUnavailable:
+            exhausted_reason = (
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                if complete_outcome.commit_certainty
+                is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+            )
+            del provider_client, complete_outcome, complete_command
+            return CompleteReconciliationNeeded(
+                reason=exhausted_reason,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+            )
         del provider_client
         if type(complete_outcome) is ExecutionAttemptNotFound:
             # Public-result validation must not retain the prepared result body.
             not_found_reason = (
                 TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-                if terminal_commit_possible
+                if prior_terminal_certainty
+                is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
                 else TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
             )
             del complete_outcome, complete_command
@@ -870,60 +881,60 @@ async def run_one(
     terminal_command_sha256 = (
         "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
-    terminal_commit_possible = False
-    for delivery_index in range(maximum_terminal_deliveries):
-        fail_outcome, protocol_failure = await _receive_provider_delivery(
-            provider_client.fail_attempt(fail_command)
-        )
-        if protocol_failure is not None:
-            fail_reconciliation = None
-            if protocol_failure.mutation_may_have_committed:
-                fail_reconciliation = InvalidFailResponseEvidence(
-                    attempt_key,
-                    start_receipt.execution_attempt_ref,
-                    terminal_command_sha256,
-                )
-            elif terminal_commit_possible:
-                fail_reconciliation = FailReconciliationNeeded(
-                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                    provider_attempt_key=attempt_key,
-                    execution_attempt_ref=start_receipt.execution_attempt_ref,
-                    terminal_command_sha256=terminal_command_sha256,
-                )
-            fatal_fail_delivery = FatalRunError(
-                f"provider_fail_delivery:{protocol_failure.reason}",
-                reconciliation=fail_reconciliation,
-            )
-            del provider_client, fail_command
-            del outcome, failure_code, failure_message
-            raise fatal_fail_delivery from None
-        if type(fail_outcome) is not ExecutionAttemptUnavailable:
-            break
+    fail_outcome, prior_terminal_certainty = await _deliver_mutation(
+        lambda: provider_client.fail_attempt(fail_command),
+        maximum_deliveries=maximum_terminal_deliveries,
+    )
+    if type(fail_outcome) is ProviderProtocolFailure:
+        fail_reconciliation = None
         if (
             fail_outcome.commit_certainty
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
-            terminal_commit_possible = True
-        if delivery_index + 1 == maximum_terminal_deliveries:
-            exhausted_reason = (
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-                if terminal_commit_possible
-                else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+            fail_reconciliation = InvalidFailResponseEvidence(
+                attempt_key,
+                start_receipt.execution_attempt_ref,
+                terminal_command_sha256,
             )
-            del provider_client, fail_outcome, fail_command
-            del outcome, failure_code, failure_message
-            return FailReconciliationNeeded(
-                reason=exhausted_reason,
+        elif (
+            prior_terminal_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        ):
+            fail_reconciliation = FailReconciliationNeeded(
+                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
                 provider_attempt_key=attempt_key,
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
                 terminal_command_sha256=terminal_command_sha256,
             )
+        fatal_fail_delivery = FatalRunError(
+            f"provider_fail_delivery:{fail_outcome.reason}",
+            reconciliation=fail_reconciliation,
+        )
+        del provider_client, fail_command
+        del outcome, failure_code, failure_message
+        raise fatal_fail_delivery from None
+    if type(fail_outcome) is ExecutionAttemptUnavailable:
+        exhausted_reason = (
+            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            if fail_outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+        )
+        del provider_client, fail_outcome, fail_command
+        del outcome, failure_code, failure_message
+        return FailReconciliationNeeded(
+            reason=exhausted_reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        )
     del provider_client
     if type(fail_outcome) is ExecutionAttemptNotFound:
         # Public-result validation must not retain the prepared failure body.
         not_found_reason = (
             TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-            if terminal_commit_possible
+            if prior_terminal_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             else TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
         )
         del fail_outcome, fail_command, outcome, failure_code, failure_message

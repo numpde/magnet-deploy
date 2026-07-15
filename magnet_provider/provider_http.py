@@ -37,7 +37,7 @@ from magnet_provider.controller import (
     ExecutionAttemptUnavailable,
     JobInputReadUnavailable,
     ProviderJobNotFound,
-    ProviderProtocolError,
+    ProviderProtocolFailure,
 )
 from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
 from magnet_provider.resource_ref import is_bounded_resource_ref
@@ -74,7 +74,8 @@ class ProviderHttpClient:
 
     The supplied AsyncClient is dedicated to this adapter and remains owned by
     the composition root. That root also owns its TLS trust, proxy, pool, phase
-    timeouts, and closure; this class owns the total per-delivery deadline.
+    timeouts, and closure; this class owns the HTTP-I/O deadline for each
+    delivery. Local request validation and signing happen before that deadline.
     """
 
     def __init__(
@@ -84,7 +85,7 @@ class ProviderHttpClient:
         origin: str,
         credential_ref: str,
         private_key: Ed25519PrivateKey,
-        delivery_timeout_seconds: float,
+        http_io_timeout_seconds: float,
         clock: Callable[[], int],
         nonce_source: Callable[[], bytes] | None = None,
     ) -> None:
@@ -97,20 +98,20 @@ class ProviderHttpClient:
         if nonce_source is not None and not callable(nonce_source):
             raise TypeError("nonce_source must be callable")
         if (
-            not isinstance(delivery_timeout_seconds, (int, float))
-            or isinstance(delivery_timeout_seconds, bool)
-            or not math.isfinite(delivery_timeout_seconds)
-            or delivery_timeout_seconds <= 0
-            or delivery_timeout_seconds >= _SIGNATURE_LIFETIME_SECONDS
+            not isinstance(http_io_timeout_seconds, (int, float))
+            or isinstance(http_io_timeout_seconds, bool)
+            or not math.isfinite(http_io_timeout_seconds)
+            or http_io_timeout_seconds <= 0
+            or http_io_timeout_seconds >= _SIGNATURE_LIFETIME_SECONDS
         ):
             raise ValueError(
-                "delivery_timeout_seconds must be positive and below the "
+                "http_io_timeout_seconds must be positive and below the "
                 "300-second signature lifetime"
             )
         self._http_client = http_client
         self._credential_ref = credential_ref
         self._private_key = private_key
-        self._delivery_timeout_seconds = float(delivery_timeout_seconds)
+        self._http_io_timeout_seconds = float(http_io_timeout_seconds)
         self._clock = clock
         self._nonce_source = (
             (lambda: token_bytes(16)) if nonce_source is None else nonce_source
@@ -121,11 +122,14 @@ class ProviderHttpClient:
         *,
         job_ref: str,
         analysis_kind_ref: str,
-    ) -> bytes | ProviderJobNotFound | JobInputReadUnavailable:
+    ) -> (
+        bytes
+        | ProviderJobNotFound
+        | JobInputReadUnavailable
+        | ProviderProtocolFailure
+    ):
         if not is_bounded_resource_ref(job_ref):
-            raise ProviderProtocolError(
-                "job_ref is not a bounded resource reference"
-            )
+            raise ValueError("job_ref must be a bounded resource reference")
         query = _job_input_query(analysis_kind_ref)
         path = _JOB_INPUT_PATH.format(job_ref=job_ref)
         request = self._signed_request(method="GET", path=path, query=query)
@@ -135,8 +139,8 @@ class ProviderHttpClient:
                 success_limit=MAX_JOB_INPUT_READ_RESPONSE_BYTES,
             )
         except httpx.UnsupportedProtocol:
-            raise ProviderProtocolError(
-                "the HTTP client does not support the signed HTTPS request"
+            raise RuntimeError(
+                "HTTP client does not support the signed HTTPS request"
             ) from None
         except httpx.TransportError:
             return JobInputReadUnavailable()
@@ -144,10 +148,11 @@ class ProviderHttpClient:
             return JobInputReadUnavailable()
 
         if status == 200:
-            _require_success_envelope(
-                headers,
-                mutation_may_have_committed=False,
-            )
+            if not _has_valid_success_envelope(headers):
+                return ProviderProtocolFailure(
+                    "HTTP 200 response has an invalid content envelope",
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                )
             return body
         if status >= 500:
             return JobInputReadUnavailable()
@@ -155,8 +160,9 @@ class ProviderHttpClient:
         if status == 404 and valid_problem:
             return ProviderJobNotFound()
         if status in {400, 401, 403} and valid_problem:
-            raise ProviderProtocolError(
+            return ProviderProtocolFailure(
                 f"Server A rejected the request with HTTP {status}",
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
             )
         return JobInputReadUnavailable()
 
@@ -169,6 +175,7 @@ class ProviderHttpClient:
         | ProviderJobNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ):
         return await self._post(
             path=_ATTEMPT_START_PATH,
@@ -186,6 +193,7 @@ class ProviderHttpClient:
         | ExecutionAttemptNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ):
         return await self._post(
             path=_ATTEMPT_COMPLETE_PATH,
@@ -203,6 +211,7 @@ class ProviderHttpClient:
         | ExecutionAttemptNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ):
         return await self._post(
             path=_ATTEMPT_FAIL_PATH,
@@ -224,6 +233,7 @@ class ProviderHttpClient:
         | ExecutionAttemptNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ):
         request = self._signed_request(
             method="POST",
@@ -241,8 +251,8 @@ class ProviderHttpClient:
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
             )
         except httpx.UnsupportedProtocol:
-            raise ProviderProtocolError(
-                "the HTTP client does not support the signed HTTPS request"
+            raise RuntimeError(
+                "HTTP client does not support the signed HTTPS request"
             ) from None
         except (httpx.TransportError, TimeoutError):
             return ExecutionAttemptUnavailable(
@@ -250,10 +260,11 @@ class ProviderHttpClient:
             )
 
         if status == 200:
-            _require_success_envelope(
-                headers,
-                mutation_may_have_committed=True,
-            )
+            if not _has_valid_success_envelope(headers):
+                return ProviderProtocolFailure(
+                    "HTTP 200 response has an invalid content envelope",
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                )
             return response_body
         if status >= 500:
             return ExecutionAttemptUnavailable(
@@ -265,8 +276,9 @@ class ProviderHttpClient:
         if status == 409 and valid_problem:
             return ExecutionAttemptConflict()
         if status in {400, 401, 403} and valid_problem:
-            raise ProviderProtocolError(
+            return ProviderProtocolFailure(
                 f"Server A rejected the request with HTTP {status}",
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
             )
         return ExecutionAttemptUnavailable(
             ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
@@ -281,14 +293,12 @@ class ProviderHttpClient:
         body: bytes | None = None,
     ) -> httpx.Request:
         if not path.startswith("/") or "?" in path:
-            raise ProviderProtocolError("signed request path is not absolute")
+            raise ValueError("signed request path must be absolute and query-free")
         try:
             path_bytes = path.encode("ascii")
             query_text = query.decode("ascii")
         except UnicodeError:
-            raise ProviderProtocolError(
-                "signed request target is not ASCII"
-            ) from None
+            raise ValueError("signed request target must be ASCII") from None
         raw_target = path_bytes + (b"?" + query if query else b"")
         url = self._origin + raw_target.decode("ascii")
         headers = {"Accept": f"{_JSON_CONTENT_TYPE}, {_PROBLEM_CONTENT_TYPE}"}
@@ -315,10 +325,8 @@ class ProviderHttpClient:
                 "clock must return a non-negative integer Unix timestamp"
             )
         nonce = self._nonce_source()
-        if type(nonce) is not bytes or len(nonce) < 16:
-            raise TypeError(
-                "nonce_source must return at least 16 bytes"
-            )
+        if type(nonce) is not bytes or len(nonce) != 16:
+            raise TypeError("nonce_source must return exactly 16 bytes")
         nonce_text = urlsafe_b64encode(nonce).rstrip(b"=").decode("ascii")
         parameters = {
             "created": created,
@@ -343,8 +351,8 @@ class ProviderHttpClient:
             request.url.raw_path != raw_target
             or _single_header(request.headers, "host") != self._authority
         ):
-            raise ProviderProtocolError(
-                "the HTTP client rewrote the signed request target"
+            raise RuntimeError(
+                "HTTP client rewrote the signed request target"
             )
         return request
 
@@ -355,8 +363,11 @@ class ProviderHttpClient:
         success_limit: int,
     ) -> tuple[int, httpx.Headers, bytes]:
         response: httpx.Response | None = None
-        async with asyncio.timeout(self._delivery_timeout_seconds):
-            try:
+        deadline = (
+            asyncio.get_running_loop().time() + self._http_io_timeout_seconds
+        )
+        try:
+            async with asyncio.timeout_at(deadline):
                 response = await self._http_client.send(
                     request,
                     auth=None,
@@ -369,14 +380,23 @@ class ProviderHttpClient:
                     else _MAX_PROBLEM_BYTES
                 )
                 body = await _read_at_most(response, limit + 1)
-            finally:
-                if response is not None:
-                    try:
+        except BaseException:
+            if response is not None:
+                try:
+                    async with asyncio.timeout_at(deadline):
                         await response.aclose()
-                    except httpx.TransportError:
-                        # A close failure cannot erase a response already read,
-                        # but it remains inside the total delivery deadline.
-                        pass
+                except Exception:
+                    # Cleanup is best-effort only after a primary delivery
+                    # failure; it must neither outlive the I/O deadline nor
+                    # replace the fact that determines retry safety. A new
+                    # cancellation remains a BaseException and still wins.
+                    pass
+            raise
+        assert response is not None
+        # A successfully read response is not delivered until its stream has
+        # been released. Close failures therefore remain delivery failures.
+        async with asyncio.timeout_at(deadline):
+            await response.aclose()
         return response.status_code, response.headers, body
 
 
@@ -394,19 +414,11 @@ async def _read_at_most(response: httpx.Response, maximum_bytes: int) -> bytes:
     return bytes(body)
 
 
-def _require_success_envelope(
-    headers: httpx.Headers,
-    *,
-    mutation_may_have_committed: bool,
-) -> None:
-    if (
+def _has_valid_success_envelope(headers: httpx.Headers) -> bool:
+    return not (
         _single_header(headers, "content-type") != _JSON_CONTENT_TYPE
         or headers.get_list("content-encoding")
-    ):
-        raise ProviderProtocolError(
-            "HTTP 200 response has an invalid content envelope",
-            mutation_may_have_committed=mutation_may_have_committed,
-        )
+    )
 
 
 def _is_valid_problem(
@@ -460,8 +472,10 @@ def _is_header_safe_request_id(value: str) -> bool:
 
 
 def _job_input_query(analysis_kind_ref: str) -> bytes:
-    if type(analysis_kind_ref) is not str or not analysis_kind_ref:
-        raise ProviderProtocolError("analysis_kind_ref must be non-empty text")
+    if type(analysis_kind_ref) is not str:
+        raise TypeError("analysis_kind_ref must be a string")
+    if not analysis_kind_ref:
+        raise ValueError("analysis_kind_ref must not be empty")
     try:
         encoded = quote(
             analysis_kind_ref,
@@ -470,12 +484,12 @@ def _job_input_query(analysis_kind_ref: str) -> bytes:
             errors="strict",
         ).encode("ascii")
     except (UnicodeError, TypeError):
-        raise ProviderProtocolError(
+        raise ValueError(
             "analysis_kind_ref cannot be encoded into the signed query"
         ) from None
     query = _JOB_INPUT_QUERY_FIELD.encode("ascii") + b"=" + encoded
     if len(query) > _MAX_JOB_INPUT_QUERY_BYTES:
-        raise ProviderProtocolError(
+        raise ValueError(
             "analysis_kind_ref exceeds the signed route query limit"
         )
     return query
