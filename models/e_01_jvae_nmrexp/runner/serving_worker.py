@@ -21,11 +21,12 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
     MoleculeInference,
 )
 from magnet.utils.files import resolve_path
-from magnet_provider.canonical_json import JsonValue
+from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.e01.runner_session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
+    MAX_FRAME_BYTES,
     READY_SCHEMA_ID,
     RunnerSessionClosed,
     receive_document,
@@ -60,8 +61,8 @@ class ServingExecutionError(RuntimeError):
     """The model call failed or returned an unusable generation."""
 
 
-class ModelInputRejected(ValueError):
-    """The E01 wire input cannot be represented by the loaded model."""
+class GenerationRejected(ValueError):
+    """The loaded component cannot safely execute this generation request."""
 
 
 def serve(connection: socket.socket) -> int:
@@ -77,6 +78,9 @@ def _serve_loaded(
     """Serve one owner after the model-load readiness prerequisite succeeds."""
 
     atom_slots = int(inference.resources.cfg.model.atom_prototypes.slot_count)
+    maximum_token_id, maximum_visible_token_bytes = _loaded_response_token_bounds(
+        inference
+    )
 
     # The entrypoint verifies the copied Magnet source and six model artifacts;
     # reaching readiness additionally proves that the model loaded.
@@ -99,7 +103,18 @@ def _serve_loaded(
                 atom_slots=atom_slots,
                 inference=inference,
             )
-        except ModelInputRejected:
+            if (
+                _generation_response_ceiling_bytes(
+                    request_json,
+                    maximum_token_id=maximum_token_id,
+                    maximum_visible_token_bytes=maximum_visible_token_bytes,
+                )
+                > MAX_FRAME_BYTES
+            ):
+                # Establish loaded-component capacity before the model call;
+                # the neutral rejection keeps this boot reusable.
+                raise GenerationRejected
+        except GenerationRejected:
             send_document(
                 connection,
                 {
@@ -111,11 +126,12 @@ def _serve_loaded(
         try:
             response_json = _execute_generation(
                 request_json=request_json,
-                request_id=request_id,
                 seed=seed,
                 nmr_input=nmr_input,
                 decode_config=decode_config,
                 inference=inference,
+                maximum_token_id=maximum_token_id,
+                maximum_visible_token_bytes=maximum_visible_token_bytes,
             )
         except ServingExecutionError:
             # This is the entire public execution-failure projection. The
@@ -187,11 +203,11 @@ def _accepted_model_input(
     try:
         nmr_input = _parse_model_input(model_input_value, atom_slots=atom_slots)
     except (KeyError, ServingRequestError, TypeError, ValueError):
-        raise ModelInputRejected from None
+        raise GenerationRejected from None
     try:
         _require_loaded_labels(nmr_input, inference=inference)
     except KeyError:
-        raise ModelInputRejected from None
+        raise GenerationRejected from None
     return nmr_input
 
 
@@ -211,11 +227,12 @@ def _require_loaded_labels(
 def _execute_generation(
     *,
     request_json: dict[str, JsonValue],
-    request_id: int,
     seed: int,
     nmr_input: Client1HNmrInput,
     decode_config: DecodeConfig,
     inference: MoleculeInference,
+    maximum_token_id: int,
+    maximum_visible_token_bytes: int,
 ) -> JsonValue:
     """Confine arbitrary model exceptions to the execution-failure channel."""
 
@@ -231,10 +248,10 @@ def _execute_generation(
         raise ServingExecutionError from None
     return _generation_response(
         request_json=request_json,
-        request_id=request_id,
-        seed=seed,
         decode_config=decode_config,
         generation=generation,
+        maximum_token_id=maximum_token_id,
+        maximum_visible_token_bytes=maximum_visible_token_bytes,
     )
 
 
@@ -299,10 +316,10 @@ def _parse_model_input(model_input_value: JsonValue, *, atom_slots: int) -> Clie
 def _generation_response(
     *,
     request_json: dict[str, JsonValue],
-    request_id: int,
-    seed: int,
     decode_config: DecodeConfig,
     generation: GenerationOutput,
+    maximum_token_id: int,
+    maximum_visible_token_bytes: int,
 ) -> JsonValue:
     """Return generated values with the exact validated execution command."""
 
@@ -319,7 +336,8 @@ def _generation_response(
             type(candidate.token_ids) is not list
             or not 1 <= len(candidate.token_ids) <= decode_config.max_new_tokens
             or any(
-                type(token_id) is not int or token_id < 0
+                type(token_id) is not int
+                or not 0 <= token_id <= maximum_token_id
                 for token_id in candidate.token_ids
             )
         ):
@@ -327,7 +345,13 @@ def _generation_response(
         if (
             type(candidate.tokens) is not list
             or len(candidate.tokens) > len(candidate.token_ids)
-            or any(type(token) is not str for token in candidate.tokens)
+            or any(
+                not _is_bounded_visible_token(
+                    token,
+                    maximum_bytes=maximum_visible_token_bytes,
+                )
+                for token in candidate.tokens
+            )
             or type(candidate.text) is not str
             or candidate.text != "".join(candidate.tokens)
         ):
@@ -339,6 +363,16 @@ def _generation_response(
                 "tokens": candidate.tokens,
             }
         )
+    return _generation_response_document(request_json, candidates=candidates)
+
+
+def _generation_response_document(
+    request_json: dict[str, JsonValue],
+    *,
+    candidates: list[JsonValue],
+) -> dict[str, JsonValue]:
+    """Build the one success envelope used by execution and capacity proof."""
+
     return {
         "branch": "nmr",
         "candidates": candidates,
@@ -346,10 +380,92 @@ def _generation_response(
         # facade's floats here would silently change execution evidence.
         "decode": request_json["decode"],
         "model_input": request_json["model_input"],
-        "request_id": request_id,
+        "request_id": request_json["request_id"],
         "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-        "seed": seed,
+        "seed": request_json["seed"],
     }
+
+
+def _loaded_response_token_bounds(
+    inference: MoleculeInference,
+) -> tuple[int, int]:
+    """Derive response-size facts from the exact loaded tokenizer contract."""
+
+    tokenizer = inference.resources.tokenizer
+    token_contract = inference.resources.token_contract
+    vocabulary_size = token_contract.vocab_size
+    if (
+        type(vocabulary_size) is not int
+        or vocabulary_size < 1
+        or len(tokenizer) != vocabulary_size
+    ):
+        raise RuntimeError("loaded tokenizer and output token contract differ")
+
+    stripped_ids = frozenset(token_contract.special.stripped_decode_token_ids)
+    visible_widths: list[int] = []
+    for token_id in range(vocabulary_size):
+        token = tokenizer.convert_ids_to_tokens(token_id)
+        if type(token) is not str:
+            raise RuntimeError("loaded tokenizer returned a non-string token")
+        if token_id not in stripped_ids:
+            try:
+                visible_widths.append(_json_string_content_bytes(token))
+            except ValueError:
+                raise RuntimeError(
+                    "loaded tokenizer returned non-canonical token text"
+                ) from None
+    if not visible_widths:
+        raise RuntimeError("loaded output token contract has no visible token")
+    return vocabulary_size - 1, max(visible_widths)
+
+
+def _generation_response_ceiling_bytes(
+    request_json: dict[str, JsonValue],
+    *,
+    maximum_token_id: int,
+    maximum_visible_token_bytes: int,
+) -> int:
+    """Measure a safe envelope ceiling from independently bounded fields."""
+
+    decode_json = cast(dict[str, JsonValue], request_json["decode"])
+    maximum_tokens = cast(int, decode_json["max_new_tokens"])
+    candidate_count = cast(int, decode_json["num_return_sequences"])
+    visible_content_bytes = (
+        2 * maximum_visible_token_bytes * maximum_tokens * candidate_count
+    )
+    if visible_content_bytes > MAX_FRAME_BYTES:
+        # `text` and `tokens` each carry the visible token content. This cheap
+        # lower bound avoids allocating a synthetic witness already known not
+        # to fit when reviewing a future, wider tokenizer inventory.
+        return MAX_FRAME_BYTES + 1
+    # ASCII occupies one canonical byte per character. It represents any
+    # loaded token having the same encoded width, including escaped tokens.
+    widest_token = "x" * maximum_visible_token_bytes
+    maximum_candidate: dict[str, JsonValue] = {
+        "text": widest_token * maximum_tokens,
+        "token_ids": [maximum_token_id] * maximum_tokens,
+        "tokens": [widest_token] * maximum_tokens,
+    }
+    response = _generation_response_document(
+        request_json,
+        candidates=[maximum_candidate] * candidate_count,
+    )
+    return len(canonical_json_bytes(response))
+
+
+def _is_bounded_visible_token(value: object, *, maximum_bytes: int) -> bool:
+    if type(value) is not str:
+        return False
+    try:
+        return _json_string_content_bytes(value) <= maximum_bytes
+    except ValueError:
+        return False
+
+
+def _json_string_content_bytes(value: str) -> int:
+    encoded = canonical_json_bytes(value)
+    # Canonical strings have exactly one opening and one closing quote.
+    return len(encoded) - 2
 
 
 def _require_exact_object(

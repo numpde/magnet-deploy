@@ -610,12 +610,12 @@ supervisor process. This proves the pre-model fencing mechanism without fixing
 product framing, schema, transport, or a process-tree contract. The supervisor
 does not enter a runner image until the serving worker consumes it.
 
-The next independent executable slice makes one E01 serving runner preserve
-pre-load bundle verification, consume one explicit reviewed E01
-inference-request fixture, invoke the copied facade through a runner-local
-adapter, and return one bounded raw generation observation. Its first proof is
-a complete CPU request/session/inference/response path; the explicit GPU
-verification lane is then extended to check the same serving operation on CUDA.
+The CPU serving slice now preserves pre-load bundle verification, consumes one
+explicit reviewed E01 inference-request fixture, invokes the copied facade
+through a runner-local adapter, and returns one bounded raw generation
+observation. Its proof is a complete CPU request/session/inference/response
+path. The next serving capability is parity for that same operation on CUDA;
+it does not introduce another protocol or model component.
 
 That mechanical slice relies on the existing source and six-file artifact
 manifests and successful model load. It creates no second model-component or
@@ -1414,11 +1414,19 @@ not a classified analysis result. The worker uses the copied run config to
 resolve tokenizer and vocabulary paths; it does not maintain a parallel
 artifact-role map.
 
-Open: derive and enforce the aggregate response-size bound from admitted model
-input plus the verified token inventory and candidate limits. The shared
-262,144-byte frame ceiling bounds allocation, but does not itself prove that
-every otherwise valid request echo and maximum candidate set fit together. Do
-not replace that proof with an arbitrary decimal- or label-length policy.
+The loaded worker now closes the aggregate response-size invariant in two
+phases. Before readiness it derives the maximum token id and canonical visible-
+token width from the loaded tokenizer and output-token contract. Before each
+inference it measures a conservative success-frame ceiling from the exact
+echoed request, decode candidate/token counts, and those loaded bounds. A
+ceiling over 262,144 bytes produces the neutral correlated rejection before the
+model call; the boot remains reusable. Successful output is constrained by the
+same token-id and visible-width facts, so the preflight cannot silently
+undercount a response that the worker later accepts. The in-memory CPU proof
+admits the exact ceiling boundary, rejects one byte beyond it without invoking
+inference, and then succeeds on the same boot. This is component capacity, not
+scientific acceptance, and introduces no arbitrary decimal- or label-length
+policy.
 
 The interpreter follows the same ownership rule without pretending the
 controller can reap a separate Compose service. On processor shutdown it stops

@@ -31,7 +31,7 @@ MAX_GENERATED_TOKENS = 256
 
 GenerateOutcome = Literal[
     "succeeded",
-    "model_input_rejected",
+    "rejected",
     "execution_failed",
 ]
 
@@ -84,7 +84,7 @@ def validate_generate_response(
         return "succeeded"
     if schema_id == GENERATE_REJECTED_SCHEMA_ID:
         _validate_failure_response(response, request=request_json)
-        return "model_input_rejected"
+        return "rejected"
     if schema_id == GENERATE_FAILED_SCHEMA_ID:
         _validate_failure_response(response, request=request_json)
         return "execution_failed"

@@ -123,7 +123,7 @@ class RunnerSessionTests(unittest.TestCase):
     def test_validates_both_exact_failure_outcomes(self) -> None:
         request = _generate_request()
         for schema_id, outcome in (
-            (GENERATE_REJECTED_SCHEMA_ID, "model_input_rejected"),
+            (GENERATE_REJECTED_SCHEMA_ID, "rejected"),
             (GENERATE_FAILED_SCHEMA_ID, "execution_failed"),
         ):
             with self.subTest(schema_id=schema_id):
