@@ -1392,11 +1392,20 @@ model-input values needed to construct the copied `Client1HNmrPeak`,
 `Client1HNmrInput`, and `DecodeConfig` types. The heavy worker calls only
 `MoleculeInference.generate_from_nmr`; it does not reconstruct model tensors or
 categorical ids. Its response returns the correlated request id, `nmr` branch,
-and the copied facade's token ids, visible tokens, and text. The proof checks
-shape and bounds, not exact generated chemistry, then confirms the persistent
-worker returned idle before owner-session loss terminates it. The worker uses
-the copied run config to resolve tokenizer and vocabulary paths; it does not
-maintain a parallel artifact-role map.
+seed, exact validated model-input and decode projections, and the copied
+facade's token ids, visible tokens, and text. Returning the validated wire
+projections preserves the command's decimal strings instead of reconstructing
+evidence from facade floats after inference. The proof checks shape, request
+fact preservation, and bounds, not exact generated chemistry, then confirms the
+persistent worker returned idle before owner-session loss terminates it. The
+worker uses the copied run config to resolve tokenizer and vocabulary paths; it
+does not maintain a parallel artifact-role map.
+
+Open: derive and enforce the aggregate response-size bound from admitted model
+input plus the verified token inventory and candidate limits. The shared
+262,144-byte frame ceiling bounds allocation, but does not itself prove that
+every otherwise valid request echo and maximum candidate set fit together. Do
+not replace that proof with an arbitrary decimal- or label-length policy.
 
 The interpreter follows the same ownership rule without pretending the
 controller can reap a separate Compose service. On processor shutdown it stops

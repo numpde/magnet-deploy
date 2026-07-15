@@ -51,7 +51,7 @@ _MAX_GENERATED_TOKENS = 256
 
 
 class ServingRequestError(ValueError):
-    pass
+    """The canonical request cannot be executed by this loaded E01 runner."""
 
 
 def serve(connection: socket.socket) -> None:
@@ -69,14 +69,13 @@ def serve(connection: socket.socket) -> None:
     )
 
     while True:
-        document = receive_document(connection)
-        request_id, seed, nmr_input, decode = _request(document, atom_slots=atom_slots)
-        output = inference.generate_from_nmr(
-            nmr_input=nmr_input,
-            decode=decode,
-            seed=seed,
+        request_json = receive_document(connection)
+        response_json = _handle_generate_request(
+            request_json,
+            inference=inference,
+            atom_slots=atom_slots,
         )
-        send_document(connection, _response(request_id, output))
+        send_document(connection, response_json)
 
 
 def _load_inference() -> MoleculeInference:
@@ -96,83 +95,113 @@ def _load_inference() -> MoleculeInference:
     )
 
 
-def _request(
-    document: JsonValue,
+def _handle_generate_request(
+    request_value: JsonValue,
     *,
+    inference: MoleculeInference,
     atom_slots: int,
-) -> tuple[int, int, Client1HNmrInput, DecodeConfig]:
-    request = _object(
-        document,
+) -> JsonValue:
+    """Validate and execute one request, preserving its execution facts."""
+
+    request_json = _require_exact_object(
+        request_value,
         {"decode", "model_input", "request_id", "schema_id", "seed"},
         "request",
     )
-    if request["schema_id"] != GENERATE_REQUEST_SCHEMA_ID:
+    if request_json["schema_id"] != GENERATE_REQUEST_SCHEMA_ID:
         raise ServingRequestError("unsupported request schema")
-    request_id = _bounded_int(request["request_id"], 0, _MAX_REQUEST_ID, "request_id")
-    seed = _bounded_int(request["seed"], 0, _MAX_SEED, "seed")
-    return (
-        request_id,
-        seed,
-        _model_input(request["model_input"], atom_slots=atom_slots),
-        _decode(request["decode"]),
+    request_id = _require_bounded_int(request_json["request_id"], 0, _MAX_REQUEST_ID, "request_id")
+    seed = _require_bounded_int(request_json["seed"], 0, _MAX_SEED, "seed")
+    # Facade validation messages include rejected values. Classify them here
+    # without chaining so scientific input does not escape through diagnostics.
+    try:
+        nmr_input = _parse_model_input(request_json["model_input"], atom_slots=atom_slots)
+    except ServingRequestError:
+        raise
+    except (KeyError, TypeError, ValueError):
+        raise ServingRequestError("model_input values are invalid") from None
+    try:
+        decode_config = _parse_decode_settings(request_json["decode"])
+    except ServingRequestError:
+        raise
+    except (KeyError, TypeError, ValueError):
+        raise ServingRequestError("decode settings are invalid") from None
+    generation = inference.generate_from_nmr(
+        nmr_input=nmr_input,
+        decode=decode_config,
+        seed=seed,
+    )
+    return _generation_response(
+        request_json=request_json,
+        request_id=request_id,
+        seed=seed,
+        generation=generation,
     )
 
 
-def _model_input(value: JsonValue, *, atom_slots: int) -> Client1HNmrInput:
-    model_input = _object(value, {"atom_counts", "nmr"}, "model_input")
-    atom_counts_value = model_input["atom_counts"]
-    if type(atom_counts_value) is not dict or not 1 <= len(atom_counts_value) <= _MAX_ELEMENTS:
+def _parse_model_input(model_input_value: JsonValue, *, atom_slots: int) -> Client1HNmrInput:
+    """Construct the facade input from the exact runner JSON."""
+
+    model_input_json = _require_exact_object(
+        model_input_value, {"atom_counts", "nmr"}, "model_input"
+    )
+    atom_counts_json = model_input_json["atom_counts"]
+    if type(atom_counts_json) is not dict or not 1 <= len(atom_counts_json) <= _MAX_ELEMENTS:
         raise ServingRequestError("atom_counts must contain 1 to 32 elements")
     atom_counts: dict[str, int] = {}
-    for element, count in atom_counts_value.items():
+    for element, count in atom_counts_json.items():
         if type(element) is not str:
             raise ServingRequestError("atom_counts keys must be strings")
-        atom_counts[element] = _bounded_int(count, 1, atom_slots, "atom count")
+        atom_counts[element] = _require_bounded_int(count, 1, atom_slots, "atom count")
     # This is an execution-capacity fence derived from the loaded model, not a
     # scientific acceptance ceiling. Provider policy may be stricter.
     if sum(atom_counts.values()) > atom_slots:
         raise ServingRequestError("atom counts exceed loaded model capacity")
 
-    nmr = _object(model_input["nmr"], {"mhz", "peaks", "solvent"}, "nmr")
-    peaks_value = nmr["peaks"]
-    if type(peaks_value) is not list or not 1 <= len(peaks_value) <= _MAX_PEAKS:
+    nmr_json = _require_exact_object(
+        model_input_json["nmr"], {"mhz", "peaks", "solvent"}, "nmr"
+    )
+    peak_values = nmr_json["peaks"]
+    if type(peak_values) is not list or not 1 <= len(peak_values) <= _MAX_PEAKS:
         raise ServingRequestError("peaks must contain 1 to 256 rows")
     peaks: list[Client1HNmrPeak] = []
-    for value in peaks_value:
-        peak = _object(
-            value,
+    for peak_value in peak_values:
+        peak_json = _require_exact_object(
+            peak_value,
             {"integral", "j_vals", "multiplicity", "shift_hi", "shift_lo"},
             "peak",
         )
-        j_values = peak["j_vals"]
+        j_values = peak_json["j_vals"]
         if type(j_values) is not list or len(j_values) > _MAX_J_VALUES:
             raise ServingRequestError("j_vals must contain at most 8 values")
-        multiplicity = peak["multiplicity"]
+        multiplicity = peak_json["multiplicity"]
         if multiplicity is not None and type(multiplicity) is not str:
             raise ServingRequestError("multiplicity must be text or null")
         peaks.append(
             Client1HNmrPeak(
-                shift_lo=_decimal_float(peak["shift_lo"], "shift_lo"),
-                shift_hi=_decimal_float(peak["shift_hi"], "shift_hi"),
-                integral=_decimal_float(peak["integral"], "integral"),
-                j_vals=[_decimal_float(item, "j value") for item in j_values],
+                shift_lo=_parse_decimal_float(peak_json["shift_lo"], "shift_lo"),
+                shift_hi=_parse_decimal_float(peak_json["shift_hi"], "shift_hi"),
+                integral=_parse_decimal_float(peak_json["integral"], "integral"),
+                j_vals=[_parse_decimal_float(item, "j value") for item in j_values],
                 multiplicity=multiplicity,
             )
         )
-    solvent = nmr["solvent"]
+    solvent = nmr_json["solvent"]
     if type(solvent) is not str:
         raise ServingRequestError("solvent must be text")
     return Client1HNmrInput(
         peaks=peaks,
         atom_counts=atom_counts,
         solvent=solvent,
-        mhz=_decimal_float(nmr["mhz"], "mhz"),
+        mhz=_parse_decimal_float(nmr_json["mhz"], "mhz"),
     )
 
 
-def _decode(value: JsonValue) -> DecodeConfig:
-    decode = _object(
-        value,
+def _parse_decode_settings(decode_settings_value: JsonValue) -> DecodeConfig:
+    """Construct the facade configuration from the exact runner JSON."""
+
+    decode_settings_json = _require_exact_object(
+        decode_settings_value,
         {
             "do_sample",
             "max_new_tokens",
@@ -186,37 +215,47 @@ def _decode(value: JsonValue) -> DecodeConfig:
         },
         "decode",
     )
-    max_new_tokens = _bounded_int(
-        decode["max_new_tokens"], 1, _MAX_GENERATED_TOKENS, "max_new_tokens"
+    max_new_tokens = _require_bounded_int(
+        decode_settings_json["max_new_tokens"], 1, _MAX_GENERATED_TOKENS, "max_new_tokens"
     )
-    num_return_sequences = _bounded_int(
-        decode["num_return_sequences"], 1, _MAX_CANDIDATES, "num_return_sequences"
+    num_return_sequences = _require_bounded_int(
+        decode_settings_json["num_return_sequences"], 1, _MAX_CANDIDATES, "num_return_sequences"
     )
-    top_k = decode["top_k"]
+    top_k = decode_settings_json["top_k"]
     if top_k is not None:
-        top_k = _bounded_int(top_k, 0, 2**31 - 1, "top_k")
+        top_k = _require_bounded_int(top_k, 0, 2**31 - 1, "top_k")
     return DecodeConfig(
         max_new_tokens=max_new_tokens,
-        min_new_tokens=_bounded_int(
-            decode["min_new_tokens"], 1, max_new_tokens, "min_new_tokens"
+        min_new_tokens=_require_bounded_int(
+            decode_settings_json["min_new_tokens"], 1, max_new_tokens, "min_new_tokens"
         ),
         num_return_sequences=num_return_sequences,
-        num_beams=_bounded_int(decode["num_beams"], 1, _MAX_CANDIDATES, "num_beams"),
-        do_sample=_bool(decode["do_sample"], "do_sample"),
+        num_beams=_require_bounded_int(
+            decode_settings_json["num_beams"], 1, _MAX_CANDIDATES, "num_beams"
+        ),
+        do_sample=_require_bool(decode_settings_json["do_sample"], "do_sample"),
         top_k=top_k,
-        top_p=_decimal_float(decode["top_p"], "top_p"),
-        temperature=_decimal_float(decode["temperature"], "temperature"),
-        use_cache=_bool(decode["use_cache"], "use_cache"),
+        top_p=_parse_decimal_float(decode_settings_json["top_p"], "top_p"),
+        temperature=_parse_decimal_float(decode_settings_json["temperature"], "temperature"),
+        use_cache=_require_bool(decode_settings_json["use_cache"], "use_cache"),
     )
 
 
-def _response(request_id: int, output: GenerationOutput) -> JsonValue:
-    if output.branch != "nmr" or not 1 <= len(output.candidates) <= _MAX_CANDIDATES:
-        raise ServingRequestError("model returned an invalid candidate set")
+def _generation_response(
+    *,
+    request_json: dict[str, JsonValue],
+    request_id: int,
+    seed: int,
+    generation: GenerationOutput,
+) -> JsonValue:
+    """Return generated values with the exact validated execution command."""
+
+    if generation.branch != "nmr" or not 1 <= len(generation.candidates) <= _MAX_CANDIDATES:
+        raise RuntimeError("model returned an invalid candidate set")
     candidates: list[JsonValue] = []
-    for candidate in output.candidates:
+    for candidate in generation.candidates:
         if not 1 <= len(candidate.token_ids) <= _MAX_GENERATED_TOKENS:
-            raise ServingRequestError("model returned an invalid token count")
+            raise RuntimeError("model returned an invalid token count")
         candidates.append(
             {
                 "text": candidate.text,
@@ -227,36 +266,47 @@ def _response(request_id: int, output: GenerationOutput) -> JsonValue:
     return {
         "branch": "nmr",
         "candidates": candidates,
+        # Preserve the exact decimal-bearing request facts. Serializing the
+        # facade's floats here would silently change execution evidence.
+        "decode": request_json["decode"],
+        "model_input": request_json["model_input"],
         "request_id": request_id,
         "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
+        "seed": seed,
     }
 
 
-def _object(value: JsonValue, members: set[str], name: str) -> dict[str, JsonValue]:
-    if type(value) is not dict or set(value) != members:
-        raise ServingRequestError(f"{name} has the wrong members")
+def _require_exact_object(
+    value: JsonValue, expected_fields: set[str], field_name: str
+) -> dict[str, JsonValue]:
+    if type(value) is not dict or set(value) != expected_fields:
+        raise ServingRequestError(f"{field_name} has the wrong fields")
     return value
 
 
-def _bounded_int(value: JsonValue, lower: int, upper: int, name: str) -> int:
+def _require_bounded_int(
+    value: JsonValue, lower: int, upper: int, field_name: str
+) -> int:
     if type(value) is not int or not lower <= value <= upper:
-        raise ServingRequestError(f"{name} is out of bounds")
+        raise ServingRequestError(f"{field_name} is out of bounds")
     return value
 
 
-def _bool(value: JsonValue, name: str) -> bool:
+def _require_bool(value: JsonValue, field_name: str) -> bool:
     if type(value) is not bool:
-        raise ServingRequestError(f"{name} must be boolean")
+        raise ServingRequestError(f"{field_name} must be boolean")
     return value
 
 
-def _decimal_float(value: JsonValue, name: str) -> float:
+def _parse_decimal_float(value: JsonValue, field_name: str) -> float:
     if type(value) is not str or _DECIMAL.fullmatch(value) is None or value == "-0":
-        raise ServingRequestError(f"{name} must be a canonical decimal string")
+        raise ServingRequestError(
+            f"{field_name} must be a canonical decimal string"
+        )
     try:
         return float(Decimal(value))
     except (InvalidOperation, OverflowError):
-        raise ServingRequestError(f"{name} cannot be represented") from None
+        raise ServingRequestError(f"{field_name} cannot be represented") from None
 
 
 def main() -> int:

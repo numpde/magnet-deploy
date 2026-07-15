@@ -54,8 +54,12 @@ def main() -> int:
         try:
             owner.settimeout(120)
             _check_ready(receive_document(owner))
-            send_document(owner, _request())
-            _check_response(receive_document(owner))
+            request_json = _build_generation_request()
+            send_document(owner, request_json)
+            _check_generation_response(
+                receive_document(owner),
+                request_json=request_json,
+            )
             if supervisor.poll() is not None:
                 raise AssertionError("serving worker exited instead of returning idle")
             owner.close()
@@ -92,7 +96,7 @@ def _check_ready(value: object) -> None:
         raise AssertionError("runner returned an invalid boot id")
 
 
-def _request() -> dict[str, object]:
+def _build_generation_request() -> dict[str, object]:
     # The temporary direct interpreter and the eventual LLM-backed interpreter
     # share the facade-owned Client1HNmrInput boundary.
     model_input = interpret_freeform_json(
@@ -129,19 +133,31 @@ def _wire_decimals(value: object) -> object:
     return value
 
 
-def _check_response(value: object) -> None:
-    if type(value) is not dict or set(value) != {
+def _check_generation_response(
+    response_json: object,
+    *,
+    request_json: dict[str, object],
+) -> None:
+    if type(response_json) is not dict or set(response_json) != {
         "branch",
         "candidates",
+        "decode",
+        "model_input",
         "request_id",
         "schema_id",
+        "seed",
     }:
         raise AssertionError("runner returned an invalid response shape")
-    if value["schema_id"] != GENERATE_RESPONSE_SCHEMA_ID:
+    if response_json["schema_id"] != GENERATE_RESPONSE_SCHEMA_ID:
         raise AssertionError("runner returned the wrong response schema")
-    if value["request_id"] != 1 or value["branch"] != "nmr":
+    if response_json["request_id"] != 1 or response_json["branch"] != "nmr":
         raise AssertionError("runner response lost request or branch identity")
-    candidates = value["candidates"]
+    # Equivalent floats are insufficient: the response is evidence of the
+    # exact decimal-bearing command accepted by the runner.
+    for field_name in ("decode", "model_input", "seed"):
+        if response_json[field_name] != request_json[field_name]:
+            raise AssertionError(f"runner response lost executed {field_name}")
+    candidates = response_json["candidates"]
     if type(candidates) is not list or len(candidates) != 1:
         raise AssertionError("runner returned the wrong candidate count")
     candidate = candidates[0]
