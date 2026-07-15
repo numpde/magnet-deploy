@@ -202,14 +202,17 @@ A target lock alone remains only a resolved Python dependency closure. The
 passing CPU and selected-GPU CUDA lanes add exact import/load/inference evidence
 and bind the six-file reviewed development bundle to read-only image execution.
 Repository review of the pinned projection authorizes that mechanical bundle;
-no second model-component approval manifest is planned. These lanes do not
-prove scientific behavior, define the later aggregate provider release or
-establish a supported CUDA/runtime-driver matrix.
+no second independent model-component approval list is planned. The later
+runner-target component projection references these existing byte authorities
+plus target/runtime/serving facts; it does not re-approve or repeat the six
+files. These lanes do not prove scientific behavior, define the later aggregate
+provider release or establish a supported CUDA/runtime-driver matrix.
 
 Model-specific Dockerfiles, entrypoints, verification and inference commands
-remain under the declaration. Shared provider framing and lifecycle enter
-`magnet_provider/` only with the first provider-serving consumer, not because a
-one-shot model check happens to run in a container.
+remain under the declaration. The first dependency-light serving command,
+codec, session, and client remain under `magnet_provider/e01/`. Move genuinely
+model-neutral mechanics to flat `magnet_provider/` only after another runner
+proves the same lifecycle; a one-shot model check does not justify them.
 
 There is deliberately no target-selection manifest/parser, registry, plugin
 base class, inheritance, matrix generator, shared CUDA catalog, universal lock,

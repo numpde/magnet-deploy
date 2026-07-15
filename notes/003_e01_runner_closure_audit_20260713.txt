@@ -124,6 +124,11 @@ projection is the authority for using the bundle in development and mechanical
 runner work; a second model-component manifest would restate the same trust
 decision without adding an authority.
 
+The target-independent `model_release_fingerprint` is the SHA-256 of the exact
+`runner/checkpoint-inference-inputs.sha256` bytes:
+
+    sha256:c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
+
 The pairing is not discovered dynamically from `config.yaml`. The checkpoint
 and resolved config are fixed by the copied test; that config selects the
 tokenizer inventory and normalization artifact. Its `nmr_vocab.path` names
@@ -231,9 +236,10 @@ scientific policy and operational facts absent here.
 Owning corrections
 ------------------
 
-- `~/repos/magnet-deploy/magnet_provider/` will own dependency-light shared
-  runner framing and lifecycle when the first provider-serving consumer
-  arrives.
+- `~/repos/magnet-deploy/magnet_provider/e01/` will own the first
+  dependency-light E01 serving command, codec, session, and client when their
+  executable consumer arrives. Move genuinely model-neutral mechanics to flat
+  `magnet_provider/` only after another runner proves the same lifecycle.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
   revision-pinned source projection, E01 target dependency locks, CPU/CUDA
   image composition, immutable inference-input packaging and read-only runtime

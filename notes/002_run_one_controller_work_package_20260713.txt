@@ -68,9 +68,11 @@ expectation, empty/oversized result bytes, or a failure pair absent from that
 expectation. It does not parse the opaque e01 result bytes; Server A carries the
 result schema id as a separate command field.
 
-`AnalysisIndeterminate` has no caller-controlled reason. It is reserved for
-ambiguous runner acceptance/execution, or shutdown before a locally owned
-operation can be joined and classified. Completed interpreter timeout,
+`AnalysisIndeterminate` has no caller-controlled reason. It is reserved when
+runner delivery cannot be positively proven wholly untransmitted and no exact
+final runner response exists, when any post-start processor operation cannot
+produce a classified outcome, or when shutdown prevents a locally owned
+operation from being joined and classified. Completed interpreter timeout,
 disconnect, rate-limit, refusal, missing structured output, or invalid
 structured output is a fixed e01 unavailable/rejected failure, not
 indeterminate. The controller submits no terminal command for indeterminate
@@ -236,9 +238,11 @@ not reimplement controller sequencing. Exact response-envelope arithmetic and
 canonical codecs are tested in their operation modules rather than narrated
 here.
 
-The next executable boundary is runtime composition around the generic
-controller and the model-specific e01 analysis processor, added only as their
-first runnable consumer makes each dependency real. The e01 processor owns
+`notes/005_provider_job_discovery_work_package_20260715.txt` supersedes this
+note's earlier next-step routing and completes bounded discovery. The next
+independent executable boundary is the model-local E01 serving runner described
+by the parent design: one verified request/session/inference/response path with
+no Server A or interpretation responsibility. The later e01 processor owns
 freeform classification, one-call interpretation and evidence validation,
 accepted semantic provenance, construction of the runner request, runner
 observation validation, the e01 result document, and fixed provider failure

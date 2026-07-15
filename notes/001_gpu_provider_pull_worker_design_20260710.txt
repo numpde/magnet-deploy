@@ -82,7 +82,9 @@ truth.
 Architecture
 ------------
 
-The runtime has three trust domains:
+The runtime separates the generic Server A lifecycle from one model-specific
+analysis component. The e01 component in turn coordinates two narrower trust
+domains; neither is a collaborator of the generic controller:
 
 controller
   Owns the Server A signing key, protocol client, polling, deterministic
@@ -91,6 +93,14 @@ controller
   lifecycle delegates one verified Job to the selected model-specific analysis
   component; it does not encode e01 interpretation or model phases in the
   Server A state machine.
+
+e01 analysis processor
+  Receives one `AnalysisRequest`, owns provider-input classification,
+  interpretation acceptance, deterministic runner input, runner observation
+  validation, and attributable result construction, and returns only the
+  generic success, failure, or indeterminate outcome. It retains the provider
+  attempt identity, raw freeform input, evidence, and provenance. The generic
+  controller neither observes nor coordinates its internal phases.
 
 interpreter
   Owns the extraction prompt/adapter behavior and the OpenAI API credential. It
@@ -101,25 +111,32 @@ interpreter
   It has OpenAI-only egress and no Server A key, model bundle, or GPU.
 
 model runner
-  Owns one verified e01 model release and one explicit GPU. It receives only a
-  validated semantic input and returns a bounded generation observation. It
+  Owns one verified e01 runtime component and its selected execution device. A
+  CUDA component binds one explicit GPU; a CPU component binds none. It receives
+  only a minimal projection of already accepted formula/peak facts plus
+  immutable execution facts, and returns a bounded generation observation. It
   has no credentials and no external network access.
 
-Only the controller speaks to Server A. The interpreter and runners communicate
-with it through versioned, bounded local request/response IPC.
+Only the generic provider transport speaks to Server A. Only the e01 processor
+speaks to the interpreter and runner through their bounded private seams.
 
   Server A
       ^
       | signed outbound HTTPS
       |
   controller
-      |                    |
-      | bounded IPC        | bounded IPC
-      v                    v
-  interpreter          persistent GPU runner(s)
-      |                    no network, no keys
+      |
+      | AnalysisRequest / generic analysis outcome
       v
-  OpenAI Chat Completions API
+  e01 analysis processor
+      |                    |
+      | bounded seam       | persistent bounded session
+      v                    v
+  interpreter          e01 model runner
+      |                    |
+      v                    | runner-local adapter
+  OpenAI API                v
+                       copied Magnet facade
 
 The first deployment runs one controller for one provider principal and one
 run generation. Replacement must prove the old controller and its children are
@@ -253,9 +270,10 @@ strings above Magnet's tensor API rather than converting early to binary float.
 
 Controller-side scientific acceptance ends at immutable
 `AcceptedSemanticInput`. It owns evidence support, accepted ranges/precision,
-allowed labels, peak/J ordering, and provenance. A runner-only adapter adjacent
-to the copied model extracts those accepted values and constructs the reviewed
-facade's `Client1HNmrInput`. The copied facade then owns
+allowed labels, peak/J ordering, and provenance. The e01 processor projects
+only accepted model-needed facts into its runner request. A runner-only adapter
+adjacent to the copied model constructs the reviewed facade's
+`Client1HNmrInput`. The copied facade then owns
 `Client1HNmrPeak`, `Client1HNmrInput`,
 `Client1HNmrCodec.to_model`, finite scalar/J checks, element validation and
 ordering, vocabulary-backed label-to-id lookup, eight-slot J padding, and
@@ -280,11 +298,11 @@ Release and attempt identity
 A provider release records enough immutable identity to reproduce or explain a
 result without introducing a release framework:
 
-- controller/interpreter/runner source revision or image digest;
+- controller and interpreter component-projection fingerprints;
+- one exact runner-target component-projection fingerprint;
 - pinned provider-protocol revision;
 - freeform, interpretation, semantic, IPC, and result schema versions;
 - prompt and deterministic-validator digests;
-- checkpoint and tokenizer/config artifact digests;
 - decode policy and relevant runtime compatibility facts.
 
 These facts form one immutable, digest-addressed provider-release identity, but
@@ -297,6 +315,28 @@ facts. Readiness attests both aggregate and component digests. Shared facts such
 as allowed labels/decode policy are cross-checked where consumed; configured
 fingerprint echo is not verification. Deployment config selects the aggregate
 fingerprint and cannot override release-owned values.
+
+The canonical aggregate manifest is the sole provider-release identity. It
+references exact component-projection fingerprints rather than asking an image
+to prove its own OCI digest or repeating a handwritten artifact approval list.
+Each image embeds and verifies its component projection; the selected aggregate
+must reference that exact projection. Compose independently pins the image and
+assigns the device. This avoids a circular manifest whose digest names an image
+that would itself need to embed the aggregate digest.
+
+The existing Magnet source manifest and reviewed six-file input manifest remain
+the byte authorities they are today. `model_release_fingerprint` identifies that
+target-independent reviewed model bundle as `sha256:` followed by the lowercase
+SHA-256 of the exact bytes at
+`models/e_01_jvae_nmrexp/runner/checkpoint-inference-inputs.sha256`. The dated
+current measurement lives in note 003; it is not an aggregate release. One
+runner-target component projection references that
+identity and the source-manifest identity plus the exact target lock/runtime,
+serving adapter, E01 wire-contract version, and decode capability. The aggregate
+references that component fingerprint and does not repeat its artifact list.
+CPU and CUDA targets always have distinct component fingerprints because their
+locked runtime compositions differ, even if a release separately authorizes
+equivalent product behavior.
 
 A run generation selects one provider release and one explicit Job scope. Code
 deployment alone must not authorize rerunning all historical feed entries.
@@ -437,8 +477,8 @@ not automatic restart behavior. Its fencing, model-identity, OpenAI-cost, and
 audit policy must be decided before it exists.
 
 
-Async analysis and shared runner mechanics
-------------------------------------------
+Async analysis and E01 runner ownership
+----------------------------------------
 
 The generic controller becomes asynchronous only around concrete Server A
 deliveries, one bounded analysis operation, deadlines, and retry timers. Those
@@ -448,16 +488,18 @@ yet justify a named event system.
 `ProviderAnalysisProcessor` exposes one bounded analysis operation to the
 generic lifecycle. E01 owns proposal/semantic state and runner request/result
 meaning. Its first real implementation may introduce interpreter and runner
-collaborators internally. Dependency-light framing, correlation, request
-ownership, and shutdown mechanics become shared runner code only when a second
-real consumer demonstrates common semantics. The controller image contains no
-Torch, RDKit, checkpoint, or copied Magnet import.
+collaborators internally. The first serving command, codec, session, and client
+remain under `magnet_provider/e01/`; heavy service and adapter code remains
+under `models/e_01_jvae_nmrexp/runner/`. Extract model-neutral session mechanics
+only when another real runner demonstrates the same lifecycle. Generic
+`RUNNER`/`TARGET` build mechanics do not imply a generic serving protocol. The
+controller image contains no Torch, RDKit, checkpoint, or copied Magnet import.
 
-GPU runners are persistent containers. The deployment supervisor alone creates
-and assigns them. Each loads one verified model release, binds one GPU, handles
-one request at a time, and advertises readiness. Never fork after CUDA
-initialization or share one model across worker threads. Runners own no durable
-backlog and never poll Server A.
+Model runners are persistent containers created and assigned by Compose under
+the deployment supervisor. Each loads one verified component, binds its
+selected CPU or GPU execution device, handles one request at a time, and
+advertises readiness. Never fork after CUDA initialization or share one model
+across worker threads. Runners own no durable backlog and never poll Server A.
 
 V1 configures exactly one instance of the E01 runner declaration, so the
 controller derives an admitted-context limit of one during validated startup.
@@ -467,10 +509,11 @@ Rediscovered in-progress attempts use the separate bounded replay-hold pool. At
 either bound, discovery pauses. Do not add a queue service, scheduler framework,
 dynamic batching, priorities, work stealing, or autoscaling.
 
-Runner acceptance/loss ambiguity becomes the reasonless privacy-safe
-`AnalysisIndeterminate` outcome. The controller holds the attempt and submits
-no failure. The processor quarantines the runner generation and rejects late
-replies. Automatic recomputation remains a deferred operator action.
+A runner delivery that is not positively proven wholly untransmitted and has no
+exact final runner response becomes the reasonless privacy-safe
+`AnalysisIndeterminate` outcome. The controller holds the attempt and submits no
+failure. The processor quarantines the runner boot and rejects late replies.
+Automatic recomputation remains a deferred operator action.
 
 
 Polling
@@ -586,52 +629,34 @@ fail closed outside an explicit test environment.
 Delivery slices
 ---------------
 
-`notes/002_run_one_controller_work_package_20260713.txt` is the ordered
-execution plan for the ownership correction and first single-Job controller
-capability. It supersedes this note for near-term dependency direction,
-file/test placement, and deliberate omission of later scientific/polling/IPC
-work.
+`notes/002_run_one_controller_work_package_20260713.txt` owns the completed
+single-Job lifecycle and `notes/005_provider_job_discovery_work_package_20260715.txt`
+owns completed bounded discovery. The signed Server A adapter and CPU/CUDA
+mechanical checkpoint lanes are also complete.
 
-1. Contract and ownership probe
+The next independent executable slice begins with a focused watchdog probe that
+must terminate a serving process blocked in model/device execution when its
+owner session disappears. This harness reserves no product framing or schema.
+Only after that fence is proved does one E01 serving runner preserve pre-load
+bundle verification, consume one explicit reviewed E01 inference-request
+fixture, invoke the copied facade through a runner-local adapter, and return one
+bounded raw generation observation. Its first proof is a complete CPU
+request/session/inference/response path; the explicit GPU verification lane is
+then extended to check the same serving operation on CUDA.
 
-   Pin the nmr-api-v1 protocol revision and establish only consumed identity,
-   Job-input, start, and terminal values. Correct the e01/generic ownership
-   split before adding behavior. Accepted interpretation, e01 result documents,
-   and model values are not prerequisites for the generic lifecycle.
+That mechanical slice attests only the exact runner-target component projection;
+it does not create a placeholder aggregate release or promote the six-file
+bundle identity. Aggregate binding enters with the first real e01 processor
+that consumes it. The slice proves model serving mechanics, not provider
+scientific acceptance or production release approval.
 
-2. Run-once controller
-
-   Process one explicitly selected Job with a fake model-specific
-   `ProviderAnalysisProcessor`. Prove start replay, sequential lifecycle outcomes,
-   terminal byte replay, reconciliation outcomes, and generic analysis
-   success/failure/indeterminate handling. Do not add interpretation/model
-   phases, polling, IPC scheduling, or the production controller lifecycle here.
-
-3. E01 analysis
-
-   Under `magnet_provider/e01/`, add its freeform, one-call interpretation,
-   evidence-bearing deterministic acceptance, attributable result, privacy
-   policy, and a fake runner/interpreter. The fake interpreter returns a typed
-   untrusted proposal; it does not justify OpenAI response-byte parsing.
-
-4. One real interpreter
-
-   Add the isolated direct OpenAI adapter, ordinary structured-output parsing,
-   prompt/schema identity, privacy gate, credential/egress controls, and live
-   opt-in probe. Keep the fake runner.
-
-5. First E01 runner declaration
-
-   Consume the checked-in E01 target lock in an isolated persistent runner
-   image; preserve the reviewed six-file inference-bundle verification, add the
-   copied-facade handoff, and add crash/timeout handling.
-
-6. Polling deployment
-
-   Decide cutoff/backfill policy, enable bounded feed scanning, add production
-   container/host controls, and deploy one controller with exactly one E01
-   runner instance. More configured instances require a later design revision
-   backed by measured need; generic lock mechanics do not imply a registry.
+The later E01 processor adds evidence-bearing semantic acceptance, interpretation
+and attributable result construction around that runner seam. The OpenAI adapter
+enters only with its privacy/release gate and is not part of the serving-runner
+slice. Runtime composition then joins completed discovery, `run_one(...)`, and
+the real E01 processor before polling is enabled. More runner instances require
+a later design revision backed by measured need; generic lock mechanics do not
+imply a registry.
 
 Each slice must leave one runnable vertical path and remove temporary duplicate
 sources of truth before the next begins.
@@ -683,7 +708,10 @@ Pinned inputs
 - accepted semantic schema id: magnet.e01.semantic_input.v1
 - result schema id: magnet.e01.generation_observation.v1
 - interpreter IPC protocol: magnet.interpreter.ipc.v1
-- runner IPC protocol: magnet.runner.ipc.v1
+
+No serving-runner protocol identifier is fixed before its first executable
+consumer. Its first request/result semantics are e01-specific; do not infer a
+generic runtime protocol from generic runner build selection.
 
 Copy the seven consumed provider JSON Schemas from the pinned nmr-api-v1
 revision into this repository with a manifest containing source revision,
@@ -819,8 +847,8 @@ snapshot/configuration, and component projection locally, then returns a
 bounded readiness attestation covering both digests. This preflight performs no
 OpenAI request. Missing/mismatched attestation or connection loss keeps the
 processor and provider unready; the generic controller observes only the
-processor's identity and readiness generation. The controller derives its one
-admission slot from validated v1 configuration, not readiness.
+processor's identity and one opaque readiness epoch. The controller derives its
+one admission slot from validated v1 configuration, not readiness.
 
 One request contains exactly:
 
@@ -834,10 +862,10 @@ One request contains exactly:
 
 `intent_id` is bounded local correlation derived from retained provider attempt
 identity and interpretation generation. Its exact construction belongs to the
-first controller/interpreter consumer that retains and checks that correlation;
-proposal parsing only verifies the expected opaque echo. Run-one uses
-generation 1; later concurrent orchestration retains the same meaning while
-adding event correlation. V1 does not retry an interpretation call. The
+first e01 processor/interpreter consumer that retains and checks that
+correlation; proposal parsing only verifies the expected opaque echo. Do not
+reserve an interpretation-generation scheme before that consumer. V1 does not
+retry an interpretation call. The
 interpreter sends only `text` and this opaque id to OpenAI. No Job, project,
 provider, or Server A references leave this boundary.
 
@@ -989,17 +1017,22 @@ those e01 decisions.
 Model adapter and deterministic request
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The sole current conversion path, inside the runner build boundary, is:
+The sole conversion path, split at the future runner boundary, is:
 
     AcceptedSemanticInput
+      -> bounded E01 inference request projection
       -> Client1HNmrPeak / Client1HNmrInput(smiles=None)
       -> MoleculeInference.generate_from_nmr()
 
 Controller-side provider acceptance preserves the decided peak order and
-enforces the evidence/range/precision policy, then stops at
-`AcceptedSemanticInput`. The runner-only adapter adjacent to
-`models/e_01_jvae_nmrexp/magnet/` extracts those accepted values and performs
-the conversion above. Its exact module enters only with the runner image. The
+enforces the evidence/range/precision policy. The e01 processor retains that
+complete value for attributable result construction and projects only the
+formula/peak facts required by inference, together with local correlation,
+derived seed, and exact decode policy. Raw freeform text, evidence, provenance,
+provider attempt identity, and Server A capabilities do not cross the runner
+boundary. The runner-only adapter adjacent to
+`models/e_01_jvae_nmrexp/magnet/` converts the accepted model facts into the
+facade values above. Its exact module enters only with the runner image. The
 copied facade sorts atom counts by atomic number, maps labels through verified
 vocabulary artifacts, checks finite client numbers, pads J values to eight
 slots, and builds one model batch row.
@@ -1164,43 +1197,46 @@ processor's immutable analysis-kind and aggregate-release identity with the
 run authority. A mismatch is fatal configuration/release drift and makes no
 start or analysis call.
 
-Processor readiness is revocable and binds one opaque processor boot identity,
-a monotonic readiness generation, analysis kind, and provider-release
-fingerprint. Revocation applies only to the current identity; stale, foreign, or
-future readiness observations are protocol drift and make no state change.
-Readiness does not expose interpreter/runner phases or repeat configured
-capacity. Polling, admission, and new start delivery stop while already prepared
-terminal delivery continues. A fresh validated generation returns to `ready`.
+Processor readiness is revocable and binds one opaque epoch, analysis kind, and
+provider-release fingerprint. Epochs support equality only; the generic
+controller does not order child boot identities or readiness events. Readiness
+does not expose interpreter/runner phases or repeat configured capacity.
+Polling, admission, and new start delivery stop while already prepared terminal
+delivery continues. A fresh validated epoch returns the controller to `ready`.
 
-The existing admission reservation, not a second lease type, binds processor
-generation, analysis kind, and provider-release fingerprint. The controller
+The existing admission reservation, not a second lease type, binds the exact
+processor epoch, analysis kind, and provider-release fingerprint. The controller
 rechecks that reservation immediately before issuing Server A start. If current
 readiness was revoked first, remove the untouched `start_pending` context and
 release admission so polling may rediscover it later. Once start is issued, the
-context retains its original processor generation. While that processor
+context retains its original processor epoch. While that processor
 coordinator remains live, it must resolve the reservation exactly once as
 success, failure, or indeterminate even if aggregate readiness is later
-withdrawn. Coordinator failure is fatal; restart observes the Server A attempt
-as `in_progress` and holds it. Readiness loss itself is never recast as provider
+withdrawn. Readiness revocation during the start delivery does not undo a fresh
+Server A start. If the processor cannot subsequently produce a classified
+outcome, including before any runner send, the attempt becomes indeterminate.
+Coordinator failure is fatal; restart observes the Server A attempt as
+`in_progress` and holds it. Readiness loss itself is never recast as provider
 failure.
 
 SIGTERM moves to draining: stop polling/admission immediately, call
 `analysis_processor.shutdown(deadline)`, and allow terminal submissions and
-analysis already known to be completing safely to drain until
-`shutdown_grace_seconds`. At the deadline, remove `reading_input` contexts and
+the active analysis operation to return until the release-owned shutdown
+deadline. At the deadline, remove `reading_input` contexts and
 start operations proven not to have transmitted; hold possible-commit starts,
 analysis, and terminal delivery; remove acknowledged contexts after correlated
 tasks drain. Before final classification, the controller cancels where allowed
 and joins every controller-owned input, delivery, timer, and outer analysis
 effect task. The processor owns and joins its internal interpreter/runner
-request and IPC tasks, then certifies their release. Valid interpreter and
-runner stopped acknowledgments prove protocol quiescence and release of owned
-work, not OS
-process termination. Closing a connection is not proof of either. If any
-acknowledgment misses the deadline, the controller exits nonzero rather than
-claiming a clean stop. Ambiguous runner acceptance/execution, or shutdown before
-a local operation can be joined and classified, becomes indeterminate and is
-held; cancellation is not evidence that external work did not happen. The
+request and session tasks, then certifies their release. A valid quiescence
+acknowledgment proves that no request, model call, or asynchronous device work
+remains owned; it does not prove OS process termination. Closing a connection
+proves neither. If quiescence misses the deadline, the controller exits nonzero
+rather than claiming a clean stop. If runner delivery cannot be positively
+proven wholly untransmitted and no exact final response exists, or if shutdown
+prevents a local operation from being joined and classified, the analysis
+becomes indeterminate and is held;
+cancellation is not evidence that external work did not happen. The
 deployment supervisor independently proves old service processes terminated
 before it starts a replacement controller; that external fence cannot
 retroactively make an unacknowledged controller shutdown clean.
@@ -1289,39 +1325,89 @@ Runner scheduling and IPC
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Choose transport and framing with the first provider-serving runner. The
-boundary must be private, bounded, versioned, release-attested, correlated, and
-strict about unknown or malformed messages. It must distinguish request
-acceptance from result delivery and acknowledge shutdown only after request and
-model ownership are released. Do not build a general RPC framework or reserve
-wire-message names before that consumer exists. Any genuinely shared mechanics
-own framing, correlation, boot identity, and shutdown; E01 owns request/result
-meaning.
+boundary must be private, bounded, versioned, component-attested, correlated, and
+strict about unknown or malformed messages. It carries one correlated request
+and one exact final response. A separate acceptance acknowledgment is absent
+in v1: losing that acknowledgment cannot prove non-acceptance and therefore
+enables no safe retry. Add one only when scheduling, accounting, or cancellation
+has a real decision that consumes it. Do not build a general RPC framework or
+reserve generic wire names before that consumer exists. The first codec,
+session, and client are e01-owned; extraction of shared mechanics requires a
+second compatible runner.
+
+The session is also a liveness fence, not merely request transport. Plain
+request/response HTTP is therefore not the default: reconnectability would
+require an operation ledger plus status and cancellation semantics. For a
+same-host deployment, prefer one private Unix-domain stream with bounded
+length-prefixed canonical JSON. If co-location is not a deployment invariant,
+choose internal TCP and its peer-trust boundary before fixing the configuration
+or wire schema. No transport is approved until a focused probe proves that
+session loss can terminate the runner even while model/CUDA execution is
+blocked; a watchdog that depends on ordinary Python task scheduling is not
+sufficient evidence.
+
+Limits retain separate owners. The framing implementation has one hard cap that
+rejects an announced length before allocation. The aggregate release selects an
+exact frame cap and exact operation/shutdown deadlines within that hard
+capability. The e01 codec owns request/result semantic limits. Frame capacity is
+never evidence that a larger semantic value is accepted.
 
 One persistent runner handles one request at a time and owns no queue. V1 has
 exactly one configured E01 declaration instance and one admitted context, so
-the e01 processor dispatches its sole accepted request directly and owns no
-queue. A context that becomes held retains its admission slot. Rediscovered in_progress
+the e01 processor dispatches its sole request directly and owns no queue. A
+context that becomes held retains its admission slot. Rediscovered in_progress
 attempts use the separate
 `limits.replay_holds` pool. Already-admitted terminal work always progresses
 while polling is paused. The generic controller observes only verified
-processor readiness and generic analysis outcome; capacity comes from validated
-configuration once.
+processor readiness and generic analysis outcome; capacity comes once from the
+selected release and singular runtime topology.
 
-Docker Compose is the sole runner lifecycle owner. A runner exits if its
-processor connection is lost. Its connection watchdog must terminate the
-runner process with a nonzero exit even if generation is executing; the Compose
-supervisor then owns replacement. During graceful shutdown the e01 processor
-stops dispatching and waits for a generation-bound quiescence acknowledgment
-until the same shutdown deadline. If that deadline expires it closes the
-connection; the watchdog terminates the old runner. The processor reports the
-analysis as indeterminate before closing the channel; the generic controller
-moves its analyzing work to held and never retries it automatically. A forced
-close is not a clean runner stop: the controller exits nonzero, and the
-deployment supervisor must observe the old container's termination before
-starting its replacement.
-`restart: on-failure` creates a new container process and therefore a new boot
-generation. This deliberately avoids needing a provider-side process-reaping
-service in the first release.
+Runner transitions are closed and small:
+
+    booting -> idle
+    idle -> busy -> idle
+    {booting, idle, busy} -> draining -> quiescent -> exited
+    {booting, idle, busy, draining} -> failed -> exited
+
+`draining` may retain the one active request. `busy` begins when the complete
+request has been validated and exclusively acquired; it need not be a separate
+wire observation. Loss while idle makes the processor unavailable. Runner
+delivery is ambiguous once it is not positively proven wholly untransmitted;
+local write completion, `drain()`, missing acknowledgment, and EOF cannot prove
+whether the peer acquired a complete frame. Without one exact final runner
+response, that ambiguity becomes `AnalysisIndeterminate`. A deterministic final
+rejection or execution failure may be mapped by E01 to an approved fixed
+failure. Release/protocol drift is fatal and is never a Job failure.
+
+Lifecycle authority is split deliberately. The e01 session owns boot identity,
+request correlation, ambiguity, and protocol quiescence. The container runtime
+owns process exit and restart ordering. Compose pins the image, assigns the
+exact GPU, mounts the private endpoint, and applies runtime isolation. The
+deployment supervisor fences replacement of the whole controller deployment.
+No component may infer image identity from a configured digest echo or process
+termination from EOF or a quiescence message.
+
+During graceful shutdown the e01 processor stops dispatching and waits for
+quiescence until the same release-owned deadline. Quiescence means no request,
+model call, or asynchronous device work remains. A CUDA runner may acknowledge
+it only after device synchronization succeeds. One processor-owned
+serialization point lets either the exact final response or deadline/quarantine
+win exactly once. If the deadline wins, the processor records indeterminate,
+rejects any late reply, and only then closes the session; the controller exits
+nonzero. Supervisor-observed process exit proves termination and resource
+teardown, not clean protocol quiescence or a classified analysis. Exact
+automatic-restart policy enters with runtime Compose; this design does not
+reserve one ahead of that consumer.
+
+Runner readiness is runtime evidence, not one omniscient attestation. Compose
+separately assures the pinned image and execution-device assignment. The runner
+verifies its root-owned source/artifact bytes, selected component projection,
+target-specific device posture, successful allocation/model placement, and
+loaded model facts. A CUDA component requires exactly one visible expected GPU;
+a CPU component does not claim GPU identity. The e01 processor checks that
+component fingerprint against the selected aggregate release. The runner cannot
+prove its own OCI image digest by echoing it, and the processor cannot prove
+host device assignment from a runner payload.
 
 The interpreter follows the same ownership rule without pretending the
 controller can reap a separate Compose service. On processor shutdown it stops
@@ -1329,9 +1415,9 @@ accepting requests and joins each locally owned request task. An ordinary
 completed timeout, disconnect, rate limit, refusal, missing structured output,
 or invalid structured output is classified as the fixed e01 unavailable or
 rejected failure selected by the release policy. Indeterminate is reserved for
-ambiguous runner acceptance/execution or shutdown before a local task can be
-joined and classified; an unjoinable task forces nonzero exit and holds the
-attempt. A generation-bound interpreter quiescence acknowledgment proves local
+ambiguous runner delivery without an exact final response or shutdown before a
+local task can be joined and classified; an unjoinable task forces nonzero exit
+and holds the attempt. A generation-bound interpreter quiescence acknowledgment proves local
 task release, not OS termination. Connection loss keeps the processor unready.
 If that acknowledgment misses the deadline, the controller holds affected
 attempts and exits nonzero. A replacement controller validates the new
@@ -1439,34 +1525,33 @@ It owns the pinned protocol projection and schema digests, provider contract and
 policy identities, supported analysis_kind_ref, prompt/validator/OpenAI model
 snapshot, one-call budgets, model-release fingerprint, decode policy, and
 exact maxima for contract bytes, IPC frames, accepted results, scan pages,
-replay holds, delivery attempts, and operation deadlines. Its SHA-256 is the
-provider-release fingerprint used by run identity and result attribution. A
-production release cannot exist until those exact maxima are reviewed and
-fixed; deployment may select only values at or below its permitted maxima.
+replay holds, delivery attempts, retry pacing, polling cadence, and operation
+and shutdown deadlines. Its SHA-256 is the provider-release fingerprint used
+by run identity and result attribution. A production release cannot exist until
+those exact behavioral values are reviewed and fixed. Deployment configuration
+cannot choose alternative lower values under the same release identity.
 
 `config/provider.v1.yaml` is the non-secret deployment SSoT. It selects one
 provider-release fingerprint and contains only deploy/run facts:
 
     schema_version
     provider_release_fingerprint
-    server.base_url, connect/read/terminal timeouts
+    server.base_url
     identity.provider_ref, key_id, private_key_file
     run.generation_id, not_before, optional not_after
-    polling.interval_seconds, page_limit, max_pages_per_scan
-    limits.replay_holds
-    interpreter.address
-    runners: [{runner_id, address, gpu_slot}]  # exactly one entry in v1
-    retries (attempts, base, cap and operation deadlines)
-    shutdown_grace_seconds
+    runner.cuda_device_uuid  # CUDA component only; absent for CPU
 
 No `${ENV:-default}` interpolation is allowed in the file. Secrets are file
 paths, never inline values. `MAGNET_PROVIDER_CONFIG` is the only required
 environment variable for entrypoints. The interpreter credential is supplied
 only to the interpreter as `OPENAI_API_KEY_FILE`. Unknown config keys,
-relative secret/artifact paths, symlinks, wrong file ownership/mode, duplicate
-GPU slots, mutable release aliases, or digest mismatch
-fail before readiness. Tests may use an explicit checked-in test config and
-fake credentials; production never falls back to it.
+relative secret/artifact paths, symlinks, wrong file ownership/mode, malformed
+device assignments, mutable release aliases, or digest mismatch
+fail before readiness. Interpreter and runner endpoint fields enter with their
+chosen transports; do not reserve a generic `address` before deciding whether
+the owning fact is a socket path or a network endpoint. Tests may use an
+explicit checked-in test config and fake credentials; production never falls
+back to it.
 
 `not_before` is required RFC 3339 UTC and inclusive: admit only feed entries
 with `created_at >= not_before`. `not_after`, when set, is RFC 3339 UTC and
@@ -1477,11 +1562,12 @@ following `next_cursor` after the first entry older than `not_before`. A new
 backfill always uses a new generation_id and run-generation fingerprint; v1
 does not mutate a running generation's window.
 
-The v1 runner list contains exactly one configuration object. `runner_id` is
-unique, `address` is one private TCP endpoint, and `gpu_slot` is unique. There
-are no parallel address/GPU lists. The admitted-context limit is therefore one;
-the runner-frame limit comes from the selected release manifest. Neither is a
-second deployment knob or readiness claim.
+V1 contains one singular e01 runner declaration, not a runner registry. A CUDA
+component requires one exact `cuda_device_uuid`; a CPU component forbids it.
+The admitted-context limit is one and the runner-frame limit comes from the
+selected release manifest; neither is a second deployment knob or readiness
+claim. A later schema version may introduce a collection only with actual
+scheduling.
 
 Repository file map
 ~~~~~~~~~~~~~~~~~~~
@@ -1574,6 +1660,12 @@ Open implementation questions at this boundary:
   admit only their minimum; do not infer product policy from envelope capacity.
 - Which bounded operational sink, if any, owns validated public request ids?
   Do not widen lifecycle outcomes before that consumer exists.
+- Does the first deployment guarantee controller/runner co-location, permitting
+  a private Unix-domain session, or does it require internal TCP and an explicit
+  peer-trust boundary?
+- Which pre-CUDA watchdog or supervisor proves runner termination when the
+  serving process is blocked inside model/device execution? Do not publish the
+  runner wire contract until a focused probe establishes this fence.
 
 Command and verification authority
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
