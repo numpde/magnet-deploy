@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import socket
@@ -10,12 +11,17 @@ import sys
 
 from magnet.stairway.e_01_jvae_nmrexp.tests.test_inference_explicit import CLIENT_JSON
 
+from magnet_provider.e01.provider_input import ProviderFreeformInput
 from magnet_provider.e01.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     READY_SCHEMA_ID,
     receive_document,
     send_document,
+)
+from runner.input_interpreter import (
+    InputInterpretationError,
+    interpret_freeform_json,
 )
 
 
@@ -24,6 +30,7 @@ _BOOT_ID = re.compile(r"[0-9a-f]{32}")
 
 
 def main() -> int:
+    _check_bad_input_rejection()
     owner, worker = socket.socketpair()
     with owner, worker:
         supervisor = subprocess.Popen(
@@ -66,6 +73,15 @@ def main() -> int:
     return 0
 
 
+def _check_bad_input_rejection() -> None:
+    try:
+        interpret_freeform_json(ProviderFreeformInput(text="{}"))
+    except InputInterpretationError:
+        pass
+    else:
+        raise AssertionError("interpreter accepted bad input")
+
+
 def _check_ready(value: object) -> None:
     if type(value) is not dict or set(value) != {"boot_id", "schema_id"}:
         raise AssertionError("runner returned an invalid readiness shape")
@@ -77,6 +93,11 @@ def _check_ready(value: object) -> None:
 
 
 def _request() -> dict[str, object]:
+    # The temporary direct interpreter and the eventual LLM-backed interpreter
+    # share the facade-owned Client1HNmrInput boundary.
+    model_input = interpret_freeform_json(
+        ProviderFreeformInput(text=json.dumps(CLIENT_JSON, indent=2))
+    )
     return {
         "decode": {
             "do_sample": False,
@@ -90,8 +111,8 @@ def _request() -> dict[str, object]:
             "use_cache": True,
         },
         # The copied compatibility fixture remains the one scientific example;
-        # this client projection changes only JSON floats into wire decimals.
-        "model_input": _wire_decimals(CLIENT_JSON),
+        # this projection changes only facade JSON floats into wire decimals.
+        "model_input": _wire_decimals(model_input.as_json_dict()),
         "request_id": 1,
         "schema_id": GENERATE_REQUEST_SCHEMA_ID,
         "seed": 0,

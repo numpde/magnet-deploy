@@ -21,7 +21,11 @@ readonly -a CPU_SERVING_INPUTS=(
     magnet_provider/__init__.py
     magnet_provider/canonical_json.py
     magnet_provider/e01/__init__.py
+    magnet_provider/e01/provider_input.py
     magnet_provider/e01/runner_session.py
+    magnet_provider/job_input.py
+    magnet_provider/resource_ref.py
+    models/e_01_jvae_nmrexp/runner/input_interpreter.py
     models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
     models/e_01_jvae_nmrexp/runner/serving_session_check.py
     models/e_01_jvae_nmrexp/runner/serving_worker.py

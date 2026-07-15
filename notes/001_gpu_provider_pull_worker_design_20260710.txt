@@ -808,6 +808,15 @@ top-level input schema before start; the freeform contract is classified after
 start so malformed or oversized provider content still has a durable attempt
 outcome.
 
+The current bootstrap interpreter is model-local and deliberately temporary.
+`models/e_01_jvae_nmrexp/runner/input_interpreter.py` parses the already-bounded
+`ProviderFreeformInput.text` as ordinary JSON, then delegates its meaning and
+validation to `Client1HNmrInput.from_json_dict(...)`. It introduces neither a
+parallel input value nor a second schema. The real LLM-backed interpreter must
+ultimately construct the same facade-owned `Client1HNmrInput`; scientific
+acceptance and process placement remain later concerns rather than hidden
+behavior in this parser.
+
 Interpreter request and response
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
