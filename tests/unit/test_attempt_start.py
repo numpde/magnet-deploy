@@ -3,10 +3,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import unittest
 
+from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_BYTES
 from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
-    MAX_ANALYSIS_KIND_REF_BYTES,
     MAX_ATTEMPT_START_RESPONSE_BYTES,
     AttemptStartError,
     InvalidStartResponse,

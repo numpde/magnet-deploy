@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from enum import Enum
 import re
 
+from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     canonical_json_bytes,
@@ -23,7 +24,6 @@ MAX_ATTEMPT_START_BODY_BYTES = 4_096
 # fixed envelope + two 1,024-byte refs + 1,024 accepted analysis-kind bytes,
 # allowing every analysis-kind byte to require one additional JSON escape byte.
 MAX_ATTEMPT_START_RESPONSE_BYTES = 4_412
-MAX_ANALYSIS_KIND_REF_BYTES = 1_024
 
 _ATTEMPT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,128}", re.ASCII)
 _EXECUTION_ATTEMPT_REF = re.compile(
@@ -266,18 +266,7 @@ def _require_execution_attempt_ref(value: object) -> None:
 
 
 def _require_analysis_kind_ref(value: object) -> None:
-    if type(value) is not str:
-        raise AttemptStartError("invalid_analysis_kind_ref")
-    try:
-        encoded = value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        encoded = b""
-    if (
-        not encoded
-        or len(encoded) > MAX_ANALYSIS_KIND_REF_BYTES
-        or value != value.strip()
-        or not value.isprintable()
-    ):
+    if not is_bounded_analysis_kind_ref(value):
         raise AttemptStartError("invalid_analysis_kind_ref")
 
 

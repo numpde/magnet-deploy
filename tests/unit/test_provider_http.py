@@ -401,18 +401,27 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(outcome), maximum + 1)
 
     async def test_rejects_untransportable_analysis_kind_locally(self) -> None:
+        class Text(str):
+            pass
+
+        async def reject_delivery(_request: httpx.Request) -> httpx.Response:
+            raise AssertionError("invalid query reached HTTP delivery")
+
         async with httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _request: _success_response()),
+            transport=httpx.MockTransport(reject_delivery),
             trust_env=False,
         ) as http_client:
-            with self.assertRaisesRegex(
-                ValueError,
-                "exceeds the signed route query limit",
+            for value, error, message in (
+                ("é" * 100, ValueError, "exceeds the signed route query limit"),
+                (" private ", ValueError, "bounded safe non-empty text"),
+                (Text("mol_from_1h_peaks"), TypeError, "must be a string"),
             ):
-                await _client(http_client).read_job_input(
-                    job_ref="job:alpha",
-                    analysis_kind_ref="é" * 100,
-                )
+                with self.subTest(value_type=type(value).__name__):
+                    with self.assertRaisesRegex(error, message):
+                        await _client(http_client).read_job_input(
+                            job_ref="job:alpha",
+                            analysis_kind_ref=value,
+                        )
 
     async def test_http_io_timeout_bounds_request_send(self) -> None:
         async def handler(_request: httpx.Request) -> httpx.Response:

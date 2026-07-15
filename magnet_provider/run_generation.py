@@ -7,11 +7,11 @@ from datetime import UTC, datetime
 from hashlib import sha256
 import re
 
+from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.resource_ref import is_bounded_resource_ref
 
 
-MAX_ANALYSIS_KIND_REF_BYTES = 1024
 MAX_GENERATION_ID_BYTES = 64
 _DOMAIN = b"magnet.run_generation.v1\0"
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
@@ -150,16 +150,7 @@ def _validate_window(value: object) -> None:
 def _require_analysis_kind_ref(value: object) -> None:
     if type(value) is not str:
         raise TypeError("analysis_kind_ref must be an exact str")
-    try:
-        encoded = value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        encoded = b""
-    if (
-        not encoded
-        or len(encoded) > MAX_ANALYSIS_KIND_REF_BYTES
-        or value != value.strip()
-        or not value.isprintable()
-    ):
+    if not is_bounded_analysis_kind_ref(value):
         raise ValueError("analysis_kind_ref must be bounded safe non-empty text")
 
 

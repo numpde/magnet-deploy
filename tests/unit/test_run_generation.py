@@ -3,9 +3,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta, timezone
 import unittest
 
+from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_BYTES
 from magnet_provider.run_generation import (
     CreatedAtWindow,
-    MAX_ANALYSIS_KIND_REF_BYTES,
     MAX_GENERATION_ID_BYTES,
     RunGenerationIdentity,
     run_generation_admits,

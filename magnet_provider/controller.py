@@ -11,6 +11,7 @@ from hmac import compare_digest
 import re
 from typing import Protocol, TypeVar
 
+from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
@@ -46,7 +47,6 @@ from magnet_provider.job_input import (
     parse_job_input_read_response,
 )
 from magnet_provider.run_generation import (
-    MAX_ANALYSIS_KIND_REF_BYTES,
     RunGenerationIdentity,
     run_generation_admits,
     run_generation_fingerprint,
@@ -974,7 +974,7 @@ def _validate_selection(value: object) -> None:
         raise ControllerValueError("selection_type")
     if type(value.input_facts) is not AdmittedFeedInputFacts:
         raise ControllerValueError("input_facts_type")
-    _require_analysis_kind(value.analysis_kind_ref)
+    _require_analysis_kind_ref(value.analysis_kind_ref)
     if type(value.created_at) is not datetime or value.created_at.tzinfo is not UTC:
         raise ControllerValueError("created_at")
 
@@ -1032,7 +1032,7 @@ def _validate_output_expectation(value: object) -> None:
 def _validate_processor_identity(value: object) -> None:
     if type(value) is not AnalysisProcessorIdentity:
         raise ControllerValueError("processor_identity_type")
-    _require_analysis_kind(value.analysis_kind_ref)
+    _require_analysis_kind_ref(value.analysis_kind_ref)
     if (
         type(value.provider_release_fingerprint) is not str
         or _FINGERPRINT.fullmatch(value.provider_release_fingerprint) is None
@@ -1103,17 +1103,6 @@ def _require_execution_attempt_ref(value: object) -> None:
         raise ControllerValueError("execution_attempt_ref")
 
 
-def _require_analysis_kind(value: object) -> None:
-    if type(value) is not str:
-        raise ControllerValueError("analysis_kind_ref")
-    try:
-        encoded = value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        encoded = b""
-    if (
-        not encoded
-        or len(encoded) > MAX_ANALYSIS_KIND_REF_BYTES
-        or value != value.strip()
-        or not value.isprintable()
-    ):
+def _require_analysis_kind_ref(value: object) -> None:
+    if not is_bounded_analysis_kind_ref(value):
         raise ControllerValueError("analysis_kind_ref")

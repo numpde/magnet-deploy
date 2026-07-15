@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 from http_sf import ser as serialize_structured_field
 
+from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
 from magnet_provider.attempt_outcome import (
     MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
     MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
@@ -569,19 +570,16 @@ def _is_header_safe_request_id(value: str) -> bool:
 def _job_input_query(analysis_kind_ref: str) -> bytes:
     if type(analysis_kind_ref) is not str:
         raise TypeError("analysis_kind_ref must be a string")
-    if not analysis_kind_ref:
-        raise ValueError("analysis_kind_ref must not be empty")
-    try:
-        encoded = quote(
-            analysis_kind_ref,
-            safe="-._~",
-            encoding="utf-8",
-            errors="strict",
-        ).encode("ascii")
-    except (UnicodeError, TypeError):
+    if not is_bounded_analysis_kind_ref(analysis_kind_ref):
         raise ValueError(
-            "analysis_kind_ref cannot be encoded into the signed query"
-        ) from None
+            "analysis_kind_ref must be bounded safe non-empty text"
+        )
+    encoded = quote(
+        analysis_kind_ref,
+        safe="-._~",
+        encoding="utf-8",
+        errors="strict",
+    ).encode("ascii")
     query = _JOB_INPUT_QUERY_FIELD.encode("ascii") + b"=" + encoded
     if len(query) > _MAX_JOB_INPUT_QUERY_BYTES:
         raise ValueError(

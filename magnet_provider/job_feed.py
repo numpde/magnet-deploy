@@ -8,6 +8,7 @@ import re
 from typing import Protocol
 from urllib.parse import quote
 
+from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
@@ -15,16 +16,15 @@ from magnet_provider.canonical_json import (
 from magnet_provider.controller import ProviderProtocolFailure, SelectedJob
 from magnet_provider.job_input import AdmittedFeedInputFacts, JobInputError
 from magnet_provider.run_generation import (
-    MAX_ANALYSIS_KIND_REF_BYTES,
     RunGenerationIdentity,
     run_generation_admits,
 )
 
 
 JOBS_LIST_RESPONSE_SCHEMA_ID = "nmr.provider.jobs.list.response.v1"
-# These upstream facts are bound to the generated operation and route facts by
-# test_protocol_projection.py.
+# Reviewed local literal cited to the pinned provider operation in note 005.
 MAX_JOB_FEED_PAGE_ITEMS = 100
+# Bound to the generated jobs-list route fact by test_protocol_projection.py.
 MAX_JOB_FEED_QUERY_BYTES = 2_048
 # nmr-api-v1 does not publish a success-body limit. This local compatibility
 # ceiling bounds buffering while admitting the complete supported page shape.
@@ -47,6 +47,7 @@ _ITEM_FIELDS = {
     "input_schema_id",
     "job_ref",
 }
+_JobFeedOrderKey = tuple[datetime, str]
 
 
 class JobFeedError(ValueError):
@@ -131,7 +132,7 @@ async def scan_job_feed_once(
     )
 
     cursor: str | None = None
-    previous_last_key: tuple[datetime, str] | None = None
+    previous_last_key: _JobFeedOrderKey | None = None
     for _ in range(maximum_pages):
         outcome = await provider_client.read_job_feed_page(
             analysis_kind_ref=generation.analysis_kind_ref,
@@ -161,8 +162,7 @@ async def scan_job_feed_once(
         if outcome.next_cursor is None:
             return JobFeedExhausted()
         cursor = outcome.next_cursor
-        last = outcome.jobs[-1]
-        previous_last_key = (last.created_at, last.input_facts.job_ref)
+        previous_last_key = _job_feed_order_key(outcome.jobs[-1])
 
     # Every terminal page returned above, so consuming the loop necessarily
     # leaves an undiscovered continuation rather than proving an empty feed.
@@ -281,7 +281,10 @@ def _parse_created_at(value: object) -> datetime:
 
 def _jobs_follow_feed_order(jobs: tuple[SelectedJob, ...]) -> bool:
     return all(
-        _job_precedes(previous, current)
+        _job_feed_order_key_precedes(
+            _job_feed_order_key(previous),
+            _job_feed_order_key(current),
+        )
         for previous, current in zip(jobs, jobs[1:], strict=False)
     )
 
@@ -291,7 +294,7 @@ def _validate_page_for_scan(
     *,
     generation: RunGenerationIdentity,
     page_limit: int,
-    previous_last_key: tuple[datetime, str] | None,
+    previous_last_key: _JobFeedOrderKey | None,
 ) -> None:
     # The protocol promises parsed pages. Rechecking the few request-bound
     # invariants here keeps traversal correct for every structural adapter,
@@ -306,7 +309,10 @@ def _validate_page_for_scan(
     if (
         previous_last_key is not None
         and page.jobs
-        and not _key_precedes_job(previous_last_key, page.jobs[0])
+        and not _job_feed_order_key_precedes(
+            previous_last_key,
+            _job_feed_order_key(page.jobs[0]),
+        )
     ):
         raise JobFeedError("invalid_job_order")
     if page.next_cursor is not None:
@@ -317,36 +323,23 @@ def _validate_page_for_scan(
         )
 
 
-def _job_precedes(previous: SelectedJob, current: SelectedJob) -> bool:
-    return _key_precedes_job(
-        (previous.created_at, previous.input_facts.job_ref),
-        current,
-    )
+def _job_feed_order_key(job: SelectedJob) -> _JobFeedOrderKey:
+    return (job.created_at, job.input_facts.job_ref)
 
 
-def _key_precedes_job(
-    previous: tuple[datetime, str],
-    current: SelectedJob,
+def _job_feed_order_key_precedes(
+    previous: _JobFeedOrderKey,
+    current: _JobFeedOrderKey,
 ) -> bool:
-    return previous[0] > current.created_at or (
-        previous[0] == current.created_at
-        and previous[1] < current.input_facts.job_ref
-    )
+    previous_created_at, previous_job_ref = previous
+    current_created_at, current_job_ref = current
+    if previous_created_at != current_created_at:
+        return previous_created_at > current_created_at
+    return previous_job_ref < current_job_ref
 
 
 def _require_analysis_kind_ref(value: object) -> None:
-    if type(value) is not str:
-        raise JobFeedError("invalid_analysis_kind_ref")
-    try:
-        encoded = value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        encoded = b""
-    if (
-        not encoded
-        or len(encoded) > MAX_ANALYSIS_KIND_REF_BYTES
-        or value != value.strip()
-        or not value.isprintable()
-    ):
+    if not is_bounded_analysis_kind_ref(value):
         raise JobFeedError("invalid_analysis_kind_ref")
 
 
