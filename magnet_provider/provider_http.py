@@ -1,0 +1,538 @@
+"""Signed HTTP delivery of the provider lifecycle to nmr-api-v1."""
+
+from __future__ import annotations
+
+import asyncio
+from base64 import urlsafe_b64encode
+from collections.abc import Callable
+from hashlib import sha256
+from ipaddress import IPv6Address, ip_address
+import math
+import re
+from secrets import token_bytes
+from urllib.parse import quote, urlsplit
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import httpx
+from http_sf import ser as serialize_structured_field
+
+from magnet_provider.attempt_outcome import (
+    MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
+    MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
+    PreparedAttemptComplete,
+    PreparedAttemptFail,
+)
+from magnet_provider.attempt_start import (
+    MAX_ATTEMPT_START_RESPONSE_BYTES,
+    PreparedAttemptStart,
+)
+from magnet_provider.canonical_json import (
+    CanonicalJsonDecodeError,
+    parse_canonical_json_bytes,
+)
+from magnet_provider.controller import (
+    ExecutionAttemptCommitCertainty,
+    ExecutionAttemptConflict,
+    ExecutionAttemptNotFound,
+    ExecutionAttemptUnavailable,
+    JobInputReadUnavailable,
+    ProviderJobNotFound,
+    ProviderProtocolError,
+)
+from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
+from magnet_provider.resource_ref import is_bounded_resource_ref
+
+
+_JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
+_ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
+_ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
+_ATTEMPT_FAIL_PATH = "/provider/v1/execution-attempts/fail"
+_JOB_INPUT_QUERY_FIELD = "analysis_kind_ref"
+_MAX_JOB_INPUT_QUERY_BYTES = 512
+_MAX_PROBLEM_BYTES = 1_024
+_JSON_CONTENT_TYPE = "application/json"
+_PROBLEM_CONTENT_TYPE = "application/problem+json"
+_SIGNATURE_LABEL = "sig-operation"
+_SIGNATURE_TAG = "nmr-api-v1"
+_SIGNATURE_LIFETIME_SECONDS = 300
+_MAX_CREDENTIAL_REF_BYTES = 1_024
+_HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
+_PROBLEM_PROFILES = {
+    400: ("urn:nmr-api:problem:bad-request", "Bad request"),
+    401: (
+        "urn:nmr-api:problem:authentication-failed",
+        "Request authentication failed",
+    ),
+    403: ("urn:nmr-api:problem:authorization-denied", "Authorization denied"),
+    404: ("urn:nmr-api:problem:not-found", "Resource not found"),
+    409: ("urn:nmr-api:problem:operation-conflict", "Operation conflict"),
+}
+
+
+class ProviderHttpClient:
+    """Implement the controller's Server A port over one signed HTTPS profile.
+
+    The supplied AsyncClient is dedicated to this adapter and remains owned by
+    the composition root. That root also owns its TLS trust, proxy, pool, phase
+    timeouts, and closure; this class owns the total per-delivery deadline.
+    """
+
+    def __init__(
+        self,
+        *,
+        http_client: httpx.AsyncClient,
+        origin: str,
+        credential_ref: str,
+        private_key: Ed25519PrivateKey,
+        delivery_timeout_seconds: float,
+        clock: Callable[[], int],
+        nonce_source: Callable[[], bytes] | None = None,
+    ) -> None:
+        self._origin, self._authority = _canonical_https_origin(origin)
+        _require_credential_ref(credential_ref)
+        if not isinstance(private_key, Ed25519PrivateKey):
+            raise TypeError("private_key must be an Ed25519 private key")
+        if not callable(clock):
+            raise TypeError("clock must be callable")
+        if nonce_source is not None and not callable(nonce_source):
+            raise TypeError("nonce_source must be callable")
+        if (
+            not isinstance(delivery_timeout_seconds, (int, float))
+            or isinstance(delivery_timeout_seconds, bool)
+            or not math.isfinite(delivery_timeout_seconds)
+            or delivery_timeout_seconds <= 0
+            or delivery_timeout_seconds >= _SIGNATURE_LIFETIME_SECONDS
+        ):
+            raise ValueError(
+                "delivery_timeout_seconds must be positive and below the "
+                "300-second signature lifetime"
+            )
+        self._http_client = http_client
+        self._credential_ref = credential_ref
+        self._private_key = private_key
+        self._delivery_timeout_seconds = float(delivery_timeout_seconds)
+        self._clock = clock
+        self._nonce_source = (
+            (lambda: token_bytes(16)) if nonce_source is None else nonce_source
+        )
+
+    async def read_job_input(
+        self,
+        *,
+        job_ref: str,
+        analysis_kind_ref: str,
+    ) -> bytes | ProviderJobNotFound | JobInputReadUnavailable:
+        if not is_bounded_resource_ref(job_ref):
+            raise ProviderProtocolError(
+                "job_ref is not a bounded resource reference"
+            )
+        query = _job_input_query(analysis_kind_ref)
+        path = _JOB_INPUT_PATH.format(job_ref=job_ref)
+        request = self._signed_request(method="GET", path=path, query=query)
+        try:
+            status, headers, body = await self._send(
+                request,
+                success_limit=MAX_JOB_INPUT_READ_RESPONSE_BYTES,
+            )
+        except httpx.UnsupportedProtocol:
+            raise ProviderProtocolError(
+                "the HTTP client does not support the signed HTTPS request"
+            ) from None
+        except httpx.TransportError:
+            return JobInputReadUnavailable()
+        except TimeoutError:
+            return JobInputReadUnavailable()
+
+        if status == 200:
+            _require_success_envelope(
+                headers,
+                mutation_may_have_committed=False,
+            )
+            return body
+        if status >= 500:
+            return JobInputReadUnavailable()
+        valid_problem = _is_valid_problem(status, headers, body)
+        if status == 404 and valid_problem:
+            return ProviderJobNotFound()
+        if status in {400, 401, 403} and valid_problem:
+            raise ProviderProtocolError(
+                f"Server A rejected the request with HTTP {status}",
+            )
+        return JobInputReadUnavailable()
+
+    async def start_attempt(
+        self,
+        command: PreparedAttemptStart,
+        /,
+    ) -> (
+        bytes
+        | ProviderJobNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ):
+        return await self._post(
+            path=_ATTEMPT_START_PATH,
+            body=command.canonical_body,
+            success_limit=MAX_ATTEMPT_START_RESPONSE_BYTES,
+            not_found=ProviderJobNotFound(),
+        )
+
+    async def complete_attempt(
+        self,
+        command: PreparedAttemptComplete,
+        /,
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ):
+        return await self._post(
+            path=_ATTEMPT_COMPLETE_PATH,
+            body=command.canonical_body,
+            success_limit=MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
+            not_found=ExecutionAttemptNotFound(),
+        )
+
+    async def fail_attempt(
+        self,
+        command: PreparedAttemptFail,
+        /,
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ):
+        return await self._post(
+            path=_ATTEMPT_FAIL_PATH,
+            body=command.canonical_body,
+            success_limit=MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
+            not_found=ExecutionAttemptNotFound(),
+        )
+
+    async def _post(
+        self,
+        *,
+        path: str,
+        body: bytes,
+        success_limit: int,
+        not_found: ProviderJobNotFound | ExecutionAttemptNotFound,
+    ) -> (
+        bytes
+        | ProviderJobNotFound
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+    ):
+        request = self._signed_request(
+            method="POST",
+            path=path,
+            query=b"",
+            body=body,
+        )
+        try:
+            status, headers, response_body = await self._send(
+                request,
+                success_limit=success_limit,
+            )
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+            return ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+            )
+        except httpx.UnsupportedProtocol:
+            raise ProviderProtocolError(
+                "the HTTP client does not support the signed HTTPS request"
+            ) from None
+        except (httpx.TransportError, TimeoutError):
+            return ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            )
+
+        if status == 200:
+            _require_success_envelope(
+                headers,
+                mutation_may_have_committed=True,
+            )
+            return response_body
+        if status >= 500:
+            return ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            )
+        valid_problem = _is_valid_problem(status, headers, response_body)
+        if status == 404 and valid_problem:
+            return not_found
+        if status == 409 and valid_problem:
+            return ExecutionAttemptConflict()
+        if status in {400, 401, 403} and valid_problem:
+            raise ProviderProtocolError(
+                f"Server A rejected the request with HTTP {status}",
+            )
+        return ExecutionAttemptUnavailable(
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        )
+
+    def _signed_request(
+        self,
+        *,
+        method: str,
+        path: str,
+        query: bytes,
+        body: bytes | None = None,
+    ) -> httpx.Request:
+        if not path.startswith("/") or "?" in path:
+            raise ProviderProtocolError("signed request path is not absolute")
+        try:
+            path_bytes = path.encode("ascii")
+            query_text = query.decode("ascii")
+        except UnicodeError:
+            raise ProviderProtocolError(
+                "signed request target is not ASCII"
+            ) from None
+        raw_target = path_bytes + (b"?" + query if query else b"")
+        url = self._origin + raw_target.decode("ascii")
+        headers = {"Accept": f"{_JSON_CONTENT_TYPE}, {_PROBLEM_CONTENT_TYPE}"}
+        values = {
+            "@method": method,
+            "@authority": self._authority,
+            "@path": path,
+            "@query": "?" + query_text,
+        }
+        components = ["@method", "@authority", "@path", "@query"]
+        if body is not None:
+            digest = serialize_structured_field(
+                {"sha-256": (sha256(body).digest(), {})}
+            )
+            headers["Content-Type"] = _JSON_CONTENT_TYPE
+            headers["Content-Digest"] = digest
+            values["content-type"] = _JSON_CONTENT_TYPE
+            values["content-digest"] = digest
+            components.extend(("content-type", "content-digest"))
+
+        created = self._clock()
+        if type(created) is not int or created < 0:
+            raise TypeError(
+                "clock must return a non-negative integer Unix timestamp"
+            )
+        nonce = self._nonce_source()
+        if type(nonce) is not bytes or len(nonce) < 16:
+            raise TypeError(
+                "nonce_source must return at least 16 bytes"
+            )
+        nonce_text = urlsafe_b64encode(nonce).rstrip(b"=").decode("ascii")
+        parameters = {
+            "created": created,
+            "expires": created + _SIGNATURE_LIFETIME_SECONDS,
+            "nonce": nonce_text,
+            "keyid": self._credential_ref,
+            "tag": _SIGNATURE_TAG,
+        }
+        member = ([(component, {}) for component in components], parameters)
+        signature_input = serialize_structured_field({_SIGNATURE_LABEL: member})
+        signature_base = "\n".join(
+            [f'"{component}": {values[component]}' for component in components]
+            + [f'"@signature-params": {serialize_structured_field([member])}']
+        ).encode("ascii")
+        signature = self._private_key.sign(signature_base)
+        headers["Signature-Input"] = signature_input
+        headers["Signature"] = serialize_structured_field(
+            {_SIGNATURE_LABEL: (signature, {})}
+        )
+        request = httpx.Request(method, url, headers=headers, content=body)
+        if (
+            request.url.raw_path != raw_target
+            or _single_header(request.headers, "host") != self._authority
+        ):
+            raise ProviderProtocolError(
+                "the HTTP client rewrote the signed request target"
+            )
+        return request
+
+    async def _send(
+        self,
+        request: httpx.Request,
+        *,
+        success_limit: int,
+    ) -> tuple[int, httpx.Headers, bytes]:
+        response: httpx.Response | None = None
+        async with asyncio.timeout(self._delivery_timeout_seconds):
+            try:
+                response = await self._http_client.send(
+                    request,
+                    auth=None,
+                    follow_redirects=False,
+                    stream=True,
+                )
+                limit = (
+                    success_limit
+                    if response.status_code == 200
+                    else _MAX_PROBLEM_BYTES
+                )
+                body = await _read_at_most(response, limit + 1)
+            finally:
+                if response is not None:
+                    try:
+                        await response.aclose()
+                    except httpx.TransportError:
+                        # A close failure cannot erase a response already read,
+                        # but it remains inside the total delivery deadline.
+                        pass
+        return response.status_code, response.headers, body
+
+
+async def _read_at_most(response: httpx.Response, maximum_bytes: int) -> bytes:
+    body = bytearray()
+    remaining = maximum_bytes
+    async for chunk in response.aiter_raw():
+        if not chunk:
+            continue
+        if len(chunk) >= remaining:
+            body.extend(chunk[:remaining])
+            break
+        body.extend(chunk)
+        remaining -= len(chunk)
+    return bytes(body)
+
+
+def _require_success_envelope(
+    headers: httpx.Headers,
+    *,
+    mutation_may_have_committed: bool,
+) -> None:
+    if (
+        _single_header(headers, "content-type") != _JSON_CONTENT_TYPE
+        or headers.get_list("content-encoding")
+    ):
+        raise ProviderProtocolError(
+            "HTTP 200 response has an invalid content envelope",
+            mutation_may_have_committed=mutation_may_have_committed,
+        )
+
+
+def _is_valid_problem(
+    status: int,
+    headers: httpx.Headers,
+    body: bytes,
+) -> bool:
+    expected = _PROBLEM_PROFILES.get(status)
+    if (
+        expected is None
+        or len(body) > _MAX_PROBLEM_BYTES
+        or _single_header(headers, "content-type") != _PROBLEM_CONTENT_TYPE
+        or headers.get_list("content-encoding")
+    ):
+        return False
+    try:
+        document = parse_canonical_json_bytes(body)
+    except CanonicalJsonDecodeError:
+        return False
+    required = {"instance", "request_id", "status", "title", "type"}
+    if type(document) is not dict or not required.issubset(document):
+        return False
+    request_id = document["request_id"]
+    if (
+        type(request_id) is not str
+        or not _is_header_safe_request_id(request_id)
+        or document["status"] != status
+        or document["type"] != expected[0]
+        or document["title"] != expected[1]
+        or document["instance"]
+        != f"urn:nmr-api:request:{quote(request_id, safe='')}"
+        or _single_header(headers, "x-request-id") != request_id
+    ):
+        return False
+    return True
+
+
+def _single_header(headers: httpx.Headers, name: str) -> str | None:
+    values = headers.get_list(name)
+    return values[0] if len(values) == 1 else None
+
+
+def _is_header_safe_request_id(value: str) -> bool:
+    if not value or len(value) > 128:
+        return False
+    try:
+        encoded = value.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return all(0x21 <= byte <= 0x7E for byte in encoded)
+
+
+def _job_input_query(analysis_kind_ref: str) -> bytes:
+    if type(analysis_kind_ref) is not str or not analysis_kind_ref:
+        raise ProviderProtocolError("analysis_kind_ref must be non-empty text")
+    try:
+        encoded = quote(
+            analysis_kind_ref,
+            safe="-._~",
+            encoding="utf-8",
+            errors="strict",
+        ).encode("ascii")
+    except (UnicodeError, TypeError):
+        raise ProviderProtocolError(
+            "analysis_kind_ref cannot be encoded into the signed query"
+        ) from None
+    query = _JOB_INPUT_QUERY_FIELD.encode("ascii") + b"=" + encoded
+    if len(query) > _MAX_JOB_INPUT_QUERY_BYTES:
+        raise ProviderProtocolError(
+            "analysis_kind_ref exceeds the signed route query limit"
+        )
+    return query
+
+
+def _require_credential_ref(value: object) -> None:
+    try:
+        encoded = value.encode("ascii") if type(value) is str else b""
+    except UnicodeEncodeError:
+        encoded = b""
+    if (
+        not encoded
+        or len(encoded) > _MAX_CREDENTIAL_REF_BYTES
+        or value != value.strip()
+        or not value.isprintable()
+    ):
+        raise ValueError(
+            "credential_ref must be bounded printable ASCII without outer whitespace"
+        )
+
+
+def _canonical_https_origin(value: object) -> tuple[str, str]:
+    if type(value) is not str or not value or value != value.strip():
+        raise ValueError("origin must be one canonical HTTPS origin")
+    try:
+        value.encode("ascii")
+        parsed = urlsplit(value)
+        port = parsed.port
+    except (UnicodeError, ValueError):
+        raise ValueError("origin must be one canonical HTTPS origin") from None
+    host = parsed.hostname
+    if (
+        parsed.scheme != "https"
+        or not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or parsed.netloc.endswith(":")
+        or "%" in host
+        or any(ord(character) <= 0x20 or ord(character) == 0x7F for character in value)
+    ):
+        raise ValueError("origin must be one canonical HTTPS origin")
+    try:
+        parsed_ip = ip_address(host)
+    except ValueError:
+        if _HOST_RE.fullmatch(host) is None:
+            raise ValueError("origin must be one canonical HTTPS origin") from None
+        rendered_host = host.lower()
+    else:
+        rendered_host = (
+            f"[{parsed_ip}]" if isinstance(parsed_ip, IPv6Address) else str(parsed_ip)
+        )
+    if port is not None and port <= 0:
+        raise ValueError("origin must be one canonical HTTPS origin")
+    authority = rendered_host
+    if port is not None and port != 443:
+        authority += f":{port}"
+    return f"https://{authority}", authority

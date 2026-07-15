@@ -73,7 +73,7 @@ help:
 		'' \
 		'Pinned sibling projections:' \
 		'  make upstream-contracts/check NMR_API_V1_DIR=/abs/path' \
-		'                                Check contracts/upstream/nmr_api_v1 against the pinned Git commit.' \
+		'                                Check projection and signature-parser compatibility at the pinned commit.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
 		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
 		'  make e01-closure/check [MAGNET_DIR=/abs/path]' \
@@ -120,7 +120,8 @@ check/e01-runner-inputs:
 	@models/e_01_jvae_nmrexp/runner/check-inputs.sh
 
 # Exporting the pinned Git object makes dirty or newer sibling worktrees
-# irrelevant. Python still runs only in the reviewed networkless container.
+# irrelevant. Python still runs only in the reviewed networkless container;
+# the interoperability probe imports the pinned signature parser, not the app.
 upstream-contracts/check:
 	@$(MAKE) --no-print-directory upstream-contracts/render UPSTREAM_ACTION=check NMR_API_V1_DIR="$${NMR_API_V1_DIR:-}"
 
@@ -135,8 +136,18 @@ upstream-contracts/render:
 	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" cat-file -e '$(NMR_API_V1_REVISION)^{commit}'; \
 	mkdir -p "$$tmp/source" "$$tmp/rendered"; \
 	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" archive --format=tar --output="$$tmp/source.tar" \
-		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas nmr_api/provider/routes.py; \
+		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas \
+		nmr_api/provider/routes.py \
+		nmr_api/security/_validation.py \
+		nmr_api/security/authentication/_rfc9421_profile.py \
+		nmr_api/security/authentication/_rfc9421_target.py \
+		nmr_api/security/authentication/_rfc9421_types.py \
+		nmr_api/security/authentication/errors.py; \
 	tar -xf "$$tmp/source.tar" -C "$$tmp/source"; \
+	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
+		--volume "$$tmp/source:/upstream:ro" \
+		python-unit-test-runner -P /test-suites/repository/verify_upstream_http_signing.py \
+		--source /upstream; \
 	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
 		--volume "$$tmp/source:/upstream:ro" --volume "$$tmp/rendered:/rendered" \
 		python-unit-test-runner -P /test-suites/repository/render_upstream_projection.py \

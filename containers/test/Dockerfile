@@ -3,13 +3,6 @@
 # source-tree imports cannot make an uninstalled package appear healthy.
 FROM docker.io/library/python:3.11-slim-bookworm@sha256:721dc13fd1be0a771e54b72097634291d628d0007dee9da777e2ce676a9c998f AS python_unit_runner
 
-# The context policy may expose runner declarations, never their sibling model
-# source or artifacts. Inspect the effective context rather than mirroring its
-# allowlist in a test constant.
-RUN --mount=type=bind,source=.,target=/context,ro \
-    test -n "$(find /context/models -mindepth 2 -maxdepth 2 -type d -name runner -print -quit)" \
-    && test -z "$(find /context/models -mindepth 2 -maxdepth 2 ! -name runner -print -quit)"
-
 ENV HOME=/tmp \
     PYTHONHASHSEED=0 \
     PYTHONSAFEPATH=1 \
@@ -29,6 +22,12 @@ COPY magnet_provider /build/magnet_provider
 RUN python -m pip install --no-index --no-deps --no-build-isolation . \
     && python -m pip check \
     && rm -rf /build
+
+# This whole-context assertion intentionally follows dependency installation:
+# ordinary source/test edits must not invalidate the networked wheel layer.
+RUN --mount=type=bind,source=.,target=/context,ro \
+    test -n "$(find /context/models -mindepth 2 -maxdepth 2 -type d -name runner -print -quit)" \
+    && test -z "$(find /context/models -mindepth 2 -maxdepth 2 ! -name runner -print -quit)"
 
 COPY --chown=65532:65532 tests/unit /test-suites/unit
 COPY --chown=65532:65532 tests/contract /test-suites/contract

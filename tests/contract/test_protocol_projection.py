@@ -12,6 +12,7 @@ from magnet_provider.attempt_outcome import (
 )
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID
+from magnet_provider import provider_http
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
@@ -49,26 +50,12 @@ EXPECTED_SCHEMAS = {
         "18dcc76b1dcdc2a1cf8df82332ddaca2ae8adf38f8c7e27f0968d03356b344c3",
     ),
 }
-EXPECTED_ROUTE_FACTS = {
-    "execution_attempt_complete": (
-        "execution_attempt_complete.v1.json",
-        146,
-        "692f513bada29e36c71f1a5cbf0d831749f11e34aed00c2bc69cc0457ddaa07e",
-        1_048_576,
-    ),
-    "execution_attempt_fail": (
-        "execution_attempt_fail.v1.json",
-        135,
-        "83514b154c7e59d87725e5734aeea97f1e98c1136dee1cfc58f07ba3b6447ac7",
-        4_096,
-    ),
-    "execution_attempt_start": (
-        "execution_attempt_start.v1.json",
-        137,
-        "a4f9ab15509f2ffb1241d8f0855e3bf8f64161106598d9ba6e09c3701dbcae81",
-        4_096,
-    ),
-}
+ROUTE_NAMES = (
+    "job_input_read",
+    "execution_attempt_start",
+    "execution_attempt_complete",
+    "execution_attempt_fail",
+)
 
 
 class ProtocolProjectionTests(unittest.TestCase):
@@ -78,7 +65,10 @@ class ProtocolProjectionTests(unittest.TestCase):
             {"manifest.json", "route_facts", "schemas"},
         )
         raw_manifest = (PROJECTION_ROOT / "manifest.json").read_bytes()
-        self.assertEqual(stat.S_IMODE((PROJECTION_ROOT / "manifest.json").stat().st_mode), 0o644)
+        self.assertEqual(
+            stat.S_IMODE((PROJECTION_ROOT / "manifest.json").stat().st_mode),
+            0o644,
+        )
         self.assertTrue(raw_manifest.endswith(b"\n"))
         manifest = parse_canonical_json_bytes(raw_manifest[:-1])
         self.assertIs(type(manifest), dict)
@@ -141,62 +131,106 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(len(schema_ids), 8)
 
         route_facts = manifest["route_facts"]
-        self.assertEqual(len(route_facts), len(EXPECTED_ROUTE_FACTS))
         self.assertEqual(
             [route_fact["route_name"] for route_fact in route_facts],
-            [
-                "execution_attempt_start",
-                "execution_attempt_complete",
-                "execution_attempt_fail",
-            ],
-        )
-        self.assertEqual(
-            {route_fact["route_name"] for route_fact in route_facts},
-            set(EXPECTED_ROUTE_FACTS),
+            list(ROUTE_NAMES),
         )
         route_directory = PROJECTION_ROOT / "route_facts"
         self.assertEqual(
             {path.name for path in route_directory.iterdir()},
-            {values[0] for values in EXPECTED_ROUTE_FACTS.values()},
+            {f"{route_name}.v1.json" for route_name in ROUTE_NAMES},
         )
+        documents: dict[str, dict[str, object]] = {}
         for route_fact in route_facts:
             self.assertEqual(
                 set(route_fact),
-                {"byte_length", "local_path", "route_name", "sha256", "source_path"},
+                {
+                    "byte_length",
+                    "local_path",
+                    "route_name",
+                    "sha256",
+                    "source_path",
+                },
             )
             route_name = route_fact["route_name"]
-            self.assertIn(route_name, EXPECTED_ROUTE_FACTS)
-            filename, byte_length, digest, maximum = EXPECTED_ROUTE_FACTS[route_name]
-            self.assertEqual(route_fact["source_path"], "nmr_api/provider/routes.py")
+            self.assertIn(route_name, ROUTE_NAMES)
+            self.assertEqual(
+                route_fact["source_path"],
+                "nmr_api/provider/routes.py",
+            )
+            filename = f"{route_name}.v1.json"
             local_path = PurePosixPath(route_fact["local_path"])
             self.assertEqual(local_path.parts, ("route_facts", filename))
             path = PROJECTION_ROOT / local_path
             raw = path.read_bytes()
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
-            self.assertEqual(len(raw), byte_length)
-            self.assertEqual(route_fact["byte_length"], byte_length)
-            self.assertEqual(sha256(raw).hexdigest(), digest)
-            self.assertEqual(route_fact["sha256"], "sha256:" + digest)
-            self.assertTrue(raw.endswith(b"\n"))
+            self.assertEqual(route_fact["byte_length"], len(raw))
             self.assertEqual(
-                parse_canonical_json_bytes(raw[:-1]),
+                route_fact["sha256"],
+                "sha256:" + sha256(raw).hexdigest(),
+            )
+            self.assertTrue(raw.endswith(b"\n"))
+            document = parse_canonical_json_bytes(raw[:-1])
+            self.assertIs(type(document), dict)
+            self.assertEqual(
+                set(document),
                 {
-                    "max_body_bytes": maximum,
-                    "route_name": route_name,
-                    "schema_id": f"magnet.upstream.nmr_api_v1.{route_name}_route.v1",
+                    "max_body_bytes",
+                    "max_query_bytes",
+                    "method",
+                    "raw_path",
+                    "request_content_type",
+                    "requires_content_digest",
+                    "response_content_type",
+                    "route_name",
+                    "schema_id",
                 },
             )
+            self.assertEqual(document["route_name"], route_name)
+            self.assertEqual(
+                document["schema_id"],
+                f"magnet.upstream.nmr_api_v1.{route_name}_route.v1",
+            )
+            documents[route_name] = document
+
         self.assertEqual(
-            EXPECTED_ROUTE_FACTS["execution_attempt_start"][3],
+            documents["execution_attempt_start"]["max_body_bytes"],
             MAX_ATTEMPT_START_BODY_BYTES,
         )
         self.assertEqual(
-            EXPECTED_ROUTE_FACTS["execution_attempt_complete"][3],
+            documents["execution_attempt_complete"]["max_body_bytes"],
             MAX_ATTEMPT_COMPLETE_BODY_BYTES,
         )
         self.assertEqual(
-            EXPECTED_ROUTE_FACTS["execution_attempt_fail"][3],
+            documents["execution_attempt_fail"]["max_body_bytes"],
             MAX_ATTEMPT_FAIL_BODY_BYTES,
+        )
+        runtime_paths = {
+            "job_input_read": provider_http._JOB_INPUT_PATH,
+            "execution_attempt_start": provider_http._ATTEMPT_START_PATH,
+            "execution_attempt_complete": provider_http._ATTEMPT_COMPLETE_PATH,
+            "execution_attempt_fail": provider_http._ATTEMPT_FAIL_PATH,
+        }
+        self.assertEqual(
+            {name: document["raw_path"] for name, document in documents.items()},
+            runtime_paths,
+        )
+        for name, document in documents.items():
+            is_read = name == "job_input_read"
+            self.assertEqual(document["method"], "GET" if is_read else "POST")
+            self.assertEqual(
+                document["request_content_type"],
+                None if is_read else provider_http._JSON_CONTENT_TYPE,
+            )
+            self.assertEqual(document["requires_content_digest"], not is_read)
+            self.assertEqual(
+                document["response_content_type"],
+                provider_http._JSON_CONTENT_TYPE,
+            )
+        job_input = documents["job_input_read"]
+        self.assertEqual(
+            job_input["max_query_bytes"],
+            provider_http._MAX_JOB_INPUT_QUERY_BYTES,
         )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:

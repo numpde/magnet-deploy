@@ -1,0 +1,461 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+import unittest
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import httpx
+from http_sf import parse as parse_structured_field
+
+from magnet_provider.attempt_start import (
+    MAX_ATTEMPT_START_RESPONSE_BYTES,
+    prepare_attempt_start,
+)
+from magnet_provider.attempt_outcome import prepare_attempt_fail
+from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.controller import (
+    ExecutionAttemptCommitCertainty,
+    ExecutionAttemptConflict,
+    ExecutionAttemptNotFound,
+    ExecutionAttemptUnavailable,
+    JobInputReadUnavailable,
+    ProviderJobNotFound,
+    ProviderProtocolError,
+)
+from magnet_provider.provider_http import ProviderHttpClient
+
+
+_ORIGIN = "https://NMR.EXAMPLE:8443"
+_AUTHORITY = "nmr.example:8443"
+_CREDENTIAL_REF = "credential:provider:nmr-core"
+_PRIVATE_KEY = Ed25519PrivateKey.generate()
+_CLOCK = 1_700_000_000
+_NONCE = b"0123456789abcdef"
+
+
+class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
+    async def test_get_signs_and_sends_one_exact_percent_encoded_target(self) -> None:
+        captured: list[httpx.Request] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            captured.append(request)
+            return _success_response(request)
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            client = _client(http_client)
+            outcome = await client.read_job_input(
+                job_ref="job:alpha",
+                analysis_kind_ref="mol+é",
+            )
+
+        self.assertEqual(outcome, b'{"ok":true}')
+        self.assertEqual(len(captured), 1)
+        request = captured[0]
+        self.assertEqual(request.method, "GET")
+        self.assertEqual(request.headers.get_list("host"), [_AUTHORITY])
+        self.assertEqual(
+            request.url.raw_path,
+            b"/provider/v1/jobs/job:alpha/input?analysis_kind_ref=mol%2B%C3%A9",
+        )
+        self.assertEqual(await request.aread(), b"")
+        self.assertNotIn("content-type", request.headers)
+        self.assertNotIn("content-digest", request.headers)
+        _assert_signature(
+            self,
+            request,
+            components=("@method", "@authority", "@path", "@query"),
+            values={
+                "@method": "GET",
+                "@authority": _AUTHORITY,
+                "@path": "/provider/v1/jobs/job:alpha/input",
+                "@query": "?analysis_kind_ref=mol%2B%C3%A9",
+            },
+        )
+
+    async def test_post_reuses_command_bytes_but_refreshes_signature(self) -> None:
+        captured: list[httpx.Request] = []
+        nonces = iter((b"0123456789abcdef", b"fedcba9876543210"))
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            captured.append(request)
+            return _success_response(request)
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            client = _client(http_client, nonce_source=lambda: next(nonces))
+            command = prepare_attempt_start(
+                job_ref="job:alpha",
+                provider_ref="provider:nmr-core",
+                provider_attempt_key="attempt-alpha",
+            )
+            first = await client.start_attempt(command)
+            second = await client.start_attempt(command)
+
+        self.assertEqual(first, b'{"ok":true}')
+        self.assertEqual(second, first)
+        self.assertEqual([await request.aread() for request in captured], [
+            command.canonical_body,
+            command.canonical_body,
+        ])
+        self.assertNotEqual(
+            captured[0].headers["signature-input"],
+            captured[1].headers["signature-input"],
+        )
+        request = captured[0]
+        digest = request.headers["content-digest"]
+        self.assertEqual(request.url.raw_path, b"/provider/v1/execution-attempts/start")
+        self.assertEqual(request.headers["content-type"], "application/json")
+        _assert_signature(
+            self,
+            request,
+            components=(
+                "@method",
+                "@authority",
+                "@path",
+                "@query",
+                "content-type",
+                "content-digest",
+            ),
+            values={
+                "@method": "POST",
+                "@authority": _AUTHORITY,
+                "@path": "/provider/v1/execution-attempts/start",
+                "@query": "?",
+                "content-type": "application/json",
+                "content-digest": digest,
+            },
+        )
+
+
+class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_maps_only_exact_identity_bound_problem_facts(self) -> None:
+        cases = (
+            (404, _problem_response(404), ProviderJobNotFound),
+            (409, _problem_response(409), ExecutionAttemptConflict),
+            (503, _problem_response(503), ExecutionAttemptUnavailable),
+            (
+                404,
+                _problem_response(404, request_id_header="request:other"),
+                ExecutionAttemptUnavailable,
+            ),
+            (
+                409,
+                httpx.Response(409, stream=_BytesStream((b"{}",))),
+                ExecutionAttemptUnavailable,
+            ),
+        )
+        for status, response, expected_type in cases:
+            with self.subTest(status=status, expected_type=expected_type.__name__):
+                outcome = await _start_with_response(response)
+                self.assertIs(type(outcome), expected_type)
+                if type(outcome) is ExecutionAttemptUnavailable:
+                    self.assertIs(
+                        outcome.commit_certainty,
+                        ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                    )
+
+    async def test_read_uses_route_context_for_not_found(self) -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: _problem_response(404)),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).read_job_input(
+                job_ref="job:missing",
+                analysis_kind_ref="mol_from_1h_peaks",
+            )
+        self.assertIs(type(outcome), ProviderJobNotFound)
+
+    async def test_terminal_not_found_uses_attempt_route_context(self) -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: _problem_response(404)),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).fail_attempt(
+                prepare_attempt_fail(
+                    execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+                    failure_code="model_unavailable",
+                    failure_message="model unavailable",
+                )
+            )
+        self.assertIs(type(outcome), ExecutionAttemptNotFound)
+
+    async def test_invalid_success_envelope_is_protocol_fatal(self) -> None:
+        response = httpx.Response(
+            200,
+            headers={"content-type": "text/plain"},
+            stream=_BytesStream((b'{}',)),
+        )
+        with self.assertRaises(ProviderProtocolError) as raised:
+            await _start_with_response(response)
+        self.assertIn("invalid content envelope", str(raised.exception))
+        self.assertTrue(raised.exception.mutation_may_have_committed)
+
+    async def test_authoritative_rejection_is_fatal_without_commit_ambiguity(
+        self,
+    ) -> None:
+        with self.assertRaises(ProviderProtocolError) as raised:
+            await _start_with_response(_problem_response(401))
+        self.assertEqual(
+            str(raised.exception),
+            "Server A rejected the request with HTTP 401",
+        )
+        self.assertFalse(raised.exception.mutation_may_have_committed)
+
+    async def test_transport_certainty_distinguishes_connect_from_read_failure(
+        self,
+    ) -> None:
+        for error_type, expected in (
+            (httpx.ConnectError, ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED),
+            (httpx.ReadError, ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
+            (httpx.LocalProtocolError, ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),
+        ):
+            with self.subTest(error=error_type.__name__):
+                async def handler(request: httpx.Request) -> httpx.Response:
+                    raise error_type("transport failed", request=request)
+
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(handler),
+                    trust_env=False,
+                ) as http_client:
+                    outcome = await _client(http_client).start_attempt(_start_command())
+                self.assertEqual(
+                    outcome,
+                    ExecutionAttemptUnavailable(expected),
+                )
+
+    async def test_success_body_is_bounded_for_the_existing_parser(self) -> None:
+        maximum = MAX_ATTEMPT_START_RESPONSE_BYTES
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/json"},
+                stream=_BytesStream((b"x" * maximum, b"overflow")),
+                request=request,
+            )
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).start_attempt(_start_command())
+
+        self.assertIs(type(outcome), bytes)
+        self.assertEqual(len(outcome), maximum + 1)
+
+    async def test_rejects_untransportable_analysis_kind_locally(self) -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: _success_response()),
+            trust_env=False,
+        ) as http_client:
+            with self.assertRaisesRegex(
+                ProviderProtocolError,
+                "exceeds the signed route query limit",
+            ):
+                await _client(http_client).read_job_input(
+                    job_ref="job:alpha",
+                    analysis_kind_ref="é" * 100,
+                )
+
+    async def test_total_delivery_timeout_is_bounded(self) -> None:
+        async def handler(_request: httpx.Request) -> httpx.Response:
+            await asyncio.Future()
+            raise AssertionError("unreachable")
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(
+                http_client,
+                delivery_timeout_seconds=0.01,
+            ).start_attempt(_start_command())
+
+        self.assertEqual(
+            outcome,
+            ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ),
+        )
+
+    async def test_total_delivery_timeout_includes_response_close(self) -> None:
+        response = httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            stream=_HangingCloseStream((b'{}',)),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: response),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(
+                http_client,
+                delivery_timeout_seconds=0.01,
+            ).start_attempt(_start_command())
+
+        self.assertEqual(
+            outcome,
+            ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ),
+        )
+
+    async def test_read_transport_failure_is_unavailable(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadError("read failed", request=request)
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).read_job_input(
+                job_ref="job:alpha",
+                analysis_kind_ref="mol_from_1h_peaks",
+            )
+        self.assertIs(type(outcome), JobInputReadUnavailable)
+
+    async def test_rejects_wrong_private_key_at_composition(self) -> None:
+        async with httpx.AsyncClient(trust_env=False) as http_client:
+            with self.assertRaisesRegex(
+                TypeError,
+                "private_key must be an Ed25519 private key",
+            ):
+                ProviderHttpClient(
+                    http_client=http_client,
+                    origin=_ORIGIN,
+                    credential_ref=_CREDENTIAL_REF,
+                    private_key=object(),  # type: ignore[arg-type]
+                    delivery_timeout_seconds=1,
+                    clock=lambda: _CLOCK,
+                )
+
+
+class _BytesStream(httpx.AsyncByteStream):
+    def __init__(self, chunks: tuple[bytes, ...]) -> None:
+        self._chunks = chunks
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for chunk in self._chunks:
+            yield chunk
+
+
+class _HangingCloseStream(_BytesStream):
+    async def aclose(self) -> None:
+        await asyncio.Future()
+
+
+def _client(
+    http_client: httpx.AsyncClient,
+    *,
+    delivery_timeout_seconds: float = 1,
+    nonce_source=lambda: _NONCE,
+) -> ProviderHttpClient:
+    return ProviderHttpClient(
+        http_client=http_client,
+        origin=_ORIGIN,
+        credential_ref=_CREDENTIAL_REF,
+        private_key=_PRIVATE_KEY,
+        delivery_timeout_seconds=delivery_timeout_seconds,
+        clock=lambda: _CLOCK,
+        nonce_source=nonce_source,
+    )
+
+
+def _start_command():
+    return prepare_attempt_start(
+        job_ref="job:alpha",
+        provider_ref="provider:nmr-core",
+        provider_attempt_key="attempt-alpha",
+    )
+
+
+async def _start_with_response(response: httpx.Response):
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _request: response),
+        trust_env=False,
+    ) as http_client:
+        return await _client(http_client).start_attempt(_start_command())
+
+
+def _success_response(request: httpx.Request | None = None) -> httpx.Response:
+    return httpx.Response(
+        200,
+        headers={"content-type": "application/json"},
+        stream=_BytesStream((b'{"ok":true}',)),
+        request=request,
+    )
+
+
+def _problem_response(
+    status: int,
+    *,
+    request_id_header: str = "request:test",
+) -> httpx.Response:
+    profiles = {
+        401: (
+            "urn:nmr-api:problem:authentication-failed",
+            "Request authentication failed",
+        ),
+        404: ("urn:nmr-api:problem:not-found", "Resource not found"),
+        409: ("urn:nmr-api:problem:operation-conflict", "Operation conflict"),
+        503: ("urn:nmr-api:problem:service-unavailable", "Service unavailable"),
+    }
+    problem_type, title = profiles[status]
+    request_id = "request:test"
+    body = canonical_json_bytes(
+        {
+            "instance": "urn:nmr-api:request:request%3Atest",
+            "request_id": request_id,
+            "status": status,
+            "title": title,
+            "type": problem_type,
+        }
+    )
+    return httpx.Response(
+        status,
+        headers={
+            "content-type": "application/problem+json",
+            "x-request-id": request_id_header,
+        },
+        stream=_BytesStream((body,)),
+    )
+
+
+def _assert_signature(
+    case: unittest.TestCase,
+    request: httpx.Request,
+    *,
+    components: tuple[str, ...],
+    values: dict[str, str],
+) -> None:
+    nonce = "MDEyMzQ1Njc4OWFiY2RlZg"
+    component_text = " ".join(f'"{component}"' for component in components)
+    parameters = (
+        f"({component_text});created={_CLOCK};expires={_CLOCK + 300};"
+        f'nonce="{nonce}";keyid="{_CREDENTIAL_REF}";tag="nmr-api-v1"'
+    )
+    case.assertEqual(
+        request.headers["signature-input"],
+        f"sig-operation={parameters}",
+    )
+    signature_base = "\n".join(
+        [f'"{component}": {values[component]}' for component in components]
+        + [f'"@signature-params": {parameters}']
+    ).encode("ascii")
+    parsed = parse_structured_field(
+        request.headers["signature"].encode("ascii"),
+        tltype="dictionary",
+    )
+    signature = parsed["sig-operation"][0]
+    case.assertEqual(len(signature), 64)
+    _PRIVATE_KEY.public_key().verify(signature, signature_base)
+
+
+if __name__ == "__main__":
+    unittest.main()

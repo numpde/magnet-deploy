@@ -54,6 +54,7 @@ from magnet_provider.controller import (
     InputReadUnavailable,
     JobInputReadUnavailable,
     ProviderJobNotFound,
+    ProviderProtocolError,
     RunAuthority,
     RunOneDeliveryPolicy,
     SelectedJob,
@@ -413,7 +414,101 @@ class _AnalysisScript:
         return self._outcome
 
 
+class _ProtocolFatalOnStart(_ProtocolScript):
+    def __init__(
+        self,
+        calls: list[str],
+        *,
+        mutation_may_have_committed: bool,
+        prior_commit_possible: bool = False,
+    ) -> None:
+        super().__init__(calls)
+        self._mutation_may_have_committed = mutation_may_have_committed
+        self._prior_commit_possible = prior_commit_possible
+        self.private_key_material = b"private adapter state"
+
+    async def start_attempt(
+        self,
+        command: PreparedAttemptStart,
+        /,
+    ) -> bytes | ExecutionAttemptUnavailable:
+        self._calls.append("attempt.start")
+        self.start_commands.append(command)
+        if self._prior_commit_possible and len(self.start_commands) == 1:
+            return ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            )
+        private_response = b"private malformed HTTP success"
+        raise ProviderProtocolError(
+            "HTTP 200 response has an invalid content envelope",
+            mutation_may_have_committed=self._mutation_may_have_committed,
+        )
+
+
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_protocol_fatal_discards_adapter_traceback_and_private_input(
+        self,
+    ) -> None:
+        for current_commit_possible, prior_commit_possible, evidence_type in (
+            (False, False, type(None)),
+            (False, True, StartReconciliationNeeded),
+            (True, False, InvalidStartResponseEvidence),
+        ):
+            with self.subTest(
+                current_commit_possible=current_commit_possible,
+                prior_commit_possible=prior_commit_possible,
+            ):
+                calls: list[str] = []
+                client = _ProtocolFatalOnStart(
+                    calls,
+                    mutation_may_have_committed=current_commit_possible,
+                    prior_commit_possible=prior_commit_possible,
+                )
+                with self.assertRaises(FatalRunError) as raised:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(
+                            maximum_start_deliveries=(
+                                2 if prior_commit_possible else 1
+                            )
+                        ),
+                        provider_client=client,
+                        analysis_processor=_AnalysisScript(
+                            calls,
+                            AnalysisIndeterminate(),
+                        ),
+                    )
+
+                caught = raised.exception
+                self.assertEqual(
+                    caught.reason,
+                    "provider_start_delivery:HTTP 200 response has an invalid "
+                    "content envelope",
+                )
+                self.assertIs(type(caught.reconciliation), evidence_type)
+                self.assertIsNone(caught.__cause__)
+                self.assertIsNone(caught.__context__)
+                traceback = caught.__traceback__
+                while traceback is not None:
+                    self.assertNotEqual(
+                        traceback.tb_frame.f_code.co_name,
+                        "start_attempt",
+                    )
+                    if traceback.tb_frame.f_code.co_name == "run_one":
+                        self.assertFalse(
+                            any(
+                                retained is client
+                                for retained in traceback.tb_frame.f_locals.values()
+                            )
+                        )
+                    traceback = traceback.tb_next
+                self.assertEqual(
+                    calls,
+                    ["input.read", "attempt.start"]
+                    + (["attempt.start"] if prior_commit_possible else []),
+                )
+
     async def test_unavailable_start_closes_by_commit_certainty(self) -> None:
         cases = (
             (

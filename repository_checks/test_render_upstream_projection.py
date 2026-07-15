@@ -4,43 +4,16 @@ import ast
 import unittest
 
 
-ROUTES = (
-    (
-        "execution_attempt_start",
-        b"/provider/v1/execution-attempts/start",
-        "PROVIDER_EXECUTION_ATTEMPT_START_REQUEST_SCHEMA_ID",
-        4_096,
-    ),
-    (
-        "execution_attempt_complete",
-        b"/provider/v1/execution-attempts/complete",
-        "PROVIDER_EXECUTION_ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID",
-        1_048_576,
-    ),
-    (
-        "execution_attempt_fail",
-        b"/provider/v1/execution-attempts/fail",
-        "PROVIDER_EXECUTION_ATTEMPT_FAIL_REQUEST_SCHEMA_ID",
-        4_096,
-    ),
-)
-
-
-def _route_call(
-    *,
-    route_name: str,
-    raw_path: bytes,
-    request_schema_id: str,
-    maximum: int,
-    **changes: str,
-) -> ast.Call:
+def _route_call(**changes: str) -> ast.Call:
     values = {
-        "name": repr(route_name),
+        "name": '"execution_attempt_start"',
         "method": '"POST"',
-        "raw_path": repr(raw_path),
+        "raw_path": 'b"/provider/v1/execution-attempts/start"',
         "requires_content_digest": "True",
-        "max_body_bytes": repr(maximum),
-        "request_schema_id": request_schema_id,
+        "max_body_bytes": "4096",
+        "max_query_bytes": "0",
+        "request_content_type": 'b"application/json"',
+        "response_content_type": 'b"application/json"',
     }
     values.update(changes)
     source = "ROUTE = ProviderRouteContract(\n" + "".join(
@@ -52,62 +25,47 @@ def _route_call(
     return assignment.value
 
 
-class AttemptRouteProjectionTests(unittest.TestCase):
-    def test_route_identity_keywords_are_exact(self) -> None:
-        from render_upstream_projection import _require_route_call
+class RouteProjectionTests(unittest.TestCase):
+    def test_measures_consumed_route_literals(self) -> None:
+        from render_upstream_projection import ROUTE_FACT_SPECS, _require_route_call
 
-        for route_name, raw_path, request_schema_id, maximum in ROUTES:
-            arguments = {
-                "route_name": route_name,
-                "raw_path": raw_path,
-                "request_schema_id": request_schema_id,
-                "maximum": maximum,
-            }
-            with self.subTest(route_name=route_name):
-                self.assertEqual(
-                    _require_route_call(
-                        _route_call(**arguments),
-                        route_name=route_name,
-                        raw_path=raw_path,
-                        request_schema_id=request_schema_id,
-                    ),
-                    maximum,
-                )
-            for change in (
-                {"name": '"other"'},
-                {"method": '"GET"'},
-                {"raw_path": 'b"/wrong"'},
-                {"requires_content_digest": "False"},
-                {"requires_content_digest": "1"},
-                {"max_body_bytes": "True"},
-                {"max_body_bytes": "0"},
-                {"request_schema_id": "OTHER_SCHEMA_ID"},
-            ):
-                with self.subTest(route_name=route_name, change=change):
-                    with self.assertRaisesRegex(ValueError, "has drifted"):
-                        _require_route_call(
-                            _route_call(**(arguments | change)),
-                            route_name=route_name,
-                            raw_path=raw_path,
-                            request_schema_id=request_schema_id,
-                        )
+        spec = next(
+            item
+            for item in ROUTE_FACT_SPECS
+            if item.route_name == "execution_attempt_start"
+        )
+        self.assertEqual(
+            _require_route_call(_route_call(), spec=spec),
+            {
+                "max_body_bytes": 4096,
+                "max_query_bytes": 0,
+                "method": "POST",
+                "raw_path": "/provider/v1/execution-attempts/start",
+                "request_content_type": "application/json",
+                "requires_content_digest": True,
+                "response_content_type": "application/json",
+                "route_name": "execution_attempt_start",
+            },
+        )
 
-    def test_rejects_positional_route_arguments(self) -> None:
-        from render_upstream_projection import _require_route_call
+    def test_rejects_nonliteral_or_incoherent_route_policy(self) -> None:
+        from render_upstream_projection import ROUTE_FACT_SPECS, _require_route_call
 
-        call = ast.parse("ProviderRouteContract('wrong')").body[0]
-        assert isinstance(call, ast.Expr)
-        assert isinstance(call.value, ast.Call)
-        with self.assertRaisesRegex(ValueError, "positional arguments"):
-            _require_route_call(
-                call.value,
-                route_name="execution_attempt_start",
-                raw_path=b"/provider/v1/execution-attempts/start",
-                request_schema_id=(
-                    "PROVIDER_EXECUTION_ATTEMPT_START_REQUEST_SCHEMA_ID"
-                ),
-            )
-
+        spec = next(
+            item
+            for item in ROUTE_FACT_SPECS
+            if item.route_name == "execution_attempt_start"
+        )
+        for change in (
+            {"name": '"wrong"'},
+            {"method": "METHOD"},
+            {"raw_path": 'b"relative"'},
+            {"max_query_bytes": "-1"},
+            {"request_content_type": "None"},
+        ):
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, "drifted|literal"):
+                    _require_route_call(_route_call(**change), spec=spec)
 
 if __name__ == "__main__":
     unittest.main()

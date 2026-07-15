@@ -13,7 +13,10 @@ import unittest
 
 REVIEWED_ROOT = Path("/reviewed-root")
 PIN_RE = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+) \\$", re.ASCII)
-HASH_RE = re.compile(r"^    --hash=sha256:[0-9a-f]{64}$", re.ASCII)
+HASH_RE = re.compile(
+    r"^    --hash=sha256:[0-9a-f]{64}( \\)?$",
+    re.ASCII,
+)
 
 
 class DependencyLockTests(unittest.TestCase):
@@ -91,13 +94,11 @@ def _locked_requirements(path: Path) -> set[tuple[str, str]]:
         for line in path.read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#")
     ]
-    if len(significant) % 2:
-        raise AssertionError("requirements.lock entries must be pin/hash pairs")
-
     locked: set[tuple[str, str]] = set()
-    for index in range(0, len(significant), 2):
+    index = 0
+    while index < len(significant):
         pin_match = PIN_RE.fullmatch(significant[index])
-        if pin_match is None or HASH_RE.fullmatch(significant[index + 1]) is None:
+        if pin_match is None:
             raise AssertionError("requirements.lock must contain exact pins and hashes")
         identity = (
             pin_match.group(1).casefold().replace("_", "-"),
@@ -106,6 +107,21 @@ def _locked_requirements(path: Path) -> set[tuple[str, str]]:
         if identity in locked:
             raise AssertionError(f"duplicate locked requirement: {identity[0]}")
         locked.add(identity)
+        index += 1
+
+        hash_count = 0
+        continuation = True
+        while index < len(significant):
+            hash_match = HASH_RE.fullmatch(significant[index])
+            if hash_match is None:
+                break
+            if not continuation:
+                raise AssertionError("only the final package hash may omit continuation")
+            hash_count += 1
+            continuation = hash_match.group(1) is not None
+            index += 1
+        if hash_count == 0 or continuation:
+            raise AssertionError("each locked requirement needs one or more hashes")
     return locked
 
 

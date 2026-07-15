@@ -1,0 +1,1 @@
+{"max_body_bytes":0,"max_query_bytes":512,"method":"GET","raw_path":"/provider/v1/jobs/{job_ref}/input","request_content_type":null,"requires_content_digest":false,"response_content_type":"application/json","route_name":"job_input_read","schema_id":"magnet.upstream.nmr_api_v1.job_input_read_route.v1"}

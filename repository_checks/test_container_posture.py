@@ -85,6 +85,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!contracts/upstream/nmr_api_v1/route_facts/execution_attempt_complete.v1.json",
                 "!contracts/upstream/nmr_api_v1/route_facts/execution_attempt_fail.v1.json",
                 "!contracts/upstream/nmr_api_v1/route_facts/execution_attempt_start.v1.json",
+                "!contracts/upstream/nmr_api_v1/route_facts/job_input_read.v1.json",
                 "!contracts/upstream/nmr_api_v1/schemas/",
                 "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_complete_command_request.v1.schema.json",
                 "!contracts/upstream/nmr_api_v1/schemas/execution_attempt_complete_response.v1.schema.json",
