@@ -7,12 +7,15 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import threading
+from types import SimpleNamespace
 
 from magnet.stairway.e_01_jvae_nmrexp.tests.test_inference_explicit import CLIENT_JSON
 
 from magnet_provider.e01.provider_input import ProviderFreeformInput
 from magnet_provider.e01.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
+    RunnerSessionClosed,
     receive_document,
     send_document,
     validate_generate_request,
@@ -23,6 +26,7 @@ from runner.input_interpreter import (
     InputInterpretationError,
     interpret_freeform_json,
 )
+from runner.serving_worker import EXECUTION_FAILURE_STATUS, _serve_loaded
 
 
 _ROOT = Path("/opt/e01")
@@ -30,6 +34,8 @@ _ROOT = Path("/opt/e01")
 
 def main() -> int:
     _check_bad_input_rejection()
+    request_json = validate_generate_request(_build_generation_request())
+    _check_execution_failure(request_json)
     owner, worker = socket.socketpair()
     with owner, worker:
         supervisor = subprocess.Popen(
@@ -53,7 +59,6 @@ def main() -> int:
         try:
             owner.settimeout(120)
             validate_ready_document(receive_document(owner))
-            request_json = validate_generate_request(_build_generation_request())
             send_document(owner, request_json)
             response_json = receive_document(owner)
             if (
@@ -105,6 +110,59 @@ def main() -> int:
     return 0
 
 
+def _check_execution_failure(request_json: dict[str, object]) -> None:
+    """Prove a model exception produces one final response and ends the boot."""
+
+    owner, worker = socket.socketpair()
+    return_codes: list[int] = []
+    worker_errors: list[BaseException] = []
+
+    def run_worker() -> None:
+        try:
+            with worker:
+                return_codes.append(
+                    _serve_loaded(worker, inference=_FailingInference())
+                )
+        except BaseException as error:
+            worker_errors.append(error)
+
+    thread = threading.Thread(target=run_worker, daemon=True)
+    thread.start()
+    try:
+        with owner:
+            owner.settimeout(5)
+            validate_ready_document(receive_document(owner))
+            send_document(owner, request_json)
+            if (
+                validate_generate_response(
+                    receive_document(owner),
+                    request=request_json,
+                )
+                != "execution_failed"
+            ):
+                raise AssertionError(
+                    "model exception was not classified as execution failure"
+                )
+            try:
+                receive_document(owner)
+            except RunnerSessionClosed:
+                pass
+            else:
+                raise AssertionError("failed runner emitted more than one final response")
+    finally:
+        owner.close()
+        worker.close()
+        thread.join(timeout=5)
+    if thread.is_alive():
+        raise AssertionError("failed runner did not exit")
+    if worker_errors:
+        raise AssertionError(
+            "failed runner raised outside its error channel"
+        ) from worker_errors[0]
+    if return_codes != [EXECUTION_FAILURE_STATUS]:
+        raise AssertionError("failed runner did not return its execution-failure status")
+
+
 def _check_bad_input_rejection() -> None:
     try:
         interpret_freeform_json(ProviderFreeformInput(text="{}"))
@@ -149,6 +207,30 @@ def _wire_decimals(value: object) -> object:
     if type(value) is dict:
         return {key: _wire_decimals(item) for key, item in value.items()}
     return value
+
+
+class _AcceptAllVocabulary:
+    def id_for(self, _value: object) -> int:
+        return 0
+
+
+class _FailingInference:
+    def __init__(self) -> None:
+        vocabulary = _AcceptAllVocabulary()
+        self.resources = SimpleNamespace(
+            cfg=SimpleNamespace(
+                model=SimpleNamespace(
+                    atom_prototypes=SimpleNamespace(slot_count=2**31 - 1),
+                )
+            ),
+            client_nmr_codec=SimpleNamespace(
+                multiplicity_vocabulary=vocabulary,
+                solvent_vocabulary=vocabulary,
+            ),
+        )
+
+    def generate_from_nmr(self, **_arguments: object) -> None:
+        raise RuntimeError("private inference diagnostic")
 
 
 if __name__ == "__main__":

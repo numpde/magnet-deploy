@@ -35,6 +35,8 @@ from magnet_provider.e01.runner_session import (
 )
 
 
+EXECUTION_FAILURE_STATUS = 70
+
 _COMPONENT_ROOT = Path("/opt/e01")
 _RUN_ROOT = _COMPONENT_ROOT / (
     "magnet/stairway/e_01_jvae_nmrexp/runs/proart/"
@@ -64,6 +66,16 @@ class ModelInputRejected(ValueError):
 
 def serve(connection: socket.socket) -> int:
     inference = _load_inference()
+    return _serve_loaded(connection, inference=inference)
+
+
+def _serve_loaded(
+    connection: socket.socket,
+    *,
+    inference: MoleculeInference,
+) -> int:
+    """Serve one owner after the model-load readiness prerequisite succeeds."""
+
     atom_slots = int(inference.resources.cfg.model.atom_prototypes.slot_count)
 
     # The entrypoint verifies the copied Magnet source and six model artifacts;
@@ -116,7 +128,7 @@ def serve(connection: socket.socket) -> int:
                     "schema_id": GENERATE_FAILED_SCHEMA_ID,
                 },
             )
-            return 70
+            return EXECUTION_FAILURE_STATUS
         # Validate the same E01 terminal contract as the peer before any
         # programmer-created malformed response can cross the process boundary.
         # This sits outside the classified model-failure catch deliberately.

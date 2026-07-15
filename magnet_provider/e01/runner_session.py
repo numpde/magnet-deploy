@@ -1,4 +1,4 @@
-"""Bounded canonical-JSON framing for the private E01 runner stream."""
+"""Private E01 runner wire contract and bounded canonical-JSON framing."""
 
 from __future__ import annotations
 

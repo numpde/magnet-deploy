@@ -1402,10 +1402,13 @@ same loaded worker now returns one correlated rejection without diagnostic
 fields for invalid model input and remains reusable. A model execution or
 output failure returns a different correlated terminal response without
 diagnostic fields and then exits; it cannot claim that the failed boot remains
-safe. Readiness, command/decode wire facts, success, rejection, and execution-
-failure shapes are shared by the two E01 peers through the dependency-light
-E01 session module. They remain E01-specific; only canonical JSON is presently
-model-neutral. Failure frames contain no input or exception text. Outer request,
+safe. The CPU check drives that branch with an in-memory failing inference
+through the same loaded-worker serving loop; no production fault-injection
+option exists. Readiness, command/decode wire facts, success, rejection, and
+execution-failure shapes are shared by the two E01 peers through the
+dependency-light E01 session module. They remain E01-specific; only canonical
+JSON is presently model-neutral. Failure frames contain no input or exception
+text. Outer request,
 schema, correlation, or decode drift remains a fatal protocol/programmer error,
 not a classified analysis result. The worker uses the copied run config to
 resolve tokenizer and vocabulary paths; it does not maintain a parallel
