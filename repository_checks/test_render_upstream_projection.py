@@ -67,5 +67,6 @@ class RouteProjectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "drifted|literal"):
                     _require_route_call(_route_call(**change), spec=spec)
 
+
 if __name__ == "__main__":
     unittest.main()

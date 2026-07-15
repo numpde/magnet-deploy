@@ -27,6 +27,10 @@ class _RouteFactSpec:
 
 ROUTE_FACT_SPECS = (
     _RouteFactSpec(
+        assignment_name="JOBS_LIST_ROUTE",
+        route_name="jobs_list",
+    ),
+    _RouteFactSpec(
         assignment_name="JOB_INPUT_READ_ROUTE",
         route_name="job_input_read",
     ),
@@ -51,6 +55,7 @@ SCHEMA_FILENAMES = (
     "execution_attempt_start_request.v1.schema.json",
     "execution_attempt_start_response.v1.schema.json",
     "job_input_read_response.v1.schema.json",
+    "jobs_list_response.v1.schema.json",
 )
 
 
@@ -113,7 +118,7 @@ def _render_route_facts(
     source_root: Path,
     output_root: Path,
 ) -> list[dict[str, object]]:
-    """Project the four fixed route profiles consumed by the HTTP adapter."""
+    """Project the fixed route profiles consumed by the HTTP adapter."""
 
     source = source_root / ROUTES_SOURCE
     if source.is_symlink() or not source.is_file():

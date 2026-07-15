@@ -1,0 +1,287 @@
+from __future__ import annotations
+
+import unittest
+
+from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.job_feed import (
+    JOBS_LIST_RESPONSE_SCHEMA_ID,
+    MAX_JOB_FEED_PAGE_ITEMS,
+    MAX_JOB_FEED_QUERY_BYTES,
+    MAX_JOB_FEED_RESPONSE_BYTES,
+    JobFeedError,
+    parse_job_feed_page,
+    render_job_feed_query,
+)
+
+
+ANALYSIS_KIND_REF = "mol_from_1h_peaks"
+
+
+def _job(
+    job_ref: str,
+    created_at: str,
+    **changes: object,
+) -> dict[str, object]:
+    value: dict[str, object] = {
+        "analysis_kind_ref": ANALYSIS_KIND_REF,
+        "created_at": created_at,
+        "input_byte_length": 123,
+        "input_fingerprint": "sha256:" + "a" * 64,
+        "input_schema_id": "nmr.job.specification.v1",
+        "job_ref": job_ref,
+    }
+    value.update(changes)
+    return value
+
+
+def _page(
+    jobs: list[dict[str, object]],
+    *,
+    next_cursor: object = None,
+    **changes: object,
+) -> bytes:
+    value: dict[str, object] = {
+        "analysis_kind_ref": ANALYSIS_KIND_REF,
+        "jobs": jobs,
+        "next_cursor": next_cursor,
+        "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+    }
+    value.update(changes)
+    return canonical_json_bytes(value)  # type: ignore[arg-type]
+
+
+class JobFeedQueryTests(unittest.TestCase):
+    def test_renders_one_deterministic_query_and_preserves_cursor(self) -> None:
+        self.assertEqual(
+            render_job_feed_query(
+                analysis_kind_ref="mol+é",
+                limit=100,
+                cursor="opaque_-cursor",
+            ),
+            b"analysis_kind_ref=mol%2B%C3%A9&limit=100&cursor=opaque_-cursor",
+        )
+        self.assertEqual(
+            render_job_feed_query(
+                analysis_kind_ref=ANALYSIS_KIND_REF,
+                limit=1,
+            ),
+            b"analysis_kind_ref=mol_from_1h_peaks&limit=1",
+        )
+
+    def test_rejects_invalid_fields_and_oversize_full_query(self) -> None:
+        cases = (
+            (
+                {"analysis_kind_ref": "", "limit": 1},
+                "invalid_analysis_kind_ref",
+            ),
+            (
+                {"analysis_kind_ref": ANALYSIS_KIND_REF, "limit": True},
+                "invalid_limit",
+            ),
+            (
+                {"analysis_kind_ref": ANALYSIS_KIND_REF, "limit": 101},
+                "invalid_limit",
+            ),
+            (
+                {
+                    "analysis_kind_ref": ANALYSIS_KIND_REF,
+                    "limit": 1,
+                    "cursor": "a",
+                },
+                "invalid_cursor",
+            ),
+            (
+                {"analysis_kind_ref": "é" * 512, "limit": 1},
+                "query_too_large",
+            ),
+        )
+        for arguments, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(JobFeedError) as caught:
+                    render_job_feed_query(**arguments)  # type: ignore[arg-type]
+                self.assertEqual(caught.exception.reason, reason)
+
+
+class JobFeedPageTests(unittest.TestCase):
+    def test_parses_complete_ordered_page_into_existing_selected_jobs(self) -> None:
+        page = parse_job_feed_page(
+            _page(
+                [
+                    _job("job:alpha", "2026-07-15T12:00:00Z"),
+                    _job("job:beta", "2026-07-15T12:00:00Z"),
+                    _job("job:older", "2026-07-15T11:59:59.000001Z"),
+                ],
+                next_cursor="opaque_-cursor",
+            ),
+            analysis_kind_ref=ANALYSIS_KIND_REF,
+            limit=3,
+        )
+
+        self.assertEqual(
+            [job.input_facts.job_ref for job in page.jobs],
+            ["job:alpha", "job:beta", "job:older"],
+        )
+        self.assertEqual(page.jobs[0].analysis_kind_ref, ANALYSIS_KIND_REF)
+        self.assertEqual(
+            page.jobs[0].created_at.isoformat(),
+            "2026-07-15T12:00:00+00:00",
+        )
+        self.assertEqual(page.next_cursor, "opaque_-cursor")
+
+    def test_rejects_noncanonical_or_unbound_page(self) -> None:
+        valid_job = _job("job:alpha", "2026-07-15T12:00:00Z")
+        cases = (
+            (_page([valid_job]) + b" ", "invalid_response_json"),
+            (_page([valid_job], schema_id="other"), "wrong_response_schema_id"),
+            (
+                _page([valid_job], analysis_kind_ref="other"),
+                "analysis_kind_ref_mismatch",
+            ),
+            (
+                _page([valid_job], extra="field"),
+                "invalid_response_shape",
+            ),
+            (
+                _page(
+                    [
+                        _job(
+                            "job:alpha",
+                            "2026-07-15T12:00:00Z",
+                            analysis_kind_ref="other",
+                        )
+                    ]
+                ),
+                "job_analysis_kind_ref_mismatch",
+            ),
+            (
+                _page(
+                    [
+                        _job(
+                            "job:alpha",
+                            "2026-07-15 12:00:00+00:00",
+                        )
+                    ]
+                ),
+                "invalid_created_at",
+            ),
+            (
+                _page([_job("job:alpha", "2026-07-15T12:00:00Z", extra=1)]),
+                "invalid_job_shape",
+            ),
+            (
+                _page(
+                    [
+                        _job(
+                            "job:alpha",
+                            "2026-07-15T12:00:00Z",
+                            input_schema_id="other",
+                        )
+                    ]
+                ),
+                "invalid_input_schema_id",
+            ),
+        )
+        for raw, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(JobFeedError) as caught:
+                    parse_job_feed_page(
+                        raw,
+                        analysis_kind_ref=ANALYSIS_KIND_REF,
+                        limit=3,
+                    )
+                self.assertEqual(caught.exception.reason, reason)
+
+    def test_rejects_invalid_page_order_identity_and_continuation(self) -> None:
+        first = _job("job:first", "2026-07-15T12:00:00Z")
+        cases = (
+            (
+                _page(
+                    [
+                        _job("job:older", "2026-07-15T11:00:00Z"),
+                        _job("job:newer", "2026-07-15T12:00:00Z"),
+                    ]
+                ),
+                "invalid_job_order",
+            ),
+            (
+                _page(
+                    [
+                        _job("job:beta", "2026-07-15T12:00:00Z"),
+                        _job("job:alpha", "2026-07-15T12:00:00Z"),
+                    ]
+                ),
+                "invalid_job_order",
+            ),
+            (_page([first, first]), "duplicate_job_ref"),
+            (_page([], next_cursor="opaque_-cursor"), "empty_page_with_cursor"),
+            (_page([first], next_cursor="a"), "invalid_cursor"),
+            (_page([first], next_cursor="a" * 2024), "query_too_large"),
+        )
+        for raw, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(JobFeedError) as caught:
+                    parse_job_feed_page(
+                        raw,
+                        analysis_kind_ref=ANALYSIS_KIND_REF,
+                        limit=2,
+                    )
+                self.assertEqual(caught.exception.reason, reason)
+
+    def test_enforces_requested_item_and_local_response_bounds(self) -> None:
+        jobs = [
+            _job(f"job:{index:03d}", "2026-07-15T12:00:00Z")
+            for index in range(2)
+        ]
+        with self.assertRaises(JobFeedError) as caught:
+            parse_job_feed_page(
+                _page(jobs),
+                analysis_kind_ref=ANALYSIS_KIND_REF,
+                limit=1,
+            )
+        self.assertEqual(caught.exception.reason, "too_many_jobs")
+
+        with self.assertRaises(JobFeedError) as caught:
+            parse_job_feed_page(
+                b"x" * (MAX_JOB_FEED_RESPONSE_BYTES + 1),
+                analysis_kind_ref=ANALYSIS_KIND_REF,
+                limit=1,
+            )
+        self.assertEqual(caught.exception.reason, "response_too_large")
+
+    def test_local_response_ceiling_admits_the_supported_page_extremes(self) -> None:
+        analysis_kind_ref = "a" * 512
+        query_without_cursor = render_job_feed_query(
+            analysis_kind_ref=analysis_kind_ref,
+            limit=MAX_JOB_FEED_PAGE_ITEMS,
+        )
+        cursor_length = MAX_JOB_FEED_QUERY_BYTES - len(query_without_cursor) - len(
+            b"&cursor="
+        )
+        if cursor_length % 4 == 1:
+            cursor_length -= 1
+        jobs = [
+            _job(
+                "job:" + f"{index:03d}" + "a" * 1017,
+                "2026-07-15T12:00:00.000001Z",
+                analysis_kind_ref=analysis_kind_ref,
+                input_byte_length=65_536,
+            )
+            for index in range(MAX_JOB_FEED_PAGE_ITEMS)
+        ]
+        raw = _page(
+            jobs,
+            next_cursor="a" * cursor_length,
+            analysis_kind_ref=analysis_kind_ref,
+        )
+
+        self.assertLessEqual(len(raw), MAX_JOB_FEED_RESPONSE_BYTES)
+        parsed = parse_job_feed_page(
+            raw,
+            analysis_kind_ref=analysis_kind_ref,
+            limit=MAX_JOB_FEED_PAGE_ITEMS,
+        )
+        self.assertEqual(len(parsed.jobs), MAX_JOB_FEED_PAGE_ITEMS)
+
+
+if __name__ == "__main__":
+    unittest.main()

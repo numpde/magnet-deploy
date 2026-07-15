@@ -81,14 +81,16 @@ Extend the existing deterministic projection at pinned nmr-api-v1 revision
 - the `jobs_list` route fact from
   `~/repos/nmr-api-v1/nmr_api/provider/routes.py`;
 - `~/repos/nmr-api-v1/nmr_api/provider/schemas/jobs_list_response.v1.schema.json`;
-- one narrow generated feed-operation fact containing the consumed query-field
-  vocabulary, maximum page size and ordered fields/directions from
-  `~/repos/nmr-api-v1/nmr_api/provider/jobs_list_request.py`,
-  `~/repos/nmr-api-v1/nmr_api/operations/provider_job_feed.py`, and
-  `~/repos/nmr-api-v1/nmr_api/operations/job_list_ordering.py`.
+- reviewed local query-field, maximum-page, order and timestamp literals cited
+  to `~/repos/nmr-api-v1/nmr_api/provider/jobs_list_request.py`,
+  `~/repos/nmr-api-v1/nmr_api/operations/provider_job_feed.py`,
+  `~/repos/nmr-api-v1/nmr_api/operations/job_list_ordering.py`, and
+  `~/repos/nmr-api-v1/nmr_api/provider/jobs_list_response.py`.
 
 The upstream default page size is not consumed because this client always
-sends a limit. These files are review authorities, never runtime imports.
+sends a limit. These files are review authorities, never runtime imports. Do
+not mine their private Python syntax into another generated contract; publish
+and copy a public operation artifact upstream if these facts later require one.
 
 nmr-api-v1 declares no feed response-body budget and leaves several text fields
 without byte maxima. This provider therefore owns a 512-KiB supported-page

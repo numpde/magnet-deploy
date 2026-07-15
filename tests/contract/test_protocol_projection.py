@@ -19,6 +19,10 @@ from magnet_provider.attempt_outcome import (
     MAX_ATTEMPT_FAIL_BODY_BYTES,
 )
 from magnet_provider.canonical_json import parse_canonical_json_bytes
+from magnet_provider.job_feed import (
+    JOBS_LIST_RESPONSE_SCHEMA_ID,
+    MAX_JOB_FEED_QUERY_BYTES,
+)
 from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider import provider_http
 
@@ -44,8 +48,10 @@ PROJECTED_SCHEMA_IDS = {
         ATTEMPT_START_RESPONSE_SCHEMA_ID
     ),
     "job_input_read_response.v1.schema.json": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+    "jobs_list_response.v1.schema.json": JOBS_LIST_RESPONSE_SCHEMA_ID,
 }
 ROUTE_NAMES = (
+    "jobs_list",
     "job_input_read",
     "execution_attempt_start",
     "execution_attempt_complete",
@@ -211,11 +217,14 @@ class ProtocolProjectionTests(unittest.TestCase):
             "execution_attempt_fail": provider_http._ATTEMPT_FAIL_PATH,
         }
         self.assertEqual(
-            {name: document["raw_path"] for name, document in documents.items()},
+            {
+                name: documents[name]["raw_path"]
+                for name in runtime_paths
+            },
             runtime_paths,
         )
         for name, document in documents.items():
-            is_read = name == "job_input_read"
+            is_read = name in {"jobs_list", "job_input_read"}
             self.assertEqual(document["method"], "GET" if is_read else "POST")
             self.assertEqual(
                 document["request_content_type"],
@@ -230,6 +239,12 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(
             job_input["max_query_bytes"],
             provider_http._MAX_JOB_INPUT_QUERY_BYTES,
+        )
+        jobs_list = documents["jobs_list"]
+        self.assertEqual(jobs_list["raw_path"], "/provider/v1/jobs")
+        self.assertEqual(
+            jobs_list["max_query_bytes"],
+            MAX_JOB_FEED_QUERY_BYTES,
         )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:
@@ -250,6 +265,32 @@ class ProtocolProjectionTests(unittest.TestCase):
             },
         )
         self.assertFalse(schema["additionalProperties"])
+
+    def test_job_feed_runtime_boundary_matches_projected_schema(self) -> None:
+        raw = (
+            PROJECTION_ROOT / "schemas/jobs_list_response.v1.schema.json"
+        ).read_bytes()
+        schema = parse_canonical_json_bytes(raw[:-1])
+        self.assertEqual(schema["$id"], JOBS_LIST_RESPONSE_SCHEMA_ID)
+        self.assertEqual(
+            set(schema["required"]),
+            {"analysis_kind_ref", "jobs", "next_cursor", "schema_id"},
+        )
+        self.assertEqual(
+            set(schema["properties"]["jobs"]["items"]["required"]),
+            {
+                "analysis_kind_ref",
+                "created_at",
+                "input_byte_length",
+                "input_fingerprint",
+                "input_schema_id",
+                "job_ref",
+            },
+        )
+        self.assertFalse(schema["additionalProperties"])
+        self.assertFalse(
+            schema["properties"]["jobs"]["items"]["additionalProperties"]
+        )
 
 
 if __name__ == "__main__":
