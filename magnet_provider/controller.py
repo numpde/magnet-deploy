@@ -67,7 +67,6 @@ _FAIL_DRIFT_REASONS = {
     "failure_code_mismatch",
     "failure_message_mismatch",
 }
-_MAX_PROVIDER_PROTOCOL_REASON_BYTES = 256
 _ProviderDelivery = TypeVar("_ProviderDelivery")
 
 
@@ -404,26 +403,23 @@ class ExecutionAttemptCommitCertainty(Enum):
     COMMIT_POSSIBLE = "commit_possible"
 
 
+class ProviderProtocolFailureReason(Enum):
+    INVALID_SUCCESS_ENVELOPE = "invalid_success_envelope"
+    BAD_REQUEST = "bad_request"
+    AUTHENTICATION_FAILED = "authentication_failed"
+    AUTHORIZATION_DENIED = "authorization_denied"
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderProtocolFailure:
-    """A bounded remote response fact that makes this run unsafe to continue."""
+    """A closed remote-response fact that makes this run unsafe to continue."""
 
-    reason: str
+    reason: ProviderProtocolFailureReason
     commit_certainty: ExecutionAttemptCommitCertainty
 
     def __post_init__(self) -> None:
-        if type(self.reason) is not str:
-            raise TypeError("reason must be a string")
-        try:
-            encoded_reason = self.reason.encode("ascii")
-        except UnicodeEncodeError:
-            encoded_reason = b""
-        if (
-            not encoded_reason
-            or len(encoded_reason) > _MAX_PROVIDER_PROTOCOL_REASON_BYTES
-            or any(byte < 0x20 or byte > 0x7E for byte in encoded_reason)
-        ):
-            raise ValueError("reason must be bounded printable ASCII text")
+        if type(self.reason) is not ProviderProtocolFailureReason:
+            raise TypeError("reason must be a ProviderProtocolFailureReason")
         if type(self.commit_certainty) is not ExecutionAttemptCommitCertainty:
             raise TypeError(
                 "commit_certainty must be an ExecutionAttemptCommitCertainty"
@@ -650,7 +646,7 @@ async def run_one(
         )
         if type(input_read_outcome) is ProviderProtocolFailure:
             fatal_input_delivery = FatalRunError(
-                f"provider_input_delivery:{input_read_outcome.reason}"
+                f"provider_input_delivery:{input_read_outcome.reason.value}"
             )
             del analysis_processor, provider_client
             raise fatal_input_delivery from None
@@ -698,7 +694,7 @@ async def run_one(
         ):
             start_reconciliation = StartReconciliationNeeded(attempt_key)
         fatal_start_delivery = FatalRunError(
-            f"provider_start_delivery:{start_outcome.reason}",
+            f"provider_start_delivery:{start_outcome.reason.value}",
             reconciliation=start_reconciliation,
         )
         del analysis_processor, provider_client, job_input, start_command
@@ -811,7 +807,7 @@ async def run_one(
                     terminal_command_sha256=terminal_command_sha256,
                 )
             fatal_complete_delivery = FatalRunError(
-                f"provider_complete_delivery:{complete_outcome.reason}",
+                f"provider_complete_delivery:{complete_outcome.reason.value}",
                 reconciliation=complete_reconciliation,
             )
             del provider_client, complete_command
@@ -918,7 +914,7 @@ async def run_one(
                 terminal_command_sha256=terminal_command_sha256,
             )
         fatal_fail_delivery = FatalRunError(
-            f"provider_fail_delivery:{fail_outcome.reason}",
+            f"provider_fail_delivery:{fail_outcome.reason.value}",
             reconciliation=fail_reconciliation,
         )
         del provider_client, fail_command

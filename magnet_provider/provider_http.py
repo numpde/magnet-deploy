@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from base64 import urlsafe_b64encode
 from collections.abc import Callable
+from dataclasses import dataclass
 from hashlib import sha256
 from ipaddress import IPv6Address, ip_address
 import math
@@ -38,6 +39,7 @@ from magnet_provider.controller import (
     JobInputReadUnavailable,
     ProviderJobNotFound,
     ProviderProtocolFailure,
+    ProviderProtocolFailureReason,
 )
 from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
 from magnet_provider.resource_ref import is_bounded_resource_ref
@@ -57,15 +59,41 @@ _SIGNATURE_TAG = "nmr-api-v1"
 _SIGNATURE_LIFETIME_SECONDS = 300
 _MAX_CREDENTIAL_REF_BYTES = 1_024
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
+
+
+@dataclass(frozen=True, slots=True)
+class _ProblemProfile:
+    problem_type: str
+    title: str
+    failure_reason: ProviderProtocolFailureReason | None
+
+
 _PROBLEM_PROFILES = {
-    400: ("urn:nmr-api:problem:bad-request", "Bad request"),
-    401: (
+    400: _ProblemProfile(
+        "urn:nmr-api:problem:bad-request",
+        "Bad request",
+        ProviderProtocolFailureReason.BAD_REQUEST,
+    ),
+    401: _ProblemProfile(
         "urn:nmr-api:problem:authentication-failed",
         "Request authentication failed",
+        ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
     ),
-    403: ("urn:nmr-api:problem:authorization-denied", "Authorization denied"),
-    404: ("urn:nmr-api:problem:not-found", "Resource not found"),
-    409: ("urn:nmr-api:problem:operation-conflict", "Operation conflict"),
+    403: _ProblemProfile(
+        "urn:nmr-api:problem:authorization-denied",
+        "Authorization denied",
+        ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
+    ),
+    404: _ProblemProfile(
+        "urn:nmr-api:problem:not-found",
+        "Resource not found",
+        None,
+    ),
+    409: _ProblemProfile(
+        "urn:nmr-api:problem:operation-conflict",
+        "Operation conflict",
+        None,
+    ),
 }
 
 
@@ -150,7 +178,7 @@ class ProviderHttpClient:
         if status == 200:
             if not _has_valid_success_envelope(headers):
                 return ProviderProtocolFailure(
-                    "HTTP 200 response has an invalid content envelope",
+                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 )
             return body
@@ -159,9 +187,12 @@ class ProviderHttpClient:
         valid_problem = _is_valid_problem(status, headers, body)
         if status == 404 and valid_problem:
             return ProviderJobNotFound()
-        if status in {400, 401, 403} and valid_problem:
+        failure_reason = (
+            _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
+        )
+        if failure_reason is not None:
             return ProviderProtocolFailure(
-                f"Server A rejected the request with HTTP {status}",
+                failure_reason,
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
             )
         return JobInputReadUnavailable()
@@ -262,7 +293,7 @@ class ProviderHttpClient:
         if status == 200:
             if not _has_valid_success_envelope(headers):
                 return ProviderProtocolFailure(
-                    "HTTP 200 response has an invalid content envelope",
+                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 )
             return response_body
@@ -275,9 +306,12 @@ class ProviderHttpClient:
             return not_found
         if status == 409 and valid_problem:
             return ExecutionAttemptConflict()
-        if status in {400, 401, 403} and valid_problem:
+        failure_reason = (
+            _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
+        )
+        if failure_reason is not None:
             return ProviderProtocolFailure(
-                f"Server A rejected the request with HTTP {status}",
+                failure_reason,
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
             )
         return ExecutionAttemptUnavailable(
@@ -446,8 +480,8 @@ def _is_valid_problem(
         type(request_id) is not str
         or not _is_header_safe_request_id(request_id)
         or document["status"] != status
-        or document["type"] != expected[0]
-        or document["title"] != expected[1]
+        or document["type"] != expected.problem_type
+        or document["title"] != expected.title
         or document["instance"]
         != f"urn:nmr-api:request:{quote(request_id, safe='')}"
         or _single_header(headers, "x-request-id") != request_id

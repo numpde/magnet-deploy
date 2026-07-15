@@ -22,6 +22,7 @@ from magnet_provider.controller import (
     JobInputReadUnavailable,
     ProviderJobNotFound,
     ProviderProtocolFailure,
+    ProviderProtocolFailureReason,
 )
 from magnet_provider.provider_http import ProviderHttpClient
 
@@ -160,16 +161,30 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                         ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                     )
 
-    async def test_read_uses_route_context_for_not_found(self) -> None:
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _request: _problem_response(404)),
-            trust_env=False,
-        ) as http_client:
-            outcome = await _client(http_client).read_job_input(
-                job_ref="job:missing",
-                analysis_kind_ref="mol_from_1h_peaks",
-            )
-        self.assertIs(type(outcome), ProviderJobNotFound)
+    async def test_read_maps_auth_failure_and_route_not_found(self) -> None:
+        cases = (
+            (
+                _problem_response(401),
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                ),
+            ),
+            (_problem_response(404), ProviderJobNotFound()),
+        )
+        for response, expected in cases:
+            with self.subTest(status=response.status_code):
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(
+                        lambda _request, response=response: response
+                    ),
+                    trust_env=False,
+                ) as http_client:
+                    outcome = await _client(http_client).read_job_input(
+                        job_ref="job:missing",
+                        analysis_kind_ref="mol_from_1h_peaks",
+                    )
+                self.assertEqual(outcome, expected)
 
     async def test_terminal_not_found_uses_attempt_route_context(self) -> None:
         async with httpx.AsyncClient(
@@ -195,7 +210,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             outcome,
             ProviderProtocolFailure(
-                "HTTP 200 response has an invalid content envelope",
+                ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
                 ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
             ),
         )
@@ -203,14 +218,20 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
     async def test_authoritative_rejection_is_failure_without_commit_ambiguity(
         self,
     ) -> None:
-        outcome = await _start_with_response(_problem_response(401))
-        self.assertEqual(
-            outcome,
-            ProviderProtocolFailure(
-                "Server A rejected the request with HTTP 401",
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            ),
-        )
+        for status, reason in (
+            (400, ProviderProtocolFailureReason.BAD_REQUEST),
+            (401, ProviderProtocolFailureReason.AUTHENTICATION_FAILED),
+            (403, ProviderProtocolFailureReason.AUTHORIZATION_DENIED),
+        ):
+            with self.subTest(status=status):
+                outcome = await _start_with_response(_problem_response(status))
+                self.assertEqual(
+                    outcome,
+                    ProviderProtocolFailure(
+                        reason,
+                        ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                    ),
+                )
 
     async def test_transport_certainty_distinguishes_connect_from_read_failure(
         self,
@@ -465,9 +486,14 @@ def _problem_response(
     request_id_header: str = "request:test",
 ) -> httpx.Response:
     profiles = {
+        400: ("urn:nmr-api:problem:bad-request", "Bad request"),
         401: (
             "urn:nmr-api:problem:authentication-failed",
             "Request authentication failed",
+        ),
+        403: (
+            "urn:nmr-api:problem:authorization-denied",
+            "Authorization denied",
         ),
         404: ("urn:nmr-api:problem:not-found", "Resource not found"),
         409: ("urn:nmr-api:problem:operation-conflict", "Operation conflict"),

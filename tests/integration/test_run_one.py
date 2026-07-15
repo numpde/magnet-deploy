@@ -55,6 +55,7 @@ from magnet_provider.controller import (
     JobInputReadUnavailable,
     ProviderJobNotFound,
     ProviderProtocolFailure,
+    ProviderProtocolFailureReason,
     RunAuthority,
     RunOneDeliveryPolicy,
     SelectedJob,
@@ -438,7 +439,7 @@ class _ProtocolFailureOnStart(_ProtocolScript):
                 ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             )
         return ProviderProtocolFailure(
-            "HTTP 200 response has an invalid content envelope",
+            ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
             self._commit_certainty,
         )
 
@@ -485,8 +486,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 caught = raised.exception
                 self.assertEqual(
                     caught.reason,
-                    "provider_start_delivery:HTTP 200 response has an invalid "
-                    "content envelope",
+                    "provider_start_delivery:invalid_success_envelope",
                 )
                 self.assertIs(type(caught.reconciliation), evidence_type)
                 self.assertIsNone(caught.__cause__)
