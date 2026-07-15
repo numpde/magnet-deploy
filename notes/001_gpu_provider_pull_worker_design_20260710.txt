@@ -1418,6 +1418,30 @@ component fingerprint against the selected aggregate release. The runner cannot
 prove its own OCI image digest by echoing it, and the processor cannot prove
 host device assignment from a runner payload.
 
+The implemented CPU proof now establishes the first concrete E01 session
+shape without choosing a deployment transport. It gives the runner an already
+connected socket-pair endpoint, preloads the real checkpoint, then requires a
+readiness frame containing a fresh boot id and the SHA-256 of the verified CPU
+component projection. One canonical length-prefixed request carries a local
+integer request id, seed, complete decode values, and the decimal-string
+model-input values needed to construct the copied `Client1HNmrPeak`,
+`Client1HNmrInput`, and `DecodeConfig` types. The heavy worker calls only
+`MoleculeInference.generate_from_nmr`; it does not reconstruct model tensors or
+categorical ids. Its response returns the correlated request id, `nmr` branch,
+and the copied facade's token ids, visible tokens, and text. The proof checks
+shape and bounds, not exact generated chemistry, then confirms the persistent
+worker returned idle before owner-session loss terminates it.
+
+`runner/targets/cpu-x86_64/component.v1.json` is deterministic canonical JSON.
+It assigns serving roles to the same six files already copied and verified as
+one checkpoint/config/vocabulary component, and binds the CPU lock, Python and
+Torch versions, framing/schema facts, canonical-JSON/session code, component
+verifier, worker, supervisor, and verification entrypoint. Its fingerprint is
+the SHA-256 of those exact projection bytes. It neither repeats the six leaf
+hashes nor claims the OCI image digest. The image entrypoint still verifies the
+source and six-artifact manifests; the worker independently verifies the
+projection and actual runtime versions before model load and readiness.
+
 The interpreter follows the same ownership rule without pretending the
 controller can reap a separate Compose service. On processor shutdown it stops
 accepting requests and joins each locally owned request task. An ordinary
@@ -1642,11 +1666,14 @@ polling or IPC gives it a real consumer. Do not add `ports.py`, fake-only
 `server_a.py`, YAML config, entrypoint, or global fake modules.
 
 Not yet justified are interpretation-response parsing, e01 semantic/result
-modules, provider-serving runner IPC, polling, scheduler, or persistence
-packages; production/runtime Compose; OpenAI dependencies; or generic
-service/repository layers. The implemented model-local CPU/CUDA images remain
-mechanical checkpoint checks, not the deferred provider-serving runner. Add
-each later mechanism only with its first runnable consumer. The OpenAI SDK and
+modules, polling, scheduler, or persistence packages; a production runner
+listener/address and runtime Compose; OpenAI dependencies; or generic
+service/repository layers. The CPU checkpoint lane now additionally proves the
+bounded E01 session, verified component readiness, real facade call, and owner
+fence over an inherited socket pair. It does not select UDS or TCP deployment,
+approve scientific acceptance, or establish CUDA serving parity. The CUDA lane
+remains a mechanical checkpoint/device compatibility proof. Add each later
+mechanism only with its first runnable consumer. The OpenAI SDK and
 ordinary structured-output parsing enter with the real e01 adapter. Do not add
 LangChain, an agents SDK, prompt chains, tool loops, model routing, or fallback
 orchestration.

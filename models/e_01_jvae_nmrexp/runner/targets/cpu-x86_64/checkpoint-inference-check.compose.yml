@@ -2,8 +2,8 @@ services:
   checkpoint-inference-check:
     platform: linux/amd64
     build:
-      context: ../../..
-      dockerfile: runner/targets/cpu-x86_64/Dockerfile.runner
+      context: ../../../../..
+      dockerfile: models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/Dockerfile.runner
     network_mode: none
     read_only: true
     user: "65534:65534"
@@ -23,6 +23,4 @@ services:
     command:
       - python
       - -P
-      - -m
-      - unittest
-      - magnet.stairway.e_01_jvae_nmrexp.tests.test_inference_explicit.TestInferenceExplicit.test_inference_without_smiles
+      - runner/serving_session_check.py

@@ -59,9 +59,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
         self.assertEqual(lines[0], "*")
-        # Static context admission is deliberately review-locked. Generic
-        # declaration inputs remain structural; model-owned runtime sources do
-        # not become a convention until a second runner proves one.
+        # Static context admission is deliberately review-locked. Only the
+        # now-consumed top-level runner sources and target component projection
+        # join the generic declaration/lock convention; model trees stay out.
         self.assertEqual(
             {
                 line
@@ -110,10 +110,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!models/",
                 "!models/*/",
                 "!models/*/runner/",
-                "!models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py",
+                "!models/*/runner/*.py",
+                "!models/*/runner/*.sha256",
+                "!models/*/runner/*-entrypoint.sh",
                 "!models/*/runner/pyproject.toml",
                 "!models/*/runner/targets/",
                 "!models/*/runner/targets/*/",
+                "!models/*/runner/targets/*/component.v1.json",
                 "!models/*/runner/targets/*/Dockerfile.lock",
                 "!models/*/runner/targets/*/Dockerfile.lock.dockerignore",
                 "!models/*/runner/targets/*/requirements.lock",
@@ -122,19 +125,19 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         for required in (
             "models/*/*",
             "models/*/runner/*",
-            "!models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py",
+            "!models/*/runner/*.py",
+            "!models/*/runner/*.sha256",
+            "!models/*/runner/*-entrypoint.sh",
             "models/*/runner/targets/*/*",
             "!models/*/runner/pyproject.toml",
+            "!models/*/runner/targets/*/component.v1.json",
             "!models/*/runner/targets/*/Dockerfile.lock",
             "!models/*/runner/targets/*/Dockerfile.lock.dockerignore",
             "!models/*/runner/targets/*/requirements.lock",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, lines)
-        self.assertEqual(
-            [line for line in lines if "e_01_jvae_nmrexp" in line],
-            ["!models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"],
-        )
+        self.assertFalse(any("e_01_jvae_nmrexp" in line for line in lines))
         self.assertNotIn("!models/**", lines)
         for required_exclusion in (
             "contracts/*",

@@ -6,6 +6,7 @@ import math
 import os
 import select
 import subprocess
+import sys
 from collections.abc import Sequence
 
 
@@ -107,3 +108,26 @@ def _require_timeout(name: str, value: float, *, allow_zero: bool) -> None:
     if value < 0 or (value == 0 and not allow_zero):
         qualifier = "non-negative" if allow_zero else "positive"
         raise ValueError(f"{name} must be {qualifier}")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the fence as the container's small pre-model process."""
+    arguments = tuple(sys.argv[1:] if argv is None else argv)
+    if len(arguments) < 5 or arguments[3] != "--":
+        raise SystemExit(
+            "usage: owner_session_supervisor.py OWNER_SESSION_FD "
+            "TERMINATE_GRACE_SECONDS KILL_WAIT_SECONDS -- WORKER [ARG ...]"
+        )
+    try:
+        return supervise_owned_worker(
+            owner_session_fd=int(arguments[0]),
+            worker_argv=arguments[4:],
+            terminate_grace_seconds=float(arguments[1]),
+            kill_wait_seconds=float(arguments[2]),
+        )
+    except OwnerSessionLost:
+        return 72
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

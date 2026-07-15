@@ -53,7 +53,9 @@ models/*/*
 !models/*/runner/
 models/*/runner/*
 !models/*/runner/pyproject.toml
-!models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
+!models/*/runner/*.py
+!models/*/runner/*.sha256
+!models/*/runner/*-entrypoint.sh
 !models/*/runner/targets/
 models/*/runner/targets/*
 !models/*/runner/targets/*/
@@ -61,6 +63,7 @@ models/*/runner/targets/*/*
 !models/*/runner/targets/*/Dockerfile.lock
 !models/*/runner/targets/*/Dockerfile.lock.dockerignore
 !models/*/runner/targets/*/requirements.lock
+!models/*/runner/targets/*/component.v1.json
 
 **/__pycache__
 **/*.py[cod]

@@ -6,8 +6,6 @@ readonly REVISION="6f2575e1557f77d07dcf2bca8644a14a1b7190d5"
 readonly EXPECTED_CLOSURE_SHA256="54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f"
 readonly EXPECTED_SOURCE_MANIFEST_SHA256="7dd01bd6cf7e1acdcaee0f0802983e6d1e4565873bf9441afdecc0cf0dc74809"
 readonly EXPECTED_INFERENCE_INPUTS_SHA256="c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996"
-readonly EXPECTED_CPU_CONTEXT_SHA256="e61143fd59e9f7dda4a8982be29a6dbf02755409ce4b4a5f0bf8cb00d1146376"
-readonly EXPECTED_CUDA13_CONTEXT_SHA256="e9168836beff58a64e071780573dcdd34f93bc1c0f0ec40a1a9258d2d5a8e7aa"
 readonly SOURCE_PREFIX="src/magnet"
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -19,6 +17,17 @@ readonly INFERENCE_INPUTS="$SCRIPT_DIR/runner/checkpoint-inference-inputs.sha256
 readonly CPU_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 readonly CUDA13_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
 readonly MAGNET_DIR="${MAGNET_DIR:-$HOME/repos/magnet}"
+readonly -a CPU_SERVING_INPUTS=(
+    magnet_provider/__init__.py
+    magnet_provider/canonical_json.py
+    magnet_provider/e01/__init__.py
+    magnet_provider/e01/runner_session.py
+    models/e_01_jvae_nmrexp/runner/component_projection.py
+    models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
+    models/e_01_jvae_nmrexp/runner/serving_session_check.py
+    models/e_01_jvae_nmrexp/runner/serving_worker.py
+    models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/component.v1.json
+)
 
 die() {
     printf '%s\n' "$*" >&2
@@ -134,39 +143,44 @@ tree_manifest() {
 }
 
 render_runner_context_ignore() {
-    local output=$1 target=$2 expected_digest=$3 path parent digest admitted
+    local output=$1 target=$2 model_prefix=$3 path parent admitted
     shift 3
     local unsorted="$output.unsorted"
 
     : > "$unsorted"
     printf '%s\n' '*' > "$output"
     for path in "${paths[@]}"; do
-        printf '!magnet/%s\n' "$path" >> "$unsorted"
+        path="${model_prefix}magnet/$path"
+        printf '!%s\n' "$path" >> "$unsorted"
         parent=${path%/*}
         while [[ "$parent" != "$path" ]]; do
-            printf '!magnet/%s/\n' "$parent" >> "$unsorted"
+            printf '!%s/\n' "$parent" >> "$unsorted"
             path=$parent
             parent=${path%/*}
         done
     done
     printf '%s\n' \
-        '!magnet/' \
-        '!runner/' \
-        '!runner/build-requirements.lock' \
-        '!runner/checkpoint-inference-entrypoint.sh' \
-        '!runner/checkpoint-inference-inputs.sha256' \
-        '!runner/magnet-closure.sha256' \
-        '!runner/targets/' \
-        "!runner/targets/$target/" \
-        "!runner/targets/$target/requirements.lock" >> "$unsorted"
+        "!${model_prefix}magnet/" \
+        "!${model_prefix}runner/" \
+        "!${model_prefix}runner/build-requirements.lock" \
+        "!${model_prefix}runner/checkpoint-inference-entrypoint.sh" \
+        "!${model_prefix}runner/checkpoint-inference-inputs.sha256" \
+        "!${model_prefix}runner/magnet-closure.sha256" \
+        "!${model_prefix}runner/targets/" \
+        "!${model_prefix}runner/targets/$target/" \
+        "!${model_prefix}runner/targets/$target/requirements.lock" >> "$unsorted"
     for admitted in "$@"; do
-        printf '!runner/targets/%s/%s\n' "$target" "$admitted" >> "$unsorted"
+        path=$admitted
+        printf '!%s\n' "$path" >> "$unsorted"
+        parent=${path%/*}
+        while [[ "$parent" != "$path" ]]; do
+            printf '!%s/\n' "$parent" >> "$unsorted"
+            path=$parent
+            parent=${path%/*}
+        done
     done
     LC_ALL=C sort -u "$unsorted" >> "$output"
     rm "$unsorted"
-    digest=$(sha256sum "$output")
-    [[ ${digest%% *} == "$expected_digest" ]] || die \
-        "$target context policy differs from its reviewed identity"
 }
 
 check_context_policy() {
@@ -233,10 +247,12 @@ if [[ "$ACTION" == --check ]]; then
     diff -u "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
     render_runner_context_ignore \
         "$work/cpu.Dockerfile.runner.dockerignore" \
-        cpu-x86_64 "$EXPECTED_CPU_CONTEXT_SHA256"
+        cpu-x86_64 "models/e_01_jvae_nmrexp/" \
+        "${CPU_SERVING_INPUTS[@]}"
     render_runner_context_ignore \
         "$work/cuda13.Dockerfile.runner.dockerignore" \
-        cuda13-x86_64 "$EXPECTED_CUDA13_CONTEXT_SHA256" checkpoint-inference-check.py
+        cuda13-x86_64 "" \
+        runner/targets/cuda13-x86_64/checkpoint-inference-check.py
     check_context_policy "$work/cpu.Dockerfile.runner.dockerignore" "$CPU_CONTEXT_IGNORE"
     check_context_policy "$work/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
     printf 'e01 closure matches %s\n' "$REVISION"
@@ -264,10 +280,12 @@ trap cleanup EXIT
 render "$work" "$candidate"
 render_runner_context_ignore \
     "$work/cpu.Dockerfile.runner.dockerignore" \
-    cpu-x86_64 "$EXPECTED_CPU_CONTEXT_SHA256"
+    cpu-x86_64 "models/e_01_jvae_nmrexp/" \
+    "${CPU_SERVING_INPUTS[@]}"
 render_runner_context_ignore \
     "$work/cuda13.Dockerfile.runner.dockerignore" \
-    cuda13-x86_64 "$EXPECTED_CUDA13_CONTEXT_SHA256" checkpoint-inference-check.py
+    cuda13-x86_64 "" \
+    runner/targets/cuda13-x86_64/checkpoint-inference-check.py
 chmod 0644 \
     "$work/magnet-closure.sha256" \
     "$work/cpu.Dockerfile.runner.dockerignore" \
