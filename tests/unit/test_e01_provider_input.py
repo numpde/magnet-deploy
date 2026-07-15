@@ -149,8 +149,16 @@ class ProviderInputTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "text_too_large")
 
     def test_value_cannot_be_constructed_in_an_invalid_state(self) -> None:
-        with self.assertRaises(ProviderInputError):
+        with self.assertRaises(ProviderInputError) as caught:
             ProviderFreeformInput(text="")
+        self.assertEqual(caught.exception.reason, "invalid_text")
+
+        with self.assertRaises(ProviderInputError) as caught:
+            ProviderFreeformInput(text="private\ud800value")
+        self.assertEqual(caught.exception.reason, "invalid_text")
+        self.assertNotIn("private", str(caught.exception))
+        self.assertIsNone(caught.exception.__context__)
+        self.assertIsNone(caught.exception.__cause__)
 
 
 if __name__ == "__main__":

@@ -67,7 +67,14 @@ def parse_provider_freeform_input(canonical_bytes: bytes) -> ProviderFreeformInp
 def _require_freeform_text(text: object) -> None:
     if type(text) is not str or not text:
         raise ProviderInputError("invalid_text")
-    if len(text.encode("utf-8")) > MAX_PROVIDER_INPUT_TEXT_BYTES:
+    try:
+        text_bytes = len(text.encode("utf-8", errors="strict"))
+    except UnicodeEncodeError:
+        text_bytes = None
+    if text_bytes is None:
+        text = ""
+        raise ProviderInputError("invalid_text")
+    if text_bytes > MAX_PROVIDER_INPUT_TEXT_BYTES:
         raise ProviderInputError("text_too_large")
     if any(
         character == "\x00"
