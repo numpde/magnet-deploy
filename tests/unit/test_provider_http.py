@@ -24,6 +24,13 @@ from magnet_provider.controller import (
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
 )
+from magnet_provider.job_feed import (
+    JOBS_LIST_RESPONSE_SCHEMA_ID,
+    MAX_JOB_FEED_RESPONSE_BYTES,
+    JobFeedError,
+    JobFeedPage,
+    JobFeedUnavailable,
+)
 from magnet_provider.provider_http import ProviderHttpClient
 
 
@@ -36,6 +43,46 @@ _NONCE = b"0123456789abcdef"
 
 
 class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
+    async def test_feed_get_emits_exact_first_and_continuation_targets(self) -> None:
+        captured: list[httpx.Request] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            captured.append(request)
+            return _feed_response(request=request, analysis_kind_ref="mol+é")
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            client = _client(http_client)
+            first = await client.read_job_feed_page(
+                analysis_kind_ref="mol+é",
+                limit=17,
+                cursor=None,
+            )
+            continued = await client.read_job_feed_page(
+                analysis_kind_ref="mol+é",
+                limit=17,
+                cursor="opaque_-cursor",
+            )
+
+        self.assertIs(type(first), JobFeedPage)
+        self.assertIs(type(continued), JobFeedPage)
+        self.assertEqual(
+            [request.url.raw_path for request in captured],
+            [
+                b"/provider/v1/jobs?analysis_kind_ref=mol%2B%C3%A9&limit=17",
+                (
+                    b"/provider/v1/jobs?analysis_kind_ref=mol%2B%C3%A9&limit=17"
+                    b"&cursor=opaque_-cursor"
+                ),
+            ],
+        )
+        for request in captured:
+            self.assertEqual(request.method, "GET")
+            self.assertEqual(await request.aread(), b"")
+            self.assertNotIn("content-digest", request.headers)
+
     async def test_get_signs_and_sends_one_exact_percent_encoded_target(self) -> None:
         captured: list[httpx.Request] = []
 
@@ -135,6 +182,84 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_feed_maps_only_authoritative_client_rejections(self) -> None:
+        cases = (
+            (
+                _problem_response(401),
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                ),
+            ),
+            (_problem_response(404), JobFeedUnavailable()),
+            (
+                httpx.Response(401, stream=_BytesStream((b"{}",))),
+                JobFeedUnavailable(),
+            ),
+            (_problem_response(503), JobFeedUnavailable()),
+        )
+        for response, expected in cases:
+            with self.subTest(status=response.status_code):
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(
+                        lambda _request, response=response: response
+                    ),
+                    trust_env=False,
+                ) as http_client:
+                    outcome = await _client(http_client).read_job_feed_page(
+                        analysis_kind_ref="mol_from_1h_peaks",
+                        limit=1,
+                        cursor=None,
+                    )
+                self.assertEqual(outcome, expected)
+
+    async def test_feed_invalid_success_envelope_is_protocol_failure(self) -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _request: httpx.Response(
+                    200,
+                    headers={"content-type": "text/plain"},
+                    stream=_BytesStream((_feed_body(),)),
+                )
+            ),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).read_job_feed_page(
+                analysis_kind_ref="mol_from_1h_peaks",
+                limit=1,
+                cursor=None,
+            )
+        self.assertEqual(
+            outcome,
+            ProviderProtocolFailure(
+                ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            ),
+        )
+
+    async def test_feed_success_body_is_bounded_before_parsing(self) -> None:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/json"},
+                stream=_BytesStream(
+                    (b"x" * MAX_JOB_FEED_RESPONSE_BYTES, b"overflow")
+                ),
+                request=request,
+            )
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            with self.assertRaises(JobFeedError) as caught:
+                await _client(http_client).read_job_feed_page(
+                    analysis_kind_ref="mol_from_1h_peaks",
+                    limit=1,
+                    cursor=None,
+                )
+        self.assertEqual(caught.exception.reason, "response_too_large")
+
     async def test_maps_only_exact_identity_bound_problem_facts(self) -> None:
         cases = (
             (404, _problem_response(404), ProviderJobNotFound),
@@ -476,6 +601,45 @@ def _success_response(request: httpx.Request | None = None) -> httpx.Response:
         200,
         headers={"content-type": "application/json"},
         stream=_BytesStream((b'{"ok":true}',)),
+        request=request,
+    )
+
+
+def _feed_body(
+    *,
+    analysis_kind_ref: str = "mol_from_1h_peaks",
+    jobs: list[dict[str, object]] | None = None,
+    next_cursor: str | None = None,
+) -> bytes:
+    return canonical_json_bytes(
+        {
+            "analysis_kind_ref": analysis_kind_ref,
+            "jobs": [] if jobs is None else jobs,
+            "next_cursor": next_cursor,
+            "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+        }
+    )
+
+
+def _feed_response(
+    *,
+    request: httpx.Request | None = None,
+    analysis_kind_ref: str = "mol_from_1h_peaks",
+    jobs: list[dict[str, object]] | None = None,
+    next_cursor: str | None = None,
+) -> httpx.Response:
+    return httpx.Response(
+        200,
+        headers={"content-type": "application/json"},
+        stream=_BytesStream(
+            (
+                _feed_body(
+                    analysis_kind_ref=analysis_kind_ref,
+                    jobs=jobs,
+                    next_cursor=next_cursor,
+                ),
+            )
+        ),
         request=request,
     )
 

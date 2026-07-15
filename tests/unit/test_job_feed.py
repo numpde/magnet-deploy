@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import unittest
 
 from magnet_provider.canonical_json import canonical_json_bytes
@@ -9,9 +10,15 @@ from magnet_provider.job_feed import (
     MAX_JOB_FEED_QUERY_BYTES,
     MAX_JOB_FEED_RESPONSE_BYTES,
     JobFeedError,
+    JobFeedExhausted,
+    JobFeedPage,
+    JobFeedPageBudgetReached,
+    JobFeedUnavailable,
     parse_job_feed_page,
     render_job_feed_query,
+    scan_job_feed_once,
 )
+from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
 ANALYSIS_KIND_REF = "mol_from_1h_peaks"
@@ -281,6 +288,173 @@ class JobFeedPageTests(unittest.TestCase):
             limit=MAX_JOB_FEED_PAGE_ITEMS,
         )
         self.assertEqual(len(parsed.jobs), MAX_JOB_FEED_PAGE_ITEMS)
+
+
+class JobFeedScanTests(unittest.IsolatedAsyncioTestCase):
+    async def test_selects_first_in_window_across_serial_pages(self) -> None:
+        first = _parsed_page(
+            [_job("job:newer", "2026-07-15T13:00:00Z")],
+            next_cursor="page_two",
+        )
+        selected_page = _parsed_page(
+            [
+                _job("job:selected", "2026-07-15T11:30:00Z"),
+                _job("job:older", "2026-07-15T10:30:00Z"),
+            ]
+        )
+        client = _FeedScript((first, selected_page))
+
+        outcome = await scan_job_feed_once(
+            _generation(),
+            page_limit=2,
+            maximum_pages=2,
+            provider_client=client,
+        )
+
+        self.assertEqual(outcome, selected_page.jobs[0])
+        self.assertEqual(
+            client.calls,
+            [
+                (ANALYSIS_KIND_REF, 2, None),
+                (ANALYSIS_KIND_REF, 2, "page_two"),
+            ],
+        )
+
+    async def test_stops_on_older_job_or_terminal_page(self) -> None:
+        cases = (
+            (
+                _parsed_page(
+                    [_job("job:old", "2026-07-15T09:59:59Z")],
+                    next_cursor="unused_cursor_",
+                ),
+                1,
+            ),
+            (_parsed_page([]), 1),
+        )
+        for page, expected_calls in cases:
+            with self.subTest(jobs=len(page.jobs)):
+                client = _FeedScript((page, JobFeedUnavailable()))
+                outcome = await scan_job_feed_once(
+                    _generation(),
+                    page_limit=2,
+                    maximum_pages=2,
+                    provider_client=client,
+                )
+                self.assertIs(type(outcome), JobFeedExhausted)
+                self.assertEqual(len(client.calls), expected_calls)
+
+    async def test_distinguishes_page_budget_from_exhaustion(self) -> None:
+        client = _FeedScript(
+            (
+                _parsed_page(
+                    [_job("job:newer", "2026-07-15T13:00:00Z")],
+                    next_cursor="morejobs",
+                ),
+            )
+        )
+
+        outcome = await scan_job_feed_once(
+            _generation(),
+            page_limit=1,
+            maximum_pages=1,
+            provider_client=client,
+        )
+
+        self.assertIs(type(outcome), JobFeedPageBudgetReached)
+
+    async def test_rejects_cross_page_order_before_selection(self) -> None:
+        first = _parsed_page(
+            [_job("job:beta", "2026-07-15T13:00:00Z")],
+            next_cursor="page_two",
+        )
+        second = _parsed_page(
+            [_job("job:alpha", "2026-07-15T13:00:00Z")],
+        )
+
+        with self.assertRaises(JobFeedError) as caught:
+            await scan_job_feed_once(
+                _generation(),
+                page_limit=1,
+                maximum_pages=2,
+                provider_client=_FeedScript((first, second)),
+            )
+        self.assertEqual(caught.exception.reason, "invalid_job_order")
+
+    async def test_validates_budget_values_before_delivery(self) -> None:
+        for page_limit, maximum_pages, reason in (
+            (True, 1, "invalid_limit"),
+            (1, 0, "invalid_maximum_pages"),
+            (1, True, "invalid_maximum_pages"),
+        ):
+            with self.subTest(reason=reason):
+                client = _FeedScript((JobFeedUnavailable(),))
+                with self.assertRaises(JobFeedError) as caught:
+                    await scan_job_feed_once(
+                        _generation(),
+                        page_limit=page_limit,
+                        maximum_pages=maximum_pages,
+                        provider_client=client,
+                    )
+                self.assertEqual(caught.exception.reason, reason)
+                self.assertEqual(client.calls, [])
+
+        client = _FeedScript((JobFeedUnavailable(),))
+        with self.assertRaises(JobFeedError) as caught:
+            await scan_job_feed_once(
+                _generation(analysis_kind_ref="é" * 512),
+                page_limit=1,
+                maximum_pages=1,
+                provider_client=client,
+            )
+        self.assertEqual(caught.exception.reason, "query_too_large")
+        self.assertEqual(client.calls, [])
+
+
+def _parsed_page(
+    jobs: list[dict[str, object]],
+    *,
+    next_cursor: str | None = None,
+) -> JobFeedPage:
+    return parse_job_feed_page(
+        _page(jobs, next_cursor=next_cursor),
+        analysis_kind_ref=ANALYSIS_KIND_REF,
+        limit=max(1, len(jobs)),
+    )
+
+
+def _generation(
+    *,
+    analysis_kind_ref: str = ANALYSIS_KIND_REF,
+) -> RunGenerationIdentity:
+    return RunGenerationIdentity(
+        provider_ref="provider:nmr-core",
+        analysis_kind_ref=analysis_kind_ref,
+        provider_release_fingerprint="sha256:" + "1" * 64,
+        generation_id="feed-test",
+        scope=CreatedAtWindow(
+            not_before=datetime(2026, 7, 15, 10, tzinfo=UTC),
+            not_after=datetime(2026, 7, 15, 12, tzinfo=UTC),
+        ),
+    )
+
+
+class _FeedScript:
+    def __init__(
+        self,
+        outcomes: tuple[JobFeedPage | JobFeedUnavailable, ...],
+    ) -> None:
+        self._outcomes = iter(outcomes)
+        self.calls: list[tuple[str, int, str | None]] = []
+
+    async def read_job_feed_page(
+        self,
+        *,
+        analysis_kind_ref: str,
+        limit: int,
+        cursor: str | None,
+    ) -> JobFeedPage | JobFeedUnavailable:
+        self.calls.append((analysis_kind_ref, limit, cursor))
+        return next(self._outcomes)
 
 
 if __name__ == "__main__":

@@ -42,10 +42,18 @@ from magnet_provider.controller import (
     ProviderProtocolFailureReason,
 )
 from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
+from magnet_provider.job_feed import (
+    MAX_JOB_FEED_RESPONSE_BYTES,
+    JobFeedPage,
+    JobFeedUnavailable,
+    parse_job_feed_page,
+    render_job_feed_query,
+)
 from magnet_provider.resource_ref import is_bounded_resource_ref
 
 
 _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
+_JOB_FEED_PATH = "/provider/v1/jobs"
 _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
 _ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
 _ATTEMPT_FAIL_PATH = "/provider/v1/execution-attempts/fail"
@@ -98,7 +106,7 @@ _PROBLEM_PROFILES = {
 
 
 class ProviderHttpClient:
-    """Implement the controller's Server A port over one signed HTTPS profile.
+    """Implement provider Server A ports over one signed HTTPS profile.
 
     The supplied AsyncClient is dedicated to this adapter and remains owned by
     the composition root. That root also owns its TLS trust, proxy, pool, phase
@@ -144,6 +152,59 @@ class ProviderHttpClient:
         self._nonce_source = (
             (lambda: token_bytes(16)) if nonce_source is None else nonce_source
         )
+
+    async def read_job_feed_page(
+        self,
+        *,
+        analysis_kind_ref: str,
+        limit: int,
+        cursor: str | None,
+    ) -> JobFeedPage | JobFeedUnavailable | ProviderProtocolFailure:
+        query = render_job_feed_query(
+            analysis_kind_ref=analysis_kind_ref,
+            limit=limit,
+            cursor=cursor,
+        )
+        request = self._signed_request(
+            method="GET",
+            path=_JOB_FEED_PATH,
+            query=query,
+        )
+        try:
+            status, headers, body = await self._send(
+                request,
+                success_limit=MAX_JOB_FEED_RESPONSE_BYTES,
+            )
+        except httpx.UnsupportedProtocol:
+            raise RuntimeError(
+                "HTTP client does not support the signed HTTPS request"
+            ) from None
+        except (httpx.TransportError, TimeoutError):
+            return JobFeedUnavailable()
+
+        if status == 200:
+            if not _has_valid_success_envelope(headers):
+                return ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                )
+            return parse_job_feed_page(
+                body,
+                analysis_kind_ref=analysis_kind_ref,
+                limit=limit,
+            )
+        if status >= 500:
+            return JobFeedUnavailable()
+        valid_problem = _is_valid_problem(status, headers, body)
+        failure_reason = (
+            _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
+        )
+        if failure_reason is not None:
+            return ProviderProtocolFailure(
+                failure_reason,
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            )
+        return JobFeedUnavailable()
 
     async def read_job_input(
         self,

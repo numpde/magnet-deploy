@@ -5,15 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import re
+from typing import Protocol
 from urllib.parse import quote
 
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
-from magnet_provider.controller import SelectedJob
+from magnet_provider.controller import ProviderProtocolFailure, SelectedJob
 from magnet_provider.job_input import AdmittedFeedInputFacts, JobInputError
-from magnet_provider.run_generation import MAX_ANALYSIS_KIND_REF_BYTES
+from magnet_provider.run_generation import (
+    MAX_ANALYSIS_KIND_REF_BYTES,
+    RunGenerationIdentity,
+    run_generation_admits,
+)
 
 
 JOBS_LIST_RESPONSE_SCHEMA_ID = "nmr.provider.jobs.list.response.v1"
@@ -53,6 +58,21 @@ class JobFeedError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class JobFeedExhausted:
+    """The bounded feed ended, or passed below the generation window."""
+
+
+@dataclass(frozen=True, slots=True)
+class JobFeedPageBudgetReached:
+    """A continuation remains after the explicit page budget was consumed."""
+
+
+@dataclass(frozen=True, slots=True)
+class JobFeedUnavailable:
+    """The read-only feed could not produce an authoritative page."""
+
+
+@dataclass(frozen=True, slots=True)
 class JobFeedPage:
     jobs: tuple[SelectedJob, ...]
     next_cursor: str | None
@@ -71,6 +91,82 @@ class JobFeedPage:
         _require_optional_cursor(self.next_cursor)
         if not self.jobs and self.next_cursor is not None:
             raise JobFeedError("empty_page_with_cursor")
+
+
+class ProviderJobFeedClient(Protocol):
+    async def read_job_feed_page(
+        self,
+        *,
+        analysis_kind_ref: str,
+        limit: int,
+        cursor: str | None,
+    ) -> JobFeedPage | JobFeedUnavailable | ProviderProtocolFailure: ...
+
+
+async def scan_job_feed_once(
+    generation: RunGenerationIdentity,
+    *,
+    page_limit: int,
+    maximum_pages: int,
+    provider_client: ProviderJobFeedClient,
+) -> (
+    SelectedJob
+    | JobFeedExhausted
+    | JobFeedPageBudgetReached
+    | JobFeedUnavailable
+    | ProviderProtocolFailure
+):
+    """Select at most one Job from one explicit, serial feed traversal."""
+
+    if type(generation) is not RunGenerationIdentity:
+        raise TypeError("generation must be an exact RunGenerationIdentity")
+    _require_limit(page_limit)
+    if type(maximum_pages) is not int or maximum_pages < 1:
+        raise JobFeedError("invalid_maximum_pages")
+    # Validate the complete first signed target at the orchestration seam;
+    # alternate structural adapters must not receive an undeliverable query.
+    render_job_feed_query(
+        analysis_kind_ref=generation.analysis_kind_ref,
+        limit=page_limit,
+    )
+
+    cursor: str | None = None
+    previous_last_key: tuple[datetime, str] | None = None
+    for _ in range(maximum_pages):
+        outcome = await provider_client.read_job_feed_page(
+            analysis_kind_ref=generation.analysis_kind_ref,
+            limit=page_limit,
+            cursor=cursor,
+        )
+        if type(outcome) in {JobFeedUnavailable, ProviderProtocolFailure}:
+            return outcome
+        if type(outcome) is not JobFeedPage:
+            raise JobFeedError("invalid_page_outcome")
+        _validate_page_for_scan(
+            outcome,
+            generation=generation,
+            page_limit=page_limit,
+            previous_last_key=previous_last_key,
+        )
+
+        for job in outcome.jobs:
+            not_after = generation.scope.not_after
+            if not_after is not None and job.created_at >= not_after:
+                continue
+            if run_generation_admits(generation, created_at=job.created_at):
+                return job
+            # The feed is strictly descending, so every later Job is older too.
+            return JobFeedExhausted()
+
+        if outcome.next_cursor is None:
+            return JobFeedExhausted()
+        cursor = outcome.next_cursor
+        last = outcome.jobs[-1]
+        previous_last_key = (last.created_at, last.input_facts.job_ref)
+
+    # Every terminal page returned above, so consuming the loop necessarily
+    # leaves an undiscovered continuation rather than proving an empty feed.
+    return JobFeedPageBudgetReached()
 
 
 def render_job_feed_query(
@@ -185,12 +281,56 @@ def _parse_created_at(value: object) -> datetime:
 
 def _jobs_follow_feed_order(jobs: tuple[SelectedJob, ...]) -> bool:
     return all(
-        previous.created_at > current.created_at
-        or (
-            previous.created_at == current.created_at
-            and previous.input_facts.job_ref < current.input_facts.job_ref
-        )
+        _job_precedes(previous, current)
         for previous, current in zip(jobs, jobs[1:], strict=False)
+    )
+
+
+def _validate_page_for_scan(
+    page: JobFeedPage,
+    *,
+    generation: RunGenerationIdentity,
+    page_limit: int,
+    previous_last_key: tuple[datetime, str] | None,
+) -> None:
+    # The protocol promises parsed pages. Rechecking the few request-bound
+    # invariants here keeps traversal correct for every structural adapter,
+    # including fakes, without duplicating the wire parser.
+    if len(page.jobs) > page_limit:
+        raise JobFeedError("too_many_jobs")
+    if any(
+        job.analysis_kind_ref != generation.analysis_kind_ref
+        for job in page.jobs
+    ):
+        raise JobFeedError("job_analysis_kind_ref_mismatch")
+    if (
+        previous_last_key is not None
+        and page.jobs
+        and not _key_precedes_job(previous_last_key, page.jobs[0])
+    ):
+        raise JobFeedError("invalid_job_order")
+    if page.next_cursor is not None:
+        render_job_feed_query(
+            analysis_kind_ref=generation.analysis_kind_ref,
+            limit=page_limit,
+            cursor=page.next_cursor,
+        )
+
+
+def _job_precedes(previous: SelectedJob, current: SelectedJob) -> bool:
+    return _key_precedes_job(
+        (previous.created_at, previous.input_facts.job_ref),
+        current,
+    )
+
+
+def _key_precedes_job(
+    previous: tuple[datetime, str],
+    current: SelectedJob,
+) -> bool:
+    return previous[0] > current.created_at or (
+        previous[0] == current.created_at
+        and previous[1] < current.input_facts.job_ref
     )
 
 

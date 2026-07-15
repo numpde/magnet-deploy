@@ -1,7 +1,7 @@
 Bounded provider Job discovery work package
 ============================================
 
-Status: implementation specification
+Status: implemented and verified
 Date: 2026-07-15
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Predecessor: notes/002_run_one_controller_work_package_20260713.txt
@@ -57,10 +57,14 @@ form a complete next query within the projected 2,048-byte ceiling.
 
 Parse and validate a complete page before selecting from it: canonical JSON,
 exact schema and shape, requested analysis kind, locally admitted input facts,
-item count, timestamps spelled `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`, unique Job refs,
-`created_at DESC, job_ref ASC` order, and continuation shape. Enforce the same
-strict order across pages; this makes repeated Jobs invalid without a separate
-seen set. An empty page with a cursor is protocol drift.
+item count, timestamps spelled `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`, unique Job refs
+within a page, `created_at DESC, job_ref ASC` order, and continuation shape.
+Enforce the same strict ordering key across pages; a repeated key is invalid
+without a separate seen set. An empty page with a cursor is protocol drift.
+The O(1) traversal does not remember Job refs across pages. It relies on Server
+A's unique Job ref and creation facts in
+`~/repos/nmr-api-v1/nmr_api/operations/models.py`; replaying one ref under a
+different `created_at` is upstream protocol drift this local scan cannot detect.
 
 In feed order, skip entries at or after the generation's exclusive `not_after`,
 return the first entry at or after its inclusive `not_before`, and stop without
