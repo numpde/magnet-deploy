@@ -1398,8 +1398,18 @@ projections preserves the command's decimal strings instead of reconstructing
 evidence from facade floats after inference. The proof checks shape, request
 fact preservation, and bounds, not exact generated chemistry, then confirms the
 persistent worker returned idle before owner-session loss terminates it. The
-worker uses the copied run config to resolve tokenizer and vocabulary paths; it
-does not maintain a parallel artifact-role map.
+same loaded worker now returns one correlated rejection without diagnostic
+fields for invalid model input and remains reusable. A model execution or
+output failure returns a different correlated terminal response without
+diagnostic fields and then exits; it cannot claim that the failed boot remains
+safe. Readiness, command/decode wire facts, success, rejection, and execution-
+failure shapes are shared by the two E01 peers through the dependency-light
+E01 session module. They remain E01-specific; only canonical JSON is presently
+model-neutral. Failure frames contain no input or exception text. Outer request,
+schema, correlation, or decode drift remains a fatal protocol/programmer error,
+not a classified analysis result. The worker uses the copied run config to
+resolve tokenizer and vocabulary paths; it does not maintain a parallel
+artifact-role map.
 
 Open: derive and enforce the aggregate response-size bound from admitted model
 input plus the verified token inventory and candidate limits. The shared

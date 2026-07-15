@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+from typing import cast
 
 from omegaconf import OmegaConf
 
@@ -22,12 +23,15 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
 from magnet.utils.files import resolve_path
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.e01.runner_session import (
-    GENERATE_REQUEST_SCHEMA_ID,
+    GENERATE_FAILED_SCHEMA_ID,
+    GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     READY_SCHEMA_ID,
     RunnerSessionClosed,
     receive_document,
     send_document,
+    validate_generate_request,
+    validate_generate_response,
 )
 
 
@@ -41,20 +45,24 @@ _CHECKPOINT_PATH = _RUN_ROOT / (
 )
 _RUN_CONFIG_PATH = _RUN_ROOT / "config.yaml"
 _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?")
-_MAX_REQUEST_ID = 2**63 - 1
-_MAX_SEED = 2**63 - 1
 _MAX_ELEMENTS = 32
 _MAX_PEAKS = 256
 _MAX_J_VALUES = 8
-_MAX_CANDIDATES = 16
-_MAX_GENERATED_TOKENS = 256
 
 
 class ServingRequestError(ValueError):
     """The canonical request cannot be executed by this loaded E01 runner."""
 
 
-def serve(connection: socket.socket) -> None:
+class ServingExecutionError(RuntimeError):
+    """The model call failed or returned an unusable generation."""
+
+
+class ModelInputRejected(ValueError):
+    """The E01 wire input cannot be represented by the loaded model."""
+
+
+def serve(connection: socket.socket) -> int:
     inference = _load_inference()
     atom_slots = int(inference.resources.cfg.model.atom_prototypes.slot_count)
 
@@ -70,11 +78,49 @@ def serve(connection: socket.socket) -> None:
 
     while True:
         request_json = receive_document(connection)
-        response_json = _handle_generate_request(
-            request_json,
-            inference=inference,
-            atom_slots=atom_slots,
+        request_json, request_id, seed, decode_config = _parse_generate_command(
+            request_json
         )
+        try:
+            nmr_input = _accepted_model_input(
+                request_json["model_input"],
+                atom_slots=atom_slots,
+                inference=inference,
+            )
+        except ModelInputRejected:
+            send_document(
+                connection,
+                {
+                    "request_id": request_id,
+                    "schema_id": GENERATE_REJECTED_SCHEMA_ID,
+                },
+            )
+            continue
+        try:
+            response_json = _execute_generation(
+                request_json=request_json,
+                request_id=request_id,
+                seed=seed,
+                nmr_input=nmr_input,
+                decode_config=decode_config,
+                inference=inference,
+            )
+        except ServingExecutionError:
+            # This is the entire public execution-failure projection. The
+            # process exits after sending it: an arbitrary model/runtime fault
+            # cannot certify that this loaded boot remains safe to reuse.
+            send_document(
+                connection,
+                {
+                    "request_id": request_id,
+                    "schema_id": GENERATE_FAILED_SCHEMA_ID,
+                },
+            )
+            return 70
+        # Validate the same E01 terminal contract as the peer before any
+        # programmer-created malformed response can cross the process boundary.
+        # This sits outside the classified model-failure catch deliberately.
+        validate_generate_response(response_json, request=request_json)
         send_document(connection, response_json)
 
 
@@ -95,46 +141,87 @@ def _load_inference() -> MoleculeInference:
     )
 
 
-def _handle_generate_request(
+def _parse_generate_command(
     request_value: JsonValue,
+) -> tuple[dict[str, JsonValue], int, int, DecodeConfig]:
+    """Validate request correlation and decode facts before classification."""
+
+    request_json = validate_generate_request(request_value)
+    request_id = cast(int, request_json["request_id"])
+    seed = cast(int, request_json["seed"])
+    decode_json = cast(dict[str, JsonValue], request_json["decode"])
+    decode_config = DecodeConfig(
+        max_new_tokens=cast(int, decode_json["max_new_tokens"]),
+        min_new_tokens=cast(int, decode_json["min_new_tokens"]),
+        num_return_sequences=cast(int, decode_json["num_return_sequences"]),
+        num_beams=cast(int, decode_json["num_beams"]),
+        do_sample=cast(bool, decode_json["do_sample"]),
+        top_k=cast(int | None, decode_json["top_k"]),
+        top_p=float(Decimal(cast(str, decode_json["top_p"]))),
+        temperature=float(Decimal(cast(str, decode_json["temperature"]))),
+        use_cache=cast(bool, decode_json["use_cache"]),
+    )
+    return request_json, request_id, seed, decode_config
+
+
+def _accepted_model_input(
+    model_input_value: JsonValue,
+    *,
+    atom_slots: int,
+    inference: MoleculeInference,
+) -> Client1HNmrInput:
+    """Classify only expected facade and loaded-vocabulary rejections."""
+
+    try:
+        nmr_input = _parse_model_input(model_input_value, atom_slots=atom_slots)
+    except (KeyError, ServingRequestError, TypeError, ValueError):
+        raise ModelInputRejected from None
+    try:
+        _require_loaded_labels(nmr_input, inference=inference)
+    except KeyError:
+        raise ModelInputRejected from None
+    return nmr_input
+
+
+def _require_loaded_labels(
+    nmr_input: Client1HNmrInput,
     *,
     inference: MoleculeInference,
-    atom_slots: int,
-) -> JsonValue:
-    """Validate and execute one request, preserving its execution facts."""
+) -> None:
+    """Reject labels absent from the loaded model vocabulary before execution."""
 
-    request_json = _require_exact_object(
-        request_value,
-        {"decode", "model_input", "request_id", "schema_id", "seed"},
-        "request",
-    )
-    if request_json["schema_id"] != GENERATE_REQUEST_SCHEMA_ID:
-        raise ServingRequestError("unsupported request schema")
-    request_id = _require_bounded_int(request_json["request_id"], 0, _MAX_REQUEST_ID, "request_id")
-    seed = _require_bounded_int(request_json["seed"], 0, _MAX_SEED, "seed")
-    # Facade validation messages include rejected values. Classify them here
-    # without chaining so scientific input does not escape through diagnostics.
+    codec = inference.resources.client_nmr_codec
+    codec.solvent_vocabulary.id_for(nmr_input.solvent)
+    for peak in nmr_input.peaks:
+        codec.multiplicity_vocabulary.id_for(peak.multiplicity)
+
+
+def _execute_generation(
+    *,
+    request_json: dict[str, JsonValue],
+    request_id: int,
+    seed: int,
+    nmr_input: Client1HNmrInput,
+    decode_config: DecodeConfig,
+    inference: MoleculeInference,
+) -> JsonValue:
+    """Confine arbitrary model exceptions to the execution-failure channel."""
+
     try:
-        nmr_input = _parse_model_input(request_json["model_input"], atom_slots=atom_slots)
-    except ServingRequestError:
-        raise
-    except (KeyError, TypeError, ValueError):
-        raise ServingRequestError("model_input values are invalid") from None
-    try:
-        decode_config = _parse_decode_settings(request_json["decode"])
-    except ServingRequestError:
-        raise
-    except (KeyError, TypeError, ValueError):
-        raise ServingRequestError("decode settings are invalid") from None
-    generation = inference.generate_from_nmr(
-        nmr_input=nmr_input,
-        decode=decode_config,
-        seed=seed,
-    )
+        generation = inference.generate_from_nmr(
+            nmr_input=nmr_input,
+            decode=decode_config,
+            seed=seed,
+        )
+    except Exception:
+        # Model/library exceptions may contain private scientific values. The
+        # correlated wire response carries only the closed failure schema.
+        raise ServingExecutionError from None
     return _generation_response(
         request_json=request_json,
         request_id=request_id,
         seed=seed,
+        decode_config=decode_config,
         generation=generation,
     )
 
@@ -197,65 +284,42 @@ def _parse_model_input(model_input_value: JsonValue, *, atom_slots: int) -> Clie
     )
 
 
-def _parse_decode_settings(decode_settings_value: JsonValue) -> DecodeConfig:
-    """Construct the facade configuration from the exact runner JSON."""
-
-    decode_settings_json = _require_exact_object(
-        decode_settings_value,
-        {
-            "do_sample",
-            "max_new_tokens",
-            "min_new_tokens",
-            "num_beams",
-            "num_return_sequences",
-            "temperature",
-            "top_k",
-            "top_p",
-            "use_cache",
-        },
-        "decode",
-    )
-    max_new_tokens = _require_bounded_int(
-        decode_settings_json["max_new_tokens"], 1, _MAX_GENERATED_TOKENS, "max_new_tokens"
-    )
-    num_return_sequences = _require_bounded_int(
-        decode_settings_json["num_return_sequences"], 1, _MAX_CANDIDATES, "num_return_sequences"
-    )
-    top_k = decode_settings_json["top_k"]
-    if top_k is not None:
-        top_k = _require_bounded_int(top_k, 0, 2**31 - 1, "top_k")
-    return DecodeConfig(
-        max_new_tokens=max_new_tokens,
-        min_new_tokens=_require_bounded_int(
-            decode_settings_json["min_new_tokens"], 1, max_new_tokens, "min_new_tokens"
-        ),
-        num_return_sequences=num_return_sequences,
-        num_beams=_require_bounded_int(
-            decode_settings_json["num_beams"], 1, _MAX_CANDIDATES, "num_beams"
-        ),
-        do_sample=_require_bool(decode_settings_json["do_sample"], "do_sample"),
-        top_k=top_k,
-        top_p=_parse_decimal_float(decode_settings_json["top_p"], "top_p"),
-        temperature=_parse_decimal_float(decode_settings_json["temperature"], "temperature"),
-        use_cache=_require_bool(decode_settings_json["use_cache"], "use_cache"),
-    )
-
-
 def _generation_response(
     *,
     request_json: dict[str, JsonValue],
     request_id: int,
     seed: int,
+    decode_config: DecodeConfig,
     generation: GenerationOutput,
 ) -> JsonValue:
     """Return generated values with the exact validated execution command."""
 
-    if generation.branch != "nmr" or not 1 <= len(generation.candidates) <= _MAX_CANDIDATES:
-        raise RuntimeError("model returned an invalid candidate set")
+    if (
+        generation.branch != "nmr"
+        or generation.decode != decode_config
+        or type(generation.candidates) is not list
+        or len(generation.candidates) != decode_config.num_return_sequences
+    ):
+        raise ServingExecutionError("model returned an invalid candidate set")
     candidates: list[JsonValue] = []
     for candidate in generation.candidates:
-        if not 1 <= len(candidate.token_ids) <= _MAX_GENERATED_TOKENS:
-            raise RuntimeError("model returned an invalid token count")
+        if (
+            type(candidate.token_ids) is not list
+            or not 1 <= len(candidate.token_ids) <= decode_config.max_new_tokens
+            or any(
+                type(token_id) is not int or token_id < 0
+                for token_id in candidate.token_ids
+            )
+        ):
+            raise ServingExecutionError("model returned an invalid token count")
+        if (
+            type(candidate.tokens) is not list
+            or len(candidate.tokens) > len(candidate.token_ids)
+            or any(type(token) is not str for token in candidate.tokens)
+            or type(candidate.text) is not str
+            or candidate.text != "".join(candidate.tokens)
+        ):
+            raise ServingExecutionError("model returned invalid visible tokens")
         candidates.append(
             {
                 "text": candidate.text,
@@ -292,12 +356,6 @@ def _require_bounded_int(
     return value
 
 
-def _require_bool(value: JsonValue, field_name: str) -> bool:
-    if type(value) is not bool:
-        raise ServingRequestError(f"{field_name} must be boolean")
-    return value
-
-
 def _parse_decimal_float(value: JsonValue, field_name: str) -> float:
     if type(value) is not str or _DECIMAL.fullmatch(value) is None or value == "-0":
         raise ServingRequestError(
@@ -315,10 +373,9 @@ def main() -> int:
     arguments = parser.parse_args()
     try:
         with socket.socket(fileno=arguments.session_fd) as connection:
-            serve(connection)
+            return serve(connection)
     except RunnerSessionClosed:
         return 72
-    return 0
 
 
 if __name__ == "__main__":
