@@ -737,14 +737,26 @@ async def run_one(
         return ExistingTerminal(start_receipt)
 
     request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)
-    outcome = await analysis_processor.process(request)
-    # The processor has released request-local ownership. Later policy errors
-    # must not retain verified private input or its outcome through this frame.
-    del analysis_processor, request, job_input
     analysis_reconciliation = AnalysisReconciliationNeeded(
         provider_attempt_key=attempt_key,
         execution_attempt_ref=start_receipt.execution_attempt_ref,
     )
+    fatal_processor_error: FatalRunError | None = None
+    try:
+        outcome = await analysis_processor.process(request)
+    except Exception:
+        fatal_processor_error = FatalRunError(
+            "analysis_processor_exception",
+            reconciliation=analysis_reconciliation,
+        )
+    # Raise outside the processor handler so neither its exception nor its
+    # input-bearing traceback becomes context for the durable controller fault.
+    if fatal_processor_error is not None:
+        del analysis_processor, request, job_input, provider_client
+        raise fatal_processor_error from None
+    # The processor has released request-local ownership. Later policy errors
+    # must not retain verified private input or its outcome through this frame.
+    del analysis_processor, request, job_input
     if type(outcome) is AnalysisIndeterminate:
         return analysis_reconciliation
     if type(outcome) is AnalysisSucceeded:

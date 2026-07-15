@@ -887,6 +887,77 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
+    async def test_processor_exception_retains_only_reconciliation(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+
+        class FailingProcessor:
+            identity = AnalysisProcessorIdentity(ANALYSIS_KIND_REF)
+
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+            ) -> AnalysisIndeterminate:
+                if type(request) is not AnalysisRequest:
+                    raise AssertionError("unexpected analysis call")
+                calls.append("analysis.process")
+                raise RuntimeError("private processor diagnostic")
+
+        try:
+            await run_one(
+                _selection(),
+                authority=_authority(),
+                delivery_policy=_delivery_policy(),
+                provider_client=client,
+                analysis_processor=FailingProcessor(),
+            )
+        except FatalRunError as exc:
+            caught = exc
+        else:
+            self.fail("processor exception did not stop run_one")
+
+        self.assertEqual(caught.reason, "analysis_processor_exception")
+        self.assertEqual(
+            caught.reconciliation,
+            AnalysisReconciliationNeeded(
+                provider_attempt_key=(
+                    client.start_command.provider_attempt_key  # type: ignore[union-attr]
+                ),
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            ),
+        )
+        self.assertIsNone(caught.__cause__)
+        self.assertIsNone(caught.__context__)
+        self.assertNotIn("private", str(caught))
+        self.assertNotIn("private", repr(caught))
+
+        traceback = caught.__traceback__
+        found_run_one = False
+        while traceback is not None:
+            if traceback.tb_frame.f_code.co_name == "run_one":
+                found_run_one = True
+                retained_locals = traceback.tb_frame.f_locals
+                for name in (
+                    "analysis_processor",
+                    "request",
+                    "job_input",
+                    "provider_client",
+                ):
+                    self.assertNotIn(name, retained_locals)
+                for retained in retained_locals.values():
+                    self.assertIsNot(type(retained), VerifiedCanonicalJobInput)
+                    if type(retained) is bytes:
+                        self.assertNotIn(b"private", retained)
+            traceback = traceback.tb_next
+        self.assertTrue(found_run_one)
+        self.assertEqual(
+            calls,
+            ["input.read", "attempt.start", "analysis.process"],
+        )
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
     def test_run_authority_rejects_generation_fingerprint_mismatch(self) -> None:
         generation = _generation()
         with self.assertRaises(ControllerValueError) as caught:
