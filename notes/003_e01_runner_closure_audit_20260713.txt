@@ -41,8 +41,10 @@ tree: root, directories, regular files, normalized Git executable modes and
 file SHA-256 values. Checkout umask-derived directory and other permission bits
 are not Git identity. The lane also rejects symlinks, special files, unsupported
 path delimiters, missing files, extra files and extra empty directories. This
-establishes reproducible source closure equivalence. It does not establish that
-the artifacts form a trusted runner release.
+establishes reproducible source closure equivalence. Repository review of this
+pinned projection authorizes its exact bytes as the current development
+inference bundle; it does not establish scientific acceptance or an aggregate
+production release.
 
 After regeneration, `make e01-closure/check MAGNET_DIR=~/repos/magnet` passed
 against the committed destination projection: 48 regular files, no extra empty
@@ -101,39 +103,38 @@ The 48 selected leaves are a reviewed projection, not proof that static import
 analysis found a globally minimal dependency closure.
 
 
-Remaining release gates
------------------------
-
-1. Artifact trust and complete pairing
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Current inference bundle authority
+----------------------------------
 
 `~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/inference.py` loads the
 9,677,403-byte checkpoint with `torch.load(..., weights_only=True)`. This
 removes unrestricted pickle-global loading from this checkpoint-deserialization
-call;
-it does not authenticate the checkpoint, prove provenance or semantic pairing,
-bind approved bytes to consumption, or bound deserialization resource use. The
-audited checkpoint bytes have SHA-256:
+call; it does not prove scientific provenance or bound deserialization resource
+use. The audited checkpoint bytes have SHA-256:
 
     f7f2c7fca51d394184a85162ce0203086cf5260cfc689d918653416c17855bf4
 
-The checkpoint, config, tokenizer inventory, multiplicity/solvent
-vocabularies, and numeric-normalization artifact are supplied by independent
-paths. Strict state-dict loading and embedding-capacity checks cannot prove that
-their token/category/numeric meanings match. Being tracked by the research
-repository or loadable by PyTorch is not deployment trust.
+The checkpoint, resolved config, tokenizer inventory, multiplicity/solvent
+vocabularies, and numeric-normalization artifact are one explicit six-file
+projection of the copied `test_inference_explicit.py` path. The renderer reads
+every leaf from one pinned research commit, installs them in one candidate-tree
+cutover, and binds their exact digests in
+`runner/checkpoint-inference-inputs.sha256`. Repository review of that explicit
+projection is the authority for using the bundle in development and mechanical
+runner work; a second model-component manifest would restate the same trust
+decision without adding an authority.
 
-The renderer's aggregate digest identifies the exact selected bytes; it is
-not approval of those bytes or proof of semantic pairing. A release verifier
-must verify the approved checkpoint, config, tokenizer inventory, categorical
-vocabularies and normalization binding before `torch.load`. The maintained
-checkpoint-check images expose the observed code and artifacts read-only; a
-future provider-serving runner must preserve that boundary and add release
-approval rather than relying on Git modes in a source checkout.
+The pairing is not discovered dynamically from `config.yaml`. The checkpoint
+and resolved config are fixed by the copied test; that config selects the
+tokenizer inventory and normalization artifact. Its `nmr_vocab.path` names
+`nuc_vocab.json`, but the test discards the filename and passes only its parent
+directory. The facade opens `mult_vocab.json` and `solvent_vocab.json` there and
+uses the config-owned model-local proton id (`1H: 0`, with model nucleus
+vocabulary size one). It never opens the dataset `nuc_vocab.json`, whose `1H`
+id is 4. Omitting that unconsumed training artifact is therefore the accurate
+runtime-consumed projection, not an incomplete copy.
 
-The current inference facade consumes this candidate pairing of six exact
-files. These identities are audit evidence, not an approved model-component
-manifest:
+The accepted development inference bundle is:
 
 1. checkpoint, 9,677,403 bytes,
    SHA-256 `f7f2c7fca51d394184a85162ce0203086cf5260cfc689d918653416c17855bf4`,
@@ -154,16 +155,16 @@ manifest:
    SHA-256 `3c8721204225542365e0034494a090461cdd94c0fe408e7ddfc96b120b0d0018`,
    `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/pretrain/nmr_numeric_trafo/data=nmrexp_hq_1h__20260216-185145/20260621-095850__git=7955694c__dirty=0/phase=train__groups=host=pretrain__details=none/nmr_numeric_normalization.json`.
 
-2. Maintained checkpoint execution environment
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Maintained checkpoint execution environment
+-------------------------------------------
 
 This repository has separate exact Python dependency locks for the E01
 `cpu-x86_64` and `cuda13-x86_64` targets under
 `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/`. Both locks now
 have model-local image consumers whose exact Docker contexts and source-hash
 manifest derive from the 48-leaf projection. Startup rejects symlinks and
-special files and verifies the complete source projection plus the six observed
-artifact identities. The CPU lane passed on 2026-07-14 with Python 3.12.12 and
+special files and verifies the complete source projection plus the reviewed
+six-file bundle. The CPU lane passed on 2026-07-14 with Python 3.12.12 and
 Torch 2.12.0+cpu. On 2026-07-14 ProArt local time (UTC+02:00), clean commit
 `5bcdcc066d5471b4138227d59f019701265449cb` ran the maintained command
 (host GPU UUID elided):
@@ -193,8 +194,8 @@ checkpoint inference check. Neither result is an attestation for the CUDA compos
 future unsupported checkpoint must fail closed, never retry with
 `weights_only=False` or a process-global allowlist.
 
-3. Scientific acceptance
-~~~~~~~~~~~~~~~~~~~~~~~~
+Scientific acceptance
+---------------------
 
 Provider ranges, precision, evidence support, peak/J ordering, allowed labels
 and elements, and the total-atom maximum remain unapproved. Mechanical model
@@ -206,8 +207,8 @@ Pre-load verification boundary
 
 The shared inference-input verifier runs before config parsing, config-driven
 model construction or checkpoint deserialization in both target images. It
-rejects symlinks and special files, then verifies the static six-file candidate
-pairing. Root-owned image
+rejects symlinks and special files, then verifies the reviewed six-file bundle.
+Root-owned image
 layers plus the maintained non-root, read-only runtime keep those paths stable
 when `InferenceResources.from_checkpoint()` reopens them. A writable source
 checkout or host bind mount would not provide that consumption binding.
@@ -221,9 +222,10 @@ a writable source checkout or host bind mount is insufficient. The verifier
 rejects bad identity and filesystem posture. It does not claim to create
 immutability.
 
-The inference check's static `sha256sum` file is now justified by its first consumer. It
-records mechanical test evidence, not artifact approval, provenance or a
-`model_release_fingerprint`; do not reuse it as aggregate release identity.
+The inference check's static `sha256sum` file is the exact bundle identity used
+by the current mechanical consumer. Do not rename it into, or reuse it as, the
+later aggregate provider-release identity: that release must also bind
+scientific policy and operational facts absent here.
 
 
 Owning corrections
@@ -235,24 +237,24 @@ Owning corrections
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
   revision-pinned source projection, E01 target dependency locks, CPU/CUDA
   image composition, immutable inference-input packaging and read-only runtime
-  lanes; it also owns future release verification.
+  lanes; a future provider-serving runner must preserve that exact pre-load
+  binding.
 - `~/repos/magnet` owns the completed seed, normalization-validation and
   tokenizer-import corrections and must preserve those inference contracts.
-- The future deploy release verifier owns reviewed artifact digests and exact
-  checkpoint/config/tokenizer/vocabulary/normalization pairing before any
-  provider-serving or release checkpoint load; it must reject invalid
-  filesystem posture rather than claim to create it.
+- The future aggregate provider release owns the additional scientific and
+  operational facts needed for production. It should reference the reviewed
+  inference bundle rather than invent a second component-approval mechanism.
 
-Do not hand-edit the copied `magnet/` tree. Do not promote the narrow inference
-check to release verification or infer provider scientific policy from its
-fixture.
+Do not hand-edit the copied `magnet/` tree. Do not promote its bundle identity
+to the aggregate provider-release identity or infer provider scientific policy
+from its fixture.
 
 
 Next order
 ----------
 
-1. Review and approve the checkpoint plus its complete paired artifact manifest;
-   verify those identities before provider-serving or release deserialization.
+1. Preserve the reviewed six-file identity and read-only pre-load verification
+   when the first provider-serving runner arrives.
 2. Keep provider scientific acceptance blocked until its ranges, precision,
    evidence, ordering, allowed labels/elements, and atom maximum are approved.
 
@@ -260,30 +262,20 @@ Next order
 Open decisions
 --------------
 
-1. Who has authority to approve the six candidate files above as one compatible
-   model component rather than merely observed research outputs?
-2. The CPU and CUDA checkpoint inference checks consume verified, root-owned
+1. The CPU and CUDA checkpoint inference checks consume verified, root-owned
    image layers under read-only runtimes. Will provider-serving images preserve
    that boundary, or will the Magnet facade eventually accept retained verified
    objects/bytes?
-3. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
-   belong to the approved component, based on the passing CPU and observed-GPU
+2. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
+   belong to the supported runtime, based on the passing CPU and observed-GPU
    CUDA checks rather than copied research environment intent?
-4. The resolved config also references `nuc_vocab.json`, while the current
-   facade consumes only its configured proton id plus `mult_vocab.json` and
-   `solvent_vocab.json`. Must a model release bind every training-config
-   artifact reference, or a strictly validated runtime-consumed projection?
-5. Is the complete 19,021-byte resolved training config the release fact, or
+3. Is the complete 19,021-byte resolved training config the release fact, or
    will the runner eventually consume a smaller generated runtime config? Bind
    the whole file until a real consumer justifies and verifies a projection.
-6. Which aggregate-release boundary owns canonical decode policy, and which
+4. Which aggregate-release boundary owns canonical decode policy, and which
    model compatibility constraints, if any, must the runner cross-check without
    duplicating that policy into the model component?
-7. What canonical JSON grammar, fingerprint domain separator, path base and
-   content-addressed directory law define `model_release_fingerprint`? The
-   source-closure digest cannot be reused: it identifies selected source bytes,
-   not an approved model component.
-8. The copied explicit test uses greedy decoding but does not pass the public
+5. The copied explicit test uses greedy decoding but does not pass the public
    inference seed while the configured formula ordering is random. Its broad
    branch/count/non-empty assertions passed and do not claim an exact output.
    Should `~/repos/magnet` set `seed=0` so future mechanical failures reproduce

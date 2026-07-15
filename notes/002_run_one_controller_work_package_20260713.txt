@@ -140,8 +140,9 @@ The dated, digest-bound audit of the copied closure is recorded in
 `notes/003_e01_runner_closure_audit_20260713.txt`. It confirms exact current
 equivalence to the pinned sibling files. Source reproducibility, seed coverage,
 normalization validation, tokenizer import ownership, and maintained CPU/CUDA
-checkpoint-check images are closed; artifact approval/pairing, a
-provider-serving runner release, and scientific acceptance remain open.
+checkpoint-check images are closed. The reviewed six-file development bundle
+is accepted for mechanical runner work; a provider-serving runner release and
+scientific acceptance remain open.
 Do not patch the copied tree locally or derive provider scientific acceptance
 policy from its mechanical inference fixture.
 
@@ -259,9 +260,7 @@ Open questions and gates
    digests. Controller policy labels must be bound to runner-verified
    vocabularies; configuration echo alone is not verification.
 3. OpenAI privacy/retention approval blocks the real interpreter.
-4. Trusted checkpoint compatibility and the changing copied-model closure block
-   a production runner release, not the generic run-one lifecycle.
-5. Production polling remains blocked until the release fixes exact maxima for
+4. Production polling remains blocked until the release fixes exact maxima for
    replay holds, scan pages, delivery/deadline budgets, IPC frames, and accepted
    results, and until the chosen HTTP client proves which failures establish
    non-commit; every unproved case must remain commit-possible. Do not invent

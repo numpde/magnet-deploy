@@ -190,8 +190,9 @@ On 2026-07-14 ProArt local time (UTC+02:00), clean commit
 Generation device with compute capability 8.9, driver 580.159.03 and Torch CUDA
 13.0. The container exposed only that GPU, kept every named model parameter and
 buffer on `cuda:0`, allocated CUDA memory and completed the exact checkpoint
-inference check. This is one observed mechanical compatibility result, not
-artifact approval, scientific acceptance or a supported GPU/driver matrix.
+inference check. This is one observed mechanical compatibility result for the
+reviewed development bundle, not scientific acceptance, an aggregate
+production release or a supported GPU/driver matrix.
 
 
 Limits and next consumer
@@ -199,12 +200,11 @@ Limits and next consumer
 
 A target lock alone remains only a resolved Python dependency closure. The
 passing CPU and selected-GPU CUDA lanes add exact import/load/inference evidence
-and bind their six observed artifact identities to read-only image execution.
-They do not grant provenance or release approval, define
-`model_release_fingerprint`, prove scientific behavior or establish a supported
-CUDA/runtime-driver matrix. The static inference-input manifest records the
-mechanically exercised candidate pairing; it is not the future approved
-model-component manifest.
+and bind the six-file reviewed development bundle to read-only image execution.
+Repository review of the pinned projection authorizes that mechanical bundle;
+no second model-component approval manifest is planned. These lanes do not
+prove scientific behavior, define the later aggregate provider release or
+establish a supported CUDA/runtime-driver matrix.
 
 Model-specific Dockerfiles, entrypoints, verification and inference commands
 remain under the declaration. Shared provider framing and lifecycle enter

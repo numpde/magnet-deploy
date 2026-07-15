@@ -65,8 +65,9 @@ make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE
 Cold builds may fetch only locked inputs; inference execution is networkless.
 The CUDA lane requires one canonical NVIDIA GPU UUID on the Make command line
 and exposes only that device. These commands prove mechanical import,
-checkpoint-load, and inference compatibility, not artifact approval,
-provenance, or scientific acceptance.
+checkpoint-load, and inference compatibility for the reviewed six-file
+development bundle. They do not establish scientific acceptance or an
+aggregate production release.
 
 Verify the upstream contract projection against the pinned Git object in an
 explicit sibling checkout (the checkout itself may be newer or dirty):

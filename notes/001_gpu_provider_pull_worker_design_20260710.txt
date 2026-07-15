@@ -68,8 +68,9 @@ Known external facts
   that Job; it is not cross-Job batching.
 - The pinned inference path uses `torch.load(weights_only=True)`, restricting
   unpickling to PyTorch's weights-only allowlist instead of arbitrary globals.
-  This narrows deserialization risk; it does not authenticate the checkpoint,
-  prove artifact pairing, or bound deserialization resource use.
+  This narrows deserialization risk but does not itself authenticate bytes,
+  prove pairing, or bound resource use. The reviewed pinned projection and its
+  pre-load digest checks separately own byte identity and development pairing.
 - The current copied token contract does not include ABORT. ABORT is outside
   this provider release until a compatible model release defines it.
 
@@ -622,8 +623,8 @@ work.
 5. First E01 runner declaration
 
    Consume the checked-in E01 target lock in an isolated persistent runner
-   image; add the verified model component release, copied-facade handoff,
-   real-checkpoint inference check, and crash/timeout handling.
+   image; preserve the reviewed six-file inference-bundle verification, add the
+   copied-facade handoff, and add crash/timeout handling.
 
 6. Polling deployment
 
@@ -647,7 +648,8 @@ cannot manufacture:
   one-call budget, and model-version policy;
 - release-bound vocabulary artifacts plus provider scientific ranges, allowed
   labels, evidence, ordering, and maximum-total-atom policy;
-- trusted checkpoint/tokenizer/config manifest and tested GPU compatibility;
+- reviewed checkpoint/config/tokenizer/vocabulary/normalization bundle and
+  tested GPU compatibility;
 - Job cutoff/backfill values and restart reconciliation procedure;
 - exact release maxima for scans, replay holds, delivery/deadline budgets, IPC
   frames, and accepted results;
