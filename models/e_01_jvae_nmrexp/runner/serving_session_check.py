@@ -107,18 +107,22 @@ def main(*, device: str) -> int:
                 raise AssertionError("runner did not generate after input rejection")
             if supervisor.poll() is not None:
                 raise AssertionError("serving worker did not remain reusable")
-            owner.close()
-            if supervisor.wait(timeout=15) != 72:
-                raise AssertionError("owner-session loss did not stop the serving worker")
         finally:
+            # Closing the owner end is the production lifecycle signal. Give the
+            # supervisor time to apply its own TERM/KILL fence before the harness
+            # force-stops a supervisor that has itself become stuck.
             owner.close()
-            if supervisor.poll() is None:
+            try:
+                supervisor_status = supervisor.wait(timeout=15)
+            except subprocess.TimeoutExpired:
                 supervisor.terminate()
                 try:
-                    supervisor.wait(timeout=5)
+                    supervisor_status = supervisor.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     supervisor.kill()
-                    supervisor.wait(timeout=5)
+                    supervisor_status = supervisor.wait(timeout=5)
+        if supervisor_status != 72:
+            raise AssertionError("owner-session loss did not stop the serving worker")
     return 0
 
 

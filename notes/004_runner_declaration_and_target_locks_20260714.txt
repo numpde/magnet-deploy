@@ -197,10 +197,10 @@ production release or a supported GPU/driver matrix.
 On 2026-07-16 the CPU lane and the selected ProArt RTX 2000 Ada CUDA lane ran
 the same framed serving-session proof. Both loaded the real checkpoint only in
 the supervised heavy worker, generated successfully, classified bad input,
-reused the loaded boot after rejection, and observed supervisor-owned shutdown
-after the owner socket closed. Shared in-memory checks exercised the exact
-response-capacity boundary and classified execution-failure branch; the
-repository supervisor check separately proved kill-and-reap fencing for a
+reused the loaded boot after rejection, then closed the owner socket and
+observed the supervised worker shut down. Shared in-memory checks exercised
+the exact response-capacity boundary and classified execution-failure branch;
+the repository supervisor check separately proved kill-and-reap fencing for a
 worker blocked outside socket reads. CUDA used the exact selected visible GPU
 and synchronized device work before each success response. CUDA-specific
 launcher logic is limited to GPU/runtime preflight and reporting; it invokes the
