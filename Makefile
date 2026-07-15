@@ -107,6 +107,9 @@ runner/lock/write runner/lock/check runner/lock/upgrade:
 
 # Runtime composition stays model-specific. E01's closed dispatcher admits its
 # two real hardware targets without pretending they define a generic protocol.
+runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check \
+runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check: check/e01-runner-inputs
+
 runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check:
 	@$(NON_ROOT_GUARD); \
 	models/e_01_jvae_nmrexp/runner/checkpoint-inference-check.sh cpu-x86_64
