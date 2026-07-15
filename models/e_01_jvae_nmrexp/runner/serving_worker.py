@@ -11,6 +11,7 @@ import socket
 
 from omegaconf import OmegaConf
 
+from magnet import PATHS
 from magnet.stairway.e_01_jvae_nmrexp.inference import (
     Client1HNmrInput,
     Client1HNmrPeak,
@@ -18,6 +19,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
     GenerationOutput,
     MoleculeInference,
 )
+from magnet.utils.files import resolve_path
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.e01.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
@@ -27,11 +29,17 @@ from magnet_provider.e01.runner_session import (
     receive_document,
     send_document,
 )
-from runner.component_projection import verify_installed_component
 
 
 _COMPONENT_ROOT = Path("/opt/e01")
-_TARGET = "cpu-x86_64"
+_RUN_ROOT = _COMPONENT_ROOT / (
+    "magnet/stairway/e_01_jvae_nmrexp/runs/proart/"
+    "e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240"
+)
+_CHECKPOINT_PATH = _RUN_ROOT / (
+    "checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt"
+)
+_RUN_CONFIG_PATH = _RUN_ROOT / "config.yaml"
 _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?")
 _MAX_REQUEST_ID = 2**63 - 1
 _MAX_SEED = 2**63 - 1
@@ -47,20 +55,15 @@ class ServingRequestError(ValueError):
 
 
 def serve(connection: socket.socket) -> None:
-    projection, component_fingerprint = verify_installed_component(
-        _COMPONENT_ROOT,
-        _TARGET,
-    )
-    inference = _load_inference(projection)
+    inference = _load_inference()
     atom_slots = int(inference.resources.cfg.model.atom_prototypes.slot_count)
 
-    # Readiness follows both byte verification and model placement. A
-    # configured fingerprint echo could prove neither and is deliberately absent.
+    # The entrypoint verifies the copied Magnet source and six model artifacts;
+    # reaching readiness additionally proves that the model loaded.
     send_document(
         connection,
         {
             "boot_id": secrets.token_hex(16),
-            "component_fingerprint": component_fingerprint,
             "schema_id": READY_SCHEMA_ID,
         },
     )
@@ -76,24 +79,19 @@ def serve(connection: socket.socket) -> None:
         send_document(connection, _response(request_id, output))
 
 
-def _load_inference(projection: dict[str, JsonValue]) -> MoleculeInference:
-    artifacts = projection["model_artifacts"]
-    if type(artifacts) is not dict:
-        raise ServingRequestError("component model_artifacts must be an object")
-    if any(type(value) is not str for value in artifacts.values()):
-        raise ServingRequestError("component artifact paths must be strings")
-    paths = {name: _COMPONENT_ROOT / value for name, value in artifacts.items()}
-
-    run_config = paths["run_config"]
-    cfg = OmegaConf.load(run_config)
-    multiplicity_parent = paths["multiplicity_vocabulary"].parent
-    if paths["solvent_vocabulary"].parent != multiplicity_parent:
-        raise ServingRequestError("NMR vocabularies must share one directory")
+def _load_inference() -> MoleculeInference:
+    cfg = OmegaConf.load(_RUN_CONFIG_PATH)
     return MoleculeInference.from_checkpoint(
-        ckpt_path=paths["checkpoint"],
-        config_path=run_config,
-        tokenizer_inventory_path=paths["tokenizer_inventory"],
-        nmr_vocab_dir=multiplicity_parent,
+        ckpt_path=_CHECKPOINT_PATH,
+        config_path=_RUN_CONFIG_PATH,
+        tokenizer_inventory_path=resolve_path(
+            path=cfg["x-grimace-token-inventory-path"],
+            base=PATHS.DATASETS,
+        ),
+        nmr_vocab_dir=resolve_path(
+            cfg.nmr_vocab.path,
+            base=PATHS.DATASETS,
+        ).parent,
         device="cpu",
     )
 

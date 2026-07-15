@@ -25,7 +25,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEV
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/component/write runner/e_01_jvae_nmrexp/cpu-x86_64/component/check runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -38,7 +38,6 @@ help:
 		'Examples:' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
-		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/component/check' \
 		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check' \
 		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
@@ -60,14 +59,10 @@ help:
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
-		'E01 component and checkpoint compatibility (networked build, networkless runtime):' \
-		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/component/check' \
-		'                                Re-render and byte-check the CPU serving-component identity.' \
-		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/component/write' \
-		'                                Atomically replace that generated identity after reviewed input changes.' \
+		'E01 checkpoint compatibility (networked build, networkless runtime):' \
 		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check' \
 		'                                Load the six bound artifacts and run one framed CPU serving request.' \
-		'                                Proves component readiness, facade inference, idle return, and owner fencing.' \
+		'                                Proves model readiness, facade inference, idle return, and owner fencing.' \
 		'                                Mechanical compatibility only; not release approval or scientific acceptance.' \
 		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>' \
 		'                                Build the locked CUDA 13 image and run inference on one selected NVIDIA GPU.' \
@@ -109,23 +104,6 @@ runner/lock/check: override RUNNER_LOCK_ACTION := check
 runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
 runner/lock/write runner/lock/check runner/lock/upgrade:
 	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
-
-runner/e_01_jvae_nmrexp/cpu-x86_64/component/write:
-	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
-		--user "$$(id -u):$$(id -g)" --entrypoint python \
-		--volume "$(CURDIR):/work" \
-		python-unit-test-runner -P \
-		/work/models/e_01_jvae_nmrexp/runner/component_projection.py \
-		--repo-root /work --target cpu-x86_64 --write
-
-runner/e_01_jvae_nmrexp/cpu-x86_64/component/check:
-	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
-		--volume "$(CURDIR):/work:ro" \
-		python-unit-test-runner -P \
-		/work/models/e_01_jvae_nmrexp/runner/component_projection.py \
-		--repo-root /work --target cpu-x86_64 --check
 
 # Runtime composition stays model-specific. E01's closed dispatcher admits its
 # two real hardware targets without pretending they define a generic protocol.

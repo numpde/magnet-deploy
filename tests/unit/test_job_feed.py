@@ -429,7 +429,6 @@ def _generation(
     return RunGenerationIdentity(
         provider_ref="provider:nmr-core",
         analysis_kind_ref=analysis_kind_ref,
-        provider_release_fingerprint="sha256:" + "1" * 64,
         generation_id="feed-test",
         scope=CreatedAtWindow(
             not_before=datetime(2026, 7, 15, 10, tzinfo=UTC),

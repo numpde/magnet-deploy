@@ -202,11 +202,9 @@ A target lock alone remains only a resolved Python dependency closure. The
 passing CPU and selected-GPU CUDA lanes add exact import/load/inference evidence
 and bind the six-file reviewed development bundle to read-only image execution.
 Repository review of the pinned projection authorizes that mechanical bundle;
-no second independent model-component approval list is planned. The later
-runner-target component projection references these existing byte authorities
-plus target/runtime/serving facts; it does not re-approve or repeat the six
-files. These lanes do not prove scientific behavior, define the later aggregate
-provider release or establish a supported CUDA/runtime-driver matrix.
+no second independent model-component approval list is planned. These lanes do
+not prove scientific behavior or establish a supported CUDA/runtime-driver
+matrix.
 
 Model-specific Dockerfiles, entrypoints, verification and inference commands
 remain under the declaration. The first dependency-light serving command,

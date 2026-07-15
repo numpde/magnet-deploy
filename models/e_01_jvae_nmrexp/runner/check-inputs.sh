@@ -49,12 +49,9 @@ for target in cpu-x86_64 cuda13-x86_64; do
     done
 done
 require_file "$runner_root/targets/cuda13-x86_64/checkpoint-inference-check.py"
-require_file "$runner_root/targets/cpu-x86_64/component.v1.json"
-
 cpu_context="$runner_root/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 cuda13_context="$runner_root/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
 for path in "$source_manifest" "$inference_inputs" \
-    "$runner_root/targets/cpu-x86_64/component.v1.json" \
     "$cpu_context" "$cuda13_context"; do
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
         fail "generated input must be non-executable: $path"

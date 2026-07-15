@@ -82,7 +82,6 @@ from magnet_provider.run_generation import (
 JOB_REF = "job:one"
 PROVIDER_REF = "provider:one"
 ANALYSIS_KIND_REF = "mol_from_1h_peaks"
-RELEASE_FINGERPRINT = "sha256:" + "1" * 64
 EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 FAILURE_CODE = "model_output_invalid"
 FAILURE_MESSAGE = "Model output did not satisfy the release contract."
@@ -187,7 +186,6 @@ def _generation() -> RunGenerationIdentity:
     return RunGenerationIdentity(
         provider_ref=PROVIDER_REF,
         analysis_kind_ref=ANALYSIS_KIND_REF,
-        provider_release_fingerprint=RELEASE_FINGERPRINT,
         generation_id="manual-20260713",
         scope=CreatedAtWindow(
             not_before=datetime(2026, 7, 13, tzinfo=UTC),
@@ -400,7 +398,6 @@ class _AnalysisScript:
         self.requests: list[AnalysisRequest] = []
         self.identity = AnalysisProcessorIdentity(
             analysis_kind_ref=ANALYSIS_KIND_REF,
-            provider_release_fingerprint=RELEASE_FINGERPRINT,
         )
 
     async def process(
@@ -1414,7 +1411,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             calls,
             AnalysisFailed(
                 "model_execution_failed",
-                "Model execution failed under the provider release.",
+                "Model execution failed under an unapproved policy.",
             ),
         )
 
@@ -1486,31 +1483,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.fail_command)
-
-    async def test_processor_release_mismatch_precedes_every_delivery(self) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(calls)
-        processor = _AnalysisScript(
-            calls,
-            AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
-        )
-        processor.identity = AnalysisProcessorIdentity(
-            analysis_kind_ref=ANALYSIS_KIND_REF,
-            provider_release_fingerprint="sha256:" + "9" * 64,
-        )
-
-        with self.assertRaises(FatalRunError) as caught:
-            await run_one(
-                _selection(),
-                authority=_authority(),
-                delivery_policy=_delivery_policy(),
-                provider_client=client,
-                analysis_processor=processor,
-            )
-
-        self.assertEqual(caught.exception.reason, "processor_release_mismatch")
-        self.assertIsNone(caught.exception.reconciliation)
-        self.assertEqual(calls, [])
 
     async def test_start_response_errors_retain_only_safe_reconciliation(self) -> None:
         cases = (

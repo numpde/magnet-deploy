@@ -21,7 +21,6 @@ def _identity(**changes: object) -> RunGenerationIdentity:
     values: dict[str, object] = {
         "provider_ref": "provider:magnet_e01",
         "analysis_kind_ref": "mol_from_1h_peaks",
-        "provider_release_fingerprint": "sha256:" + "a" * 64,
         "generation_id": "initial-20260713",
         "scope": CreatedAtWindow(not_before=NOT_BEFORE),
     }
@@ -115,7 +114,6 @@ class RunGenerationIdentityTests(unittest.TestCase):
         alternatives = (
             _identity(provider_ref="provider:magnet_e01_b"),
             _identity(analysis_kind_ref="mol_from_1h_peaks_v2"),
-            _identity(provider_release_fingerprint="sha256:" + "b" * 64),
             _identity(generation_id="second-20260713"),
             _identity(scope=CreatedAtWindow(not_before=NOT_BEFORE + timedelta(days=1))),
             _identity(
@@ -147,8 +145,6 @@ class RunGenerationIdentityTests(unittest.TestCase):
             ("analysis_kind_ref", "private\nanalysis", ValueError),
             ("analysis_kind_ref", "private\u2028analysis", ValueError),
             ("analysis_kind_ref", "private\u2029analysis", ValueError),
-            ("provider_release_fingerprint", "sha256:" + "A" * 64, ValueError),
-            ("provider_release_fingerprint", Text("sha256:" + "a" * 64), TypeError),
             ("generation_id", Text("initial-20260713"), TypeError),
             ("generation_id", "Private-Generation", ValueError),
             ("generation_id", "", ValueError),
@@ -205,7 +201,6 @@ class RunGenerationIdentityTests(unittest.TestCase):
             Identity(
                 provider_ref=baseline.provider_ref,
                 analysis_kind_ref=baseline.analysis_kind_ref,
-                provider_release_fingerprint=baseline.provider_release_fingerprint,
                 generation_id=baseline.generation_id,
                 scope=baseline.scope,
             )

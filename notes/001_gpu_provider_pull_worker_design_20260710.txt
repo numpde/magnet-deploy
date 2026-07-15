@@ -72,10 +72,10 @@ Known external facts
   prove pairing, or bound resource use. The reviewed pinned projection and its
   pre-load digest checks separately own byte identity and development pairing.
 - The current copied token contract does not include ABORT. ABORT is outside
-  this provider release until a compatible model release defines it.
+  v1 unless a compatible model contract defines it.
 
 These facts must be pinned by tests against an exact nmr-api-v1 protocol
-revision and an exact Magnet model release. This prose is not their source of
+revision and an exact Magnet revision. This prose is not their source of
 truth.
 
 
@@ -169,8 +169,8 @@ For one discovered Job, the controller:
 9. The e01 component returns one processor-owned validated success, failure, or
    indeterminate observation. Success carries the separate result schema id and
    opaque canonical result bytes. The controller checks that outer schema id,
-   the byte/request ceilings, and fixed failure pairs against independent
-   release expectations; it does not parse e01 result content. Indeterminate
+   the byte/request ceilings, and fixed failure pairs against the run authority;
+   it does not parse e01 result content. Indeterminate
    analysis submits nothing and becomes an operator-visible hold.
 10. For validated success/failure only, prepares the exact terminal command in
     memory and submits it until Server A acknowledges it or the live-process
@@ -212,7 +212,7 @@ policy/result code lives under `magnet_provider/e01/`; copied
 model/artifact and runner-build inputs live under
 `models/e_01_jvae_nmrexp/`. This repository owns Server A protocol/lifecycle,
 freeform and
-interpretation policy, provider release identity, attributable result
+interpretation policy, attributable result
 construction, containers, and operational behavior. Model-specific deployment
 code must never be hand-maintained inside the mechanically rendered `magnet/`
 subtree. Physical ownership follows the build boundary: dependency-light e01
@@ -246,17 +246,17 @@ a different string. Unknown fields, duplicate facts, non-finite numbers,
 unsupported units or vocabularies, non-1H nuclei, invalid ranges, and configured
 formula/peak/J limits are deterministic rejections.
 
-The interpretation policy is identified by an exact OpenAI model snapshot,
+The interpretation policy records an exact OpenAI model snapshot,
 prompt digest, output-schema version, decoding settings, postprocessor version,
 and semantic-validator version. A mutable model alias must not silently change
-the provider release.
+production behavior.
 
 Within one live attempt there is exactly one non-streaming OpenAI call. Any
 timeout, disconnect, rate limit, refusal, empty content, or invalid structured
 output fails that attempt; v1 makes no automatic second call. Raw prompts,
 responses, and scientific input are not logged.
 
-Sending input to OpenAI is a release gate. Data classification, retention,
+Sending input to OpenAI is a production gate. Data classification, retention,
 training-use, region, deletion, and OpenAI terms must be approved before
 production use.
 
@@ -292,56 +292,23 @@ may preserve the semantic input contract while requiring a different output
 schema or AnalysisKind.
 
 
-Release and attempt identity
-----------------------------
+Deployment and attempt identity
+-------------------------------
 
-A provider release records enough immutable identity to reproduce or explain a
-result without introducing a release framework:
+There is no additional deployment-identity record or runner component
+projection. The authorities already present are sufficient and have distinct
+jobs: Compose pins the built image and device assignment; the runner entrypoint
+checks the copied Magnet source manifest and six-file checkpoint/config/artifact
+manifest; the target lock fixes installed dependencies; and successful model
+load is the readiness proof. Do not summarize these facts into another digest
+or echo configured digests as runtime evidence.
 
-- controller and interpreter component-projection fingerprints;
-- one exact runner-target component-projection fingerprint;
-- pinned provider-protocol revision;
-- freeform, interpretation, semantic, IPC, and result schema versions;
-- prompt and deterministic-validator digests;
-- decode policy and relevant runtime compatibility facts.
-
-These facts form one immutable, digest-addressed provider-release identity, but
-verification is component-local rather than one omniscient startup operation.
-Every component verifies the aggregate manifest and its consumed projection:
-the controller verifies protocol, policy, result schema, and exact failure
-pairs; the interpreter verifies prompt/schema/OpenAI configuration; the runner
-verifies checkpoint, config, tokenizer, vocabulary, normalization, and decode
-facts. Readiness attests both aggregate and component digests. Shared facts such
-as allowed labels/decode policy are cross-checked where consumed; configured
-fingerprint echo is not verification. Deployment config selects the aggregate
-fingerprint and cannot override release-owned values.
-
-The canonical aggregate manifest is the sole provider-release identity. It
-references exact component-projection fingerprints rather than asking an image
-to prove its own OCI digest or repeating a handwritten artifact approval list.
-Each image embeds and verifies its component projection; the selected aggregate
-must reference that exact projection. Compose independently pins the image and
-assigns the device. This avoids a circular manifest whose digest names an image
-that would itself need to embed the aggregate digest.
-
-The existing Magnet source manifest and reviewed six-file input manifest remain
-the byte authorities they are today. `model_release_fingerprint` identifies that
-target-independent reviewed model bundle as `sha256:` followed by the lowercase
-SHA-256 of the exact bytes at
-`models/e_01_jvae_nmrexp/runner/checkpoint-inference-inputs.sha256`. The dated
-current measurement lives in note 003; it is not an aggregate release. One
-runner-target component projection references that
-identity and the source-manifest identity plus the exact target lock/runtime,
-serving adapter, E01 wire-contract version, and decode capability. The aggregate
-references that component fingerprint and does not repeat its artifact list.
-CPU and CUDA targets always have distinct component fingerprints because their
-locked runtime compositions differ, even if a release separately authorizes
-equivalent product behavior.
-
-A run generation selects one provider release and one explicit Job scope. Code
-deployment alone must not authorize rerunning all historical feed entries.
-Cutoff/backfill policy remains a blocking operational decision before polling
-is enabled.
+A run generation selects one provider principal, analysis kind, explicit
+operator generation id, and Job scope. Code deployment alone must not authorize
+rerunning all historical feed entries. When deployed behavior changes enough to
+require a distinct run, the operator chooses a new `generation_id`; no inferred
+software fingerprint makes that policy decision. Cutoff/backfill policy remains
+a blocking operational decision before polling is enabled.
 
 For version 1, derive `run_generation_fingerprint` from canonical JSON:
 
@@ -349,7 +316,6 @@ For version 1, derive `run_generation_fingerprint` from canonical JSON:
       "v": 1,
       "provider_ref": ...,
       "analysis_kind_ref": ...,
-      "provider_release_fingerprint": "sha256:...",
       "generation_id": ...,
       "scope": {
         "kind": "created_at_window",
@@ -364,10 +330,10 @@ fact; provider ref and analysis-kind ref bind the concrete product identity.
 The provider ref independently binds
 the run authority to its principal. The analysis-kind ref is exact non-empty
 printable text without surrounding whitespace and is capped at 1,024 UTF-8
-bytes; the verified provider release, not this identity type, owns which
-analysis kind is supported. `generation_id` is 1 to 64 lowercase ASCII letters,
+bytes. Configuration and the selected processor own which analysis kind is
+supported. `generation_id` is 1 to 64 lowercase ASCII letters,
 digits, dots, underscores, or hyphens with alphanumeric ends. It is the sole
-explicit operator-controlled rerun lever when principal, release, analysis kind,
+explicit operator-controlled rerun lever when principal, analysis kind,
 and scope are unchanged. It is never synthesized from time or process state.
 
 The lower created-at boundary is inclusive and the optional upper boundary is
@@ -651,15 +617,14 @@ adapter, and return one bounded raw generation observation. Its first proof is
 a complete CPU request/session/inference/response path; the explicit GPU
 verification lane is then extended to check the same serving operation on CUDA.
 
-That mechanical slice attests only the exact runner-target component projection;
-it does not create a placeholder aggregate release or promote the six-file
-bundle identity. Aggregate binding enters with the first real e01 processor
-that consumes it. The slice proves model serving mechanics, not provider
-scientific acceptance or production release approval.
+That mechanical slice relies on the existing source and six-file artifact
+manifests and successful model load. It creates no second model-component or
+deployment identity. The slice proves model serving mechanics, not provider
+scientific acceptance or production approval.
 
 The later E01 processor adds evidence-bearing semantic acceptance, interpretation
 and attributable result construction around that runner seam. The OpenAI adapter
-enters only with its privacy/release gate and is not part of the serving-runner
+enters only with its privacy gate and is not part of the serving-runner
 slice. Runtime composition then joins completed discovery, `run_one(...)`, and
 the real E01 processor before polling is enabled. More runner instances require
 a later design revision backed by measured need; generic lock mechanics do not
@@ -669,8 +634,8 @@ Each slice must leave one runnable vertical path and remove temporary duplicate
 sources of truth before the next begins.
 
 
-Remaining release gates
------------------------
+Remaining production gates
+--------------------------
 
 The normative baseline closes the engineering contracts needed for fake
 end-to-end implementation. Production remains gated on facts that this note
@@ -847,11 +812,9 @@ Interpreter request and response
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Before provider readiness, the e01 processor establishes the private
-interpreter IPC connection and sends expected aggregate release fingerprint,
-interpreter component digest, protocol version, and frame limit. The
-interpreter verifies its prompt, proposal schema, OpenAI model
-snapshot/configuration, and component projection locally, then returns a
-bounded readiness attestation covering both digests. This preflight performs no
+interpreter IPC connection and sends the protocol version and frame limit. The
+interpreter validates its configured prompt, proposal schema, and OpenAI model
+configuration locally, then returns a bounded readiness response. This preflight performs no
 OpenAI request. Missing/mismatched attestation or connection loss keeps the
 processor and provider unready; the generic controller observes only the
 processor's identity and one opaque readiness epoch. The controller derives its
@@ -1003,7 +966,7 @@ Structural v1 limits are fixed now:
 - accepted semantic canonical bytes at most 131,072;
 - interpreter request and response frames at most 262,144 bytes.
 
-The release-owned scientific policy artifact must still fix and test:
+Provider scientific policy must still fix and test:
 
 - accepted elements and maximum total atom count;
 - allowed multiplicity and solvent labels, derived from or checked against the
@@ -1050,11 +1013,11 @@ first or construct `NmrInput` itself.
 The field conversion is explicit: `shift_lo_ppm -> shift_lo`,
 `shift_hi_ppm -> shift_hi`, `spectrometer_mhz -> mhz`, `j_hz -> j_vals`,
 `multiplicity` and `solvent` are looked up inside the facade, and the fixed 1H
-contract selects the release's proton nucleus id. Provider code passes
+contract uses the model config's proton nucleus id. Provider code passes
 `smiles=None`. Do not add a parallel label-to-id map or an
 `as_model_input()` wrapper that the facade does not expose.
 
-The decode policy is immutable release configuration in this exact float-free
+The decode policy is immutable provider configuration in this exact float-free
 canonical projection. Initial values match the current facade defaults:
 
     {
@@ -1096,8 +1059,6 @@ its schema and input/policy fingerprints:
       "schema_id": "magnet.e01.generation_observation.v1",
       "provider_attempt_key": "...",
       "interpretation_fingerprint": "sha256:...",
-      "provider_release_fingerprint": "sha256:...",
-      "model_release_fingerprint": "sha256:...",
       "seed": 0,
       "branch": "nmr",
       "decode": CanonicalDecodePolicy,
@@ -1197,28 +1158,27 @@ Controller lifecycle is:
                     +-------+                 |
                     +----------- fatal -------+
 
-`ready` requires validated configuration/release facts and a ready e01 analysis
-processor whose interpreter and configured runner slots supplied their
-component attestations. Before every start, the controller also compares the
-processor's immutable analysis-kind and aggregate-release identity with the
-run authority. A mismatch is fatal configuration/release drift and makes no
-start or analysis call.
+`ready` requires validated configuration and a ready e01 analysis processor
+whose interpreter and configured runner are ready. Before every start, the
+controller compares the processor's immutable analysis kind with the run
+authority. A mismatch is fatal configuration drift and makes no start or
+analysis call.
 
-Processor readiness is revocable and binds one opaque epoch, analysis kind, and
-provider-release fingerprint. Epochs support equality only; the generic
+Processor readiness is revocable and binds one opaque epoch and analysis kind.
+Epochs support equality only; the generic
 controller does not order child boot identities or readiness events. Readiness
 does not expose interpreter/runner phases or repeat configured capacity.
 Polling, admission, and new start delivery stop while already prepared terminal
 delivery continues. A fresh validated epoch returns the controller to `ready`.
 
 The existing admission reservation, not a second lease type, binds the exact
-processor epoch, analysis kind, and provider-release fingerprint. The controller
+processor epoch and analysis kind. The controller
 rechecks that reservation immediately before issuing Server A start. If current
 readiness was revoked first, remove the untouched `start_pending` context and
 release admission so polling may rediscover it later. Once start is issued, the
 context retains its original processor epoch. While that processor
 coordinator remains live, it must resolve the reservation exactly once as
-success, failure, or indeterminate even if aggregate readiness is later
+success, failure, or indeterminate even if readiness is later
 withdrawn. Readiness revocation during the start delivery does not undo a fresh
 Server A start. If the processor cannot subsequently produce a classified
 outcome, including before any runner send, the attempt becomes indeterminate.
@@ -1228,7 +1188,7 @@ failure.
 
 SIGTERM moves to draining: stop polling/admission immediately, call
 `analysis_processor.shutdown(deadline)`, and allow terminal submissions and
-the active analysis operation to return until the release-owned shutdown
+the active analysis operation to return until the configured shutdown
 deadline. At the deadline, remove `reading_input` contexts and
 start operations proven not to have transmitted; hold possible-commit starts,
 analysis, and terminal delivery; remove acknowledged contexts after correlated
@@ -1331,8 +1291,8 @@ from held in v1.
 Runner scheduling and IPC
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Choose transport and framing with the first provider-serving runner. The
-boundary must be private, bounded, versioned, component-attested, correlated, and
+The first provider-serving runner fixes transport and framing. The boundary
+must be private, bounded, versioned, correlated, and
 strict about unknown or malformed messages. It carries one correlated request
 and one exact final response. A separate acceptance acknowledgment is absent
 in v1: losing that acknowledgment cannot prove non-acceptance and therefore
@@ -1344,20 +1304,19 @@ second compatible runner.
 
 The session is also a liveness fence, not merely request transport. Plain
 request/response HTTP is therefore not the default: reconnectability would
-require an operation ledger plus status and cancellation semantics. For a
-same-host deployment, prefer one private Unix-domain stream with bounded
-length-prefixed canonical JSON. If co-location is not a deployment invariant,
-choose internal TCP and its peer-trust boundary before fixing the configuration
-or wire schema. The completed E01 owner-session probe proves that session loss
+require an operation ledger plus status and cancellation semantics. The first
+deployment is same-host and uses one private Unix-domain stream with bounded
+length-prefixed canonical JSON. Socket directory ownership, mode, and stale-
+socket cleanup belong to runtime composition. The completed E01 owner-session probe proves that session loss
 can terminate a direct worker independently of its ordinary Python task
-scheduling. That clears the liveness gate only; it approves neither UDS nor TCP
-and does not substitute for the later serving and CUDA proofs.
+scheduling. That clears the liveness gate but does not substitute for the later
+production-listener and CUDA proofs.
 
 Limits retain separate owners. The framing implementation has one hard cap that
-rejects an announced length before allocation. The aggregate release selects an
-exact frame cap and exact operation/shutdown deadlines within that hard
-capability. The e01 codec owns request/result semantic limits. Frame capacity is
-never evidence that a larger semantic value is accepted.
+rejects an announced length before allocation. Runtime configuration will own
+exact operation and shutdown deadlines when their consumers are implemented.
+The e01 codec owns request/result semantic limits. Frame capacity is never
+evidence that a larger semantic value is accepted.
 
 One persistent runner handles one request at a time and owns no queue. V1 has
 exactly one configured E01 declaration instance and one admitted context, so
@@ -1367,7 +1326,7 @@ attempts use the separate
 `limits.replay_holds` pool. Already-admitted terminal work always progresses
 while polling is paused. The generic controller observes only verified
 processor readiness and generic analysis outcome; capacity comes once from the
-selected release and singular runtime topology.
+singular runtime topology.
 
 Runner transitions are closed and small:
 
@@ -1384,7 +1343,7 @@ local write completion, `drain()`, missing acknowledgment, and EOF cannot prove
 whether the peer acquired a complete frame. Without one exact final runner
 response, that ambiguity becomes `AnalysisIndeterminate`. A deterministic final
 rejection or execution failure may be mapped by E01 to an approved fixed
-failure. Release/protocol drift is fatal and is never a Job failure.
+failure. Protocol or configuration drift is fatal and is never a Job failure.
 
 Lifecycle authority is split deliberately. The e01 session owns boot identity,
 request correlation, ambiguity, and protocol quiescence. Inside the runner
@@ -1397,7 +1356,7 @@ controller deployment. No component may infer image identity from a configured
 digest echo or process termination from EOF or a quiescence message.
 
 During graceful shutdown the e01 processor stops dispatching and waits for
-quiescence until the same release-owned deadline. Quiescence means no request,
+quiescence until its configured deadline. Quiescence means no request,
 model call, or asynchronous device work remains. A CUDA runner may acknowledge
 it only after device synchronization succeeds. One processor-owned
 serialization point lets either the exact final response or deadline/quarantine
@@ -1408,21 +1367,17 @@ teardown, not clean protocol quiescence or a classified analysis. Exact
 automatic-restart policy enters with runtime Compose; this design does not
 reserve one ahead of that consumer.
 
-Runner readiness is runtime evidence, not one omniscient attestation. Compose
-separately assures the pinned image and execution-device assignment. The runner
-verifies its root-owned source/artifact bytes, selected component projection,
-target-specific device posture, successful allocation/model placement, and
-loaded model facts. A CUDA component requires exactly one visible expected GPU;
-a CPU component does not claim GPU identity. The e01 processor checks that
-component fingerprint against the selected aggregate release. The runner cannot
-prove its own OCI image digest by echoing it, and the processor cannot prove
-host device assignment from a runner payload.
+Runner readiness is narrow runtime evidence. Compose separately assures the
+pinned image and execution-device assignment. Before the worker starts, the
+entrypoint verifies the root-owned source and six artifact bytes. The worker
+then loads the model and emits a fresh boot id. A CUDA runner additionally
+requires exactly one visible expected GPU; a CPU runner makes no GPU claim.
+The runner does not echo image, manifest, or configured digests.
 
 The implemented CPU proof now establishes the first concrete E01 session
 shape without choosing a deployment transport. It gives the runner an already
 connected socket-pair endpoint, preloads the real checkpoint, then requires a
-readiness frame containing a fresh boot id and the SHA-256 of the verified CPU
-component projection. One canonical length-prefixed request carries a local
+readiness frame containing a fresh boot id. One canonical length-prefixed request carries a local
 integer request id, seed, complete decode values, and the decimal-string
 model-input values needed to construct the copied `Client1HNmrPeak`,
 `Client1HNmrInput`, and `DecodeConfig` types. The heavy worker calls only
@@ -1430,31 +1385,23 @@ model-input values needed to construct the copied `Client1HNmrPeak`,
 categorical ids. Its response returns the correlated request id, `nmr` branch,
 and the copied facade's token ids, visible tokens, and text. The proof checks
 shape and bounds, not exact generated chemistry, then confirms the persistent
-worker returned idle before owner-session loss terminates it.
-
-`runner/targets/cpu-x86_64/component.v1.json` is deterministic canonical JSON.
-It assigns serving roles to the same six files already copied and verified as
-one checkpoint/config/vocabulary component, and binds the CPU lock, Python and
-Torch versions, framing/schema facts, canonical-JSON/session code, component
-verifier, worker, supervisor, and verification entrypoint. Its fingerprint is
-the SHA-256 of those exact projection bytes. It neither repeats the six leaf
-hashes nor claims the OCI image digest. The image entrypoint still verifies the
-source and six-artifact manifests; the worker independently verifies the
-projection and actual runtime versions before model load and readiness.
+worker returned idle before owner-session loss terminates it. The worker uses
+the copied run config to resolve tokenizer and vocabulary paths; it does not
+maintain a parallel artifact-role map.
 
 The interpreter follows the same ownership rule without pretending the
 controller can reap a separate Compose service. On processor shutdown it stops
 accepting requests and joins each locally owned request task. An ordinary
 completed timeout, disconnect, rate limit, refusal, missing structured output,
 or invalid structured output is classified as the fixed e01 unavailable or
-rejected failure selected by the release policy. Indeterminate is reserved for
+rejected failure selected by provider policy. Indeterminate is reserved for
 ambiguous runner delivery without an exact final response or shutdown before a
 local task can be joined and classified; an unjoinable task forces nonzero exit
 and holds the attempt. A generation-bound interpreter quiescence acknowledgment proves local
 task release, not OS termination. Connection loss keeps the processor unready.
 If that acknowledgment misses the deadline, the controller holds affected
 attempts and exits nonzero. A replacement controller validates the new
-connection's protocol/release readiness attestation; the deployment supervisor,
+connection's protocol readiness response; the deployment supervisor,
 not the controller, guarantees the old interpreter generation was terminated
 before replacement starts.
 
@@ -1530,11 +1477,11 @@ HTTP retries preserve canonical query/body and logical identity but create a
 new nonce, dates, and signature. The current controller implements bounded
 delivery counts and the HTTP adapter implements one HTTP-I/O timeout per
 delivery. Retry pacing and aggregate operation deadlines are not implemented
-yet. Their algorithm and release values remain controller policy required
+yet. Their algorithm and configured values remain controller policy required
 before live weak-link operation, never adapter-local sleeps.
 
-Start success verifies job_ref, provider_ref, the selected release's supported
-analysis_kind_ref, execution_attempt_ref, state, started_at, and replayed. Only
+Start success verifies job_ref, provider_ref, the run's analysis_kind_ref,
+execution_attempt_ref, state, started_at, and replayed. Only
 `in_progress, replayed=false` opens analysis. An `in_progress, replayed=true`
 response is held regardless of this process's earlier transport history because
 replay does not prove creator identity. A terminal replay is acknowledged and
@@ -1553,25 +1500,16 @@ does not claim local replay or byte-level reconstruction after process loss.
 Configuration contract
 ~~~~~~~~~~~~~~~~~~~~~~
 
-`releases/<fingerprint>/provider-release.v1.json` is immutable canonical JSON.
-It owns the pinned protocol projection and schema digests, provider contract and
-policy identities, supported analysis_kind_ref, prompt/validator/OpenAI model
-snapshot, one-call budgets, model-release fingerprint, decode policy, and
-exact maxima for contract bytes, IPC frames, accepted results, scan pages,
-replay holds, delivery attempts, retry pacing, polling cadence, and operation
-and shutdown deadlines. Its SHA-256 is the provider-release fingerprint used
-by run identity and result attribution. A production release cannot exist until
-those exact behavioral values are reviewed and fixed. Deployment configuration
-cannot choose alternative lower values under the same release identity.
-
-`config/provider.v1.yaml` is the non-secret deployment SSoT. It selects one
-provider-release fingerprint and contains only deploy/run facts:
+`config/provider.v1.yaml` will be the non-secret deployment SSoT when runtime
+composition first consumes it. The configuration contains the deployment and
+run facts needed by real consumers,
+including reviewed policy values that are not constants of a versioned schema:
 
     schema_version
-    provider_release_fingerprint
     server.base_url
     identity.provider_ref, key_id, private_key_file
     run.generation_id, not_before, optional not_after
+    runner.socket_path
     runner.cuda_device_uuid  # CUDA component only; absent for CPU
 
 No `${ENV:-default}` interpolation is allowed in the file. Secrets are file
@@ -1579,12 +1517,9 @@ paths, never inline values. `MAGNET_PROVIDER_CONFIG` is the only required
 environment variable for entrypoints. The interpreter credential is supplied
 only to the interpreter as `OPENAI_API_KEY_FILE`. Unknown config keys,
 relative secret/artifact paths, symlinks, wrong file ownership/mode, malformed
-device assignments, mutable release aliases, or digest mismatch
-fail before readiness. Interpreter and runner endpoint fields enter with their
-chosen transports; do not reserve a generic `address` before deciding whether
-the owning fact is a socket path or a network endpoint. Tests may use an
-explicit checked-in test config and fake credentials; production never falls
-back to it.
+device assignments, or an unsafe runner socket path fail before readiness.
+Tests may use an explicit checked-in test config and fake credentials;
+production never falls back to it.
 
 `not_before` is required RFC 3339 UTC and inclusive: admit only feed entries
 with `created_at >= not_before`. `not_after`, when set, is RFC 3339 UTC and
@@ -1596,11 +1531,10 @@ backfill always uses a new generation_id and run-generation fingerprint; v1
 does not mutate a running generation's window.
 
 V1 contains one singular e01 runner declaration, not a runner registry. A CUDA
-component requires one exact `cuda_device_uuid`; a CPU component forbids it.
-The admitted-context limit is one and the runner-frame limit comes from the
-selected release manifest; neither is a second deployment knob or readiness
-claim. A later schema version may introduce a collection only with actual
-scheduling.
+runner requires one exact `cuda_device_uuid`; a CPU runner forbids it. The
+admitted-context limit is one and the protocol owns its hard frame cap; neither
+is a readiness claim. A later schema version may introduce a collection only
+with actual scheduling.
 
 Repository file map
 ~~~~~~~~~~~~~~~~~~~
@@ -1630,13 +1564,8 @@ e01 policy. No compatibility re-export preserves the old lie.
 
 The narrow route-fact projection, signed HTTP adapter, signature proofs, and
 generated provider schemas are implemented and independently verified; runtime
-composition remains deferred. Add release parsing and a release fixture only
-with their first runtime consumer. A future test release is explicit and
-complete; it does not occupy the production
-`releases/` namespace. Add
-`releases/<actual-sha256>/provider-release.v1.json` only when all gated release
-facts exist. A release directory name is always the manifest's actual SHA-256,
-never a literal template directory.
+composition remains deferred. Add configuration parsing only with its first
+runtime consumer.
 
 The test image is the current CPU execution environment. `.dockerignore` keeps
 `.git`, credentials, caches, large model/checkpoint material, and runtime state
@@ -1657,7 +1586,7 @@ then compares or atomically publishes the complete lock.
 deliveries; the second owns one selected model's complete analysis and returns
 processor-validated success, failure, or indeterminate. The controller checks
 the outer result schema id, byte/request bounds, and fixed failure pairs against
-independent release expectations without parsing result content. Interpreter and
+its explicit run authority without parsing result content. Interpreter and
 model-executor boundaries are internal to the later e01 implementation, not
 phases of the generic controller.
 Exact prepared commands, closed results, and small retry helpers enforce the
@@ -1669,8 +1598,9 @@ Not yet justified are interpretation-response parsing, e01 semantic/result
 modules, polling, scheduler, or persistence packages; a production runner
 listener/address and runtime Compose; OpenAI dependencies; or generic
 service/repository layers. The CPU checkpoint lane now additionally proves the
-bounded E01 session, verified component readiness, real facade call, and owner
-fence over an inherited socket pair. It does not select UDS or TCP deployment,
+bounded E01 session, verified source/artifact bytes, model readiness, a real
+facade call, and owner fence over an inherited socket pair. It does not
+implement the production UDS listener,
 approve scientific acceptance, or establish CUDA serving parity. The CUDA lane
 remains a mechanical checkpoint/device compatibility proof. Add each later
 mechanism only with its first runnable consumer. The OpenAI SDK and
@@ -1689,16 +1619,15 @@ Open implementation questions at this boundary:
 - Which composition owner constructs the dedicated HTTP client and proves CA
   trust, `trust_env=False`, no request or response event hooks, bounded
   phase/pool settings, and deterministic closure?
-- Which reviewed release values fix retry pacing and aggregate input/start/
-  terminal deadlines for the weak-link deployment?
+- Which configuration values fix retry pacing and input/start/terminal
+  deadlines for the weak-link deployment?
 - When Server A publishes distinct product-result and HTTP-envelope maxima,
-  which release fact owns the product ceiling? Project both independently and
+  which provider policy owns the product ceiling? Project both independently and
   admit only their minimum; do not infer product policy from envelope capacity.
 - Which bounded operational sink, if any, owns validated public request ids?
   Do not widen lifecycle outcomes before that consumer exists.
-- Does the first deployment guarantee controller/runner co-location, permitting
-  a private Unix-domain session, or does it require internal TCP and an explicit
-  peer-trust boundary?
+- Which runtime owner creates, permissions, passes, and removes the private UDS
+  endpoint without allowing a stale socket to masquerade as readiness?
 - Before the supervisor becomes a runner-image entrypoint, which runtime owner
   forwards deployment shutdown and proves that abrupt supervisor death cannot
   leave the direct worker alive? The owner-session probe does not establish

@@ -60,8 +60,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
         self.assertEqual(lines[0], "*")
         # Static context admission is deliberately review-locked. Only the
-        # now-consumed top-level runner sources and target component projection
-        # join the generic declaration/lock convention; model trees stay out.
+        # now-consumed top-level runner sources join the generic declaration
+        # and lock convention; model trees stay out.
         self.assertEqual(
             {
                 line
@@ -116,7 +116,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!models/*/runner/pyproject.toml",
                 "!models/*/runner/targets/",
                 "!models/*/runner/targets/*/",
-                "!models/*/runner/targets/*/component.v1.json",
                 "!models/*/runner/targets/*/Dockerfile.lock",
                 "!models/*/runner/targets/*/Dockerfile.lock.dockerignore",
                 "!models/*/runner/targets/*/requirements.lock",
@@ -130,7 +129,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "!models/*/runner/*-entrypoint.sh",
             "models/*/runner/targets/*/*",
             "!models/*/runner/pyproject.toml",
-            "!models/*/runner/targets/*/component.v1.json",
             "!models/*/runner/targets/*/Dockerfile.lock",
             "!models/*/runner/targets/*/Dockerfile.lock.dockerignore",
             "!models/*/runner/targets/*/requirements.lock",

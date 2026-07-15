@@ -150,7 +150,6 @@ class RunOneDeliveryPolicy:
 @dataclass(frozen=True, slots=True)
 class AnalysisProcessorIdentity:
     analysis_kind_ref: str
-    provider_release_fingerprint: str
 
     def __post_init__(self) -> None:
         _validate_processor_identity(self)
@@ -608,7 +607,6 @@ async def run_one(
     generation = authority.generation
     provider_ref = generation.provider_ref
     analysis_kind_ref = generation.analysis_kind_ref
-    provider_release_fingerprint = generation.provider_release_fingerprint
     generation_fingerprint = authority.generation_fingerprint
     result_schema_id = authority.output_expectation.result_schema_id
     maximum_result_bytes = authority.output_expectation.maximum_result_bytes
@@ -628,9 +626,6 @@ async def run_one(
         raise FatalRunError("processor_identity_type")
     if identity.analysis_kind_ref != analysis_kind_ref:
         raise FatalRunError("processor_analysis_kind_mismatch")
-    if identity.provider_release_fingerprint != provider_release_fingerprint:
-        raise FatalRunError("processor_release_mismatch")
-
     attempt_key = provider_attempt_key(
         provider_ref=provider_ref,
         run_generation_fingerprint=generation_fingerprint,
@@ -1033,11 +1028,6 @@ def _validate_processor_identity(value: object) -> None:
     if type(value) is not AnalysisProcessorIdentity:
         raise ControllerValueError("processor_identity_type")
     _require_analysis_kind_ref(value.analysis_kind_ref)
-    if (
-        type(value.provider_release_fingerprint) is not str
-        or _FINGERPRINT.fullmatch(value.provider_release_fingerprint) is None
-    ):
-        raise ControllerValueError("processor_release_fingerprint")
 
 
 def _validate_analysis_request(value: object) -> None:

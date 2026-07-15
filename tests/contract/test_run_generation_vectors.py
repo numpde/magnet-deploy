@@ -50,7 +50,6 @@ class RunGenerationVectorTests(unittest.TestCase):
             "changed_analysis_kind",
             "changed_generation_id",
             "changed_provider_ref",
-            "changed_provider_release",
             "fractional_not_before",
         }
         names: set[str] = set()
@@ -81,7 +80,6 @@ class RunGenerationVectorTests(unittest.TestCase):
                     "analysis_kind_ref",
                     "generation_id",
                     "provider_ref",
-                    "provider_release_fingerprint",
                     "scope",
                 },
             )
@@ -93,7 +91,6 @@ class RunGenerationVectorTests(unittest.TestCase):
             identity = RunGenerationIdentity(
                 provider_ref=material["provider_ref"],  # type: ignore[arg-type]
                 analysis_kind_ref=material["analysis_kind_ref"],  # type: ignore[arg-type]
-                provider_release_fingerprint=material["provider_release_fingerprint"],  # type: ignore[arg-type]
                 generation_id=material["generation_id"],  # type: ignore[arg-type]
                 scope=CreatedAtWindow(
                     not_before=_utc(scope["not_before"]),  # type: ignore[arg-type]

@@ -22,11 +22,9 @@ readonly -a CPU_SERVING_INPUTS=(
     magnet_provider/canonical_json.py
     magnet_provider/e01/__init__.py
     magnet_provider/e01/runner_session.py
-    models/e_01_jvae_nmrexp/runner/component_projection.py
     models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
     models/e_01_jvae_nmrexp/runner/serving_session_check.py
     models/e_01_jvae_nmrexp/runner/serving_worker.py
-    models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/component.v1.json
 )
 
 die() {

@@ -48,14 +48,14 @@ The analysis result is deliberately narrow:
 
 The request carries only verified canonical Job input and the provider attempt
 key. Input identity is already part of the verified input; analysis kind and
-provider-release identity belong once in `RunAuthority` and in the processor
-identity checked against it. The request carries no Server A client or mutation
+output expectations belong once in `RunAuthority`, while analysis kind is also
+checked against the processor identity. The request carries no Server A client or mutation
 capability.
 
 These exact frozen values are owned in-process carriers, not a second wire
 format. Their public constructors validate once; later consumers verify the
 exact carrier type and trust the constructed fields. Raw Server A bytes remain
-strictly parsed and bounded, and release policy remains independently checked.
+strictly parsed and bounded, and output policy remains independently checked.
 The controller does not copy or revalidate owned values solely to defend
 against deliberate `object.__setattr__` sabotage: doing so duplicates every
 contract without protecting a real trust boundary.
@@ -260,16 +260,15 @@ Open questions and gates
 
 1. Production e01 scientific ranges, evidence-support rules, peak/J ordering,
    and maximum-total-atom policy remain unresolved.
-2. Every component verifies the immutable aggregate provider-release manifest
-   plus the projection it consumes, then attests both aggregate and component
-   digests. Controller policy labels must be bound to runner-verified
-   vocabularies; configuration echo alone is not verification.
+2. The runner verifies the existing source and six-file artifact manifests
+   before model load. Controller policy labels must be compatible with the
+   runner-owned vocabularies; configuration echo is not verification.
 3. OpenAI privacy/retention approval blocks the real interpreter.
-4. Production polling remains blocked until the release fixes exact maxima for
+4. Production polling remains blocked until configuration fixes exact maxima for
    replay holds, scan pages, delivery/deadline budgets, IPC frames, and accepted
    results, and until the chosen HTTP client proves which failures establish
    non-commit; every unproved case must remain commit-possible. Do not invent
    placeholder values in the run-one slice.
 
 Do not hide these gates behind fake production artifacts, test-mode branches,
-fallback models, permissive parsing, or placeholder release manifests.
+fallback models, permissive parsing, or placeholder configuration.

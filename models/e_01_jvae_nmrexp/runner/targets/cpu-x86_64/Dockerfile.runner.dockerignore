@@ -92,12 +92,10 @@
 !models/e_01_jvae_nmrexp/runner/build-requirements.lock
 !models/e_01_jvae_nmrexp/runner/checkpoint-inference-entrypoint.sh
 !models/e_01_jvae_nmrexp/runner/checkpoint-inference-inputs.sha256
-!models/e_01_jvae_nmrexp/runner/component_projection.py
 !models/e_01_jvae_nmrexp/runner/magnet-closure.sha256
 !models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
 !models/e_01_jvae_nmrexp/runner/serving_session_check.py
 !models/e_01_jvae_nmrexp/runner/serving_worker.py
 !models/e_01_jvae_nmrexp/runner/targets/
 !models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/
-!models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/component.v1.json
 !models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/requirements.lock

@@ -14,7 +14,6 @@ from magnet_provider.resource_ref import is_bounded_resource_ref
 
 MAX_GENERATION_ID_BYTES = 64
 _DOMAIN = b"magnet.run_generation.v1\0"
-_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _GENERATION_ID = re.compile(
     r"[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?",
     re.ASCII,
@@ -34,11 +33,10 @@ class CreatedAtWindow:
 
 @dataclass(frozen=True, slots=True)
 class RunGenerationIdentity:
-    """Principal-, release-, and scope-bound identity for one deliberate run."""
+    """Principal- and scope-bound identity for one deliberate run."""
 
     provider_ref: str
     analysis_kind_ref: str
-    provider_release_fingerprint: str
     generation_id: str
     scope: CreatedAtWindow
 
@@ -63,7 +61,6 @@ def _fingerprint(identity: RunGenerationIdentity) -> str:
         "v": 1,
         "provider_ref": identity.provider_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
-        "provider_release_fingerprint": identity.provider_release_fingerprint,
         "generation_id": identity.generation_id,
         "scope": {
             "kind": "created_at_window",
@@ -97,19 +94,11 @@ def run_generation_admits(
     )
 
 
-def _require_fingerprint(name: str, value: object) -> None:
-    if type(value) is not str:
-        raise TypeError(f"{name} must be an exact str")
-    if _FINGERPRINT.fullmatch(value) is None:
-        raise ValueError(f"{name} must be lowercase sha256:<64 hex>")
-
-
 def _validate_identity(value: object) -> None:
     if type(value) is not RunGenerationIdentity:
         raise TypeError("identity must be an exact RunGenerationIdentity")
     provider_ref = value.provider_ref
     analysis_kind_ref = value.analysis_kind_ref
-    provider_release_fingerprint = value.provider_release_fingerprint
     generation_id = value.generation_id
     if type(value.scope) is not CreatedAtWindow:
         raise TypeError("scope must be an exact CreatedAtWindow")
@@ -119,10 +108,6 @@ def _validate_identity(value: object) -> None:
     if not is_bounded_resource_ref(provider_ref):
         raise ValueError("provider_ref must be a bounded ASCII resource ref")
     _require_analysis_kind_ref(analysis_kind_ref)
-    _require_fingerprint(
-        "provider_release_fingerprint",
-        provider_release_fingerprint,
-    )
     if type(generation_id) is not str:
         raise TypeError("generation_id must be an exact str")
     if (

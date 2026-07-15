@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 import re
 import socket
@@ -21,7 +20,6 @@ from magnet_provider.e01.runner_session import (
 
 
 _ROOT = Path("/opt/e01")
-_COMPONENT = _ROOT / "runner/targets/cpu-x86_64/component.v1.json"
 _BOOT_ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -69,20 +67,13 @@ def main() -> int:
 
 
 def _check_ready(value: object) -> None:
-    if type(value) is not dict or set(value) != {
-        "boot_id",
-        "component_fingerprint",
-        "schema_id",
-    }:
+    if type(value) is not dict or set(value) != {"boot_id", "schema_id"}:
         raise AssertionError("runner returned an invalid readiness shape")
     if value["schema_id"] != READY_SCHEMA_ID:
         raise AssertionError("runner returned the wrong readiness schema")
     boot_id = value["boot_id"]
     if type(boot_id) is not str or _BOOT_ID.fullmatch(boot_id) is None:
         raise AssertionError("runner returned an invalid boot id")
-    expected = "sha256:" + hashlib.sha256(_COMPONENT.read_bytes()).hexdigest()
-    if value["component_fingerprint"] != expected:
-        raise AssertionError("runner returned the wrong component fingerprint")
 
 
 def _request() -> dict[str, object]:

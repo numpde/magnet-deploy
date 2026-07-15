@@ -124,8 +124,8 @@ projection is the authority for using the bundle in development and mechanical
 runner work; a second model-component manifest would restate the same trust
 decision without adding an authority.
 
-The target-independent `model_release_fingerprint` is the SHA-256 of the exact
-`runner/checkpoint-inference-inputs.sha256` bytes:
+The checked-in checksum of the exact
+`runner/checkpoint-inference-inputs.sha256` bytes is:
 
     sha256:c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
 
@@ -227,10 +227,9 @@ a writable source checkout or host bind mount is insufficient. The verifier
 rejects bad identity and filesystem posture. It does not claim to create
 immutability.
 
-The inference check's static `sha256sum` file is the exact bundle identity used
-by the current mechanical consumer. Do not rename it into, or reuse it as, the
-later aggregate provider-release identity: that release must also bind
-scientific policy and operational facts absent here.
+The inference check's static `sha256sum` file is used only to verify the six
+copied artifacts before load. Do not promote it into a second component or
+deployment identity.
 
 
 Owning corrections
@@ -247,12 +246,11 @@ Owning corrections
   binding.
 - `~/repos/magnet` owns the completed seed, normalization-validation and
   tokenizer-import corrections and must preserve those inference contracts.
-- The future aggregate provider release owns the additional scientific and
-  operational facts needed for production. It should reference the reviewed
-  inference bundle rather than invent a second component-approval mechanism.
+- Provider configuration and policy own the additional scientific and
+  operational facts needed for production; they do not restate the artifact
+  manifest.
 
-Do not hand-edit the copied `magnet/` tree. Do not promote its bundle identity
-to the aggregate provider-release identity or infer provider scientific policy
+Do not hand-edit the copied `magnet/` tree or infer provider scientific policy
 from its fixture.
 
 
@@ -275,12 +273,12 @@ Open decisions
 2. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
    belong to the supported runtime, based on the passing CPU and observed-GPU
    CUDA checks rather than copied research environment intent?
-3. Is the complete 19,021-byte resolved training config the release fact, or
+3. Is the complete 19,021-byte resolved training config the runtime input, or
    will the runner eventually consume a smaller generated runtime config? Bind
    the whole file until a real consumer justifies and verifies a projection.
-4. Which aggregate-release boundary owns canonical decode policy, and which
-   model compatibility constraints, if any, must the runner cross-check without
-   duplicating that policy into the model component?
+4. Which provider-policy boundary owns canonical decode policy, and which model
+   compatibility constraints, if any, must the runner cross-check without
+   duplicating that policy into its artifact inputs?
 5. The copied explicit test uses greedy decoding but does not pass the public
    inference seed while the configured formula ordering is random. Its broad
    branch/count/non-empty assertions passed and do not claim an exact output.
