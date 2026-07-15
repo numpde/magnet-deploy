@@ -1,0 +1,127 @@
+Bounded provider Job discovery work package
+============================================
+
+Status: implementation specification
+Date: 2026-07-15
+Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
+Predecessor: notes/002_run_one_controller_work_package_20260713.txt
+
+
+Purpose
+-------
+
+Bridge Server A's provider Job feed to the existing `SelectedJob` consumed by
+`run_one(...)`. One invocation scans an explicit maximum number of pages and
+returns at most one in-scope Job. It is not recurring polling and retains no
+cursor after it returns.
+
+This slice supersedes only note 002's routing of the next executable boundary.
+Its completed selected-Job lifecycle remains unchanged. One-shot discovery is
+an independent prerequisite while E01 scientific policy remains deferred.
+
+
+Shape and ownership
+-------------------
+
+`magnet_provider/job_feed.py` owns `JobFeedError`, `JobFeedExhausted`,
+`JobFeedPageBudgetReached`, `JobFeedUnavailable`, the exact page values and
+query renderer, `ProviderJobFeedClient`, `parse_job_feed_page(...)`, and
+`scan_job_feed_once(...)`. These meanings have one consumer today; splitting
+them would add structure without a current replacement boundary.
+
+`magnet_provider/provider_http.py` adds one signed, bodyless
+`read_job_feed_page(...)` delivery using that operation-owned query. It owns
+bounded response streaming and HTTP classification, but no retry. The concrete
+client structurally satisfies this feed port without widening the separate
+`ProviderProtocolClient` used by `run_one(...)`.
+
+`controller.py` remains unchanged. Discovery returns its existing exact
+`SelectedJob`; it never reads Job input or starts, completes or fails an
+attempt.
+
+
+Scan contract
+-------------
+
+Every invocation receives explicit `page_limit` and `maximum_pages` values with
+no defaults. `page_limit` is an exact integer from 1 through the pinned maximum
+100; `maximum_pages` is a positive exact integer. Invalid values fail before
+delivery.
+
+The scan receives one exact `RunGenerationIdentity`. Every query sends its
+`analysis_kind_ref` with deterministic field order `analysis_kind_ref`,
+`limit`, then optional `cursor`. A cursor is bounded,
+non-empty unpadded-base64url text owned by Server A. Preserve it as opaque text
+and never decode or reconstruct it. Require every returned continuation to
+form a complete next query within the projected 2,048-byte ceiling.
+
+Parse and validate a complete page before selecting from it: canonical JSON,
+exact schema and shape, requested analysis kind, locally admitted input facts,
+item count, timestamps spelled `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`, unique Job refs,
+`created_at DESC, job_ref ASC` order, and continuation shape. Enforce the same
+strict order across pages; this makes repeated Jobs invalid without a separate
+seen set. An empty page with a cursor is protocol drift.
+
+In feed order, skip entries at or after the generation's exclusive `not_after`,
+return the first entry at or after its inclusive `not_before`, and stop without
+selection at the first older entry. A terminal page also completes without
+selection. If the last allowed page still has a cursor, return a distinct page-
+budget result; an incomplete scan must not look empty.
+
+Traversal is serial and retains only the current page, previous ordering key,
+and current cursor.
+
+
+Pinned authority and local bound
+--------------------------------
+
+Extend the existing deterministic projection at pinned nmr-api-v1 revision
+`22affd6b0887ec4148791848c4d53421b5b0343a` with:
+
+- the `jobs_list` route fact from
+  `~/repos/nmr-api-v1/nmr_api/provider/routes.py`;
+- `~/repos/nmr-api-v1/nmr_api/provider/schemas/jobs_list_response.v1.schema.json`;
+- one narrow generated feed-operation fact containing the consumed query-field
+  vocabulary, maximum page size and ordered fields/directions from
+  `~/repos/nmr-api-v1/nmr_api/provider/jobs_list_request.py`,
+  `~/repos/nmr-api-v1/nmr_api/operations/provider_job_feed.py`, and
+  `~/repos/nmr-api-v1/nmr_api/operations/job_list_ordering.py`.
+
+The upstream default page size is not consumed because this client always
+sends a limit. These files are review authorities, never runtime imports.
+
+nmr-api-v1 declares no feed response-body budget and leaves several text fields
+without byte maxima. This provider therefore owns a 512-KiB supported-page
+ceiling, safely above the maximum canonical page admitted by its existing local
+analysis-kind, resource-ref, input, timestamp, 100-item and cursor constraints.
+It is local compatibility policy, not an upstream route limit. Read at most one
+byte beyond it so oversize is rejected before unbounded buffering.
+
+
+Outcomes and proof
+------------------
+
+`scan_job_feed_once(...)` returns exactly `SelectedJob`, `JobFeedExhausted`,
+`JobFeedPageBudgetReached`, `JobFeedUnavailable`, or the existing
+`ProviderProtocolFailure`. Transport failure, timeout, retryable Server A
+failure, malformed problem, 404, or unexpected status is unavailable; feed
+absence is an empty successful page, never `ProviderJobNotFound`. Exact
+400/401/403 problems and an invalid success envelope retain provider-protocol
+failure. Malformed success bytes raise `JobFeedError`; neither case is
+laundered into ordinary absence.
+
+Focused tests bind the generated projection to runtime literals, prove exact
+first/continuation signed targets, bound success reads, exercise representative
+malformed pages, and establish multi-page ordering, time-window selection,
+terminal versus budget outcomes, cursor preservation and unavailability. One
+required fake-HTTP vertical proof connects two real HTTP deliveries to one
+exact `SelectedJob` and asserts that no lifecycle route is called. It does not
+call `run_one(...)` or duplicate its lifecycle tests.
+
+Stop when `make check` passes with no recurring loop or runtime configuration.
+Production composition still must supply reviewed page and scan limits.
+
+Non-goals are polling intervals, sleeps, retries, jitter, aggregate deadlines,
+durable cursors, persistence, queues, scheduling, parallel page reads, automatic
+`run_one(...)`, process entrypoints, Compose services, release parsing, E01
+policy, interpreter/runner IPC, OpenAI and GPU execution.
