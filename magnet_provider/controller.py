@@ -546,6 +546,36 @@ async def _deliver_mutation(
     raise AssertionError("positive maximum_deliveries was not enforced")
 
 
+def _terminal_delivery_reconciliation_reason(
+    outcome: (
+        ExecutionAttemptUnavailable
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptConflict
+    ),
+    *,
+    prior_commit_certainty: ExecutionAttemptCommitCertainty,
+) -> TerminalReconciliationReason:
+    """Classify terminal delivery facts without erasing prior ambiguity."""
+
+    if type(outcome) is ExecutionAttemptUnavailable:
+        return (
+            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            if outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+        )
+    if type(outcome) is ExecutionAttemptNotFound:
+        return (
+            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            if prior_commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            else TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
+        )
+    if type(outcome) is ExecutionAttemptConflict:
+        return TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
+    raise AssertionError("terminal delivery fact type was not closed")
+
+
 async def run_one(
     selection: SelectedJob,
     *,
@@ -786,44 +816,25 @@ async def run_one(
             )
             del provider_client, complete_command
             raise fatal_complete_delivery from None
-        if type(complete_outcome) is ExecutionAttemptUnavailable:
-            exhausted_reason = (
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-                if complete_outcome.commit_certainty
-                is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+        if type(complete_outcome) in (
+            ExecutionAttemptUnavailable,
+            ExecutionAttemptNotFound,
+            ExecutionAttemptConflict,
+        ):
+            terminal_reason = _terminal_delivery_reconciliation_reason(
+                complete_outcome,
+                prior_commit_certainty=prior_terminal_certainty,
             )
+            # Reconciliation retains only the command digest, never the
+            # prepared result body.
             del provider_client, complete_outcome, complete_command
             return CompleteReconciliationNeeded(
-                reason=exhausted_reason,
+                reason=terminal_reason,
                 provider_attempt_key=attempt_key,
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
                 terminal_command_sha256=terminal_command_sha256,
             )
         del provider_client
-        if type(complete_outcome) is ExecutionAttemptNotFound:
-            # Public-result validation must not retain the prepared result body.
-            not_found_reason = (
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-                if prior_terminal_certainty
-                is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                else TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
-            )
-            del complete_outcome, complete_command
-            return CompleteReconciliationNeeded(
-                reason=not_found_reason,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            )
-        if type(complete_outcome) is ExecutionAttemptConflict:
-            del complete_outcome, complete_command
-            return CompleteReconciliationNeeded(
-                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            )
         fatal_complete_error: FatalRunError | None = None
         try:
             complete_receipt = parse_attempt_complete_response(
@@ -913,45 +924,26 @@ async def run_one(
         del provider_client, fail_command
         del outcome, failure_code, failure_message
         raise fatal_fail_delivery from None
-    if type(fail_outcome) is ExecutionAttemptUnavailable:
-        exhausted_reason = (
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-            if fail_outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+    if type(fail_outcome) in (
+        ExecutionAttemptUnavailable,
+        ExecutionAttemptNotFound,
+        ExecutionAttemptConflict,
+    ):
+        terminal_reason = _terminal_delivery_reconciliation_reason(
+            fail_outcome,
+            prior_commit_certainty=prior_terminal_certainty,
         )
+        # Reconciliation retains only the command digest, never the prepared
+        # failure body.
         del provider_client, fail_outcome, fail_command
         del outcome, failure_code, failure_message
         return FailReconciliationNeeded(
-            reason=exhausted_reason,
+            reason=terminal_reason,
             provider_attempt_key=attempt_key,
             execution_attempt_ref=start_receipt.execution_attempt_ref,
             terminal_command_sha256=terminal_command_sha256,
         )
     del provider_client
-    if type(fail_outcome) is ExecutionAttemptNotFound:
-        # Public-result validation must not retain the prepared failure body.
-        not_found_reason = (
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-            if prior_terminal_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            else TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
-        )
-        del fail_outcome, fail_command, outcome, failure_code, failure_message
-        return FailReconciliationNeeded(
-            reason=not_found_reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        )
-    if type(fail_outcome) is ExecutionAttemptConflict:
-        del fail_outcome, fail_command, outcome, failure_code, failure_message
-        return FailReconciliationNeeded(
-            reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        )
     fatal_fail_error: FatalRunError | None = None
     try:
         fail_receipt = parse_attempt_fail_response(fail_outcome, command=fail_command)
