@@ -16,7 +16,8 @@ readonly SOURCE_MANIFEST="$SCRIPT_DIR/runner/magnet-closure.sha256"
 readonly INFERENCE_INPUTS="$SCRIPT_DIR/runner/checkpoint-inference-inputs.sha256"
 readonly CPU_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 readonly CUDA13_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
-readonly MAGNET_DIR="${MAGNET_DIR:-$HOME/repos/magnet}"
+readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd -P)"
+readonly MODEL_CONTEXT_PREFIX="models/e_01_jvae_nmrexp/"
 readonly -a SERVING_INPUTS=(
     magnet_provider/__init__.py
     magnet_provider/canonical_json.py
@@ -40,16 +41,6 @@ die() {
 readonly ACTION=$1
 [[ "$ACTION" == --check || "$ACTION" == --write || "$ACTION" == --check-contexts ]] ||
     die "action must be --check, --write or --check-contexts"
-if [[ "$ACTION" != --check-contexts ]]; then
-    [[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
-    git -C "$MAGNET_DIR" rev-parse --git-dir >/dev/null 2>&1 ||
-        die "not a Git checkout: $MAGNET_DIR"
-fi
-[[ -f "$INFERENCE_INPUTS" && ! -L "$INFERENCE_INPUTS" ]] ||
-    die "not a regular checkpoint inference check manifest: $INFERENCE_INPUTS"
-inference_inputs_digest=$(sha256sum "$INFERENCE_INPUTS")
-[[ ${inference_inputs_digest%% *} == "$EXPECTED_INFERENCE_INPUTS_SHA256" ]] ||
-    die "checkpoint inference check manifest differs from its reviewed identity"
 
 # Lock the reviewed manifest inode rather than following a predictable name in
 # a shared temporary directory. Checks may coexist; writes exclude all peers.
@@ -83,10 +74,6 @@ for path in "${paths[@]}"; do
         die "closure paths must be bytewise sorted and unique"
     previous=$path
 done
-
-if [[ "$ACTION" != --check-contexts ]]; then
-    git_object cat-file -e "$REVISION^{commit}"
-fi
 
 resolve_closure() {
     local output=$1 objects=$2 path git_path entry metadata returned mode kind oid sha
@@ -150,42 +137,48 @@ tree_manifest() {
     rm "$output.unsorted" "$output.entries"
 }
 
+append_context_path() {
+    local output=$1 path=$2 parent
+
+    printf '!%s\n' "$path" >> "$output"
+    parent=${path%/*}
+    while [[ "$parent" != "$path" ]]; do
+        printf '!%s/\n' "$parent" >> "$output"
+        path=$parent
+        parent=${path%/*}
+    done
+}
+
+append_context_input() {
+    local output=$1 path=$2 source="$REPO_ROOT/$2"
+
+    # Static negated leaves are executable build authority. Validate at the
+    # SSoT that admits them; generated closure leaves are proven by their own
+    # candidate/check lanes and intentionally use append_context_path instead.
+    [[ -f "$source" && ! -L "$source" ]] ||
+        die "not a regular runner context input: $source"
+    append_context_path "$output" "$path"
+}
+
 render_runner_context_ignore() {
-    local output=$1 target=$2 model_prefix=$3 path parent admitted
-    shift 3
+    local output=$1 target=$2 path
+    shift 2
     local unsorted="$output.unsorted"
 
     : > "$unsorted"
     printf '%s\n' '*' > "$output"
     for path in "${paths[@]}"; do
-        path="${model_prefix}magnet/$path"
-        printf '!%s\n' "$path" >> "$unsorted"
-        parent=${path%/*}
-        while [[ "$parent" != "$path" ]]; do
-            printf '!%s/\n' "$parent" >> "$unsorted"
-            path=$parent
-            parent=${path%/*}
-        done
+        append_context_path "$unsorted" "${MODEL_CONTEXT_PREFIX}magnet/$path"
     done
-    printf '%s\n' \
-        "!${model_prefix}magnet/" \
-        "!${model_prefix}runner/" \
-        "!${model_prefix}runner/build-requirements.lock" \
-        "!${model_prefix}runner/checkpoint-inference-entrypoint.sh" \
-        "!${model_prefix}runner/checkpoint-inference-inputs.sha256" \
-        "!${model_prefix}runner/magnet-closure.sha256" \
-        "!${model_prefix}runner/targets/" \
-        "!${model_prefix}runner/targets/$target/" \
-        "!${model_prefix}runner/targets/$target/requirements.lock" >> "$unsorted"
-    for admitted in "$@"; do
-        path=$admitted
-        printf '!%s\n' "$path" >> "$unsorted"
-        parent=${path%/*}
-        while [[ "$parent" != "$path" ]]; do
-            printf '!%s/\n' "$parent" >> "$unsorted"
-            path=$parent
-            parent=${path%/*}
-        done
+    append_context_path \
+        "$unsorted" "${MODEL_CONTEXT_PREFIX}runner/magnet-closure.sha256"
+    for path in \
+        "${MODEL_CONTEXT_PREFIX}runner/build-requirements.lock" \
+        "${MODEL_CONTEXT_PREFIX}runner/checkpoint-inference-entrypoint.sh" \
+        "${MODEL_CONTEXT_PREFIX}runner/checkpoint-inference-inputs.sha256" \
+        "${MODEL_CONTEXT_PREFIX}runner/targets/$target/requirements.lock" \
+        "$@"; do
+        append_context_input "$unsorted" "$path"
     done
     LC_ALL=C sort -u "$unsorted" >> "$output"
     rm "$unsorted"
@@ -206,11 +199,11 @@ render_context_policies() {
 
     render_runner_context_ignore \
         "$parent/cpu.Dockerfile.runner.dockerignore" \
-        cpu-x86_64 "models/e_01_jvae_nmrexp/" \
+        cpu-x86_64 \
         "${SERVING_INPUTS[@]}"
     render_runner_context_ignore \
         "$parent/cuda13.Dockerfile.runner.dockerignore" \
-        cuda13-x86_64 "models/e_01_jvae_nmrexp/" \
+        cuda13-x86_64 \
         "${SERVING_INPUTS[@]}" \
         models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/checkpoint-inference-check.py
 }
@@ -231,6 +224,23 @@ if [[ "$ACTION" == --check-contexts ]]; then
     check_context_policies "$work"
     exit 0
 fi
+
+# Context projection is deliberately checkout-independent. Only closure reads
+# need a sibling Git checkout and the reviewed artifact-manifest identity.
+if [[ -z ${MAGNET_DIR:-} ]]; then
+    [[ -n ${HOME:-} ]] || die "HOME or MAGNET_DIR is required for closure actions"
+    MAGNET_DIR="$HOME/repos/magnet"
+fi
+readonly MAGNET_DIR
+[[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
+git -C "$MAGNET_DIR" rev-parse --git-dir >/dev/null 2>&1 ||
+    die "not a Git checkout: $MAGNET_DIR"
+[[ -f "$INFERENCE_INPUTS" && ! -L "$INFERENCE_INPUTS" ]] ||
+    die "not a regular checkpoint inference check manifest: $INFERENCE_INPUTS"
+inference_inputs_digest=$(sha256sum "$INFERENCE_INPUTS")
+[[ ${inference_inputs_digest%% *} == "$EXPECTED_INFERENCE_INPUTS_SHA256" ]] ||
+    die "checkpoint inference check manifest differs from its reviewed identity"
+git_object cat-file -e "$REVISION^{commit}"
 
 render_source_manifest() {
     local closure=$1 output=$2 mode sha path

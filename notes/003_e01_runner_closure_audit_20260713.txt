@@ -235,15 +235,18 @@ deployment identity.
 Owning corrections
 ------------------
 
-- `~/repos/magnet-deploy/magnet_provider/e01/` will own the first
-  dependency-light E01 serving command, codec, session, and client when their
-  executable consumer arrives. Move genuinely model-neutral mechanics to flat
-  `magnet_provider/` only after another runner proves the same lifecycle.
+- `~/repos/magnet-deploy/magnet_provider/e01/` owns the dependency-light E01
+  input/session contract consumed by the serving lane. Heavy model loading and
+  execution remain under the model runner, along with the deliberately
+  temporary direct-JSON interpreter. Note 001 requires a separate trust
+  boundary for any future credentialed interpreter. Move genuinely model-neutral
+  mechanics to flat `magnet_provider/` only after another runner proves the same
+  lifecycle.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
   revision-pinned source projection, E01 target dependency locks, CPU/CUDA
   image composition, immutable inference-input packaging and read-only runtime
-  lanes; a future provider-serving runner must preserve that exact pre-load
-  binding.
+  lanes. Both serving images preserve that exact pre-load binding; future
+  runtime composition must not weaken it.
 - `~/repos/magnet` owns the completed seed, normalization-validation and
   tokenizer-import corrections and must preserve those inference contracts.
 - Provider configuration and policy own the additional scientific and
@@ -257,29 +260,23 @@ from its fixture.
 Next order
 ----------
 
-1. Preserve the reviewed six-file identity and read-only pre-load verification
-   when the first provider-serving runner arrives.
-2. Keep provider scientific acceptance blocked until its ranges, precision,
+1. Keep provider scientific acceptance blocked until its ranges, precision,
    evidence, ordering, allowed labels/elements, and atom maximum are approved.
 
 
 Open decisions
 --------------
 
-1. The CPU and CUDA checkpoint inference checks consume verified, root-owned
-   image layers under read-only runtimes. Will provider-serving images preserve
-   that boundary, or will the Magnet facade eventually accept retained verified
-   objects/bytes?
-2. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
+1. Which exact Python, Torch, PyG, RDKit, CUDA and driver compatibility facts
    belong to the supported runtime, based on the passing CPU and observed-GPU
    CUDA checks rather than copied research environment intent?
-3. Is the complete 19,021-byte resolved training config the runtime input, or
+2. Is the complete 19,021-byte resolved training config the runtime input, or
    will the runner eventually consume a smaller generated runtime config? Bind
    the whole file until a real consumer justifies and verifies a projection.
-4. Which provider-policy boundary owns canonical decode policy, and which model
+3. Which provider-policy boundary owns canonical decode policy, and which model
    compatibility constraints, if any, must the runner cross-check without
    duplicating that policy into its artifact inputs?
-5. The copied explicit test uses greedy decoding but does not pass the public
+4. The copied explicit test uses greedy decoding but does not pass the public
    inference seed while the configured formula ordering is random. Its broad
    branch/count/non-empty assertions passed and do not claim an exact output.
    Should `~/repos/magnet` set `seed=0` so future mechanical failures reproduce
