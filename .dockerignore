@@ -53,6 +53,7 @@ models/*/*
 !models/*/runner/
 models/*/runner/*
 !models/*/runner/pyproject.toml
+!models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
 !models/*/runner/targets/
 models/*/runner/targets/*
 !models/*/runner/targets/*/

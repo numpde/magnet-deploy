@@ -634,15 +634,22 @@ single-Job lifecycle and `notes/005_provider_job_discovery_work_package_20260715
 owns completed bounded discovery. The signed Server A adapter and CPU/CUDA
 mechanical checkpoint lanes are also complete.
 
-The next independent executable slice begins with a focused watchdog probe that
-must terminate a serving process blocked in model/device execution when its
-owner session disappears. This harness reserves no product framing or schema.
-Only after that fence is proved does one E01 serving runner preserve pre-load
-bundle verification, consume one explicit reviewed E01 inference-request
-fixture, invoke the copied facade through a runner-local adapter, and return one
-bounded raw generation observation. Its first proof is a complete CPU
-request/session/inference/response path; the explicit GPU verification lane is
-then extended to check the same serving operation on CUDA.
+The focused watchdog gate is complete. The E01-local Linux supervisor at
+`models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py` observes only
+stream hangup/error events through epoll while a pidfd observes direct-worker
+exit. It neither subscribes to nor reads application bytes. The reviewed
+offline proof preserves a queued application byte, then shows owner loss
+escalating from TERM to KILL and reaping a direct worker blocked outside the
+supervisor process. This proves the pre-model fencing mechanism without fixing
+product framing, schema, transport, or a process-tree contract. The supervisor
+does not enter a runner image until the serving worker consumes it.
+
+The next independent executable slice makes one E01 serving runner preserve
+pre-load bundle verification, consume one explicit reviewed E01
+inference-request fixture, invoke the copied facade through a runner-local
+adapter, and return one bounded raw generation observation. Its first proof is
+a complete CPU request/session/inference/response path; the explicit GPU
+verification lane is then extended to check the same serving operation on CUDA.
 
 That mechanical slice attests only the exact runner-target component projection;
 it does not create a placeholder aggregate release or promote the six-file
@@ -1341,10 +1348,10 @@ require an operation ledger plus status and cancellation semantics. For a
 same-host deployment, prefer one private Unix-domain stream with bounded
 length-prefixed canonical JSON. If co-location is not a deployment invariant,
 choose internal TCP and its peer-trust boundary before fixing the configuration
-or wire schema. No transport is approved until a focused probe proves that
-session loss can terminate the runner even while model/CUDA execution is
-blocked; a watchdog that depends on ordinary Python task scheduling is not
-sufficient evidence.
+or wire schema. The completed E01 owner-session probe proves that session loss
+can terminate a direct worker independently of its ordinary Python task
+scheduling. That clears the liveness gate only; it approves neither UDS nor TCP
+and does not substitute for the later serving and CUDA proofs.
 
 Limits retain separate owners. The framing implementation has one hard cap that
 rejects an announced length before allocation. The aggregate release selects an
@@ -1663,9 +1670,10 @@ Open implementation questions at this boundary:
 - Does the first deployment guarantee controller/runner co-location, permitting
   a private Unix-domain session, or does it require internal TCP and an explicit
   peer-trust boundary?
-- Which pre-CUDA watchdog or supervisor proves runner termination when the
-  serving process is blocked inside model/device execution? Do not publish the
-  runner wire contract until a focused probe establishes this fence.
+- Before the supervisor becomes a runner-image entrypoint, which runtime owner
+  forwards deployment shutdown and proves that abrupt supervisor death cannot
+  leave the direct worker alive? The owner-session probe does not establish
+  this separate container-shutdown contract.
 
 Command and verification authority
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

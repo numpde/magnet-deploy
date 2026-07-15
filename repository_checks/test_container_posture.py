@@ -59,8 +59,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
         self.assertEqual(lines[0], "*")
-        # Static context admission is deliberately review-locked. Runner names
-        # and targets remain structural below models/, not copied into this set.
+        # Static context admission is deliberately review-locked. Generic
+        # declaration inputs remain structural; model-owned runtime sources do
+        # not become a convention until a second runner proves one.
         self.assertEqual(
             {
                 line
@@ -109,6 +110,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!models/",
                 "!models/*/",
                 "!models/*/runner/",
+                "!models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py",
                 "!models/*/runner/pyproject.toml",
                 "!models/*/runner/targets/",
                 "!models/*/runner/targets/*/",
@@ -120,6 +122,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         for required in (
             "models/*/*",
             "models/*/runner/*",
+            "!models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py",
             "models/*/runner/targets/*/*",
             "!models/*/runner/pyproject.toml",
             "!models/*/runner/targets/*/Dockerfile.lock",
@@ -128,7 +131,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ):
             with self.subTest(required=required):
                 self.assertIn(required, lines)
-        self.assertFalse(any("e_01_jvae_nmrexp" in line for line in lines))
+        self.assertEqual(
+            [line for line in lines if "e_01_jvae_nmrexp" in line],
+            ["!models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"],
+        )
         self.assertNotIn("!models/**", lines)
         for required_exclusion in (
             "contracts/*",
