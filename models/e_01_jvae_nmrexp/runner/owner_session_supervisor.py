@@ -27,9 +27,11 @@ def supervise_owned_worker(
     kill_wait_seconds: float,
 ) -> int:
     """Run one worker only while its owning stream remains connected."""
+    if isinstance(worker_argv, str):
+        raise TypeError("worker_argv must be an argument sequence, not a string")
     argv = tuple(worker_argv)
-    if not argv or any(not isinstance(value, str) or not value for value in argv):
-        raise ValueError("worker_argv must contain non-empty strings")
+    if not argv or not argv[0] or any(not isinstance(value, str) for value in argv):
+        raise ValueError("worker_argv requires strings and a non-empty executable")
     _require_timeout("terminate_grace_seconds", terminate_grace_seconds, allow_zero=True)
     _require_timeout("kill_wait_seconds", kill_wait_seconds, allow_zero=False)
 
@@ -62,6 +64,8 @@ def supervise_owned_worker(
                 raise RuntimeError("watchdog returned without an owner or worker event")
             return worker.wait()
         except WorkerTerminationTimeout:
+            # SIGKILL and the complete reap bound were already spent. A second
+            # cleanup attempt would silently double the caller's hard limit.
             raise
         except BaseException:
             if worker.poll() is None:
@@ -98,7 +102,7 @@ def _terminate_worker(
 
 
 def _require_timeout(name: str, value: float, *, allow_zero: bool) -> None:
-    if not isinstance(value, (int, float)) or not math.isfinite(value):
+    if type(value) not in (int, float) or not math.isfinite(value):
         raise ValueError(f"{name} must be finite")
     if value < 0 or (value == 0 and not allow_zero):
         qualifier = "non-negative" if allow_zero else "positive"

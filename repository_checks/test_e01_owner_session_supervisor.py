@@ -42,27 +42,32 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 [sys.executable, __file__, "worker-block"],
                 stdout=subprocess.PIPE,
             )
-            worker_pid: int | None = None
+            worker_pidfd = -1
             try:
                 worker.close()
                 assert supervisor.stdout is not None
                 readable, _, _ = select.select([supervisor.stdout], [], [], 1)
                 self.assertTrue(readable, "blocked worker did not report readiness")
                 worker_pid = int(supervisor.stdout.readline())
+                # Failure cleanup must remain bound to this process rather than
+                # signaling a numeric PID that the kernel could later reuse.
+                worker_pidfd = os.pidfd_open(worker_pid)
 
                 owner.sendall(b"application-byte")
                 owner.close()
 
                 self.assertEqual(supervisor.wait(timeout=2), OWNER_LOST_EXIT)
-                worker_pid = None
                 self.assertEqual(
                     observer.recv(16, socket.MSG_PEEK),
                     b"application-byte",
                 )
             finally:
                 owner.close()
-                if worker_pid is not None:
-                    _stop_pid(worker_pid)
+                if worker_pidfd >= 0:
+                    try:
+                        _stop_pidfd(worker_pidfd)
+                    finally:
+                        os.close(worker_pidfd)
                 _stop_process(supervisor)
 
 
@@ -126,17 +131,20 @@ def _run_helper(argv: list[str]) -> int:
 def _stop_process(process: subprocess.Popen[str]) -> None:
     if process.poll() is not None:
         return
-    process.terminate()
     try:
         process.wait(timeout=0.5)
     except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=0.5)
+        process.terminate()
+        try:
+            process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=0.5)
 
 
-def _stop_pid(pid: int) -> None:
+def _stop_pidfd(pidfd: int) -> None:
     try:
-        os.kill(pid, signal.SIGKILL)
+        signal.pidfd_send_signal(pidfd, signal.SIGKILL)
     except ProcessLookupError:
         pass
 

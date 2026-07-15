@@ -1387,12 +1387,14 @@ rejection or execution failure may be mapped by E01 to an approved fixed
 failure. Release/protocol drift is fatal and is never a Job failure.
 
 Lifecycle authority is split deliberately. The e01 session owns boot identity,
-request correlation, ambiguity, and protocol quiescence. The container runtime
-owns process exit and restart ordering. Compose pins the image, assigns the
-exact GPU, mounts the private endpoint, and applies runtime isolation. The
-deployment supervisor fences replacement of the whole controller deployment.
-No component may infer image identity from a configured digest echo or process
-termination from EOF or a quiescence message.
+request correlation, ambiguity, and protocol quiescence. Inside the runner
+container, the pre-model supervisor owns termination and reaping of its one
+direct heavy worker after owner-session loss. The container runtime owns exit
+and restart ordering for the supervisor/container as a whole. Compose pins the
+image, assigns the exact GPU, mounts the private endpoint, and applies runtime
+isolation. The deployment supervisor fences replacement of the whole
+controller deployment. No component may infer image identity from a configured
+digest echo or process termination from EOF or a quiescence message.
 
 During graceful shutdown the e01 processor stops dispatching and waits for
 quiescence until the same release-owned deadline. Quiescence means no request,
