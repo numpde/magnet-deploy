@@ -55,8 +55,8 @@ _MAX_PEAKS = 256
 _MAX_J_VALUES = 8
 
 
-class ServingRequestError(ValueError):
-    """The canonical request cannot be executed by this loaded E01 runner."""
+class _ModelInputError(ValueError):
+    """The canonical model input is invalid for this E01 runner."""
 
 
 class ServingExecutionError(RuntimeError):
@@ -221,7 +221,7 @@ def _accepted_model_input(
 
     try:
         nmr_input = _parse_model_input(model_input_value, atom_slots=atom_slots)
-    except (KeyError, ServingRequestError, TypeError, ValueError):
+    except (TypeError, ValueError):
         raise GenerationRejected from None
     try:
         _require_loaded_labels(nmr_input, inference=inference)
@@ -287,23 +287,23 @@ def _parse_model_input(model_input_value: JsonValue, *, atom_slots: int) -> Clie
     )
     atom_counts_json = model_input_json["atom_counts"]
     if type(atom_counts_json) is not dict or not 1 <= len(atom_counts_json) <= _MAX_ELEMENTS:
-        raise ServingRequestError("atom_counts must contain 1 to 32 elements")
+        raise _ModelInputError("atom_counts must contain 1 to 32 elements")
     atom_counts: dict[str, int] = {}
     for element, count in atom_counts_json.items():
         if type(element) is not str:
-            raise ServingRequestError("atom_counts keys must be strings")
+            raise _ModelInputError("atom_counts keys must be strings")
         atom_counts[element] = _require_bounded_int(count, 1, atom_slots, "atom count")
     # This is an execution-capacity fence derived from the loaded model, not a
     # scientific acceptance ceiling. Provider policy may be stricter.
     if sum(atom_counts.values()) > atom_slots:
-        raise ServingRequestError("atom counts exceed loaded model capacity")
+        raise _ModelInputError("atom counts exceed loaded model capacity")
 
     nmr_json = _require_exact_object(
         model_input_json["nmr"], {"mhz", "peaks", "solvent"}, "nmr"
     )
     peak_values = nmr_json["peaks"]
     if type(peak_values) is not list or not 1 <= len(peak_values) <= _MAX_PEAKS:
-        raise ServingRequestError("peaks must contain 1 to 256 rows")
+        raise _ModelInputError("peaks must contain 1 to 256 rows")
     peaks: list[Client1HNmrPeak] = []
     for peak_value in peak_values:
         peak_json = _require_exact_object(
@@ -313,10 +313,10 @@ def _parse_model_input(model_input_value: JsonValue, *, atom_slots: int) -> Clie
         )
         j_values = peak_json["j_vals"]
         if type(j_values) is not list or len(j_values) > _MAX_J_VALUES:
-            raise ServingRequestError("j_vals must contain at most 8 values")
+            raise _ModelInputError("j_vals must contain at most 8 values")
         multiplicity = peak_json["multiplicity"]
         if multiplicity is not None and type(multiplicity) is not str:
-            raise ServingRequestError("multiplicity must be text or null")
+            raise _ModelInputError("multiplicity must be text or null")
         peaks.append(
             Client1HNmrPeak(
                 shift_lo=_parse_decimal_float(peak_json["shift_lo"], "shift_lo"),
@@ -328,7 +328,7 @@ def _parse_model_input(model_input_value: JsonValue, *, atom_slots: int) -> Clie
         )
     solvent = nmr_json["solvent"]
     if type(solvent) is not str:
-        raise ServingRequestError("solvent must be text")
+        raise _ModelInputError("solvent must be text")
     return Client1HNmrInput(
         peaks=peaks,
         atom_counts=atom_counts,
@@ -496,7 +496,7 @@ def _require_exact_object(
     value: JsonValue, expected_fields: set[str], field_name: str
 ) -> dict[str, JsonValue]:
     if type(value) is not dict or set(value) != expected_fields:
-        raise ServingRequestError(f"{field_name} has the wrong fields")
+        raise _ModelInputError(f"{field_name} has the wrong fields")
     return value
 
 
@@ -504,19 +504,19 @@ def _require_bounded_int(
     value: JsonValue, lower: int, upper: int, field_name: str
 ) -> int:
     if type(value) is not int or not lower <= value <= upper:
-        raise ServingRequestError(f"{field_name} is out of bounds")
+        raise _ModelInputError(f"{field_name} is out of bounds")
     return value
 
 
 def _parse_decimal_float(value: JsonValue, field_name: str) -> float:
     if type(value) is not str or _DECIMAL.fullmatch(value) is None or value == "-0":
-        raise ServingRequestError(
+        raise _ModelInputError(
             f"{field_name} must be a canonical decimal string"
         )
     try:
         return float(Decimal(value))
     except (InvalidOperation, OverflowError):
-        raise ServingRequestError(f"{field_name} cannot be represented") from None
+        raise _ModelInputError(f"{field_name} cannot be represented") from None
 
 
 def main() -> int:
