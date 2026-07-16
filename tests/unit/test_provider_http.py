@@ -180,6 +180,46 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_post_routes_bind_exact_command_before_signing(self) -> None:
+        def reject_signing() -> bytes:
+            raise AssertionError("wrong-route command reached signing")
+
+        async def reject_delivery(_request: httpx.Request) -> httpx.Response:
+            raise AssertionError("wrong-route command reached HTTP delivery")
+
+        start_command = _start_command()
+        fail_command = prepare_attempt_fail(
+            execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+            failure_code="model_unavailable",
+            failure_message="model unavailable",
+        )
+        cases = (
+            (
+                "start_attempt",
+                fail_command,
+                "command must be an exact PreparedAttemptStart",
+            ),
+            (
+                "complete_attempt",
+                start_command,
+                "command must be an exact PreparedAttemptComplete",
+            ),
+            (
+                "fail_attempt",
+                start_command,
+                "command must be an exact PreparedAttemptFail",
+            ),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(reject_delivery),
+            trust_env=False,
+        ) as http_client:
+            client = _client(http_client, nonce_source=reject_signing)
+            for method_name, command, message in cases:
+                with self.subTest(method=method_name):
+                    with self.assertRaisesRegex(TypeError, f"^{message}$"):
+                        await getattr(client, method_name)(command)
+
 
 class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
     async def test_feed_maps_only_authoritative_client_rejections(self) -> None:

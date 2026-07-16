@@ -270,6 +270,8 @@ class ProviderHttpClient:
         | ExecutionAttemptConflict
         | ProviderProtocolFailure
     ):
+        if type(command) is not PreparedAttemptStart:
+            raise TypeError("command must be an exact PreparedAttemptStart")
         return await self._post(
             path=_ATTEMPT_START_PATH,
             body=command.canonical_body,
@@ -288,6 +290,8 @@ class ProviderHttpClient:
         | ExecutionAttemptConflict
         | ProviderProtocolFailure
     ):
+        if type(command) is not PreparedAttemptComplete:
+            raise TypeError("command must be an exact PreparedAttemptComplete")
         return await self._post(
             path=_ATTEMPT_COMPLETE_PATH,
             body=command.canonical_body,
@@ -306,6 +310,8 @@ class ProviderHttpClient:
         | ExecutionAttemptConflict
         | ProviderProtocolFailure
     ):
+        if type(command) is not PreparedAttemptFail:
+            raise TypeError("command must be an exact PreparedAttemptFail")
         return await self._post(
             path=_ATTEMPT_FAIL_PATH,
             body=command.canonical_body,
