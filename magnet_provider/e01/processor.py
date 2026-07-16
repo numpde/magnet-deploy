@@ -1,4 +1,4 @@
-"""E01 interpretation policy and its generic provider processor."""
+"""Compose E01 policy with generic interpretation and provider lifecycles."""
 
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from magnet_provider.e01.provider_input import (
     parse_provider_freeform_input,
 )
 from magnet_provider.interpreter import (
-    InterpretationCapability,
     InterpreterCall,
     InterpreterProtocolError,
     InterpreterUnavailable,
@@ -81,7 +80,7 @@ class E01GenerationSession(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class _E01InterpretationCapability(InterpretationCapability[Client1HNmrInput]):
+class _E01InterpretationCapability:
     """Runtime-injected prompt plus the authoritative E01 constructor."""
 
     # The model can echo prompt text into a caller-visible problem report, so
