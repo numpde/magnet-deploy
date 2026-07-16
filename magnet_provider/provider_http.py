@@ -111,8 +111,8 @@ class ProviderHttpClient:
 
     The supplied AsyncClient is dedicated to this adapter and remains owned by
     the composition root. That root also owns its TLS trust, proxy, pool, phase
-    timeouts, and closure; this class owns the HTTP-I/O deadline for each
-    delivery. Local request validation and signing happen before that deadline.
+    timeouts, and closure; this class owns each response stream and HTTP-I/O
+    deadline. Local request validation and signing happen before that deadline.
     """
 
     def __init__(
@@ -150,6 +150,7 @@ class ProviderHttpClient:
         self._private_key = private_key
         self._http_io_timeout_seconds = float(http_io_timeout_seconds)
         self._clock = clock
+        self._response_cleanup_tasks: set[asyncio.Task[None]] = set()
         self._nonce_source = (
             (lambda: token_bytes(16)) if nonce_source is None else nonce_source
         )
@@ -483,21 +484,20 @@ class ProviderHttpClient:
                 )
                 body = await _read_at_most(response, limit + 1)
         except asyncio.CancelledError:
-            # Cancellation owns prompt task release. The composition root still
-            # owns final client closure; do not replace cancellation with a
-            # potentially hanging per-response close.
+            # Cancellation must release the caller promptly, but an acquired
+            # response still owns a pool connection. Retain its cleanup task
+            # until the original delivery deadline bounds it.
+            if response is not None:
+                cleanup = asyncio.create_task(
+                    _best_effort_close_response(response, deadline=deadline),
+                    name="provider-response-cleanup",
+                )
+                self._response_cleanup_tasks.add(cleanup)
+                cleanup.add_done_callback(self._response_cleanup_tasks.discard)
             raise
         except BaseException:
             if response is not None:
-                try:
-                    async with asyncio.timeout_at(deadline):
-                        await response.aclose()
-                except Exception:
-                    # Cleanup is best-effort only after a primary delivery
-                    # failure; it must neither outlive the I/O deadline nor
-                    # replace the fact that determines retry safety. A new
-                    # cancellation remains a BaseException and still wins.
-                    pass
+                await _best_effort_close_response(response, deadline=deadline)
             raise
         assert response is not None
         # A successfully read response is not delivered until its stream has
@@ -505,6 +505,25 @@ class ProviderHttpClient:
         async with asyncio.timeout_at(deadline):
             await response.aclose()
         return response.status_code, response.headers, body
+
+
+async def _best_effort_close_response(
+    response: httpx.Response,
+    *,
+    deadline: float,
+) -> None:
+    """Release a failed response without replacing its primary outcome."""
+
+    try:
+        async with asyncio.timeout_at(deadline):
+            # Response.aclose() marks the response closed before awaiting this
+            # stream. If cancellation interrupted that await, retrying the
+            # response method would be a no-op and strand the pool connection.
+            await response.stream.aclose()
+    except Exception:
+        # Cleanup neither outlives the delivery deadline nor replaces its
+        # failure. A caller cancellation remains a BaseException and still wins.
+        pass
 
 
 async def _read_at_most(response: httpx.Response, maximum_bytes: int) -> bytes:

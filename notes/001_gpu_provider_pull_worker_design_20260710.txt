@@ -1408,9 +1408,13 @@ evidence accumulated by an earlier delivery of the same mutation.
 HTTP retries preserve canonical query/body and logical identity but create a
 new nonce, dates, and signature. The current controller implements bounded
 delivery counts and the HTTP adapter implements one HTTP-I/O timeout per
-delivery. Retry pacing and aggregate operation deadlines are not implemented
-yet. Their algorithm and configured values remain controller policy required
-before live weak-link operation, never adapter-local sleeps.
+delivery. External task cancellation propagates immediately; if a response
+stream was already acquired, the adapter retains a best-effort close task only
+until that delivery's original deadline instead of abandoning a pool connection
+or delaying cancellation. The composition root still owns final client closure.
+Retry pacing and aggregate operation deadlines are not implemented yet. Their
+algorithm and configured values remain controller policy required before live
+weak-link operation, never adapter-local sleeps.
 
 Start success verifies job_ref, provider_ref, the run's analysis_kind_ref,
 execution_attempt_ref, state, started_at, and replayed. Only

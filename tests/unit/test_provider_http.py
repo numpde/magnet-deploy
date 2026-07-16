@@ -550,8 +550,8 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    async def test_cancellation_does_not_wait_for_response_close(self) -> None:
-        stream = _HangingReadAndCloseStream()
+    async def test_cancellation_returns_before_bounded_response_cleanup(self) -> None:
+        stream = _HangingCloseStream((b'{}',))
         response = httpx.Response(
             200,
             headers={"content-type": "application/json"},
@@ -561,36 +561,27 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             transport=httpx.MockTransport(lambda _request: response),
             trust_env=False,
         ) as http_client:
+            client = _client(http_client, http_io_timeout_seconds=0.05)
             delivery = asyncio.create_task(
-                _client(http_client).start_attempt(_start_command())
+                client.start_attempt(_start_command())
             )
-            close_started = asyncio.create_task(stream.close_started.wait())
             try:
-                await asyncio.wait_for(stream.read_started.wait(), timeout=0.2)
+                await asyncio.wait_for(stream.first_close_started.wait(), timeout=0.2)
                 delivery.cancel()
-                completed, _ = await asyncio.wait(
-                    (delivery, close_started),
-                    timeout=0.2,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                self.assertIn(
-                    delivery,
-                    completed,
-                    "cancellation entered the hanging response close",
-                )
                 with self.assertRaises(asyncio.CancelledError):
-                    await delivery
-                self.assertFalse(stream.close_started.is_set())
+                    await asyncio.wait_for(delivery, timeout=0.2)
+                self.assertFalse(
+                    stream.second_close_finished.is_set(),
+                    "delivery waited for response cleanup before cancelling",
+                )
+                await asyncio.wait_for(stream.second_close_started.wait(), timeout=0.2)
+                await asyncio.wait_for(stream.second_close_finished.wait(), timeout=0.2)
+                self.assertEqual(stream.close_calls, 2)
             finally:
-                close_started.cancel()
                 if not delivery.done():
                     delivery.cancel()
                 await asyncio.wait_for(
-                    asyncio.gather(
-                        delivery,
-                        close_started,
-                        return_exceptions=True,
-                    ),
+                    asyncio.gather(delivery, return_exceptions=True),
                     timeout=0.2,
                 )
 
@@ -634,14 +625,30 @@ class _BytesStream(httpx.AsyncByteStream):
 
 
 class _HangingCloseStream(_BytesStream):
+    def __init__(self, chunks: tuple[bytes, ...]) -> None:
+        super().__init__(chunks)
+        self.close_calls = 0
+        self.first_close_started = asyncio.Event()
+        self.second_close_started = asyncio.Event()
+        self.second_close_finished = asyncio.Event()
+
     async def aclose(self) -> None:
-        await asyncio.Future()
+        self.close_calls += 1
+        close_call = self.close_calls
+        if close_call == 1:
+            self.first_close_started.set()
+        elif close_call == 2:
+            self.second_close_started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            if close_call == 2:
+                self.second_close_finished.set()
 
 
 class _HangingReadAndCloseStream(httpx.AsyncByteStream):
     def __init__(self) -> None:
         self.read_started = asyncio.Event()
-        self.close_started = asyncio.Event()
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         self.read_started.set()
@@ -649,7 +656,6 @@ class _HangingReadAndCloseStream(httpx.AsyncByteStream):
         yield b"unreachable"
 
     async def aclose(self) -> None:
-        self.close_started.set()
         await asyncio.Future()
 
 
