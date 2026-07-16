@@ -476,6 +476,11 @@ class ProviderHttpClient:
                     else _MAX_PROBLEM_BYTES
                 )
                 body = await _read_at_most(response, limit + 1)
+        except asyncio.CancelledError:
+            # Cancellation owns prompt task release. The composition root still
+            # owns final client closure; do not replace cancellation with a
+            # potentially hanging per-response close.
+            raise
         except BaseException:
             if response is not None:
                 try:

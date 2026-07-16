@@ -510,6 +510,50 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
+    async def test_cancellation_does_not_wait_for_response_close(self) -> None:
+        stream = _HangingReadAndCloseStream()
+        response = httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            stream=stream,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: response),
+            trust_env=False,
+        ) as http_client:
+            delivery = asyncio.create_task(
+                _client(http_client).start_attempt(_start_command())
+            )
+            close_started = asyncio.create_task(stream.close_started.wait())
+            try:
+                await asyncio.wait_for(stream.read_started.wait(), timeout=0.2)
+                delivery.cancel()
+                completed, _ = await asyncio.wait(
+                    (delivery, close_started),
+                    timeout=0.2,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                self.assertIn(
+                    delivery,
+                    completed,
+                    "cancellation entered the hanging response close",
+                )
+                with self.assertRaises(asyncio.CancelledError):
+                    await delivery
+                self.assertFalse(stream.close_started.is_set())
+            finally:
+                close_started.cancel()
+                if not delivery.done():
+                    delivery.cancel()
+                await asyncio.wait_for(
+                    asyncio.gather(
+                        delivery,
+                        close_started,
+                        return_exceptions=True,
+                    ),
+                    timeout=0.2,
+                )
+
     async def test_read_transport_failure_is_unavailable(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             raise httpx.ReadError("read failed", request=request)
@@ -555,11 +599,17 @@ class _HangingCloseStream(_BytesStream):
 
 
 class _HangingReadAndCloseStream(httpx.AsyncByteStream):
+    def __init__(self) -> None:
+        self.read_started = asyncio.Event()
+        self.close_started = asyncio.Event()
+
     async def __aiter__(self) -> AsyncIterator[bytes]:
+        self.read_started.set()
         await asyncio.Future()
         yield b"unreachable"
 
     async def aclose(self) -> None:
+        self.close_started.set()
         await asyncio.Future()
 
 
