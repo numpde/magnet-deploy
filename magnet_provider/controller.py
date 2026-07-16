@@ -672,10 +672,22 @@ async def run_one(
     )
     # Retain one logical command across retries. A concrete adapter may refresh
     # per-delivery authentication, but it must not rebuild or alter these bytes.
-    start_outcome, prior_start_certainty = await _deliver_mutation(
-        lambda: provider_client.start_attempt(start_command),
-        maximum_deliveries=maximum_start_deliveries,
-    )
+    fatal_start_exception: FatalRunError | None = None
+    try:
+        start_outcome, prior_start_certainty = await _deliver_mutation(
+            lambda: provider_client.start_attempt(start_command),
+            maximum_deliveries=maximum_start_deliveries,
+        )
+    except Exception:
+        fatal_start_exception = FatalRunError(
+            "provider_start_delivery_exception",
+            reconciliation=StartReconciliationNeeded(attempt_key),
+        )
+    # Raise after leaving the adapter handler so a private transport traceback
+    # cannot become context for the durable reconciliation fact.
+    if fatal_start_exception is not None:
+        del analysis_processor, provider_client, job_input, start_command
+        raise fatal_start_exception from None
     if type(start_outcome) is ProviderProtocolFailure:
         start_reconciliation = None
         if (

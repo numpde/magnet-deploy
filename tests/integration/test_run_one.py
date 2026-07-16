@@ -442,6 +442,73 @@ class _ProtocolFailureOnStart(_ProtocolScript):
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_start_exception_retains_only_reconciliation(self) -> None:
+        calls: list[str] = []
+
+        class FailingStartClient(_ProtocolScript):
+            async def start_attempt(
+                self,
+                command: PreparedAttemptStart,
+                /,
+            ) -> bytes:
+                calls.append("attempt.start")
+                self.start_commands.append(command)
+                raise RuntimeError("private start diagnostic")
+
+        client = FailingStartClient(calls)
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
+        try:
+            await run_one(
+                _selection(),
+                authority=_authority(),
+                delivery_policy=_delivery_policy(maximum_start_deliveries=3),
+                provider_client=client,
+                analysis_processor=processor,
+            )
+        except FatalRunError as exc:
+            caught = exc
+        else:
+            self.fail("start exception did not stop run_one")
+
+        self.assertEqual(caught.reason, "provider_start_delivery_exception")
+        self.assertEqual(
+            caught.reconciliation,
+            StartReconciliationNeeded(
+                provider_attempt_key=(
+                    client.start_command.provider_attempt_key  # type: ignore[union-attr]
+                ),
+            ),
+        )
+        self.assertIsNone(caught.__cause__)
+        self.assertIsNone(caught.__context__)
+        self.assertNotIn("private", str(caught))
+        self.assertNotIn("private", repr(caught))
+
+        traceback = caught.__traceback__
+        found_run_one = False
+        while traceback is not None:
+            if traceback.tb_frame.f_code.co_name == "run_one":
+                found_run_one = True
+                retained_locals = traceback.tb_frame.f_locals
+                for name in (
+                    "analysis_processor",
+                    "provider_client",
+                    "job_input",
+                    "start_command",
+                ):
+                    self.assertNotIn(name, retained_locals)
+                for retained in retained_locals.values():
+                    self.assertIsNot(type(retained), VerifiedCanonicalJobInput)
+                    if type(retained) is bytes:
+                        self.assertNotIn(b"private", retained)
+            traceback = traceback.tb_next
+        self.assertTrue(found_run_one)
+        self.assertEqual(calls, ["input.read", "attempt.start"])
+        self.assertEqual(len(client.start_commands), 1)
+        self.assertEqual(processor.requests, [])
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
     async def test_protocol_failure_preserves_mutation_evidence(
         self,
     ) -> None:
