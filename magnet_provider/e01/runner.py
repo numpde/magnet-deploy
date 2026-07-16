@@ -66,22 +66,14 @@ class E01Runner:
                 "seed": _seed_for(provider_attempt_key),
             }
         )
-        # Consume an id only after the complete command passes local validation.
-        # Correlation values need uniqueness within this boot, not contiguity.
+        # IDs only correlate requests within one boot; a later local framing
+        # rejection may leave a harmless gap.
         self._next_request_id += 1
         outcome, response = await self._session.exchange(request)
 
-        match outcome:
-            case RunnerTerminalOutcome.SUCCEEDED:
-                pass
-            case RunnerTerminalOutcome.REQUEST_REJECTED:
-                # E01 rejects before model execution and explicitly keeps this
-                # loaded boot reusable for the next serial request.
-                pass
-            case RunnerTerminalOutcome.EXECUTION_FAILED:
-                # The worker sends this terminal response and exits; retiring the
-                # owner side prevents a race with that process shutdown.
-                self._session.retire()
+        if outcome is RunnerTerminalOutcome.EXECUTION_FAILED:
+            # The worker exits after this classified failure; never reuse it.
+            self._session.retire()
         return outcome, cast(dict[str, JsonValue], response)
 
 

@@ -2,9 +2,9 @@ Generic interpreter tool wiring and caller-visible failures
 ===========================================================
 
 Status: generic dispatch, E01 processor mapping, and generic failure-code
-authorization are implemented; the concrete LLM transport, serialized async
-runner-session owner, run-one composition, and public failure-read route remain
-open
+authorization are implemented; the concrete LLM transport, production runner
+startup/readiness composition, run-one composition, and public failure-read
+route remain open
 Date: 2026-07-16
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Lifecycle overview: notes/000_analysis_lifecycle.html
@@ -402,14 +402,3 @@ allowed chemistry, model release, provider
 selection, attempt winner policy, synchronous Job execution, automatic model
 fallback, production LLM transport/configuration, a general plug-in registry,
 an agent framework, a tool loop, or a fourth local process.
-
-
-Open implementation facts
--------------------------
-
-The remaining runtime boundary is a serialized async owner for the already
-proved blocking UDS exchange. It must retain and fence its one in-flight
-operation across cancellation; an untracked `asyncio.to_thread(...)` call is
-not sufficient. The concrete LLM transport must likewise turn one provider
-response into exactly one of the two generic invocations. Neither boundary
-justifies a registry or another process.

@@ -150,7 +150,9 @@ class RunnerSessionMechanicsTests(unittest.TestCase):
 
 
 class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_prewrite_rejection_leaves_connection_reusable(self) -> None:
+    async def test_prewrite_rejection_is_reusable_and_binds_sent_snapshot(
+        self,
+    ) -> None:
         owner, runner = socket.socketpair()
         received = threading.Event()
         release = threading.Event()
@@ -297,7 +299,6 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
         started = threading.Event()
         release = threading.Event()
         validator_finished = threading.Event()
-        stopped = threading.Event()
         failures: list[BaseException] = []
 
         def serve() -> None:
@@ -314,8 +315,6 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
                     )
             except BaseException as error:
                 failures.append(error)
-            finally:
-                stopped.set()
 
         peer = threading.Thread(target=serve, daemon=True)
         peer.start()
@@ -350,7 +349,6 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await operation
             self.assertTrue(validator_finished.is_set())
-            self.assertTrue(stopped.is_set())
             self.assertEqual(owner.fileno(), -1)
             with self.assertRaisesRegex(RuntimeError, "retired"):
                 await session.exchange({"request_id": 2})

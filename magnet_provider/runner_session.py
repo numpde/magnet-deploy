@@ -57,7 +57,7 @@ class _RunnerSessionTruncated(RunnerSessionError):
 
 
 class RunnerRequestIndeterminate(RuntimeError):
-    """A write was attempted but no exact final runner response was obtained."""
+    """The request may have been delivered, but has no exact final response."""
 
     def __init__(self) -> None:
         super().__init__("runner request has no exact final response")
@@ -73,7 +73,9 @@ class RunnerSession:
     Model code supplies only the immutable frame cap and response validator.
     This owner retains framing, I/O, aggregate deadline, cancellation, and
     poisoned-stream cleanup so those guarantees cannot be bypassed by an
-    injected exchange implementation.
+    injected exchange implementation. The validator must be finite,
+    synchronous, dependency-light work: socket retirement cannot preempt
+    arbitrary code already running in the session thread.
     """
 
     def __init__(

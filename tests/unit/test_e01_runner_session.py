@@ -33,7 +33,7 @@ from magnet_provider.runner_session import (
 )
 
 
-class RunnerSessionTests(unittest.TestCase):
+class E01RunnerWireTests(unittest.TestCase):
     def test_model_input_projection_uses_plain_canonical_decimals(self) -> None:
         self.assertEqual(
             project_model_input([400.0, 1.1, 1e-10, 1e20]),
@@ -383,7 +383,9 @@ class RunnerSessionTests(unittest.TestCase):
 
 
 class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_builds_correlated_requests_and_retires_only_failed_boot(self) -> None:
+    async def test_projects_requests_and_retires_only_after_execution_failure(
+        self,
+    ) -> None:
         owner, runner = socket.socketpair()
         observed_requests: list[dict[str, JsonValue]] = []
         runner_errors: list[BaseException] = []

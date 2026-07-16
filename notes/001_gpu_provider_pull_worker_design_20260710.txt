@@ -259,8 +259,8 @@ Semantic and model boundaries
 The current interpreter handoff is the dependency-light
 `Client1HNmrInput.from_json_dict(...)` boundary. Scientific evidence policy is
 still unresolved and must not be implied by that constructor. The E01
-processor projects its typed value into the runner request. The copied facade
-owns
+processor passes that typed value to the E01 runner, which owns request
+projection. The copied facade owns
 `Client1HNmrPeak`, `Client1HNmrInput`,
 `Client1HNmrCodec.to_model`, finite scalar/J checks, element validation and
 ordering, vocabulary-backed label-to-id lookup, eight-slot J padding, and
@@ -442,8 +442,8 @@ yet justify a named event system.
 `ProviderAnalysisProcessor` exposes one bounded analysis operation to the
 generic lifecycle. E01 owns typed interpretation/product admission and runner
 request/result meaning. Generic owner-session attachment, bounded canonical
-framing, async request ownership, terminal categories, and post-write
-uncertainty live in `magnet_provider/runner_session.py`. E01 schema ids, request
+framing, async request ownership, terminal categories, and delivery ambiguity
+live in `magnet_provider/runner_session.py`. E01 schema ids, request
 and response validation, and frame-cap selection remain in the shared
 `magnet_provider/e01/runner_session.py`. Typed projection, request construction,
 fixed execution settings, and boot-reuse policy live in the provider-only
@@ -844,11 +844,12 @@ The sole implemented conversion path is:
       -> bounded E01 inference request projection
       -> MoleculeInference.generate_from_nmr()
 
-The E01 processor retains the typed value for attributable result construction
-and hands that authoritative value plus the provider attempt identity to the
-typed E01 runner. That runner alone projects the formula/peak facts required by
-inference and derives local correlation, seed, and exact decode policy. Raw
-freeform text and Server A capabilities do not cross the runner boundary. The
+The E01 processor hands the authoritative typed value plus provider attempt
+identity to the typed E01 runner. That runner alone projects the formula/peak
+facts required by inference and derives local correlation, seed, and exact
+decode policy. Result construction uses the runner's validated response rather
+than re-projecting the input. Raw freeform text and Server A capabilities do
+not cross the runner boundary. The
 copied facade sorts atom counts by atomic number, maps labels through verified
 vocabulary artifacts, checks finite client numbers, pads J values to eight
 slots, and builds one model batch row.
@@ -1226,8 +1227,9 @@ Runner transitions are closed and small:
 
 `draining` may retain the one active request. `busy` begins when the complete
 request has been validated and exclusively acquired; it need not be a separate
-wire observation. Loss while idle makes the processor unavailable. Runner
-delivery is ambiguous once it is not positively proven wholly untransmitted;
+wire observation. Idle connection loss is not monitored or classified
+separately yet; replacement belongs to production composition. Delivery is
+ambiguous whenever the owner cannot prove the request was wholly untransmitted;
 local write completion, `drain()`, missing acknowledgment, and EOF cannot prove
 whether the peer acquired a complete frame. Without one exact final runner
 response, that ambiguity becomes `AnalysisIndeterminate`. A deterministic final
@@ -1236,11 +1238,10 @@ failure. Protocol or configuration drift is fatal and is never a Job failure.
 
 Lifecycle authority is split deliberately. The generic session owns
 attachment, framing, async operation ownership, terminal categories, and
-post-write ambiguity; the typed E01 runner owns projection, request correlation,
-fixed settings, boot reuse, and
-protocol quiescence. Inside the runner
-container, the pre-model supervisor owns termination and reaping of its one
-direct heavy worker after owner-session loss. The container runtime owns exit
+delivery ambiguity; the typed E01 runner owns projection, request correlation,
+fixed settings, boot reuse, and retirement after execution failure. Inside the
+runner container, the pre-model supervisor owns termination and reaping of its
+one direct heavy worker after owner-session loss. The container runtime owns exit
 and restart ordering for the supervisor/container as a whole. Compose pins the
 image, assigns the exact GPU, mounts the private endpoint, and applies runtime
 isolation. The deployment supervisor fences replacement of the whole
@@ -1295,7 +1296,7 @@ inference through the same loaded-worker serving loop; no production fault-
 injection option exists. Readiness, command/decode wire facts, success,
 rejection, and execution-failure shapes are shared by the two E01 peers through
 the dependency-light E01 adapter. Those schemas and payload facts remain
-E01-specific. Bounded framing, owner attachment, post-write uncertainty, and
+E01-specific. Bounded framing, owner attachment, delivery ambiguity, and
 the three terminal meanings are model-neutral session facts. Failure frames
 contain no input or exception text. Outer request,
 schema, correlation, or decode drift remains a fatal protocol/programmer error,

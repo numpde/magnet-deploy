@@ -239,7 +239,7 @@ Owning corrections
 
 - `~/repos/magnet-deploy/magnet_provider/runner_session.py` and
   `~/repos/magnet-deploy/magnet_provider/owner_session_endpoint.py` own private
-  attachment, bounded framing, terminal categories, and post-write uncertainty.
+  attachment, bounded framing, terminal categories, and delivery ambiguity.
   `~/repos/magnet-deploy/magnet_provider/e01/runner_session.py` owns the E01
   frame cap, schemas, correlation, request/response validation, and model-input
   projection. Generic two-tool interpretation mechanics live in
