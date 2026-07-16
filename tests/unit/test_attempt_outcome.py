@@ -405,6 +405,7 @@ class PreparedAttemptFailTests(unittest.TestCase):
         cases = (
             ({"execution_attempt_ref": "bad"}, "invalid_execution_attempt_ref"),
             ({"failure_code": ""}, "invalid_failure_code"),
+            ({"failure_code": "Bad code"}, "invalid_failure_code"),
             ({"failure_message": "line\nbreak"}, "invalid_failure_message"),
         )
         values = {
@@ -461,6 +462,7 @@ class AttemptFailResponseTests(unittest.TestCase):
                 "invalid_execution_attempt_ref",
             ),
             (_fail_response(failure_code=""), "invalid_failure_code"),
+            (_fail_response(failure_code="Bad code"), "invalid_failure_code"),
             (
                 _fail_response(failure_message="private\nmessage"),
                 "invalid_failure_message",
@@ -507,8 +509,8 @@ class AttemptFailResponseTests(unittest.TestCase):
                 self.assertFalse(hasattr(caught.exception, "failure_message"))
 
     def test_response_ceiling_covers_every_maximum_accepted_command(self) -> None:
-        failure_code = '"' * 1_000
-        failure_message = "\\" * 935 + "x"
+        failure_code = "x" * 1_000
+        failure_message = "\\" * 1_435 + "x"
         command = _fail_command(
             failure_code=failure_code,
             failure_message=failure_message,

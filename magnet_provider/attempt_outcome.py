@@ -44,6 +44,7 @@ _EXECUTION_ATTEMPT_REF = re.compile(
 )
 _ANALYSIS_RESULT_REF = re.compile(r"analysis_result:sha256:[0-9a-f]{64}", re.ASCII)
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
+_FAILURE_CODE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
 _SERVER_UTC_TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?Z",
     re.ASCII,
@@ -212,6 +213,14 @@ def prepare_attempt_fail(
         failure_message=failure_message,
         canonical_body=body,
     )
+
+
+def require_failure_code(value: object) -> str:
+    """Return one Server A failure-code value or reject its exact grammar."""
+
+    if type(value) is not str or _FAILURE_CODE.fullmatch(value) is None:
+        raise AttemptOutcomeError("invalid_failure_code")
+    return value
 
 
 def parse_attempt_complete_response(
@@ -386,11 +395,7 @@ def _validated_fail_response(
     execution_attempt_ref = _require_execution_attempt_ref(
         document["execution_attempt_ref"]
     )
-    failure_code = _require_text(
-        "failure_code",
-        document["failure_code"],
-        max_bytes=_MAX_FAILURE_TEXT_BYTES,
-    )
+    failure_code = require_failure_code(document["failure_code"])
     failure_message = _require_text(
         "failure_message",
         document["failure_message"],
@@ -462,11 +467,7 @@ def _fail_body(
     failure_message: str,
 ) -> bytes:
     _require_execution_attempt_ref(execution_attempt_ref)
-    _require_text(
-        "failure_code",
-        failure_code,
-        max_bytes=MAX_ATTEMPT_FAIL_BODY_BYTES,
-    )
+    require_failure_code(failure_code)
     _require_text(
         "failure_message",
         failure_message,

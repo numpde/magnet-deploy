@@ -29,6 +29,7 @@ from magnet_provider.attempt_outcome import (
     parse_attempt_fail_response,
     prepare_attempt_complete,
     prepare_attempt_fail,
+    require_failure_code,
 )
 from magnet_provider.attempt_start import (
     AttemptStartReceipt,
@@ -115,7 +116,7 @@ class AnalysisIndeterminate:
 class AnalysisOutputExpectation:
     result_schema_id: str
     maximum_result_bytes: int
-    allowed_failures: frozenset[AnalysisFailed]
+    allowed_failure_codes: frozenset[str]
 
     def __post_init__(self) -> None:
         _validate_output_expectation(self)
@@ -610,7 +611,7 @@ async def run_one(
     generation_fingerprint = authority.generation_fingerprint
     result_schema_id = authority.output_expectation.result_schema_id
     maximum_result_bytes = authority.output_expectation.maximum_result_bytes
-    allowed_failures = authority.output_expectation.allowed_failures
+    allowed_failure_codes = authority.output_expectation.allowed_failure_codes
     maximum_input_read_deliveries = (
         delivery_policy.maximum_input_read_deliveries
     )
@@ -809,7 +810,7 @@ async def run_one(
         terminal_command_sha256 = (
             "sha256:" + sha256(complete_command.canonical_body).hexdigest()
         )
-        del outcome, allowed_failures
+        del outcome, allowed_failure_codes
 
         fatal_complete_exception: FatalRunError | None = None
         try:
@@ -918,14 +919,14 @@ async def run_one(
         raise fatal_analysis_error
     failure_code = outcome.failure_code
     failure_message = outcome.failure_message
-    if outcome not in allowed_failures:
+    if failure_code not in allowed_failure_codes:
         fatal_analysis_error = FatalRunError(
-            "analysis_failure_not_allowed",
+            "analysis_failure_code_not_allowed",
             reconciliation=analysis_reconciliation,
         )
         del outcome, failure_code, failure_message
         raise fatal_analysis_error
-    del allowed_failures
+    del allowed_failure_codes
 
     fail_command = prepare_attempt_fail(
         execution_attempt_ref=start_receipt.execution_attempt_ref,
@@ -1087,10 +1088,13 @@ def _validate_output_expectation(value: object) -> None:
         or value.maximum_result_bytes > transport_maximum
     ):
         raise ControllerValueError("maximum_result_bytes")
-    if type(value.allowed_failures) is not frozenset or any(
-        type(failure) is not AnalysisFailed for failure in value.allowed_failures
-    ):
-        raise ControllerValueError("allowed_failures")
+    if type(value.allowed_failure_codes) is not frozenset:
+        raise ControllerValueError("allowed_failure_codes")
+    for failure_code in value.allowed_failure_codes:
+        try:
+            require_failure_code(failure_code)
+        except AttemptOutcomeError:
+            raise ControllerValueError("allowed_failure_codes") from None
 
 
 def _validate_processor_identity(value: object) -> None:

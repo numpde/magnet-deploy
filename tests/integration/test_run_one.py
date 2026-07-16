@@ -205,9 +205,7 @@ def _authority(
         output_expectation=AnalysisOutputExpectation(
             result_schema_id=RESULT_SCHEMA_ID,
             maximum_result_bytes=maximum_result_bytes,
-            allowed_failures=frozenset(
-                {AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)}
-            ),
+            allowed_failure_codes=frozenset({FAILURE_CODE}),
         ),
     )
 
@@ -1100,27 +1098,45 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         exact_expectation = AnalysisOutputExpectation(
             result_schema_id=RESULT_SCHEMA_ID,
             maximum_result_bytes=transport_maximum,
-            allowed_failures=frozenset(),
+            allowed_failure_codes=frozenset(),
         )
         self.assertEqual(exact_expectation.maximum_result_bytes, transport_maximum)
         with self.assertRaises(ControllerValueError) as caught:
             AnalysisOutputExpectation(
                 result_schema_id=RESULT_SCHEMA_ID,
                 maximum_result_bytes=transport_maximum + 1,
-                allowed_failures=frozenset(),
+                allowed_failure_codes=frozenset(),
             )
         self.assertEqual(caught.exception.reason, "maximum_result_bytes")
+        for invalid_codes in (set(), frozenset({1}), frozenset({""})):
+            with self.subTest(invalid_codes=invalid_codes), self.assertRaises(
+                ControllerValueError
+            ) as caught:
+                AnalysisOutputExpectation(
+                    result_schema_id=RESULT_SCHEMA_ID,
+                    maximum_result_bytes=transport_maximum,
+                    allowed_failure_codes=invalid_codes,  # type: ignore[arg-type]
+                )
+            self.assertEqual(caught.exception.reason, "allowed_failure_codes")
 
-    async def test_fresh_attempt_submits_one_exact_allowed_failure(self) -> None:
+    async def test_fresh_attempt_preserves_message_for_allowed_failure_code(
+        self,
+    ) -> None:
         authority = _authority()
-        allowed_failure = next(iter(authority.output_expectation.allowed_failures))
         generation_fingerprint = authority.generation_fingerprint
         calls: list[str] = []
-        client = _ProtocolScript(calls)
-        # The processor and authority are deliberately constructed separately;
-        # equality of their pair is policy binding, not shared fake state.
-        processor_outcome = AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)
-        self.assertIsNot(processor_outcome, allowed_failure)
+        processor_outcome = AnalysisFailed(
+            FAILURE_CODE,
+            "A useful processor-owned explanation distinct from authority.",
+        )
+        client = _ProtocolScript(
+            calls,
+            fail_outcomes=(
+                _fail_response(
+                    failure_message=processor_outcome.failure_message,
+                ),
+            ),
+        )
         processor = _AnalysisScript(calls, processor_outcome)
 
         result = await run_one(
@@ -1168,7 +1184,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 {
                     "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                     "failure_code": FAILURE_CODE,
-                    "failure_message": FAILURE_MESSAGE,
+                    "failure_message": processor_outcome.failure_message,
                     "schema_id": ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
                 }
             ),
@@ -1182,6 +1198,34 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.replayed)
         self.assertFalse(hasattr(result, "failure_code"))
         self.assertFalse(hasattr(result, "failure_message"))
+
+    async def test_allowed_failure_code_accepts_distinct_unicode_message(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        message = "Ambiguous интеграл; provide 核磁共鳴 evidence 🧪."
+        client = _ProtocolScript(
+            calls,
+            fail_outcomes=(_fail_response(failure_message=message),),
+        )
+
+        result = await run_one(
+            _selection(),
+            authority=_authority(),
+            delivery_policy=_delivery_policy(),
+            provider_client=client,
+            analysis_processor=_AnalysisScript(
+                calls,
+                AnalysisFailed(FAILURE_CODE, message),
+            ),
+        )
+
+        self.assertIs(type(result), AttemptFailReceipt)
+        self.assertIsNotNone(client.fail_command)
+        self.assertEqual(
+            client.fail_command.failure_message,  # type: ignore[union-attr]
+            message,
+        )
 
     async def test_fresh_attempt_submits_one_exact_authorized_success(self) -> None:
         authority = _authority()
@@ -1722,11 +1766,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             calls,
             AnalysisFailed(
                 "model_execution_failed",
-                "Model execution failed under an unapproved policy.",
+                "private rejected interpretation",
             ),
         )
 
-        with self.assertRaises(FatalRunError) as caught:
+        try:
             await run_one(
                 _selection(),
                 authority=_authority(),
@@ -1734,18 +1778,41 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 provider_client=client,
                 analysis_processor=processor,
             )
+        except FatalRunError as error:
+            caught = error
+        else:
+            self.fail("unapproved failure did not stop run_one")
 
-        self.assertEqual(caught.exception.reason, "analysis_failure_not_allowed")
+        self.assertEqual(
+            caught.reason,
+            "analysis_failure_code_not_allowed",
+        )
         self.assertIs(
-            type(caught.exception.reconciliation),
+            type(caught.reconciliation),
             AnalysisReconciliationNeeded,
         )
         self.assertEqual(
-            caught.exception.reconciliation.execution_attempt_ref,
+            caught.reconciliation.execution_attempt_ref,
             EXECUTION_ATTEMPT_REF,
         )
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.fail_command)
+        self.assertIsNone(caught.__cause__)
+        self.assertNotIn("private", str(caught))
+        traceback = caught.__traceback__
+        found_run_one = False
+        while traceback is not None:
+            if traceback.tb_frame.f_code.co_name == "run_one":
+                found_run_one = True
+                retained_locals = traceback.tb_frame.f_locals
+                for name in ("outcome", "failure_code", "failure_message"):
+                    self.assertNotIn(name, retained_locals)
+                for retained in retained_locals.values():
+                    self.assertIsNot(type(retained), AnalysisFailed)
+                    if type(retained) is str:
+                        self.assertNotIn("private", retained)
+            traceback = traceback.tb_next
+        self.assertTrue(found_run_one)
 
     async def test_replayed_start_never_opens_analysis(self) -> None:
         cases = (
