@@ -8,9 +8,10 @@ import threading
 import time
 import unittest
 
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider.e01.runner import E01Runner
 from magnet_provider.e01.runner_session import (
-    E01RunnerGenerator,
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
@@ -381,7 +382,7 @@ class RunnerSessionTests(unittest.TestCase):
                     validate_generate_response(value, request)  # type: ignore[arg-type]
 
 
-class E01RunnerGeneratorTests(unittest.IsolatedAsyncioTestCase):
+class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
     async def test_builds_correlated_requests_and_retires_only_failed_boot(self) -> None:
         owner, runner = socket.socketpair()
         observed_requests: list[dict[str, JsonValue]] = []
@@ -411,23 +412,17 @@ class E01RunnerGeneratorTests(unittest.IsolatedAsyncioTestCase):
 
         runner_thread = threading.Thread(target=serve, daemon=True)
         runner_thread.start()
-        generator = E01RunnerGenerator(owner, request_timeout=1)
-        model_input: dict[str, JsonValue] = {
-            "atom_counts": {"C": 1},
-            "nmr": {"fixture": True},
-        }
-        decode = validate_generate_request(_generate_request())["decode"]
-        assert type(decode) is dict
+        e01_runner = E01Runner(owner, request_timeout=1)
+        client_input = _client_input()
         try:
             for expected_outcome in (
                 RunnerTerminalOutcome.SUCCEEDED,
                 RunnerTerminalOutcome.REQUEST_REJECTED,
                 RunnerTerminalOutcome.EXECUTION_FAILED,
             ):
-                outcome, _ = await generator.generate(
-                    model_input=model_input,
-                    seed=42,
-                    decode=decode,
+                outcome, _ = await e01_runner.generate(
+                    client_input=client_input,
+                    provider_attempt_key="e01-test-attempt",
                 )
                 self.assertIs(outcome, expected_outcome)
 
@@ -439,24 +434,38 @@ class E01RunnerGeneratorTests(unittest.IsolatedAsyncioTestCase):
                 all(
                     request
                     == {
-                        "decode": decode,
-                        "model_input": model_input,
+                        "decode": _analysis_decode(),
+                        "model_input": {
+                            "atom_counts": {"C": 2, "H": 6, "O": 1},
+                            "nmr": {
+                                "mhz": "400",
+                                "peaks": [
+                                    {
+                                        "integral": "3",
+                                        "j_vals": ["7"],
+                                        "multiplicity": "d",
+                                        "shift_hi": "1.1",
+                                        "shift_lo": "1",
+                                    }
+                                ],
+                                "solvent": "CDCl3",
+                            },
+                        },
                         "request_id": index,
                         "schema_id": GENERATE_REQUEST_SCHEMA_ID,
-                        "seed": 42,
+                        "seed": 5_566_936_247_845_085_088,
                     }
                     for index, request in enumerate(observed_requests, start=1)
                 )
             )
             self.assertEqual(owner.fileno(), -1)
             with self.assertRaisesRegex(RuntimeError, "retired"):
-                await generator.generate(
-                    model_input=model_input,
-                    seed=42,
-                    decode=decode,
+                await e01_runner.generate(
+                    client_input=client_input,
+                    provider_attempt_key="e01-test-attempt",
                 )
         finally:
-            await generator.aclose()
+            await e01_runner.aclose()
             runner_thread.join(timeout=1)
             runner.close()
         self.assertFalse(runner_thread.is_alive())
@@ -482,25 +491,19 @@ class E01RunnerGeneratorTests(unittest.IsolatedAsyncioTestCase):
 
         runner_thread = threading.Thread(target=serve_drift, daemon=True)
         runner_thread.start()
-        generator = E01RunnerGenerator(owner, request_timeout=1)
-        request = validate_generate_request(_generate_request())
-        decode = request["decode"]
-        model_input = request["model_input"]
-        assert type(decode) is dict
-        assert type(model_input) is dict
+        e01_runner = E01Runner(owner, request_timeout=1)
         try:
             with self.assertRaisesRegex(
                 RunnerSessionError,
                 "generate_request_id_mismatch",
             ):
-                await generator.generate(
-                    model_input=model_input,
-                    seed=42,
-                    decode=decode,
+                await e01_runner.generate(
+                    client_input=_client_input(),
+                    provider_attempt_key="e01-test-attempt",
                 )
             self.assertEqual(owner.fileno(), -1)
         finally:
-            await generator.aclose()
+            await e01_runner.aclose()
             runner_thread.join(timeout=1)
             runner.close()
         self.assertFalse(runner_thread.is_alive())
@@ -528,15 +531,57 @@ def _generate_request() -> dict[str, object]:
 
 
 def _generation_response(request: dict[str, object]) -> dict[str, object]:
+    decode = request["decode"]
+    assert type(decode) is dict
+    candidate_count = decode["num_return_sequences"]
+    assert type(candidate_count) is int
     return {
         "branch": "nmr",
-        "candidates": [{"text": "C", "token_ids": [1], "tokens": ["C"]}],
+        "candidates": [
+            {"text": "C", "token_ids": [1], "tokens": ["C"]}
+            for _ in range(candidate_count)
+        ],
         "decode": request["decode"],
         "model_input": request["model_input"],
         "request_id": request["request_id"],
         "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
         "seed": request["seed"],
     }
+
+
+def _analysis_decode() -> dict[str, object]:
+    return {
+        "do_sample": True,
+        "max_new_tokens": 96,
+        "min_new_tokens": 1,
+        "num_beams": 1,
+        "num_return_sequences": 10,
+        "temperature": "0.9",
+        "top_k": None,
+        "top_p": "0.95",
+        "use_cache": True,
+    }
+
+
+def _client_input() -> Client1HNmrInput:
+    return Client1HNmrInput.from_json_dict(
+        {
+            "atom_counts": {"C": 2, "H": 6, "O": 1},
+            "nmr": {
+                "mhz": 400.0,
+                "peaks": [
+                    {
+                        "integral": 3.0,
+                        "j_vals": [7.0],
+                        "multiplicity": "d",
+                        "shift_hi": 1.1,
+                        "shift_lo": 1.0,
+                    }
+                ],
+                "solvent": "CDCl3",
+            },
+        }
+    )
 
 
 def _private_listener(socket_path: str) -> socket.socket:

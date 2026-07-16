@@ -444,9 +444,10 @@ generic lifecycle. E01 owns typed interpretation/product admission and runner
 request/result meaning. Generic owner-session attachment, bounded canonical
 framing, async request ownership, terminal categories, and post-write
 uncertainty live in `magnet_provider/runner_session.py`. E01 schema ids, request
-construction and validation, response validation, frame-cap selection, model
-projection, and boot-reuse policy remain in
-`magnet_provider/e01/runner_session.py`; heavy service code remains under
+and response validation, and frame-cap selection remain in the shared
+`magnet_provider/e01/runner_session.py`. Typed projection, request construction,
+fixed execution settings, and boot-reuse policy live in the provider-only
+`magnet_provider/e01/runner.py`; heavy service code remains under
 `models/e_01_jvae_nmrexp/runner/`. Production readiness replacement remains
 open. Generic
 `RUNNER`/`TARGET` build mechanics do not imply a generic serving protocol. The
@@ -470,8 +471,9 @@ dynamic batching, priorities, work stealing, or autoscaling.
 A runner delivery that is not positively proven wholly untransmitted and has no
 exact final runner response becomes the reasonless privacy-safe
 `AnalysisIndeterminate` outcome. The controller holds the attempt and submits no
-failure. The processor quarantines the runner boot and rejects late replies.
-Automatic recomputation remains a deferred operator action.
+failure. The generic session closes the stream, joins and discards its blocking
+exchange, and only then reports indeterminate for processor mapping. Automatic
+recomputation remains a deferred operator action.
 
 
 Polling
@@ -615,8 +617,9 @@ manifests and successful model load. It creates no second model-component or
 deployment identity. The slice proves model serving mechanics, not provider
 scientific acceptance or production approval.
 
-The E01 processor now adds typed interpretation, product admission, deterministic
-runner projection, and attributable result construction around that runner seam.
+The E01 processor now adds typed interpretation, product admission, outcome
+mapping, and attributable result construction around that runner seam. The
+typed E01 runner owns deterministic projection and execution settings.
 Scientific evidence acceptance remains unresolved. The concrete LLM transport
 enters only with its privacy gate and is not part of the serving-runner slice.
 Runtime composition must join completed discovery, `run_one(...)`, that
@@ -842,10 +845,10 @@ The sole implemented conversion path is:
       -> MoleculeInference.generate_from_nmr()
 
 The E01 processor retains the typed value for attributable result construction
-and projects only the formula/peak facts required by inference, together with
-local correlation, derived seed, and exact decode policy. Raw freeform text,
-provider attempt identity, and Server A capabilities do not cross the runner
-boundary. The
+and hands that authoritative value plus the provider attempt identity to the
+typed E01 runner. That runner alone projects the formula/peak facts required by
+inference and derives local correlation, seed, and exact decode policy. Raw
+freeform text and Server A capabilities do not cross the runner boundary. The
 copied facade sorts atom counts by atomic number, maps labels through verified
 vocabulary artifacts, checks finite client numbers, pads J values to eight
 slots, and builds one model batch row.
@@ -860,8 +863,8 @@ model config's proton nucleus id. Provider code admits only `smiles=None`. Do
 not add a parallel label-to-id map or an `as_model_input()` wrapper that the
 facade does not expose.
 
-The decode policy is immutable provider configuration in this exact float-free
-canonical projection. Initial values match the current facade defaults:
+The decode policy is fixed E01 runner policy in this exact float-free canonical
+projection. Initial values match the current facade defaults:
 
     {
       "max_new_tokens": 96,
@@ -1173,17 +1176,21 @@ readiness validator before returning the blocking stream. Production Compose
 and readiness replacement remain separate consumers; this check is not their
 implementation.
 
-`RunnerSessionClient` owns asynchronous access to one already-ready blocking
-stream. Its private single-worker executor cannot become an application request
-queue because concurrent entry is rejected. It applies one aggregate request
-deadline in addition to the socket inactivity timeout, shields the blocking
-exchange from task-only cancellation, and closes and joins that exchange before
-releasing timed-out or cancelled ownership. It reuses the existing synchronous
-codec rather than implementing another parser.
+`RunnerSession` owns asynchronous access to one already-ready blocking
+stream. Its fixed inputs are the socket, frame cap, response validator, and
+request timeout—not an injectable exchange implementation. Its private
+single-worker executor cannot become an application request queue because
+concurrent entry is rejected. It applies one aggregate request deadline in
+addition to the socket inactivity timeout, retains ownership of the blocking
+exchange across task cancellation, and closes and joins it before releasing
+timed-out or cancelled ownership. It reuses the existing synchronous framing
+and parsing path.
 
-`E01RunnerGenerator` assigns serial request ids, constructs and validates one
-generation request, and passes it to that generic owner bound to
-`exchange_generate_request`. Generic mechanics frame the complete request
+The provider-only `E01Runner` accepts the existing immutable
+`Client1HNmrInput` plus provider attempt key, projects its private request,
+assigns the derived seed, fixed decode policy, and serial request id, then
+passes the locally validated command to `RunnerSession`. Generic mechanics
+frame the complete request
 before the first write. After a write is attempted, transport loss, timeout,
 EOF, or truncation closes the session and reports the request as indeterminate
 because partial delivery cannot be ruled out. The E01 response validator still
@@ -1194,7 +1201,7 @@ retires it because the worker exits. The processor alone maps these observations
 into generic analysis outcomes.
 
 Limits retain separate owners. The framing implementation has one hard cap that
-rejects an announced length before allocation. The session client consumes an
+rejects an announced length before allocation. The session owner consumes an
 exact request timeout; runtime configuration still must supply its value and
 the separate shutdown deadline.
 The e01 codec owns request/result semantic limits. Frame capacity is never
@@ -1227,9 +1234,10 @@ response, that ambiguity becomes `AnalysisIndeterminate`. A deterministic final
 rejection or execution failure may be mapped by E01 to an approved fixed
 failure. Protocol or configuration drift is fatal and is never a Job failure.
 
-Lifecycle authority is split deliberately. The generic session kernel owns
+Lifecycle authority is split deliberately. The generic session owns
 attachment, framing, async operation ownership, terminal categories, and
-post-write ambiguity; the E01 adapter owns request correlation, boot reuse, and
+post-write ambiguity; the typed E01 runner owns projection, request correlation,
+fixed settings, boot reuse, and
 protocol quiescence. Inside the runner
 container, the pre-model supervisor owns termination and reaping of its one
 direct heavy worker after owner-session loss. The container runtime owns exit
@@ -1239,14 +1247,13 @@ isolation. The deployment supervisor fences replacement of the whole
 controller deployment. No component may infer image identity from a configured
 digest echo or process termination from EOF or a quiescence message.
 
-During graceful shutdown the e01 processor stops dispatching and waits for
-quiescence until its configured deadline. Quiescence means no request,
-model call, or asynchronous device work remains. A CUDA runner may acknowledge
-it only after device synchronization succeeds. One processor-owned
-serialization point lets either the exact final response or deadline/quarantine
-win exactly once. If the deadline wins, the processor records indeterminate,
-rejects any late reply, and only then closes the session; the controller exits
-nonzero. Supervisor-observed process exit proves termination and resource
+Production graceful shutdown is not composed yet. Its eventual runtime owner
+must stop dispatch before cancelling or closing the active processor task. The
+current generic session closes and joins its blocking exchange before releasing
+timed-out or cancelled ownership; a request deadline becomes indeterminate,
+while task cancellation remains cancellation. Closing the socket cannot preempt
+a CPU-stuck response validator, but the sole E01 validator is finite and
+frame-bounded. Supervisor-observed process exit proves termination and resource
 teardown, not clean protocol quiescence or a classified analysis. Exact
 automatic-restart policy enters with runtime Compose; this design does not
 reserve one ahead of that consumer.
@@ -1578,10 +1585,11 @@ Deferred seams, not current features
 ------------------------------------
 
 The durable replacement seams are Server A delivery and one model-specific
-analysis operation. Generic interpretation and runner-session ownership are
-internal to the E01 processor. Production startup, readiness replacement, and
-shutdown composition remain open. No context-store or event-transport API is
-reserved now.
+analysis operation. Generic interpretation is internal to the E01 processor;
+generic session mechanics and the typed E01 runner remain separate provider
+boundaries. Production entrypoint, readiness replacement, and shutdown
+composition remain open. No context-store or event-transport API is reserved
+now.
 
 Explicitly deferred:
 

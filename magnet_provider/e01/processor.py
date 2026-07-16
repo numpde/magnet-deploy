@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from hashlib import sha256
 from typing import Protocol, cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
@@ -31,9 +30,6 @@ from magnet_provider.interpreter import (
     interpret,
 )
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from magnet_provider.e01.runner_session import (
-    project_model_input,
-)
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
     RunnerTerminalOutcome,
@@ -64,18 +60,17 @@ _MODEL_EXECUTION_FAILED_MESSAGE = (
 
 
 class E01Generator(Protocol):
-    """Perform one E01 generation without exposing runner-session mechanics.
+    """Perform one E01 generation from the authoritative interpreted value.
 
     A successful return is the exact correlated response already validated by
-    ``exchange_generate_request``; protocol drift is raised, never returned.
+    the concrete E01 runner; protocol drift is raised, never returned.
     """
 
     async def generate(
         self,
         *,
-        model_input: dict[str, JsonValue],
-        seed: int,
-        decode: dict[str, JsonValue],
+        client_input: Client1HNmrInput,
+        provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]: ...
 
 
@@ -163,17 +158,10 @@ class E01AnalysisProcessor:
                 REPORTED_INPUT_PROBLEM_CODE,
                 _SMILES_NOT_SUPPORTED_MESSAGE,
             )
-        model_input = cast(
-            dict[str, JsonValue],
-            project_model_input(interpreted.as_json_dict()),
-        )
-        seed = _seed_for(request.provider_attempt_key)
-        decode = _decode_policy()
         try:
             outcome, response = await self._generator.generate(
-                model_input=model_input,
-                seed=seed,
-                decode=decode,
+                client_input=interpreted,
+                provider_attempt_key=request.provider_attempt_key,
             )
         except RunnerRequestIndeterminate:
             return AnalysisIndeterminate()
@@ -196,27 +184,6 @@ class E01AnalysisProcessor:
                 )
             case _:
                 raise RuntimeError("unexpected E01 generation outcome")
-
-
-def _seed_for(provider_attempt_key: str) -> int:
-    digest = sha256(
-        b"magnet.e01.seed.v1\0" + provider_attempt_key.encode("utf-8")
-    ).digest()
-    return int.from_bytes(digest[:8], "big") & ((1 << 63) - 1)
-
-
-def _decode_policy() -> dict[str, JsonValue]:
-    return {
-        "do_sample": True,
-        "max_new_tokens": 96,
-        "min_new_tokens": 1,
-        "num_beams": 1,
-        "num_return_sequences": 10,
-        "temperature": "0.9",
-        "top_k": None,
-        "top_p": "0.95",
-        "use_cache": True,
-    }
 
 
 def _generation_result(

@@ -67,29 +67,30 @@ _HEADER = struct.Struct(">I")
 _STARTUP_RETRY_SECONDS = 0.01
 
 
-class RunnerSessionClient:
-    """Own asynchronous access to one already-ready runner stream.
+class RunnerSession:
+    """Own one ready runner stream and its complete mechanical exchange.
 
-    The injected exchange retains the one authoritative synchronous codec. This
-    owner adds only task, aggregate-deadline, cancellation, and socket-lifetime
-    mechanics; model request construction and boot-reuse policy remain with its
-    adapter.
+    Model code supplies only the immutable frame cap and response validator.
+    This owner retains framing, I/O, aggregate deadline, cancellation, and
+    poisoned-stream cleanup so those guarantees cannot be bypassed by an
+    injected exchange implementation.
     """
 
     def __init__(
         self,
         connection: socket.socket,
         *,
-        exchange: Callable[
-            [socket.socket, JsonValue],
-            tuple[RunnerTerminalOutcome, JsonValue],
+        maximum_frame_bytes: int,
+        validate_response: Callable[
+            [JsonValue, JsonValue], RunnerTerminalOutcome
         ],
         request_timeout: float,
     ) -> None:
         if not isinstance(connection, socket.socket) or connection.fileno() < 0:
             raise TypeError("connection must be an open socket")
-        if not callable(exchange):
-            raise TypeError("exchange must be callable")
+        _require_maximum_frame_bytes(maximum_frame_bytes)
+        if not callable(validate_response):
+            raise TypeError("validate_response must be callable")
         if (
             type(request_timeout) not in (int, float)
             or not math.isfinite(request_timeout)
@@ -97,7 +98,8 @@ class RunnerSessionClient:
         ):
             raise ValueError("request_timeout must be finite and positive")
         self._connection = connection
-        self._exchange = exchange
+        self._maximum_frame_bytes = maximum_frame_bytes
+        self._validate_response = validate_response
         self._request_timeout = request_timeout
         self._executor = ThreadPoolExecutor(
             max_workers=1,
@@ -120,25 +122,37 @@ class RunnerSessionClient:
             # Concurrent entry is composition drift, not work to defer silently.
             raise RuntimeError("runner session already has an active request")
 
+        # Canonicalization is a local, pre-write operation. Complete it before
+        # the request deadline begins so local input failure cannot be reported
+        # as uncertain delivery. The private snapshot also makes correlation
+        # refer to the bytes sent, not a caller-owned mutable alias.
+        frame, request_snapshot = _prepare_runner_request(
+            request,
+            maximum_frame_bytes=self._maximum_frame_bytes,
+        )
+
         # A private worker keeps this operation independent of unrelated uses of
         # asyncio's default executor. The active-request guard means the executor
         # never becomes an application-level request queue.
         operation = asyncio.get_running_loop().run_in_executor(
             self._executor,
             self._exchange_with_timeout,
-            request,
+            frame,
+            request_snapshot,
         )
         self._active_request = operation
         try:
             # The socket timeout limits inactivity in an individual syscall. The
             # async deadline is separately necessary to bound a peer that keeps
             # making partial progress without ever completing its response.
-            async with asyncio.timeout(self._request_timeout):
-                # Shield preserves the operation handle when its awaiting
-                # controller is cancelled; task cancellation alone cannot stop
-                # a blocking syscall.
-                return await asyncio.shield(operation)
-        except TimeoutError:
+            # asyncio.wait leaves the operation owned on timeout or cancellation;
+            # task cancellation alone cannot stop a blocking syscall.
+            done, _ = await asyncio.wait(
+                {operation},
+                timeout=self._request_timeout,
+            )
+            if done:
+                return operation.result()
             await self._retire_and_join(operation)
             # Once the aggregate deadline expires, the owner cannot know whether
             # its complete request was acquired. Preserve that uncertainty.
@@ -181,19 +195,40 @@ class RunnerSessionClient:
         # it before releasing ownership so no late reader can consume data from
         # a request that its controller has already abandoned.
         self.retire()
+        cancelled = False
+        while not operation.done():
+            try:
+                await asyncio.shield(operation)
+            except asyncio.CancelledError:
+                # A second cancellation cannot release sole ownership while
+                # the thread may still be reading or validating this stream.
+                cancelled = True
+            except Exception:
+                break
         try:
-            await asyncio.shield(operation)
+            operation.result()
+        except asyncio.CancelledError:
+            cancelled = True
         except Exception:
             pass
+        if cancelled:
+            raise asyncio.CancelledError()
 
     def _exchange_with_timeout(
         self,
-        request: JsonValue,
+        frame: bytes,
+        request_snapshot: JsonValue,
     ) -> tuple[RunnerTerminalOutcome, JsonValue]:
         original_timeout = self._connection.gettimeout()
         self._connection.settimeout(self._request_timeout)
         try:
-            return self._exchange(self._connection, request)
+            return _exchange_prepared_runner_request(
+                self._connection,
+                frame,
+                request_snapshot,
+                maximum_frame_bytes=self._maximum_frame_bytes,
+                validate_response=self._validate_response,
+            )
         finally:
             # An exchange may close a poisoned stream itself. Cancellation sets
             # _retired before closing from the event-loop thread, avoiding a
@@ -351,13 +386,27 @@ def exchange_runner_request(
 
     if not callable(validate_response):
         raise TypeError("validate_response must be callable")
-    try:
-        frame = _document_frame(
-            validated_request,
-            maximum_frame_bytes=maximum_frame_bytes,
-        )
-    except (CanonicalJsonTypeError, CanonicalJsonValueError):
-        raise RunnerSessionError("invalid_request_json") from None
+    frame, request_snapshot = _prepare_runner_request(
+        validated_request,
+        maximum_frame_bytes=maximum_frame_bytes,
+    )
+    return _exchange_prepared_runner_request(
+        connection,
+        frame,
+        request_snapshot,
+        maximum_frame_bytes=maximum_frame_bytes,
+        validate_response=validate_response,
+    )
+
+
+def _exchange_prepared_runner_request(
+    connection: socket.socket,
+    frame: bytes,
+    request_snapshot: JsonValue,
+    *,
+    maximum_frame_bytes: int,
+    validate_response: Callable[[JsonValue, JsonValue], RunnerTerminalOutcome],
+) -> tuple[RunnerTerminalOutcome, JsonValue]:
 
     try:
         connection.sendall(frame)
@@ -374,7 +423,7 @@ def exchange_runner_request(
         raise
 
     try:
-        outcome = validate_response(response, validated_request)
+        outcome = validate_response(response, request_snapshot)
         if type(outcome) is not RunnerTerminalOutcome:
             raise TypeError("runner response validator returned an invalid outcome")
     except BaseException:
@@ -383,6 +432,24 @@ def exchange_runner_request(
         connection.close()
         raise
     return outcome, response
+
+
+def _prepare_runner_request(
+    request: JsonValue,
+    *,
+    maximum_frame_bytes: int,
+) -> tuple[bytes, JsonValue]:
+    try:
+        frame = _document_frame(
+            request,
+            maximum_frame_bytes=maximum_frame_bytes,
+        )
+    except (CanonicalJsonTypeError, CanonicalJsonValueError):
+        raise RunnerSessionError("invalid_request_json") from None
+    # Parsing our canonical bytes creates the private value later used by the
+    # response validator. This is intentionally not a caller-owned deep copy.
+    snapshot = parse_canonical_json_bytes(frame[_HEADER.size :])
+    return frame, snapshot
 
 
 def _document_frame(

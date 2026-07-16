@@ -56,10 +56,12 @@ Current facts
   already-parsed invocation; the later concrete transport must expose the two
   tools and reject missing or multiple calls.
 - `~/repos/magnet-deploy/magnet_provider/e01/processor.py` owns E01
-  construction/admission, fixed decode settings, deterministic seed, runner
-  outcome mapping, and the canonical generation-observation result. It depends
-  only on a serialized async generation-session port; the real UDS owner is not
-  implemented yet.
+  construction/admission, runner-outcome mapping, and the canonical
+  generation-observation result. It depends only on a typed async generation
+  port. `~/repos/magnet-deploy/magnet_provider/e01/runner.py` implements that
+  port and owns projection, fixed decode settings, deterministic seed, request
+  correlation, and boot reuse over the generic session owner. Production
+  startup/readiness composition is not implemented yet.
 - `~/repos/nmr-api-v1/nmr_api/operations/models.py` already stores
   `failure_code` and `failure_message` on each `ExecutionAttempt`, and
   `~/repos/nmr-api-v1/nmr_api/operations/execution_attempt_outcome.py` commits

@@ -3,6 +3,8 @@ from __future__ import annotations
 from hashlib import sha256
 import unittest
 
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+
 from magnet_provider.canonical_json import (
     JsonValue,
     canonical_json_bytes,
@@ -23,13 +25,6 @@ from magnet_provider.interpreter import (
     InterpreterToolInvocation,
     InterpreterTransportError,
 )
-from magnet_provider.e01.runner_session import (
-    GENERATE_FAILED_SCHEMA_ID,
-    GENERATE_REJECTED_SCHEMA_ID,
-    GENERATE_REQUEST_SCHEMA_ID,
-    GENERATE_RESPONSE_SCHEMA_ID,
-    validate_generate_response,
-)
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
     RunnerTerminalOutcome,
@@ -38,6 +33,40 @@ from magnet_provider.job_input import VerifiedCanonicalJobInput
 
 
 REPORTED_MESSAGE = "Provide the molecular formula before retrying. Δ"
+_SCRIPTED_GENERATION_SEED = 41
+
+
+def _scripted_decode() -> dict[str, JsonValue]:
+    return {
+        "do_sample": False,
+        "max_new_tokens": 8,
+        "min_new_tokens": 1,
+        "num_beams": 2,
+        "num_return_sequences": 2,
+        "temperature": "1",
+        "top_k": 0,
+        "top_p": "1",
+        "use_cache": True,
+    }
+
+
+def _scripted_model_input() -> dict[str, JsonValue]:
+    return {
+        "atom_counts": {"C": 2, "H": 6, "O": 1},
+        "nmr": {
+            "mhz": "400",
+            "peaks": [
+                {
+                    "integral": "3",
+                    "j_vals": ["7"],
+                    "multiplicity": "d",
+                    "shift_hi": "1.1",
+                    "shift_lo": "1",
+                }
+            ],
+            "solvent": "CDCl3",
+        },
+    }
 
 
 class _ScriptedInterpreter:
@@ -69,23 +98,16 @@ class _RecordingGenerator:
         ),
     ) -> None:
         self.outcome = outcome
-        self.calls: list[dict[str, object]] = []
+        self.calls: list[tuple[Client1HNmrInput, str]] = []
 
     async def generate(
         self,
         *,
-        model_input: dict[str, JsonValue],
-        seed: int,
-        decode: dict[str, JsonValue],
+        client_input: Client1HNmrInput,
+        provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
-        request: dict[str, JsonValue] = {
-            "decode": decode,
-            "model_input": model_input,
-            "request_id": 1,
-            "schema_id": GENERATE_REQUEST_SCHEMA_ID,
-            "seed": seed,
-        }
-        self.calls.append(request)
+        self.calls.append((client_input, provider_attempt_key))
+
         if isinstance(self.outcome, RunnerRequestIndeterminate):
             raise self.outcome
         if self.outcome is RunnerTerminalOutcome.SUCCEEDED:
@@ -93,29 +115,14 @@ class _RecordingGenerator:
                 "branch": "nmr",
                 "candidates": [
                     {"text": "C", "token_ids": [7], "tokens": ["C"]}
-                    for _ in range(10)
+                    for _ in range(2)
                 ],
-                "decode": decode,
-                "model_input": model_input,
-                "request_id": 1,
-                "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
-                "seed": seed,
+                "decode": _scripted_decode(),
+                "model_input": _scripted_model_input(),
+                "seed": _SCRIPTED_GENERATION_SEED,
             }
         else:
-            response = {
-                "request_id": 1,
-                "schema_id": (
-                    GENERATE_REJECTED_SCHEMA_ID
-                    if self.outcome is RunnerTerminalOutcome.REQUEST_REJECTED
-                    else GENERATE_FAILED_SCHEMA_ID
-                ),
-            }
-        validated = validate_generate_response(
-            response,
-            request,
-        )
-        if validated != self.outcome:
-            raise AssertionError("scripted runner outcome drifted")
+            response = {}
         return self.outcome, response
 
 
@@ -198,7 +205,15 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual(len(interpreter.calls), 2)
-        self.assertEqual(len(generator.calls), 1)
+        self.assertEqual(
+            generator.calls,
+            [
+                (
+                    Client1HNmrInput.from_json_dict(_semantic_input()),
+                    "e01-test-attempt",
+                )
+            ],
+        )
         result = parse_canonical_json_bytes(outcome.canonical_result)
         self.assertEqual(outcome.result_schema_id, RESULT_SCHEMA_ID)
         self.assertEqual(
@@ -215,40 +230,9 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result["schema_id"], RESULT_SCHEMA_ID)
         self.assertEqual(result["provider_attempt_key"], "e01-test-attempt")
-        self.assertEqual(result["seed"], 5_566_936_247_845_085_088)
-        self.assertEqual(
-            result["decode"],
-            {
-                "do_sample": True,
-                "max_new_tokens": 96,
-                "min_new_tokens": 1,
-                "num_beams": 1,
-                "num_return_sequences": 10,
-                "temperature": "0.9",
-                "top_k": None,
-                "top_p": "0.95",
-                "use_cache": True,
-            },
-        )
-        self.assertEqual(
-            result["model_input"],
-            {
-                "atom_counts": {"C": 2, "H": 6, "O": 1},
-                "nmr": {
-                    "mhz": "400",
-                    "peaks": [
-                        {
-                            "integral": "3",
-                            "j_vals": ["7"],
-                            "multiplicity": "d",
-                            "shift_hi": "1.1",
-                            "shift_lo": "1",
-                        }
-                    ],
-                    "solvent": "CDCl3",
-                },
-            },
-        )
+        self.assertEqual(result["seed"], _SCRIPTED_GENERATION_SEED)
+        self.assertEqual(result["decode"], _scripted_decode())
+        self.assertEqual(result["model_input"], _scripted_model_input())
         self.assertEqual(result["candidates"][0]["index"], 0)
 
     async def test_repaired_response_can_report_the_input_problem(self) -> None:

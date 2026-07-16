@@ -4,13 +4,14 @@ import asyncio
 import socket
 import struct
 import threading
+import time
 import unittest
 
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
+    RunnerSession,
     RunnerSessionClosed,
-    RunnerSessionClient,
     RunnerSessionError,
     RunnerTerminalOutcome,
     exchange_runner_request,
@@ -148,146 +149,272 @@ class RunnerSessionMechanicsTests(unittest.TestCase):
             self.assertEqual(owner.fileno(), -1)
 
 
-class RunnerSessionClientTests(unittest.IsolatedAsyncioTestCase):
-    async def test_bounds_one_exchange_and_restores_the_socket_timeout(self) -> None:
+class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_prewrite_rejection_leaves_connection_reusable(self) -> None:
         owner, runner = socket.socketpair()
-        observed_timeouts: list[float | None] = []
+        received = threading.Event()
+        release = threading.Event()
+        failures: list[BaseException] = []
 
-        def exchange(
-            connection: socket.socket,
-            request: JsonValue,
-        ) -> tuple[RunnerTerminalOutcome, JsonValue]:
-            observed_timeouts.append(connection.gettimeout())
-            return RunnerTerminalOutcome.SUCCEEDED, request
+        def serve_valid_request() -> None:
+            try:
+                with runner:
+                    request = receive_runner_document(
+                        runner,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+                    received.set()
+                    if not release.wait(timeout=1):
+                        raise AssertionError("test peer was not released")
+                    send_runner_document(
+                        runner,
+                        request,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+            except BaseException as error:
+                failures.append(error)
 
-        client = RunnerSessionClient(
+        peer = threading.Thread(target=serve_valid_request, daemon=True)
+        peer.start()
+        session = RunnerSession(
             owner,
-            exchange=exchange,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=_validate_echo,
+            request_timeout=1,
+        )
+        try:
+            with self.assertRaisesRegex(RunnerSessionError, "invalid_request_json"):
+                await session.exchange({"unsupported_float": 1.0})  # type: ignore[dict-item]
+            request: JsonValue = {"request_id": 1}
+            operation = asyncio.create_task(session.exchange(request))
+            self.assertTrue(await asyncio.to_thread(received.wait, 1))
+            request["request_id"] = 2  # type: ignore[index]
+            release.set()
+            self.assertEqual(
+                await operation,
+                (RunnerTerminalOutcome.SUCCEEDED, {"request_id": 1}),
+            )
+        finally:
+            release.set()
+            await session.aclose()
+            runner.close()
+            peer.join(timeout=1)
+        self.assertFalse(peer.is_alive())
+        self.assertEqual(failures, [])
+
+    async def test_reuses_one_connection_and_restores_the_socket_timeout(self) -> None:
+        owner, runner = socket.socketpair()
+        failures: list[BaseException] = []
+
+        def serve() -> None:
+            try:
+                with runner:
+                    for _ in range(2):
+                        request = receive_runner_document(
+                            runner,
+                            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                        )
+                        send_runner_document(
+                            runner,
+                            request,
+                            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                        )
+            except BaseException as error:
+                failures.append(error)
+
+        peer = threading.Thread(target=serve, daemon=True)
+        peer.start()
+        session = RunnerSession(
+            owner,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=_validate_echo,
             request_timeout=0.25,
         )
         try:
-            self.assertEqual(
-                await client.exchange({"request_id": 1}),
-                (RunnerTerminalOutcome.SUCCEEDED, {"request_id": 1}),
-            )
-            self.assertEqual(observed_timeouts, [0.25])
+            for request_id in (1, 2):
+                request: JsonValue = {"request_id": request_id}
+                self.assertEqual(
+                    await session.exchange(request),
+                    (RunnerTerminalOutcome.SUCCEEDED, request),
+                )
             self.assertIsNone(owner.gettimeout())
         finally:
-            await client.aclose()
+            await session.aclose()
             runner.close()
+            peer.join(timeout=1)
+        self.assertFalse(peer.is_alive())
+        self.assertEqual(failures, [])
 
     async def test_rejects_concurrent_exchange_instead_of_adding_a_queue(self) -> None:
         owner, runner = socket.socketpair()
         started = threading.Event()
         release = threading.Event()
+        failures: list[BaseException] = []
 
-        def exchange(
-            connection: socket.socket,
-            request: JsonValue,
-        ) -> tuple[RunnerTerminalOutcome, JsonValue]:
-            started.set()
-            if not release.wait(timeout=1):
-                raise AssertionError("test exchange was not released")
-            return RunnerTerminalOutcome.SUCCEEDED, request
+        def serve() -> None:
+            try:
+                with runner:
+                    request = receive_runner_document(
+                        runner,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+                    started.set()
+                    if not release.wait(timeout=1):
+                        raise AssertionError("test peer was not released")
+                    send_runner_document(
+                        runner,
+                        request,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+            except BaseException as error:
+                failures.append(error)
 
-        client = RunnerSessionClient(
+        peer = threading.Thread(target=serve, daemon=True)
+        peer.start()
+        session = RunnerSession(
             owner,
-            exchange=exchange,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=_validate_echo,
             request_timeout=1,
         )
-        first = asyncio.create_task(client.exchange({"request_id": 1}))
+        first = asyncio.create_task(session.exchange({"request_id": 1}))
         try:
             self.assertTrue(await asyncio.to_thread(started.wait, 1))
             with self.assertRaisesRegex(RuntimeError, "already has an active request"):
-                await client.exchange({"request_id": 2})
+                await session.exchange({"request_id": 2})
             release.set()
             await first
         finally:
             release.set()
-            await client.aclose()
+            await session.aclose()
             runner.close()
+            peer.join(timeout=1)
+        self.assertFalse(peer.is_alive())
+        self.assertEqual(failures, [])
 
     async def test_cancellation_retires_and_joins_the_blocking_exchange(self) -> None:
         owner, runner = socket.socketpair()
         started = threading.Event()
+        release = threading.Event()
+        validator_finished = threading.Event()
         stopped = threading.Event()
+        failures: list[BaseException] = []
 
-        def exchange(
-            connection: socket.socket,
-            request: JsonValue,
-        ) -> tuple[RunnerTerminalOutcome, JsonValue]:
-            started.set()
+        def serve() -> None:
             try:
-                connection.recv(1)
+                with runner:
+                    request = receive_runner_document(
+                        runner,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+                    send_runner_document(
+                        runner,
+                        request,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+            except BaseException as error:
+                failures.append(error)
             finally:
                 stopped.set()
-            return RunnerTerminalOutcome.SUCCEEDED, request
 
-        client = RunnerSessionClient(
+        peer = threading.Thread(target=serve, daemon=True)
+        peer.start()
+
+        def validate_after_release(
+            response: JsonValue,
+            request: JsonValue,
+        ) -> RunnerTerminalOutcome:
+            started.set()
+            try:
+                if not release.wait(timeout=1):
+                    raise AssertionError("test validator was not released")
+                return _validate_echo(response, request)
+            finally:
+                validator_finished.set()
+
+        session = RunnerSession(
             owner,
-            exchange=exchange,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=validate_after_release,
             request_timeout=1,
         )
-        operation = asyncio.create_task(client.exchange({"request_id": 1}))
+        operation = asyncio.create_task(session.exchange({"request_id": 1}))
         try:
             self.assertTrue(await asyncio.to_thread(started.wait, 1))
             operation.cancel()
+            await asyncio.sleep(0)
+            operation.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(operation.done())
+            release.set()
             with self.assertRaises(asyncio.CancelledError):
                 await operation
+            self.assertTrue(validator_finished.is_set())
             self.assertTrue(stopped.is_set())
             self.assertEqual(owner.fileno(), -1)
             with self.assertRaisesRegex(RuntimeError, "retired"):
-                await client.exchange({"request_id": 2})
+                await session.exchange({"request_id": 2})
         finally:
-            await client.aclose()
+            release.set()
+            await session.aclose()
             runner.close()
+            peer.join(timeout=1)
+        self.assertFalse(peer.is_alive())
+        self.assertEqual(failures, [])
 
     async def test_timeout_is_aggregate_and_joins_the_blocking_exchange(self) -> None:
         owner, runner = socket.socketpair()
         stopped = threading.Event()
+        failures: list[BaseException] = []
 
-        def exchange(
-            connection: socket.socket,
-            request: JsonValue,
-        ) -> tuple[RunnerTerminalOutcome, JsonValue]:
+        def trickle_response() -> None:
             try:
-                # A steady trickle stays below the socket inactivity timeout.
-                # Only the async owner's aggregate deadline can end this call.
-                while connection.recv(1):
-                    pass
-            finally:
-                stopped.set()
-            return RunnerTerminalOutcome.SUCCEEDED, request
-
-        def trickle() -> None:
-            try:
-                while not stopped.wait(0.005):
-                    runner.sendall(b"x")
+                with runner:
+                    receive_runner_document(
+                        runner,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+                    runner.sendall(struct.pack(">I", MAXIMUM_FRAME_BYTES))
+                    while True:
+                        runner.sendall(b"0")
+                        time.sleep(0.005)
             except OSError:
                 pass
+            except BaseException as error:
+                failures.append(error)
+            finally:
+                stopped.set()
 
-        writer = threading.Thread(target=trickle, daemon=True)
-        writer.start()
-        client = RunnerSessionClient(
+        peer = threading.Thread(target=trickle_response, daemon=True)
+        peer.start()
+        session = RunnerSession(
             owner,
-            exchange=exchange,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=_validate_echo,
             request_timeout=0.03,
         )
         try:
             with self.assertRaises(RunnerRequestIndeterminate):
                 # This outer bound is a test safety net, not the mechanism under
-                # test; the client must terminate on its much shorter deadline.
+                # test; the session must terminate on its shorter deadline.
                 await asyncio.wait_for(
-                    client.exchange({"request_id": 1}),
+                    session.exchange({"request_id": 1}),
                     timeout=0.5,
                 )
-            self.assertTrue(stopped.is_set())
             self.assertEqual(owner.fileno(), -1)
         finally:
-            await client.aclose()
+            await session.aclose()
             runner.close()
-            writer.join(timeout=1)
-        self.assertFalse(writer.is_alive())
+            peer.join(timeout=1)
+        self.assertFalse(peer.is_alive())
+        self.assertTrue(stopped.is_set())
+        self.assertEqual(failures, [])
+
+
+def _validate_echo(response: JsonValue, request: JsonValue) -> RunnerTerminalOutcome:
+    if response != request:
+        raise RunnerSessionError("response_mismatch")
+    return RunnerTerminalOutcome.SUCCEEDED
 
 
 if __name__ == "__main__":
