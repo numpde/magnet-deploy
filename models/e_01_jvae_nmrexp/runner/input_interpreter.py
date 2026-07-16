@@ -22,6 +22,13 @@ def interpret_freeform_json(value: ProviderFreeformInput) -> Client1HNmrInput:
             object_pairs_hook=_object_without_duplicates,
             parse_constant=_reject_non_json_number,
         )
+        # Source text may be valid UTF-8 while JSON escapes decode to lone
+        # surrogates. This discarded render validates decoded scalar text, not
+        # the source document's canonical spelling.
+        json.dumps(document, ensure_ascii=False).encode(
+            "utf-8",
+            errors="strict",
+        )
         client_input = Client1HNmrInput.from_json_dict(document)
         # The copied facade is broader than this NMR-only analysis path. This
         # temporary interpreter is the earliest admission point today, but a

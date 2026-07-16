@@ -304,23 +304,26 @@ def _check_response_capacity(request_json: dict[str, JsonValue]) -> None:
 
 
 def _check_bad_input_rejection() -> None:
-    try:
-        interpret_freeform_json(ProviderFreeformInput(text="{}"))
-    except InputInterpretationError:
-        pass
-    else:
-        raise AssertionError("interpreter accepted bad input")
-
-    try:
-        interpret_freeform_json(
-            ProviderFreeformInput(
-                text=json.dumps(CLIENT_JSON | {"smiles": "C"}),
-            )
-        )
-    except InputInterpretationError:
-        pass
-    else:
-        raise AssertionError("NMR-only interpreter accepted SMILES")
+    rejected_inputs = (
+        ("missing required fields", "{}"),
+        ("SMILES", json.dumps(CLIENT_JSON | {"smiles": "C"})),
+        (
+            "lone-surrogate solvent",
+            json.dumps(
+                CLIENT_JSON
+                | {
+                    "nmr": CLIENT_JSON["nmr"] | {"solvent": "\ud800"},
+                }
+            ),
+        ),
+    )
+    for case_name, text in rejected_inputs:
+        try:
+            interpret_freeform_json(ProviderFreeformInput(text=text))
+        except InputInterpretationError:
+            pass
+        else:
+            raise AssertionError(f"interpreter accepted {case_name}")
 
 
 def _build_generation_request() -> dict[str, object]:
