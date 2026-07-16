@@ -441,13 +441,14 @@ yet justify a named event system.
 
 `ProviderAnalysisProcessor` exposes one bounded analysis operation to the
 generic lifecycle. E01 owns typed interpretation/product admission and runner
-request/result meaning. Its implementation has generic-interpreter and runner-
-session ports; their concrete runtime owners remain open. Generic owner-session
-attachment, bounded canonical framing, terminal categories, and post-write
+request/result meaning. Generic owner-session attachment, bounded canonical
+framing, async request ownership, terminal categories, and post-write
 uncertainty live in `magnet_provider/runner_session.py`. E01 schema ids, request
-and response validation, frame-cap selection, and model projection remain in
-`magnet_provider/e01/runner_session.py`; heavy service and adapter code remains
-under `models/e_01_jvae_nmrexp/runner/`. Generic
+construction and validation, response validation, frame-cap selection, model
+projection, and boot-reuse policy remain in
+`magnet_provider/e01/runner_session.py`; heavy service code remains under
+`models/e_01_jvae_nmrexp/runner/`. Production readiness replacement remains
+open. Generic
 `RUNNER`/`TARGET` build mechanics do not imply a generic serving protocol. The
 controller image contains no Torch, RDKit, checkpoint, or heavy Magnet inference
 import; it packages only the dependency-light copied E01 client-input leaf.
@@ -1169,25 +1170,33 @@ checks exercise this concrete UDS listener. The generic session kernel opens
 that private endpoint under one aggregate startup deadline and verifies its
 owner-only leaf; the E01 adapter supplies the frame cap and loaded-worker
 readiness validator before returning the blocking stream. Production Compose
-and processor-owned session lifecycle remain separate consumers; this check is
-not their implementation.
+and readiness replacement remain separate consumers; this check is not their
+implementation.
 
-The E01 adapter validates one generation request before passing it to the
-generic synchronous exchange over an already-connected, ready stream. Generic
-mechanics frame the complete request before the first write. After a write is
-attempted, transport loss, timeout, EOF, or truncation closes the session and
-reports the request as indeterminate because partial delivery cannot be ruled
-out. The E01 response validator still owns schema, correlation, echo, and
-candidate evidence. A complete but invalid response closes the session while
-preserving that precise protocol error. Only an exact generic terminal outcome
-plus the validated E01 response returns. The exchange does not own the
-operation deadline, async task ownership, boot-reuse policy, or mapping into a
-generic analysis result; the first processor/session-owner consumer owns those
-remaining operation-lifecycle decisions.
+`RunnerSessionClient` owns asynchronous access to one already-ready blocking
+stream. Its private single-worker executor cannot become an application request
+queue because concurrent entry is rejected. It applies one aggregate request
+deadline in addition to the socket inactivity timeout, shields the blocking
+exchange from task-only cancellation, and closes and joins that exchange before
+releasing timed-out or cancelled ownership. It reuses the existing synchronous
+codec rather than implementing another parser.
+
+`E01RunnerGenerator` assigns serial request ids, constructs and validates one
+generation request, and passes it to that generic owner bound to
+`exchange_generate_request`. Generic mechanics frame the complete request
+before the first write. After a write is attempted, transport loss, timeout,
+EOF, or truncation closes the session and reports the request as indeterminate
+because partial delivery cannot be ruled out. The E01 response validator still
+owns schema, correlation, echo, and candidate evidence. A complete but invalid
+response closes the session while preserving that precise protocol error.
+Success and pre-execution request rejection retain the boot; execution failure
+retires it because the worker exits. The processor alone maps these observations
+into generic analysis outcomes.
 
 Limits retain separate owners. The framing implementation has one hard cap that
-rejects an announced length before allocation. Runtime configuration will own
-exact operation and shutdown deadlines when their consumers are implemented.
+rejects an announced length before allocation. The session client consumes an
+exact request timeout; runtime configuration still must supply its value and
+the separate shutdown deadline.
 The e01 codec owns request/result semantic limits. Frame capacity is never
 evidence that a larger semantic value is accepted.
 
@@ -1219,8 +1228,9 @@ rejection or execution failure may be mapped by E01 to an approved fixed
 failure. Protocol or configuration drift is fatal and is never a Job failure.
 
 Lifecycle authority is split deliberately. The generic session kernel owns
-attachment, framing, terminal categories, and post-write ambiguity; the E01
-adapter owns request correlation and protocol quiescence. Inside the runner
+attachment, framing, async operation ownership, terminal categories, and
+post-write ambiguity; the E01 adapter owns request correlation, boot reuse, and
+protocol quiescence. Inside the runner
 container, the pre-model supervisor owns termination and reaping of its one
 direct heavy worker after owner-session loss. The container runtime owns exit
 and restart ordering for the supervisor/container as a whole. Compose pins the
@@ -1511,9 +1521,9 @@ The target checkpoint lanes are maintained proof commands for the bounded E01
 session over the private UDS, including source/artifact verification, model
 readiness, a real facade call, and the owner fence. Exact dated evidence belongs
 to `notes/003_e01_runner_closure_audit_20260713.txt`; it must not be generalized
-to an untested source or device composition. These lanes do not implement
-processor-owned session lifecycle or production composition and do not approve
-scientific acceptance.
+to an untested source or device composition. These lanes do not exercise the
+provider's async session owner or implement production composition, and they do
+not approve scientific acceptance.
 Add each later mechanism only with its first runnable consumer. The concrete LLM
 transport owns its SDK response parsing. Do not add LangChain, an agents SDK,
 prompt chains, tool loops, model routing, or fallback orchestration.
@@ -1568,9 +1578,10 @@ Deferred seams, not current features
 ------------------------------------
 
 The durable replacement seams are Server A delivery and one model-specific
-analysis operation. Generic-interpreter and runner-session ports are internal
-to the E01 processor; their concrete runtime owners remain open. No context-
-store or event-transport API is reserved now.
+analysis operation. Generic interpretation and runner-session ownership are
+internal to the E01 processor. Production startup, readiness replacement, and
+shutdown composition remain open. No context-store or event-transport API is
+reserved now.
 
 Explicitly deferred:
 

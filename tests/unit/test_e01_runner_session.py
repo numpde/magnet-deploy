@@ -8,7 +8,9 @@ import threading
 import time
 import unittest
 
+from magnet_provider.canonical_json import JsonValue
 from magnet_provider.e01.runner_session import (
+    E01RunnerGenerator,
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
@@ -377,6 +379,133 @@ class RunnerSessionTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(RunnerSessionError):
                     validate_generate_response(value, request)  # type: ignore[arg-type]
+
+
+class E01RunnerGeneratorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_builds_correlated_requests_and_retires_only_failed_boot(self) -> None:
+        owner, runner = socket.socketpair()
+        observed_requests: list[dict[str, JsonValue]] = []
+        runner_errors: list[BaseException] = []
+
+        def serve() -> None:
+            try:
+                with runner:
+                    for schema_id in (
+                        GENERATE_RESPONSE_SCHEMA_ID,
+                        GENERATE_REJECTED_SCHEMA_ID,
+                        GENERATE_FAILED_SCHEMA_ID,
+                    ):
+                        request = validate_generate_request(receive_document(runner))
+                        observed_requests.append(request)
+                        response = (
+                            _generation_response(request)
+                            if schema_id == GENERATE_RESPONSE_SCHEMA_ID
+                            else {
+                                "request_id": request["request_id"],
+                                "schema_id": schema_id,
+                            }
+                        )
+                        send_document(runner, response)
+            except BaseException as error:
+                runner_errors.append(error)
+
+        runner_thread = threading.Thread(target=serve, daemon=True)
+        runner_thread.start()
+        generator = E01RunnerGenerator(owner, request_timeout=1)
+        model_input: dict[str, JsonValue] = {
+            "atom_counts": {"C": 1},
+            "nmr": {"fixture": True},
+        }
+        decode = validate_generate_request(_generate_request())["decode"]
+        assert type(decode) is dict
+        try:
+            for expected_outcome in (
+                RunnerTerminalOutcome.SUCCEEDED,
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+                RunnerTerminalOutcome.EXECUTION_FAILED,
+            ):
+                outcome, _ = await generator.generate(
+                    model_input=model_input,
+                    seed=42,
+                    decode=decode,
+                )
+                self.assertIs(outcome, expected_outcome)
+
+            self.assertEqual(
+                [request["request_id"] for request in observed_requests],
+                [1, 2, 3],
+            )
+            self.assertTrue(
+                all(
+                    request
+                    == {
+                        "decode": decode,
+                        "model_input": model_input,
+                        "request_id": index,
+                        "schema_id": GENERATE_REQUEST_SCHEMA_ID,
+                        "seed": 42,
+                    }
+                    for index, request in enumerate(observed_requests, start=1)
+                )
+            )
+            self.assertEqual(owner.fileno(), -1)
+            with self.assertRaisesRegex(RuntimeError, "retired"):
+                await generator.generate(
+                    model_input=model_input,
+                    seed=42,
+                    decode=decode,
+                )
+        finally:
+            await generator.aclose()
+            runner_thread.join(timeout=1)
+            runner.close()
+        self.assertFalse(runner_thread.is_alive())
+        self.assertEqual(runner_errors, [])
+
+    async def test_protocol_failure_retires_the_e01_boot(self) -> None:
+        owner, runner = socket.socketpair()
+        runner_errors: list[BaseException] = []
+
+        def serve_drift() -> None:
+            try:
+                with runner:
+                    receive_document(runner)
+                    send_document(
+                        runner,
+                        {
+                            "request_id": 99,
+                            "schema_id": GENERATE_REJECTED_SCHEMA_ID,
+                        },
+                    )
+            except BaseException as error:
+                runner_errors.append(error)
+
+        runner_thread = threading.Thread(target=serve_drift, daemon=True)
+        runner_thread.start()
+        generator = E01RunnerGenerator(owner, request_timeout=1)
+        request = validate_generate_request(_generate_request())
+        decode = request["decode"]
+        model_input = request["model_input"]
+        assert type(decode) is dict
+        assert type(model_input) is dict
+        try:
+            with self.assertRaisesRegex(
+                RunnerSessionError,
+                "generate_request_id_mismatch",
+            ):
+                await generator.generate(
+                    model_input=model_input,
+                    seed=42,
+                    decode=decode,
+                )
+            self.assertEqual(owner.fileno(), -1)
+        finally:
+            await generator.aclose()
+            runner_thread.join(timeout=1)
+            runner.close()
+        self.assertFalse(runner_thread.is_alive())
+        self.assertEqual(runner_errors, [])
+
 
 def _generate_request() -> dict[str, object]:
     return {

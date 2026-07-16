@@ -61,7 +61,7 @@ class _ScriptedInterpreter:
         return response
 
 
-class _RecordingSession:
+class _RecordingGenerator:
     def __init__(
         self,
         outcome: RunnerTerminalOutcome | RunnerRequestIndeterminate = (
@@ -122,7 +122,7 @@ class _RecordingSession:
 class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_provider_envelope_stops_before_interpretation(self) -> None:
         interpreter = _ScriptedInterpreter()
-        session = _RecordingSession()
+        generator = _RecordingGenerator()
         invalid_input = canonical_json_bytes(
             {
                 "schema_id": "nmr.job.specification.v1",
@@ -130,13 +130,13 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-        processor = _processor(interpreter, session)
+        processor = _processor(interpreter, generator)
         outcome = await processor.process(_request(invalid_input))
 
         self.assertEqual(processor.identity.analysis_kind_ref, E01_ANALYSIS_KIND_REF)
         self.assertEqual(outcome.failure_code, "invalid_provider_input")
         self.assertEqual(interpreter.calls, [])
-        self.assertEqual(session.calls, [])
+        self.assertEqual(generator.calls, [])
 
     async def test_reported_problem_is_one_call_and_reaches_processor_unchanged(
         self,
@@ -147,42 +147,42 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 {"message": REPORTED_MESSAGE},
             )
         )
-        session = _RecordingSession()
+        generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, session).process(_request())
+        outcome = await _processor(interpreter, generator).process(_request())
 
         self.assertEqual(
             outcome,
             AnalysisFailed("interpretation_rejected", REPORTED_MESSAGE),
         )
         self.assertEqual(len(interpreter.calls), 1)
-        self.assertEqual(session.calls, [])
+        self.assertEqual(generator.calls, [])
 
     async def test_protocol_failure_has_one_bounded_repair(self) -> None:
         interpreter = _ScriptedInterpreter(
             InterpreterToolInvocation("unknown", {}),
             InterpreterToolInvocation("unknown", {}),
         )
-        session = _RecordingSession()
+        generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, session).process(_request())
+        outcome = await _processor(interpreter, generator).process(_request())
 
         self.assertEqual(outcome.failure_code, "interpretation_unavailable")
         self.assertEqual(len(interpreter.calls), 2)
         self.assertFalse(interpreter.calls[0][2])
         self.assertTrue(interpreter.calls[1][2])
-        self.assertEqual(session.calls, [])
+        self.assertEqual(generator.calls, [])
 
     async def test_transport_failure_stops_without_repair(self) -> None:
         interpreter = _ScriptedInterpreter(InterpreterTransportError())
-        session = _RecordingSession()
+        generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, session).process(_request())
+        outcome = await _processor(interpreter, generator).process(_request())
 
         self.assertEqual(outcome.failure_code, "interpretation_unavailable")
         self.assertEqual(len(interpreter.calls), 1)
         self.assertFalse(interpreter.calls[0][2])
-        self.assertEqual(session.calls, [])
+        self.assertEqual(generator.calls, [])
 
     async def test_repaired_submission_runs_one_attributable_generation(self) -> None:
         interpreter = _ScriptedInterpreter(
@@ -192,13 +192,13 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 {"value": _semantic_input()},
             ),
         )
-        session = _RecordingSession()
+        generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, session).process(_request())
+        outcome = await _processor(interpreter, generator).process(_request())
 
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual(len(interpreter.calls), 2)
-        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(len(generator.calls), 1)
         result = parse_canonical_json_bytes(outcome.canonical_result)
         self.assertEqual(outcome.result_schema_id, RESULT_SCHEMA_ID)
         self.assertEqual(
@@ -259,16 +259,16 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 {"message": REPORTED_MESSAGE},
             ),
         )
-        session = _RecordingSession()
+        generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, session).process(_request())
+        outcome = await _processor(interpreter, generator).process(_request())
 
         self.assertEqual(
             outcome,
             AnalysisFailed("interpretation_rejected", REPORTED_MESSAGE),
         )
         self.assertEqual([call[2] for call in interpreter.calls], [False, True])
-        self.assertEqual(session.calls, [])
+        self.assertEqual(generator.calls, [])
 
     async def test_invalid_reported_message_is_repaired_not_truncated(self) -> None:
         interpreter = _ScriptedInterpreter(
@@ -282,7 +282,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        outcome = await _processor(interpreter, _RecordingSession()).process(
+        outcome = await _processor(interpreter, _RecordingGenerator()).process(
             _request()
         )
 
@@ -299,13 +299,13 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 {"value": value},
             )
         )
-        session = _RecordingSession()
+        generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, session).process(_request())
+        outcome = await _processor(interpreter, generator).process(_request())
 
         self.assertEqual(outcome.failure_code, "interpretation_rejected")
         self.assertEqual(len(interpreter.calls), 1)
-        self.assertEqual(session.calls, [])
+        self.assertEqual(generator.calls, [])
 
     async def test_runner_terminal_outcomes_map_without_policy_injection(self) -> None:
         cases = (
@@ -329,9 +329,9 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                         {"value": _semantic_input()},
                     )
                 )
-                session = _RecordingSession(runner_outcome)
+                generator = _RecordingGenerator(runner_outcome)
 
-                outcome = await _processor(interpreter, session).process(_request())
+                outcome = await _processor(interpreter, generator).process(_request())
 
                 self.assertIs(type(outcome), expected_type)
                 if expected_code is not None:
@@ -340,12 +340,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
 def _processor(
     interpreter: _ScriptedInterpreter,
-    session: _RecordingSession,
+    generator: _RecordingGenerator,
 ) -> E01AnalysisProcessor:
     return E01AnalysisProcessor(
         system_prompt="runtime-injected prompt",
         interpreter_call=interpreter,
-        generation_session=session,
+        generator=generator,
     )
 
 

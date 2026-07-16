@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 import math
 import os
@@ -63,6 +65,141 @@ class RunnerRequestIndeterminate(RuntimeError):
 
 _HEADER = struct.Struct(">I")
 _STARTUP_RETRY_SECONDS = 0.01
+
+
+class RunnerSessionClient:
+    """Own asynchronous access to one already-ready runner stream.
+
+    The injected exchange retains the one authoritative synchronous codec. This
+    owner adds only task, aggregate-deadline, cancellation, and socket-lifetime
+    mechanics; model request construction and boot-reuse policy remain with its
+    adapter.
+    """
+
+    def __init__(
+        self,
+        connection: socket.socket,
+        *,
+        exchange: Callable[
+            [socket.socket, JsonValue],
+            tuple[RunnerTerminalOutcome, JsonValue],
+        ],
+        request_timeout: float,
+    ) -> None:
+        if not isinstance(connection, socket.socket) or connection.fileno() < 0:
+            raise TypeError("connection must be an open socket")
+        if not callable(exchange):
+            raise TypeError("exchange must be callable")
+        if (
+            type(request_timeout) not in (int, float)
+            or not math.isfinite(request_timeout)
+            or request_timeout <= 0
+        ):
+            raise ValueError("request_timeout must be finite and positive")
+        self._connection = connection
+        self._exchange = exchange
+        self._request_timeout = request_timeout
+        self._executor = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="runner-session",
+        )
+        self._active_request: asyncio.Future[
+            tuple[RunnerTerminalOutcome, JsonValue]
+        ] | None = None
+        self._retired = False
+
+    async def exchange(
+        self,
+        request: JsonValue,
+        /,
+    ) -> tuple[RunnerTerminalOutcome, JsonValue]:
+        if self._retired:
+            raise RuntimeError("runner session is retired")
+        if self._active_request is not None:
+            # The first runtime admits one request and owns no hidden queue.
+            # Concurrent entry is composition drift, not work to defer silently.
+            raise RuntimeError("runner session already has an active request")
+
+        # A private worker keeps this operation independent of unrelated uses of
+        # asyncio's default executor. The active-request guard means the executor
+        # never becomes an application-level request queue.
+        operation = asyncio.get_running_loop().run_in_executor(
+            self._executor,
+            self._exchange_with_timeout,
+            request,
+        )
+        self._active_request = operation
+        try:
+            # The socket timeout limits inactivity in an individual syscall. The
+            # async deadline is separately necessary to bound a peer that keeps
+            # making partial progress without ever completing its response.
+            async with asyncio.timeout(self._request_timeout):
+                # Shield preserves the operation handle when its awaiting
+                # controller is cancelled; task cancellation alone cannot stop
+                # a blocking syscall.
+                return await asyncio.shield(operation)
+        except TimeoutError:
+            await self._retire_and_join(operation)
+            # Once the aggregate deadline expires, the owner cannot know whether
+            # its complete request was acquired. Preserve that uncertainty.
+            raise RunnerRequestIndeterminate() from None
+        except asyncio.CancelledError:
+            await self._retire_and_join(operation)
+            raise
+        finally:
+            self._active_request = None
+            if self._connection.fileno() < 0:
+                self.retire()
+
+    def retire(self) -> None:
+        """Make this boot permanently unusable and interrupt any active I/O."""
+
+        if self._retired:
+            return
+        self._retired = True
+        try:
+            self._connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self._connection.close()
+        self._executor.shutdown(wait=False)
+
+    async def aclose(self) -> None:
+        """Retire the stream and join the operation that previously owned it."""
+
+        operation = self._active_request
+        if operation is None:
+            self.retire()
+            return
+        await self._retire_and_join(operation)
+
+    async def _retire_and_join(
+        self,
+        operation: asyncio.Future[tuple[RunnerTerminalOutcome, JsonValue]],
+    ) -> None:
+        # Closing the stream interrupts the authoritative blocking codec. Join
+        # it before releasing ownership so no late reader can consume data from
+        # a request that its controller has already abandoned.
+        self.retire()
+        try:
+            await asyncio.shield(operation)
+        except Exception:
+            pass
+
+    def _exchange_with_timeout(
+        self,
+        request: JsonValue,
+    ) -> tuple[RunnerTerminalOutcome, JsonValue]:
+        original_timeout = self._connection.gettimeout()
+        self._connection.settimeout(self._request_timeout)
+        try:
+            return self._exchange(self._connection, request)
+        finally:
+            # An exchange may close a poisoned stream itself. Cancellation sets
+            # _retired before closing from the event-loop thread, avoiding a
+            # racy timeout reset on a descriptor being retired concurrently.
+            if not self._retired and self._connection.fileno() >= 0:
+                self._connection.settimeout(original_timeout)
 
 
 def receive_runner_document(

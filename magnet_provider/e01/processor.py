@@ -63,8 +63,8 @@ _MODEL_EXECUTION_FAILED_MESSAGE = (
 )
 
 
-class E01GenerationSession(Protocol):
-    """One serialized, deadline-bounded exchange with the ready E01 runner.
+class E01Generator(Protocol):
+    """Perform one E01 generation without exposing runner-session mechanics.
 
     A successful return is the exact correlated response already validated by
     ``exchange_generate_request``; protocol drift is raised, never returned.
@@ -111,16 +111,16 @@ class E01AnalysisProcessor:
         *,
         system_prompt: str,
         interpreter_call: InterpreterCall,
-        generation_session: E01GenerationSession,
+        generator: E01Generator,
     ) -> None:
         self._identity = AnalysisProcessorIdentity(E01_ANALYSIS_KIND_REF)
         if not callable(interpreter_call):
             raise TypeError("interpreter_call must be callable")
-        if not callable(getattr(generation_session, "generate", None)):
-            raise TypeError("generation_session.generate must be callable")
+        if not callable(getattr(generator, "generate", None)):
+            raise TypeError("generator.generate must be callable")
         self._capability = _E01InterpretationCapability(system_prompt)
         self._interpreter_call = interpreter_call
-        self._generation_session = generation_session
+        self._generator = generator
 
     @property
     def identity(self) -> AnalysisProcessorIdentity:
@@ -170,7 +170,7 @@ class E01AnalysisProcessor:
         seed = _seed_for(request.provider_attempt_key)
         decode = _decode_policy()
         try:
-            outcome, response = await self._generation_session.generate(
+            outcome, response = await self._generator.generate(
                 model_input=model_input,
                 seed=seed,
                 decode=decode,

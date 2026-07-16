@@ -14,6 +14,8 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
 )
 from magnet_provider.runner_session import (
+    RunnerRequestIndeterminate,
+    RunnerSessionClient,
     RunnerSessionError,
     RunnerTerminalOutcome,
     exchange_runner_request,
@@ -355,3 +357,67 @@ def exchange_generate_request(
         validate_response=validate_generate_response,
     )
     return outcome, cast(dict[str, JsonValue], response)
+
+
+class E01RunnerGenerator:
+    """Project E01 generation calls onto one generic ready runner session."""
+
+    def __init__(
+        self,
+        connection: socket.socket,
+        *,
+        request_timeout: float,
+    ) -> None:
+        self._session = RunnerSessionClient(
+            connection,
+            exchange=exchange_generate_request,
+            request_timeout=request_timeout,
+        )
+        self._next_request_id = 1
+
+    async def aclose(self) -> None:
+        """Retire this runner boot and join its active blocking exchange."""
+
+        await self._session.aclose()
+
+    async def generate(
+        self,
+        *,
+        model_input: dict[str, JsonValue],
+        seed: int,
+        decode: dict[str, JsonValue],
+    ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
+        if self._next_request_id > MAX_REQUEST_ID:
+            raise RuntimeError("E01 runner request ids are exhausted")
+        request_id = self._next_request_id
+        self._next_request_id += 1
+        request = validate_generate_request(
+            {
+                "decode": decode,
+                "model_input": model_input,
+                "request_id": request_id,
+                "schema_id": GENERATE_REQUEST_SCHEMA_ID,
+                "seed": seed,
+            }
+        )
+
+        try:
+            outcome, response = await self._session.exchange(request)
+        except (RunnerRequestIndeterminate, RunnerSessionError):
+            # No later request may reuse a stream whose exact response is unknown
+            # or whose complete response violated the E01 protocol.
+            self._session.retire()
+            raise
+
+        match outcome:
+            case RunnerTerminalOutcome.SUCCEEDED:
+                pass
+            case RunnerTerminalOutcome.REQUEST_REJECTED:
+                # E01 rejects before model execution and explicitly keeps this
+                # loaded boot reusable for the next serial request.
+                pass
+            case RunnerTerminalOutcome.EXECUTION_FAILED:
+                # The worker sends this terminal response and exits; retiring the
+                # owner side prevents a race with that process shutdown.
+                self._session.retire()
+        return outcome, cast(dict[str, JsonValue], response)

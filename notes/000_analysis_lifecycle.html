@@ -961,7 +961,7 @@
         <li><strong>E01 processor: project request.</strong> Combine the typed input with processor-owned seed and decode settings to build the exact E01 generate request. The existing <a href="../magnet_provider/e01/runner_session.py">wire validator</a> checks the result; it does not choose policy.</li>
         <li><strong>Provider ↔ worker.</strong> The <a href="../magnet_provider/runner_session.py">generic session kernel</a> sends one bounded canonical-JSON frame; the <a href="../magnet_provider/e01/runner_session.py">E01 adapter</a> requires one exact correlated response. The supervisor remains off the data path.</li>
         <li><strong>Worker: execute.</strong> Recheck loaded vocabulary and capacity, run the model once, and return success, deterministic rejection, or classified execution failure. Requests within one boot are handled serially.</li>
-        <li><strong>E01 processor → generic controller.</strong> Consume the session's already-correlated runner observation and construct exactly one generic success, failure, or indeterminate outcome. This policy and result mapping are implemented; the real serialized async session owner is not.</li>
+        <li><strong>E01 processor → generic controller.</strong> Consume the session's already-correlated runner observation and construct exactly one generic success, failure, or indeterminate outcome. The generic async owner now serializes and bounds the blocking exchange; production startup and readiness replacement remain uncomposed.</li>
         <li><strong>Generic controller → Server A.</strong> Enforce run-authority result/failure bounds, deliver exact complete or fail bytes, or hold the attempt when execution or terminal commitment cannot be known safely.</li>
       </ol>
     </section>
@@ -1081,9 +1081,9 @@
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/runner_session.py">Generic session kernel</a> + <a href="../magnet_provider/e01/runner_session.py">E01 adapter</a></strong></td>
-              <td>Kernel: private attachment, bounded framing, terminal categories, transport ambiguity. Adapter: E01 readiness, schemas, correlation, decode, and payload evidence.</td>
-              <td>Scientific policy, request construction, worker lifetime</td>
-              <td>Blocking mechanics and E01 validation implemented; serialized async owner missing</td>
+              <td>Kernel: private attachment, bounded framing, serialized async ownership, terminal categories, transport ambiguity. Adapter: E01 readiness, schemas, request construction, correlation, boot reuse, decode, and payload evidence.</td>
+              <td>Scientific policy, runtime startup and replacement, worker lifetime</td>
+              <td>Session owner and E01 adapter implemented; production readiness composition missing</td>
             </tr>
             <tr>
               <td><strong><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">Supervisor</a></strong></td>
@@ -1159,7 +1159,7 @@
               <td>Provider process → model worker</td>
               <td><a href="../magnet_provider/e01/runner_session.py"><code>magnet.e01.runner.generate.request.v1</code></a></td>
               <td>Minimal model input plus seed, decode settings, request id, and schema id</td>
-              <td><span class="tag current">contract and projection implemented; async owner missing</span></td>
+              <td><span class="tag current">contract, projection, and async owner implemented; runtime composition missing</span></td>
             </tr>
             <tr>
               <td>Model worker → provider process</td>
@@ -1297,9 +1297,9 @@
         <article class="card">
           <h3>E01 serving boundary</h3>
           <ul class="boundary-list">
-            <li><a href="../magnet_provider/runner_session.py"><code>magnet_provider/runner_session.py</code></a> — generic attachment, framing, terminal outcomes, and uncertainty</li>
+            <li><a href="../magnet_provider/runner_session.py"><code>magnet_provider/runner_session.py</code></a> — generic attachment, framing, async ownership, terminal outcomes, and uncertainty</li>
             <li><a href="../magnet_provider/owner_session_endpoint.py"><code>magnet_provider/owner_session_endpoint.py</code></a> — private filesystem endpoint trust</li>
-            <li><a href="../magnet_provider/e01/runner_session.py"><code>magnet_provider/e01/runner_session.py</code></a> — E01 schemas, limits, and payload validators</li>
+            <li><a href="../magnet_provider/e01/runner_session.py"><code>magnet_provider/e01/runner_session.py</code></a> — E01 schemas, limits, payload validators, correlation, and boot-reuse policy</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"><code>owner_session_supervisor.py</code></a> — process lifetime fence</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py"><code>serving_worker.py</code></a> — heavy model service</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py"><code>serving_session_check.py</code></a> — current proof harness</li>
