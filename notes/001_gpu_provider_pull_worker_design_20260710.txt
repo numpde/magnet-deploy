@@ -608,7 +608,7 @@ offline proof preserves a queued application byte, then shows owner loss
 escalating from TERM to KILL and reaping a direct worker blocked outside the
 supervisor process. This proves the pre-model fencing mechanism without fixing
 product framing, schema, transport, or a process-tree contract. The supervisor
-does not enter a runner image until the serving worker consumes it.
+now supplies the accepted private session descriptor to the serving worker.
 
 The CPU and selected-GPU CUDA serving lanes preserve pre-load bundle
 verification, consume one explicit reviewed E01 inference-request fixture,
@@ -1316,12 +1316,18 @@ The session is also a liveness fence, not merely request transport. Plain
 request/response HTTP is therefore not the default: reconnectability would
 require an operation ledger plus status and cancellation semantics. The first
 deployment is same-host and uses one private Unix-domain stream with bounded
-length-prefixed canonical JSON. Socket directory ownership, mode, and stale-
-socket cleanup belong to runtime composition. The completed E01 owner-session probe proves that session loss
-can terminate a direct worker independently of its ordinary Python task
-scheduling. That clears the liveness gate but does not substitute for the later
-production listener. The CPU and CUDA serving checks now prove the same session
-mechanics over inherited socket pairs; neither is that listener.
+length-prefixed canonical JSON. Runtime composition must provide a fresh
+absolute path inside an existing same-UID directory with exact mode 0700, whose
+name no other principal can replace through a writable ancestor. The E01
+supervisor refuses every pre-existing leaf, binds a mode-0600 stream through a
+held directory descriptor, accepts one owner, and removes the post-bind
+observed socket identity before starting the worker. Same-UID processes are
+inside this runtime trust boundary. The completed owner-session proof shows
+that session loss or INT/TERM terminates and reaps the direct worker
+independently of its ordinary Python task scheduling. CPU and CUDA serving
+checks exercise this concrete UDS listener. Provider-side connection and
+production Compose remain separate consumers; this check is not their
+implementation.
 
 Limits retain separate owners. The framing implementation has one hard cap that
 rejects an announced length before allocation. Runtime configuration will own
@@ -1386,12 +1392,12 @@ requires exactly one visible expected GPU; a CPU runner makes no GPU claim.
 The runner does not echo image, manifest, or configured digests.
 
 The implemented CPU and selected-GPU CUDA proofs now establish the first
-concrete E01 session shape without choosing a deployment transport. Each gives
-the runner an already connected socket-pair endpoint and an explicit startup
-device, preloads the real checkpoint, then requires a readiness frame containing
-a fresh boot id. The CUDA target requires exactly its selected GPU to be visible
-before starting the session and synchronizes device work before sending a
-success response. Execution failure instead poisons and exits the boot. One
+concrete E01 session shape over the selected same-host transport. Each connects
+to the supervisor's fresh private UDS with an explicit startup device, preloads
+the real checkpoint, then requires a readiness frame containing a fresh boot
+id. The CUDA target requires exactly its selected GPU to be visible before
+starting the session and synchronizes device work before sending a success
+response. Execution failure instead poisons and exits the boot. One
 canonical length-prefixed request carries a local
 integer request id, seed, complete decode values, and the decimal-string
 model-input values needed to construct the copied `Client1HNmrPeak`,
@@ -1640,15 +1646,15 @@ polling or IPC gives it a real consumer. Do not add `ports.py`, fake-only
 `server_a.py`, YAML config, entrypoint, or global fake modules.
 
 Not yet justified are interpretation-response parsing, e01 semantic/result
-modules, polling, scheduler, or persistence packages; a production runner
-listener/address and runtime Compose; OpenAI dependencies; or generic
-service/repository layers. The CPU and selected-GPU CUDA checkpoint lanes now
-prove the same bounded E01 session, verified source/artifact bytes, model
-readiness, real facade call, and owner fence over an inherited socket pair. The
-CUDA result proves one observed target composition, not a supported GPU/driver
-matrix. These lanes do not implement the production UDS listener or approve
-scientific acceptance. Add each later mechanism only with its first runnable
-consumer. The OpenAI SDK and
+modules, polling, scheduler, or persistence packages; a provider-side runner
+connection and runtime Compose; OpenAI dependencies; or generic
+service/repository layers. The CPU and selected-GPU CUDA checkpoint lanes prove
+the same bounded E01 session over the concrete private UDS, including verified
+source/artifact bytes, model readiness, a real facade call, and the owner fence.
+The CUDA result proves one observed target composition, not a supported
+GPU/driver matrix. These lanes do not implement the provider connection or
+production composition and do not approve scientific acceptance. Add each
+later mechanism only with its first runnable consumer. The OpenAI SDK and
 ordinary structured-output parsing enter with the real e01 adapter. Do not add
 LangChain, an agents SDK, prompt chains, tool loops, model routing, or fallback
 orchestration.
@@ -1671,12 +1677,12 @@ Open implementation questions at this boundary:
   admit only their minimum; do not infer product policy from envelope capacity.
 - Which bounded operational sink, if any, owns validated public request ids?
   Do not widen lifecycle outcomes before that consumer exists.
-- Which runtime owner creates, permissions, passes, and removes the private UDS
-  endpoint without allowing a stale socket to masquerade as readiness?
-- Before the supervisor becomes a runner-image entrypoint, which runtime owner
-  forwards deployment shutdown and proves that abrupt supervisor death cannot
-  leave the direct worker alive? The owner-session probe does not establish
-  this separate container-shutdown contract.
+- Which composition owner creates the fresh mode-0700 same-UID socket directory
+  under a namespace where no other principal can rename it, then supplies its
+  absolute path to the provider and runner without widening access?
+- Which runtime proof establishes that abrupt supervisor death, rather than the
+  now-covered INT/TERM path, cannot leave the direct worker alive? The
+  owner-session probe does not establish this separate container-death contract.
 
 Command and verification authority
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

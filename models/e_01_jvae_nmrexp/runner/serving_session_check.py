@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import socket
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 from types import SimpleNamespace
 
 from magnet.stairway.e_01_jvae_nmrexp.inference import (
@@ -52,72 +56,77 @@ def main(*, device: str) -> int:
     request_json = validate_generate_request(_build_generation_request())
     _check_response_capacity(request_json)
     _check_execution_failure(request_json)
-    owner, worker = socket.socketpair()
-    with owner, worker:
+    with tempfile.TemporaryDirectory(prefix="e01-owner-session-", dir="/tmp") as directory:
+        socket_path = str(Path(directory) / "runner.sock")
         supervisor = subprocess.Popen(
             [
                 sys.executable,
                 "-P",
                 str(_ROOT / "runner/owner_session_supervisor.py"),
-                str(worker.fileno()),
+                "--socket-path",
+                socket_path,
                 "5",
                 "5",
                 "--",
                 sys.executable,
                 "-P",
                 str(_ROOT / "runner/serving_worker.py"),
-                "--session-fd",
-                str(worker.fileno()),
                 "--device",
                 device,
             ],
-            pass_fds=(worker.fileno(),),
         )
-        worker.close()
+        owner: socket.socket | None = None
         try:
-            owner.settimeout(120)
-            validate_ready_document(receive_document(owner))
-            send_document(owner, request_json)
-            response_json = receive_document(owner)
-            if (
-                validate_generate_response(response_json, request=request_json)
-                != "succeeded"
-            ):
-                raise AssertionError("valid model input did not produce a generation")
-            rejected_request = validate_generate_request(
-                request_json | {
-                    "model_input": {},
-                    "request_id": 2,
-                }
-            )
-            send_document(owner, rejected_request)
-            if (
-                validate_generate_response(
-                    receive_document(owner),
-                    request=rejected_request,
+            owner = _connect_owner_session(supervisor, socket_path)
+            with owner:
+                owner.settimeout(120)
+                validate_ready_document(receive_document(owner))
+                send_document(owner, request_json)
+                response_json = receive_document(owner)
+                if (
+                    validate_generate_response(response_json, request=request_json)
+                    != "succeeded"
+                ):
+                    raise AssertionError(
+                        "valid model input did not produce a generation"
+                    )
+                rejected_request = validate_generate_request(
+                    request_json | {
+                        "model_input": {},
+                        "request_id": 2,
+                    }
                 )
-                != "rejected"
-            ):
-                raise AssertionError("invalid model input was not rejected")
-            reused_request = validate_generate_request(
-                request_json | {"request_id": 3}
-            )
-            send_document(owner, reused_request)
-            if (
-                validate_generate_response(
-                    receive_document(owner),
-                    request=reused_request,
+                send_document(owner, rejected_request)
+                if (
+                    validate_generate_response(
+                        receive_document(owner),
+                        request=rejected_request,
+                    )
+                    != "rejected"
+                ):
+                    raise AssertionError("invalid model input was not rejected")
+                reused_request = validate_generate_request(
+                    request_json | {"request_id": 3}
                 )
-                != "succeeded"
-            ):
-                raise AssertionError("runner did not generate after input rejection")
-            if supervisor.poll() is not None:
-                raise AssertionError("serving worker did not remain reusable")
+                send_document(owner, reused_request)
+                if (
+                    validate_generate_response(
+                        receive_document(owner),
+                        request=reused_request,
+                    )
+                    != "succeeded"
+                ):
+                    raise AssertionError(
+                        "runner did not generate after input rejection"
+                    )
+                if supervisor.poll() is not None:
+                    raise AssertionError("serving worker did not remain reusable")
         finally:
             # Closing the owner end is the production lifecycle signal. Give the
             # supervisor time to apply its own TERM/KILL fence before the harness
             # force-stops a supervisor that has itself become stuck.
-            owner.close()
+            if owner is not None:
+                owner.close()
             try:
                 supervisor_status = supervisor.wait(timeout=15)
             except subprocess.TimeoutExpired:
@@ -129,7 +138,42 @@ def main(*, device: str) -> int:
                     supervisor_status = supervisor.wait(timeout=5)
         if supervisor_status != 72:
             raise AssertionError("owner-session loss did not stop the serving worker")
+        if os.path.lexists(socket_path):
+            raise AssertionError("owner-session endpoint survived supervisor exit")
     return 0
+
+
+def _connect_owner_session(
+    supervisor: subprocess.Popen[bytes],
+    socket_path: str,
+) -> socket.socket:
+    """Join the check's freshly spawned endpoint without defining retry policy."""
+
+    deadline = time.monotonic() + 5
+    while True:
+        if supervisor.poll() is not None:
+            raise AssertionError("owner-session supervisor exited before readiness")
+        try:
+            status = os.stat(socket_path, follow_symlinks=False)
+        except FileNotFoundError:
+            status = None
+        if status is not None:
+            if not stat.S_ISSOCK(status.st_mode):
+                raise AssertionError("owner-session endpoint is not a socket")
+            if status.st_uid != os.geteuid() or stat.S_IMODE(status.st_mode) != 0o600:
+                raise AssertionError("owner-session endpoint is not owner-only")
+            connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                connection.connect(socket_path)
+                return connection
+            except (FileNotFoundError, ConnectionRefusedError):
+                connection.close()
+            except BaseException:
+                connection.close()
+                raise
+        if time.monotonic() >= deadline:
+            raise AssertionError("owner-session endpoint did not become ready")
+        time.sleep(0.01)
 
 
 def _check_execution_failure(request_json: dict[str, object]) -> None:

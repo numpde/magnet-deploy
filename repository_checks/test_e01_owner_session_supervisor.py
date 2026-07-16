@@ -6,8 +6,11 @@ from pathlib import Path
 import select
 import signal
 import socket
+import stat
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 
 
@@ -32,6 +35,168 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 owner.close()
                 _stop_process(supervisor)
 
+    def test_private_endpoint_rejects_unsafe_or_existing_paths(self) -> None:
+        module = _load_supervisor()
+        worker_argv = [sys.executable, __file__, "worker-exit", "0"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            socket_path = root / "owner.sock"
+
+            os.chmod(root, 0o755)
+            with self.assertRaises(PermissionError):
+                module.serve_one_owned_worker(
+                    socket_path=str(socket_path),
+                    worker_argv=worker_argv,
+                    terminate_grace_seconds=0.05,
+                    kill_wait_seconds=1,
+                )
+
+            os.chmod(root, 0o700)
+            socket_path.write_text("keep", encoding="ascii")
+            with self.assertRaises(FileExistsError):
+                module.serve_one_owned_worker(
+                    socket_path=str(socket_path),
+                    worker_argv=worker_argv,
+                    terminate_grace_seconds=0.05,
+                    kill_wait_seconds=1,
+                )
+            self.assertEqual(socket_path.read_text(encoding="ascii"), "keep")
+
+            target = root / "target"
+            target.mkdir(mode=0o700)
+            link = root / "link"
+            link.symlink_to(target, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                module.serve_one_owned_worker(
+                    socket_path=str(link / "owner.sock"),
+                    worker_argv=worker_argv,
+                    terminate_grace_seconds=0.05,
+                    kill_wait_seconds=1,
+                )
+
+        with self.assertRaises(ValueError):
+            module.serve_one_owned_worker(
+                socket_path="relative.sock",
+                worker_argv=worker_argv,
+                terminate_grace_seconds=0.05,
+                kill_wait_seconds=1,
+            )
+
+        short_root = Path("/tmp") / f"u{os.getpid():x}"
+        short_root.mkdir(mode=0o700)
+        try:
+            maximum_leaf = "x" * (
+                107 - len(os.fsencode(str(short_root))) - 1
+            )
+            with self.assertRaisesRegex(ValueError, "held-directory bind path"):
+                module.serve_one_owned_worker(
+                    socket_path=str(short_root / maximum_leaf),
+                    worker_argv=worker_argv,
+                    terminate_grace_seconds=0.05,
+                    kill_wait_seconds=1,
+                )
+        finally:
+            short_root.rmdir()
+
+    def test_private_owner_loss_reaps_worker_and_preserves_replacement(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "owner.sock"
+            supervisor = _start_private_supervisor(
+                socket_path,
+                [sys.executable, __file__, "worker-block"],
+                stdout=subprocess.PIPE,
+            )
+            owner: socket.socket | None = None
+            worker_pidfd = -1
+            try:
+                owner = _connect_private_endpoint(supervisor, socket_path)
+                assert supervisor.stdout is not None
+                readable, _, _ = select.select([supervisor.stdout], [], [], 2)
+                self.assertTrue(readable, "blocked worker did not report readiness")
+                worker_pidfd = os.pidfd_open(int(supervisor.stdout.readline()))
+                self.assertFalse(socket_path.exists())
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as second:
+                    with self.assertRaises(FileNotFoundError):
+                        second.connect(str(socket_path))
+
+                socket_path.write_text("replacement", encoding="ascii")
+                owner.close()
+                self.assertEqual(supervisor.wait(timeout=2), OWNER_LOST_EXIT)
+                readable, _, _ = select.select([worker_pidfd], [], [], 1)
+                self.assertTrue(readable, "owner loss did not reap the worker")
+                self.assertEqual(
+                    socket_path.read_text(encoding="ascii"),
+                    "replacement",
+                )
+            finally:
+                if owner is not None:
+                    owner.close()
+                if worker_pidfd >= 0:
+                    _stop_pidfd(worker_pidfd)
+                    os.close(worker_pidfd)
+                _stop_process(supervisor)
+
+    def test_private_endpoint_shutdown_before_owner_cleans_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "owner.sock"
+            supervisor = _start_private_supervisor(
+                socket_path,
+                [sys.executable, __file__, "worker-block"],
+            )
+            try:
+                _wait_for_private_endpoint(
+                    supervisor,
+                    socket_path,
+                    deadline=time.monotonic() + 2,
+                )
+                supervisor.send_signal(signal.SIGTERM)
+                self.assertEqual(supervisor.wait(timeout=2), 143)
+                self.assertFalse(socket_path.exists())
+            finally:
+                _stop_process(supervisor)
+
+    def test_private_endpoint_signals_reap_active_worker(self) -> None:
+        for signal_number in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal_number=signal_number):
+                with tempfile.TemporaryDirectory() as directory:
+                    socket_path = Path(directory) / "owner.sock"
+                    supervisor = _start_private_supervisor(
+                        socket_path,
+                        [sys.executable, __file__, "worker-block"],
+                        stdout=subprocess.PIPE,
+                    )
+                    owner: socket.socket | None = None
+                    worker_pidfd = -1
+                    try:
+                        owner = _connect_private_endpoint(supervisor, socket_path)
+                        assert supervisor.stdout is not None
+                        readable, _, _ = select.select(
+                            [supervisor.stdout], [], [], 2
+                        )
+                        self.assertTrue(
+                            readable,
+                            "blocked worker did not report readiness",
+                        )
+                        worker_pidfd = os.pidfd_open(
+                            int(supervisor.stdout.readline())
+                        )
+
+                        supervisor.send_signal(signal_number)
+                        self.assertEqual(
+                            supervisor.wait(timeout=2),
+                            128 + signal_number,
+                        )
+                        readable, _, _ = select.select([worker_pidfd], [], [], 1)
+                        self.assertTrue(readable, "shutdown did not reap the worker")
+                        self.assertFalse(socket_path.exists())
+                    finally:
+                        if owner is not None:
+                            owner.close()
+                        if worker_pidfd >= 0:
+                            _stop_pidfd(worker_pidfd)
+                            os.close(worker_pidfd)
+                        _stop_process(supervisor)
+
     def test_owner_loss_kills_and_reaps_blocked_worker_without_reading(self) -> None:
         owner, worker = socket.socketpair()
         observer = worker.dup()
@@ -46,7 +211,7 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
             try:
                 worker.close()
                 assert supervisor.stdout is not None
-                readable, _, _ = select.select([supervisor.stdout], [], [], 1)
+                readable, _, _ = select.select([supervisor.stdout], [], [], 2)
                 self.assertTrue(readable, "blocked worker did not report readiness")
                 worker_pid = int(supervisor.stdout.readline())
                 # Failure cleanup must remain bound to this process rather than
@@ -89,6 +254,73 @@ def _start_supervisor(
         stdout=stdout,
         text=True,
     )
+
+
+def _start_private_supervisor(
+    socket_path: Path,
+    worker_argv: list[str],
+    *,
+    stdout: int | None = None,
+) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        [
+            sys.executable,
+            str(SUPERVISOR_PATH),
+            "--socket-path",
+            str(socket_path),
+            "0.05",
+            "1",
+            "--",
+            *worker_argv,
+        ],
+        stdout=stdout,
+        text=True,
+    )
+
+
+def _connect_private_endpoint(
+    supervisor: subprocess.Popen[str],
+    socket_path: Path,
+) -> socket.socket:
+    deadline = time.monotonic() + 2
+    while True:
+        _wait_for_private_endpoint(supervisor, socket_path, deadline=deadline)
+        owner = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            owner.connect(str(socket_path))
+            return owner
+        except (FileNotFoundError, ConnectionRefusedError):
+            owner.close()
+        except BaseException:
+            owner.close()
+            raise
+        if time.monotonic() >= deadline:
+            raise AssertionError("private endpoint did not accept its owner")
+        time.sleep(0.01)
+
+
+def _wait_for_private_endpoint(
+    supervisor: subprocess.Popen[str],
+    socket_path: Path,
+    *,
+    deadline: float,
+) -> None:
+    while True:
+        if supervisor.poll() is not None:
+            raise AssertionError("private endpoint supervisor exited before bind")
+        try:
+            status = socket_path.lstat()
+        except FileNotFoundError:
+            status = None
+        if status is not None:
+            if not stat.S_ISSOCK(status.st_mode):
+                raise AssertionError("private endpoint is not a socket")
+            if stat.S_IMODE(status.st_mode) != 0o600:
+                raise AssertionError("private endpoint is not mode 0600")
+            return
+        if time.monotonic() >= deadline:
+            raise AssertionError("private endpoint did not appear")
+        time.sleep(0.01)
 
 
 def _load_supervisor():

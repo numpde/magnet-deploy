@@ -5,6 +5,9 @@ from __future__ import annotations
 import math
 import os
 import select
+import signal
+import socket
+import stat
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -20,19 +23,22 @@ class WorkerTerminationTimeout(RuntimeError):
     pass
 
 
+class _SupervisorShutdown(RuntimeError):
+    def __init__(self, signal_number: int) -> None:
+        super().__init__(f"supervisor shutdown requested by signal {signal_number}")
+        self.signal_number = signal_number
+
+
 def supervise_owned_worker(
     *,
     owner_session_fd: int,
     worker_argv: Sequence[str],
     terminate_grace_seconds: float,
     kill_wait_seconds: float,
+    shutdown_fd: int | None = None,
 ) -> int:
     """Run one worker only while its owning stream remains connected."""
-    if isinstance(worker_argv, str):
-        raise TypeError("worker_argv must be an argument sequence, not a string")
-    argv = tuple(worker_argv)
-    if not argv or not argv[0] or any(not isinstance(value, str) for value in argv):
-        raise ValueError("worker_argv requires strings and a non-empty executable")
+    argv = _validated_worker_argv(worker_argv)
     _require_timeout("terminate_grace_seconds", terminate_grace_seconds, allow_zero=True)
     _require_timeout("kill_wait_seconds", kill_wait_seconds, allow_zero=False)
 
@@ -44,16 +50,27 @@ def supervise_owned_worker(
             owner_session_fd,
             select.EPOLLRDHUP | select.EPOLLHUP | select.EPOLLERR,
         )
-        worker = subprocess.Popen(
-            argv,
-            close_fds=True,
-            pass_fds=(owner_session_fd,),
-        )
+        if shutdown_fd is not None:
+            events.register(shutdown_fd, select.EPOLLIN)
+        worker: subprocess.Popen[bytes] | None = None
         pidfd = -1
         try:
+            worker = subprocess.Popen(
+                argv,
+                close_fds=True,
+                pass_fds=(owner_session_fd,),
+            )
             pidfd = os.pidfd_open(worker.pid)
             events.register(pidfd, select.EPOLLIN)
             observed = dict(events.poll())
+            if shutdown_fd is not None and shutdown_fd in observed:
+                signal_number = _read_shutdown_signal(shutdown_fd)
+                _terminate_worker(
+                    worker,
+                    terminate_grace_seconds=terminate_grace_seconds,
+                    kill_wait_seconds=kill_wait_seconds,
+                )
+                raise _SupervisorShutdown(signal_number)
             if observed.get(owner_session_fd, 0):
                 returncode = _terminate_worker(
                     worker,
@@ -69,7 +86,7 @@ def supervise_owned_worker(
             # cleanup attempt would silently double the caller's hard limit.
             raise
         except BaseException:
-            if worker.poll() is None:
+            if worker is not None and worker.poll() is None:
                 _terminate_worker(
                     worker,
                     terminate_grace_seconds=0,
@@ -79,6 +96,165 @@ def supervise_owned_worker(
         finally:
             if pidfd >= 0:
                 os.close(pidfd)
+
+
+def serve_one_owned_worker(
+    *,
+    socket_path: str,
+    worker_argv: Sequence[str],
+    terminate_grace_seconds: float,
+    kill_wait_seconds: float,
+    shutdown_fd: int | None = None,
+) -> int:
+    """Accept one private UDS owner and pass its stream to one serving worker.
+
+    Runtime composition owns a stable name for the 0700 parent directory; this
+    process deliberately trusts peers running under its own effective UID.
+    """
+
+    argv = _validated_worker_argv(worker_argv)
+    _require_timeout("terminate_grace_seconds", terminate_grace_seconds, allow_zero=True)
+    _require_timeout("kill_wait_seconds", kill_wait_seconds, allow_zero=False)
+    parent_fd, socket_name, bind_path = _open_private_socket_directory(socket_path)
+    listener: socket.socket | None = None
+    socket_identity: tuple[int, int] | None = None
+    try:
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            os.stat(socket_name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise FileExistsError(
+                f"refusing pre-existing owner-session path: {socket_path}"
+            )
+
+        # AF_UNIX applies the process umask when creating its filesystem node.
+        # Startup is single-threaded; restore the inherited mask immediately.
+        previous_umask = os.umask(0o177)
+        try:
+            listener.bind(bind_path)
+        finally:
+            os.umask(previous_umask)
+
+        socket_status = os.stat(
+            socket_name,
+            dir_fd=parent_fd,
+            follow_symlinks=False,
+        )
+        socket_identity = (socket_status.st_dev, socket_status.st_ino)
+        if (
+            not stat.S_ISSOCK(socket_status.st_mode)
+            or socket_status.st_uid != os.geteuid()
+            or stat.S_IMODE(socket_status.st_mode) != 0o600
+        ):
+            raise PermissionError("owner-session endpoint is not an owner-only socket")
+
+        listener.listen(1)
+        if shutdown_fd is not None:
+            with select.epoll() as events:
+                events.register(listener.fileno(), select.EPOLLIN)
+                events.register(shutdown_fd, select.EPOLLIN)
+                observed = dict(events.poll())
+            if shutdown_fd in observed:
+                raise _SupervisorShutdown(_read_shutdown_signal(shutdown_fd))
+            if listener.fileno() not in observed:
+                raise RuntimeError("owner-session listener returned without an event")
+        connection, _ = listener.accept()
+        listener.close()
+        if not _unlink_owned_socket(parent_fd, socket_name, socket_identity):
+            connection.close()
+            raise RuntimeError("owner-session endpoint changed before acquisition")
+        with connection:
+            return supervise_owned_worker(
+                owner_session_fd=connection.fileno(),
+                worker_argv=(*argv, "--session-fd", str(connection.fileno())),
+                terminate_grace_seconds=terminate_grace_seconds,
+                kill_wait_seconds=kill_wait_seconds,
+                shutdown_fd=shutdown_fd,
+            )
+    finally:
+        if listener is not None:
+            listener.close()
+        if socket_identity is not None:
+            _unlink_owned_socket(parent_fd, socket_name, socket_identity)
+        os.close(parent_fd)
+
+
+def _open_private_socket_directory(socket_path: object) -> tuple[int, str, str]:
+    if (
+        type(socket_path) is not str
+        or not socket_path
+        or "\x00" in socket_path
+        or not os.path.isabs(socket_path)
+        or os.path.normpath(socket_path) != socket_path
+    ):
+        raise ValueError("owner-session socket path must be absolute and normalized")
+    if len(os.fsencode(socket_path)) > 107:
+        raise ValueError("owner-session socket path exceeds the Linux AF_UNIX limit")
+
+    parent_path, socket_name = os.path.split(socket_path)
+    if not socket_name or os.path.realpath(parent_path) != parent_path:
+        raise ValueError("owner-session socket directory must not traverse symlinks")
+
+    parent_fd = os.open(
+        parent_path,
+        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+    )
+    try:
+        parent_status = os.fstat(parent_fd)
+        if (
+            not stat.S_ISDIR(parent_status.st_mode)
+            or parent_status.st_uid != os.geteuid()
+            or stat.S_IMODE(parent_status.st_mode) != 0o700
+        ):
+            raise PermissionError(
+                "owner-session socket directory must be owned by this process with mode 0700"
+            )
+        # The provider connects through socket_path, while bind uses the held
+        # directory descriptor. Linux applies the same independent 108-byte
+        # sockaddr_un field to both spellings.
+        bind_path = f"/proc/self/fd/{parent_fd}/{socket_name}"
+        if len(os.fsencode(bind_path)) > 107:
+            raise ValueError(
+                "owner-session socket leaf is too long for the held-directory bind path"
+            )
+        return parent_fd, socket_name, bind_path
+    except BaseException:
+        os.close(parent_fd)
+        raise
+
+
+def _unlink_owned_socket(
+    parent_fd: int,
+    socket_name: str,
+    socket_identity: tuple[int, int],
+) -> bool:
+    try:
+        status = os.stat(socket_name, dir_fd=parent_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return True
+    if (
+        not stat.S_ISSOCK(status.st_mode)
+        or (status.st_dev, status.st_ino) != socket_identity
+    ):
+        return False
+    # The exact-mode directory excludes other OS principals. The identity check
+    # keeps ordinary cleanup from removing a later path; same-UID processes are
+    # deliberately inside this runtime's trust boundary.
+    os.unlink(socket_name, dir_fd=parent_fd)
+    return True
+
+
+def _read_shutdown_signal(shutdown_fd: int) -> int:
+    try:
+        signal_bytes = os.read(shutdown_fd, 4096)
+    except BlockingIOError:
+        raise RuntimeError("shutdown event contained no signal") from None
+    for signal_number in signal_bytes:
+        if signal_number in (signal.SIGINT, signal.SIGTERM):
+            return signal_number
+    raise RuntimeError("shutdown event contained an unsupported signal")
 
 
 def _terminate_worker(
@@ -110,23 +286,54 @@ def _require_timeout(name: str, value: float, *, allow_zero: bool) -> None:
         raise ValueError(f"{name} must be {qualifier}")
 
 
+def _validated_worker_argv(worker_argv: Sequence[str]) -> tuple[str, ...]:
+    if isinstance(worker_argv, str):
+        raise TypeError("worker_argv must be an argument sequence, not a string")
+    argv = tuple(worker_argv)
+    if not argv or not argv[0] or any(not isinstance(value, str) for value in argv):
+        raise ValueError("worker_argv requires strings and a non-empty executable")
+    return argv
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the fence as the container's small pre-model process."""
     arguments = tuple(sys.argv[1:] if argv is None else argv)
-    if len(arguments) < 5 or arguments[3] != "--":
+    if len(arguments) < 6 or arguments[0] != "--socket-path" or arguments[4] != "--":
         raise SystemExit(
-            "usage: owner_session_supervisor.py OWNER_SESSION_FD "
+            "usage: owner_session_supervisor.py --socket-path ABSOLUTE_PATH "
             "TERMINATE_GRACE_SECONDS KILL_WAIT_SECONDS -- WORKER [ARG ...]"
         )
+    shutdown_read_fd, shutdown_write_fd = os.pipe2(os.O_CLOEXEC | os.O_NONBLOCK)
+    previous_wakeup_fd = signal.set_wakeup_fd(shutdown_write_fd)
+    previous_handlers = {}
     try:
-        return supervise_owned_worker(
-            owner_session_fd=int(arguments[0]),
-            worker_argv=arguments[4:],
-            terminate_grace_seconds=float(arguments[1]),
-            kill_wait_seconds=float(arguments[2]),
+        previous_handlers = {
+            signal_number: signal.signal(signal_number, _record_shutdown_signal)
+            for signal_number in (signal.SIGINT, signal.SIGTERM)
+        }
+        return serve_one_owned_worker(
+            socket_path=arguments[1],
+            worker_argv=arguments[5:],
+            terminate_grace_seconds=float(arguments[2]),
+            kill_wait_seconds=float(arguments[3]),
+            shutdown_fd=shutdown_read_fd,
         )
     except OwnerSessionLost:
         return 72
+    except _SupervisorShutdown as shutdown:
+        return 128 + shutdown.signal_number
+    finally:
+        for signal_number, handler in previous_handlers.items():
+            signal.signal(signal_number, handler)
+        signal.set_wakeup_fd(previous_wakeup_fd)
+        os.close(shutdown_write_fd)
+        os.close(shutdown_read_fd)
+
+
+def _record_shutdown_signal(_signal_number: int, _frame: object) -> None:
+    # signal.set_wakeup_fd writes the signal number into the supervisor pipe.
+    # The handler must not perform lifecycle work asynchronously.
+    pass
 
 
 if __name__ == "__main__":
