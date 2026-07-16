@@ -1494,9 +1494,10 @@ runtime consumer.
 The test image is the current CPU execution environment. Its content-keyed local
 base is the sole test-image layer allowed to acquire remote inputs; the explicit
 `make test-image/base/build` lane builds it from `containers/test/Dockerfile.base`
-and the exact root lock. Default checks first require that precise local base,
-then rebuild the current source/test layers with build networking disabled and
-pulling forbidden. A missing or stale base therefore fails locally with the
+and the exact root lock. One shared test-image prerequisite first requires
+that precise local base, then rebuilds the current source/test layers once with
+build networking disabled. Test processes use that image with pulling
+forbidden. A missing or stale base therefore fails locally with the
 preparation command instead of silently using stale source or reaching a
 registry. `.dockerignore` keeps `.git`, credentials, caches, large
 model/checkpoint material, and runtime state out of its copied context;

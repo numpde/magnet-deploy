@@ -288,14 +288,25 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("override TEST_BASE_IMAGE :=", makefile)
         self.assertIn("override NON_ROOT_GUARD", makefile)
         upstream_recipe = makefile.split(
-            "\nupstream-contracts/render: check/test-image-base\n", 1
+            "\nupstream-contracts/render: check/test-image\n", 1
         )[1].split("\ne01-closure/check:\n", 1)[0]
         self.assertEqual(upstream_recipe.count("--entrypoint python"), 2)
+        self.assertNotIn("--build", upstream_recipe)
         self.assertNotIn("/test-suites/repository/run_unittest.py", makefile)
         self.assertIn(
             "check/container-posture test/unit test/contract test/integration: "
-            "check/test-image-base",
+            "check/test-image",
             makefile,
+        )
+        image_recipe = makefile.split(
+            "\ncheck/test-image:\n", 1
+        )[1].split("\n\n", 1)[0]
+        self.assertIn("docker image inspect", image_recipe)
+        self.assertIn("$(TEST_BASE_IMAGE)", image_recipe)
+        self.assertIn("$(TEST_COMPOSE_CMD) config --quiet", image_recipe)
+        self.assertIn(
+            "$(TEST_COMPOSE_CMD) build python-unit-test-runner",
+            image_recipe,
         )
         for target, suite in (
             ("check/container-posture", "/test-suites/repository"),
@@ -317,11 +328,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 )
                 self.assertNotIn("--entrypoint", recipe)
                 self.assertIn("--pull never", recipe)
-        base_guard = makefile.split(
-            "\ncheck/test-image-base:\n", 1
-        )[1].split("\n\n", 1)[0]
-        self.assertIn("docker image inspect", base_guard)
-        self.assertIn("$(TEST_BASE_IMAGE)", base_guard)
+                self.assertNotIn("--build", recipe)
         base_build = makefile.split(
             "\ntest-image/base/build:\n", 1
         )[1].split("\n\n", 1)[0]

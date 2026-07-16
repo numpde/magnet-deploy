@@ -28,7 +28,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEV
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image-base lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -108,14 +108,18 @@ test-image/base/build:
 		--file containers/test/Dockerfile.base \
 		--tag "$(TEST_BASE_IMAGE)" .
 
-# Do not let Compose turn a missing local base into an implicit registry pull.
-# A stale base has a different content-derived tag and fails at the same seam.
-check/test-image-base:
+# One shared prerequisite rebuilds current checkout content exactly once per
+# Make invocation. Focused targets remain safe alone; one aggregate no longer
+# starts four repeated or parallel writes to the shared image tag. The local
+# base guard prevents Compose from replacing preparation with a pull.
+check/test-image:
 	@$(NON_ROOT_GUARD); \
 	if ! docker image inspect "$(TEST_BASE_IMAGE)" >/dev/null; then \
 		printf '%s\n' 'Missing the exact local test dependency base.' 'Run: make test-image/base/build' >&2; \
 		exit 2; \
-	fi
+	fi; \
+	$(TEST_COMPOSE_CMD) config --quiet; \
+	$(TEST_COMPOSE_CMD) build python-unit-test-runner
 
 lock/write:
 	@scripts/dependency-lock.sh write
@@ -158,7 +162,7 @@ upstream-contracts/check:
 upstream-contracts/write:
 	@$(MAKE) --no-print-directory upstream-contracts/render UPSTREAM_ACTION=write NMR_API_V1_DIR="$${NMR_API_V1_DIR:-}"
 
-upstream-contracts/render: check/test-image-base
+upstream-contracts/render: check/test-image
 	@$(NON_ROOT_GUARD); \
 	if [[ "$(UPSTREAM_ACTION)" != check && "$(UPSTREAM_ACTION)" != write ]]; then printf '%s\n' 'UPSTREAM_ACTION must be check or write.' >&2; exit 2; fi; \
 	if [[ -z "$${NMR_API_V1_DIR:-}" || "$${NMR_API_V1_DIR}" != /* ]]; then printf '%s\n' 'NMR_API_V1_DIR must be an absolute checkout path.' >&2; exit 2; fi; \
@@ -174,11 +178,11 @@ upstream-contracts/render: check/test-image-base
 		nmr_api/security/authentication/_rfc9421_types.py \
 		nmr_api/security/authentication/errors.py; \
 	tar -xf "$$tmp/source.tar" -C "$$tmp/source"; \
-	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps --entrypoint python \
+	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --entrypoint python \
 		--volume "$$tmp/source:/upstream:ro" \
 		python-unit-test-runner -P /test-suites/repository/verify_upstream_http_signing.py \
 		--source /upstream; \
-	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
+	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
 		--volume "$$tmp/source:/upstream:ro" --volume "$$tmp/rendered:/rendered" \
 		python-unit-test-runner -P /test-suites/repository/render_upstream_projection.py \
 		--source /upstream --output-parent /rendered --source-revision $(NMR_API_V1_REVISION); \
@@ -199,12 +203,11 @@ e01-closure/check:
 e01-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR:-$${HOME}/repos/magnet}" models/e_01_jvae_nmrexp/render_magnet_closure.sh --write
 
-check/container-posture test/unit test/contract test/integration: check/test-image-base
+check/container-posture test/unit test/contract test/integration: check/test-image
 
 check/container-posture:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) config --quiet; \
-	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps \
+	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/repository
 
 # Exercise GNU Make itself: command-line variables are recursive Make syntax,
@@ -238,17 +241,17 @@ check/runner-selector:
 
 test/unit:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps \
+	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/unit
 
 test/contract:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps \
+	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/contract
 
 test/integration:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps \
+	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/integration
 
 check: check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration
