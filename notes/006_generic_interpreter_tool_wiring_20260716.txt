@@ -1,0 +1,490 @@
+Generic interpreter tool wiring and caller-visible failures
+===========================================================
+
+Status: planned work package; no production interpreter or public failure-read
+surface is implemented
+Date: 2026-07-16
+Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
+Lifecycle overview: notes/000_analysis_lifecycle.html
+
+
+Purpose
+-------
+
+Wire one LLM-backed interpretation step into the provider without making the
+LLM parser e01-specific and without creating another e01 input schema or value.
+The selected e01 capability supplies its prompt and the constructor for the
+existing typed input. The generic parser offers two generic tools: submit the
+interpreted value, or report a useful input problem.
+
+Carry a reported input problem unchanged through the e01 processor, generic
+controller, Server A attempt failure, and a new public attempt-read surface so
+the authorized asynchronous caller can see what to correct.
+
+This note supersedes only the parent design's interpreter statements that the
+LLM call has no tools, that it uses a separately maintained e01 interpretation
+JSON Schema, and that every interpretation failure message is fixed. It does
+not reopen runner serving, scientific acceptance, decode policy, result
+construction, or the generic Server A lifecycle.
+
+
+Current facts
+-------------
+
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/input_interpreter.py`
+  is a temporary direct-JSON harness adapter. It constructs the existing
+  `Client1HNmrInput` through `Client1HNmrInput.from_json_dict(...)`; it is not
+  an LLM integration and is not called by `run_one(...)`.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/inference.py`
+  owns that typed input and constructor. It is part of the copied model
+  closure, not a generic provider contract.
+- `~/repos/magnet-deploy/magnet_provider/e01/provider_input.py` owns the
+  currently admitted freeform provider input; its text is the interpreter's
+  source, not a substitute typed NMR value.
+- `~/repos/magnet-deploy/magnet_provider/controller.py` already carries
+  `AnalysisFailed(failure_code, failure_message)` through exact Server A fail
+  delivery. `AnalysisFailed` already reuses the real fail-command validator for
+  the failure pair's shape and aggregate byte budget.
+- The same controller currently authorizes a processor failure only when the
+  complete `AnalysisFailed` value appears in
+  `AnalysisOutputExpectation.allowed_failures`. A useful freeform message
+  cannot pass that exact-pair allowlist.
+- `~/repos/nmr-api-v1/nmr_api/operations/models.py` already stores
+  `failure_code` and `failure_message` on each `ExecutionAttempt`, and
+  `~/repos/nmr-api-v1/nmr_api/operations/execution_attempt_outcome.py` commits
+  and replays those exact values.
+- `~/repos/nmr-api-v1/nmr_api/public/job_read_response.py` exposes only the Job
+  snapshot, while the existing `/v1/jobs/{job_ref}/analysis-results` surface
+  exposes only succeeded results. No public route currently lets the Job caller
+  read a failed or in-progress provider attempt.
+- Job execution is asynchronous and may have several provider attempts. An
+  interpretation error cannot truthfully be returned by Job-create or flattened
+  into one `job.error` field.
+
+
+Target dependency direction
+---------------------------
+
+The generic parser depends on a small interpretation capability supplied by
+the selected analysis plug-in:
+
+    generic LLM parser
+        |
+        | InterpretationCapability[T]
+        |   system_prompt
+        |   construct_interpretation(value) -> T
+        v
+    selected capability (first: e01)
+        |
+        | existing typed input constructor
+        v
+    typed interpreted value
+
+The generic parser must not import e01, peak/formula vocabulary, the copied
+Magnet facade, runner code, or provider scientific policy. The capability may
+depend on the generic parser's port and errors. That one-way dependency lets a
+later capability replace e01 without changing LLM invocation or error
+delivery.
+
+The parser also reuses the generic provider `AnalysisFailed` constructor solely
+to prove that a reported public message fits the existing terminal failure
+contract. That is a dependency on provider transport policy, not on e01. Do not
+hide it behind a duplicate message validator.
+
+The constructor is the semantic handoff. Do not add
+`e01_interpretation_schema`, `InterpretationProposal`, a duplicate NMR input
+dataclass, or a second parser that reconstructs the same value. The prompt tells
+the model which existing value to populate; the capability-provided constructor
+decides whether the submitted JSON value actually constructs it.
+
+The prompt may explain the shape and vocabulary needed for the model to make a
+useful attempt, but it is guidance, not an acceptance authority or a persisted
+schema. If prompt prose and the existing constructor disagree, construction
+wins and the prompt is corrected. Do not promote prompt prose into another
+runtime validator.
+
+The physical e01 capability must remain with the model-specific code and use
+the existing constructor where it is owned. Do not copy the facade class into
+the generic provider package merely to make imports convenient. The first
+implementation slice must prove the selected packaging/import path before
+adding a framework around it.
+
+
+Generic tool contract
+---------------------
+
+Every interpretation request exposes exactly these two generic tools:
+
+    submit_interpretation(value)
+
+        `value` is an ordinary JSON value. Its analysis-specific meaning and
+        construction belong entirely to the supplied capability.
+
+    report_input_problem(message)
+
+        `message` is freeform caller-facing text. The prompt asks for the most
+        useful explanation it can give of what is missing, ambiguous,
+        contradictory, or unsupported and what the caller should change.
+
+The tools contain no e01 field names. E01-specific shape and vocabulary enter
+only through the capability's prompt and constructor. There is no free-text
+success channel: the model either submits a value or reports an input problem.
+
+The generic parser handles the closed dispatch with explicit pattern matching:
+
+    match invocation.name, invocation.arguments:
+        case "submit_interpretation", {"value": value}:
+            return capability.construct_interpretation(value)
+
+        case "report_input_problem", {"message": str(message)}:
+            require_reportable_input_problem(message)
+            raise ReportedInputProblem(message)
+
+        case _:
+            raise InterpreterProtocolError("unexpected_tool_invocation")
+
+The invocation boundary owns exact tool names and argument members before this
+dispatch. The match expresses the complete behavior; it does not act as a
+permissive substitute for parsing.
+
+`ReportedInputProblem` is an expected analysis outcome carrying only the
+model-authored public message. `InterpreterProtocolError` means the LLM did not
+satisfy the generic invocation/constructor contract. Neither error contains
+raw provider input, an SDK response, a prompt, or an exception representation.
+
+`require_reportable_input_problem(...)` completes only when the fixed pair
+`AnalysisFailed("interpretation_rejected", message)` constructs successfully;
+it then discards that proof value. This reuses the existing Server A
+failure-pair validator. If construction rejects the model's message, convert
+only that rejection to
+`InterpreterProtocolError("invalid_reported_input_problem")` inside the same
+invocation attempt. Never truncate, rewrite, or validate the message against a
+second locally invented limit. Thus every `ReportedInputProblem` that leaves
+the generic interpreter is already safe to map into the terminal failure
+contract.
+
+
+Bounded protocol retry
+----------------------
+
+The generic interpreter makes at most two LLM calls for one interpretation.
+It retries only `InterpreterProtocolError`, including a tool invocation that
+cannot be parsed or a submitted value that the capability explicitly classifies
+as not constructible, or a reported message that cannot construct the fixed
+provider failure.
+
+The second call receives the same input, prompt, and tools plus a generic
+correction that the previous response did not satisfy the tool contract. Do not
+include private exception text or e01-specific repair logic in that correction.
+
+Do not retry `ReportedInputProblem`: it is the model's completed answer. Do not
+hide an LLM transport/service failure inside the protocol retry. After the
+second protocol failure, or after a transport/service failure, return the fixed
+provider failure `interpretation_unavailable`. There is no third call, model
+fallback, conversational repair loop, or retry after accepted construction.
+
+The two-call maximum belongs to the generic interpreter invocation policy. It
+does not become a runner retry or generic controller retry.
+
+This work requires only an injected one-call transport callable so invocation,
+retry, and outcome wiring can be proved without network access. Selecting an
+OpenAI-compatible URL, token source, model, SDK, request DTOs, or production
+transport belongs to the later transport slice. Do not add a transport
+registry, provider hierarchy, or speculative client interface here.
+
+
+E01 processor mapping
+---------------------
+
+The e01 analysis processor invokes the generic interpreter with the selected
+e01 capability after parsing `ProviderFreeformInput` and before runner
+projection.
+
+Map completed interpretation outcomes as follows:
+
+    typed value returned
+        Continue through the e01-owned admission/projection path and invoke the
+        runner. The generic parser is no longer involved.
+
+    ReportedInputProblem(message)
+        Return `AnalysisFailed(
+            failure_code="interpretation_rejected",
+            failure_message=message,
+        )`.
+
+    exhausted InterpreterProtocolError or LLM transport/service failure
+        Return `AnalysisFailed(
+            failure_code="interpretation_unavailable",
+            failure_message=<one fixed provider-owned message>,
+        )`.
+
+The LLM never chooses `failure_code`. The reported-problem code is always
+`interpretation_rejected`; unavailable infrastructure/protocol execution is
+always `interpretation_unavailable`. Only the useful rejected-input message is
+model-authored.
+
+Do not raise `ReportedInputProblem` past the e01 processor, log it as an
+unexpected exception, or translate it into `AnalysisIndeterminate`.
+`AnalysisIndeterminate` remains reserved for work whose execution cannot be
+known safely, not for a completed interpreter answer.
+
+
+Generic controller correction
+-----------------------------
+
+Replace `AnalysisOutputExpectation.allowed_failures` with
+`allowed_failure_codes: frozenset[str]`. The generic controller must:
+
+- validate that every configured code is a valid Server A failure code;
+- require `outcome.failure_code` to be present in that set;
+- preserve the processor's exact `failure_message` when preparing the fail
+  command;
+- retain the existing aggregate failure-pair validation in `AnalysisFailed`;
+- retain exact prepared terminal bytes and replay behavior.
+
+The controller must not parse, sanitize, rewrite, classify, or know the meaning
+of an e01 message. Message construction is processor policy; failure-code
+authorization and exact terminal delivery are generic lifecycle policy.
+
+This is a deliberate product-contract change, not a test accommodation. Update
+the controller integration fixtures to authorize codes and assert that two
+different valid messages under the same allowed code are both delivered
+unchanged. Continue rejecting an unlisted code before terminal submission.
+
+
+Server A storage and public delivery
+------------------------------------
+
+Provider fail delivery needs no new storage field. Continue using the existing
+execution-attempt `failure_code` and `failure_message`; Server A remains the
+durable writer and replay authority.
+
+Add an authorized, paginated public analysis-attempt list for one Job. Use the
+product-facing route:
+
+    GET /v1/jobs/{job_ref}/analysis-attempts
+
+Each item projects one provider attempt, rather than manufacturing one Job-wide
+outcome:
+
+    {
+      "execution_attempt_ref": "execution_attempt:sha256:...",
+      "provider_ref": "provider:...",
+      "state": "in_progress" | "succeeded" | "failed",
+      "started_at": "...",
+      "updated_at": "...",
+      "analysis_result_ref": "analysis_result:..." | null,
+      "failure": null | {
+        "code": "interpretation_rejected",
+        "message": "The molecular formula is missing; provide element counts."
+      }
+    }
+
+The exact public operation follows the existing Job visibility and paginated
+analysis-result-list patterns in:
+
+- `~/repos/nmr-api-v1/nmr_api/operations/analysis_result_list.py`;
+- `~/repos/nmr-api-v1/nmr_api/public/analysis_result_list.py`;
+- `~/repos/nmr-api-v1/nmr_api/public/analysis_result_list_response.py`;
+- `~/repos/nmr-api-v1/nmr_api/public/routes.py`.
+
+Reuse `Action.JOB_RESULT_READ`: attempts are the still-running or failed side
+of the same analysis outcome already governed by that action. Keyset pagination
+orders by immutable `(started_at, execution_attempt_ref)`, never mutable state
+or `updated_at`.
+
+A succeeded attempt exposes its result reference and no failure. A failed
+attempt exposes its stored failure and no result reference. An in-progress
+attempt exposes neither. The response must not choose a winner, a latest error,
+or a terminal Job state.
+
+The public message is provider-controlled display text. API clients and GUIs
+render it as text, not markup, and may present the stable code separately. The
+API does not redact or rewrite the already accepted message after storage,
+because doing so would break exact end-to-end error delivery. "Unchanged"
+means the same Unicode string; JSON escaping on either HTTP boundary need not
+use the same bytes.
+
+
+Implementation checklist
+------------------------
+
+The groups below are dependency-aware review gates, not a claim that every
+repository must be edited serially. Groups 1 and 2 establish the interpretation
+boundary. Groups 3 and 4 can then proceed independently but both must land
+before the end-to-end proof in group 6. The Server A public surface in group 5
+may proceed in its sibling repository in parallel. Check an item only after its
+named code or evidence exists; update this note when implementation establishes
+a different durable fact.
+
+0. Reconcile the durable design
+
+[ ] Update `notes/001_gpu_provider_pull_worker_design_20260710.txt` only where
+    it conflicts with this accepted wiring: remove the no-tools requirement,
+    the separate e01 interpretation schema/proposal, and the all-fixed-message
+    claim.
+[ ] Update `notes/000_analysis_lifecycle.html` so the target path names the
+    generic two-tool interpreter and capability-supplied constructor.
+[ ] Keep scientific ranges, evidence acceptance, and decode policy explicitly
+    outside this work package.
+
+1. Prove the capability/constructor placement
+
+[ ] Identify the exact existing e01 typed constructor used by the capability;
+    begin with the currently proved `Client1HNmrInput.from_json_dict(...)`.
+[ ] Place the e01 capability with model-specific ownership; do not import e01
+    from the generic interpreter module and do not copy the typed value.
+[ ] Prove the capability can be loaded in the intended interpreter runtime
+    without pulling the model runner into the generic controller package.
+[ ] Keep the capability surface to the prompt and constructor required by its
+    first generic-parser consumer; do not add registration, discovery, version
+    negotiation, or a plug-in framework.
+
+2. Implement the generic interpreter boundary
+
+[ ] Add one generic interpreter module under `magnet_provider/` with no e01 or
+    copied-Magnet imports.
+[ ] Define the minimal structural capability port: prompt plus constructor.
+[ ] Accept only the smallest injected one-call transport callable needed by the
+    interpreter; leave URL, token, model, SDK, and production client selection
+    to the later transport slice.
+[ ] Define the two generic tools `submit_interpretation(value)` and
+    `report_input_problem(message)` once.
+[ ] Parse one complete LLM response into one closed invocation; reject missing,
+    unknown, multiple, or malformed tool invocations as
+    `InterpreterProtocolError`.
+[ ] Dispatch the two tools with explicit `match`/`case` and an explicit closed
+    fallback.
+[ ] Return the capability-constructed typed value directly; do not return a
+    parallel interpretation document.
+[ ] Raise `ReportedInputProblem` with the model's message for the problem tool.
+[ ] Before raising it, prove the fixed `interpretation_rejected` failure pair
+    constructs through `AnalysisFailed`; classify only construction rejection
+    as `InterpreterProtocolError` so it remains within the bounded retry.
+[ ] Make at most two calls and retry only `InterpreterProtocolError`.
+[ ] Make the corrective retry generic and bounded; do not carry an SDK
+    conversation or domain-specific repair state.
+[ ] Keep raw input, prompts, SDK responses, and exception representations out
+    of public errors and routine logs.
+
+3. Implement the e01 integration
+
+[ ] Add the e01 capability prompt and constructor without another e01 schema;
+    keep the existing constructor authoritative when prompt guidance drifts.
+[ ] Insert the generic interpreter between `ProviderFreeformInput` parsing and
+    runner input/projection in the concrete e01 processor.
+[ ] Map `ReportedInputProblem.message` unchanged to
+    `AnalysisFailed("interpretation_rejected", message)`.
+[ ] Map protocol retry exhaustion and LLM transport/service failure to one
+    fixed `interpretation_unavailable` pair.
+[ ] Ensure a reported problem never invokes the runner.
+[ ] Ensure one constructed typed value invokes the runner at most once.
+[ ] Delete the temporary direct-JSON interpreter when the production path and
+    checkpoint proof use the capability constructor; do not retain two parsers.
+
+4. Correct generic failure authorization
+
+[ ] Replace exact failure-pair authorization in
+    `AnalysisOutputExpectation` with
+    `allowed_failure_codes: frozenset[str]`.
+[ ] Reuse the existing failure-code and aggregate-pair validators; do not add a
+    second message parser or arbitrary parallel byte limit.
+[ ] Prove different messages under `interpretation_rejected` are admitted and
+    delivered unchanged.
+[ ] Prove an unlisted failure code remains a fatal processor-policy violation
+    requiring reconciliation after start.
+[ ] Preserve exact fail-command retry bytes and existing ambiguity behavior.
+
+5. Add the public nmr-api-v1 attempt surface
+
+[ ] Add the public route, action binding, request/query parser, cursor, response
+    schema id, response renderer, generated OpenAPI, and application binding for
+    `/v1/jobs/{job_ref}/analysis-attempts`.
+[ ] Add an operation-owned paginated attempt-list service using the existing Job
+    collection visibility boundary and `Action.JOB_RESULT_READ`.
+[ ] Keyset-page on immutable `(started_at, execution_attempt_ref)`; do not page
+    on mutable attempt state or `updated_at`.
+[ ] Project only checked attempt state, provider identity, start/update times,
+    optional result ref, and optional stored failure.
+[ ] Enforce the state/result/failure exclusivity described above from stored
+    facts; fail closed on corrupt aggregate state.
+[ ] Keep missing and hidden Jobs non-oracular, matching Job read and result list.
+[ ] Do not add `latest_failure`, choose a provider winner, or mutate Job state.
+[ ] Update the sibling interaction overview after the route is bound.
+
+6. Prove clean end-to-end bubbling
+
+[ ] Fake the LLM at its transport boundary so it calls
+    `report_input_problem` with a distinctive useful message.
+[ ] Prove the generic interpreter raises `ReportedInputProblem` with that exact
+    message and makes no retry.
+[ ] Prove the e01 processor returns the fixed code and exact message without a
+    runner call.
+[ ] Prove `run_one(...)` prepares and delivers the exact same failure pair.
+[ ] Prove nmr-api-v1 commits and replays that exact failure pair.
+[ ] Prove the authorized public attempt list returns the same code and message.
+[ ] Prove one malformed tool response causes exactly one corrective retry, a
+    second malformed response causes `interpretation_unavailable`, and neither
+    message is reported as a user-input problem.
+[ ] Prove an invalid reported message receives the same single corrective retry
+    and is never truncated or exposed as a provider exception.
+[ ] Prove a malformed first response followed by `report_input_problem` returns
+    the reported message and makes exactly two LLM calls.
+[ ] Prove a malformed first response followed by a constructible submission
+    returns the typed value and makes exactly two LLM calls.
+
+7. Remove transitional slop
+
+[ ] Remove stale no-tools prose, obsolete interpretation-schema examples, and
+    tests that authorize exact failure messages as controller policy.
+[ ] Remove the temporary direct-JSON parser only after every maintained serving
+    proof enters through the new capability.
+[ ] Keep prompts, responses, credentials, and raw scientific inputs out of Git.
+[ ] Run the maintained checks in each changed repository and commit each
+    repository at a coherent capability boundary.
+
+
+Acceptance criteria
+-------------------
+
+This work package is complete only when all of the following are true:
+
+- the generic interpreter imports no e01 or model code;
+- both tool names and envelopes are generic;
+- the e01 capability supplies the prompt and existing typed constructor;
+- no separately maintained e01 interpretation schema or value exists;
+- dispatch uses explicit closed `match`/`case`;
+- protocol retry performs at most two total LLM calls;
+- the LLM controls only the rejected-input message, never the failure code;
+- every surfaced reported-input message already satisfies the existing
+  failure-pair contract, without a duplicate message limit or rewriting;
+- a reported problem makes no runner call and survives as the same Unicode
+  string through provider failure storage and authorized public read;
+- exhausted protocol/transport failure remains distinguishable from rejected
+  user input;
+- multiple attempts remain separate public facts and no Job-wide error is
+  invented;
+- the temporary direct-JSON parser and superseded design claims are removed
+  after their last real consumer is replaced.
+
+
+Non-goals
+---------
+
+This work does not choose scientific acceptance ranges, evidence rules,
+allowed chemistry, decode settings, model release, result semantics, provider
+selection, attempt winner policy, synchronous Job execution, automatic model
+fallback, production LLM transport/configuration, a general plug-in registry,
+an agent framework, a tool loop, or a fourth local process.
+
+
+Open implementation fact
+------------------------
+
+The existing proved constructor currently lives in the copied e01 inference
+facade. The first capability slice must establish its clean runtime packaging
+without copying that value into provider code or importing the full runner into
+the generic controller. If the existing class cannot be loaded at that
+boundary, resolve its ownership upstream or move the capability to the owning
+runtime; do not answer the packaging problem with another schema or duplicate
+struct.
