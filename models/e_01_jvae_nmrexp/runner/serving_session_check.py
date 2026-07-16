@@ -17,6 +17,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
     GenerationOutput,
 )
 from magnet.stairway.e_01_jvae_nmrexp.tests.test_inference_explicit import CLIENT_JSON
+from magnet.tokenizers.output_token_contract import OutputTokenContract
 
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.e01.provider_input import ProviderFreeformInput
@@ -132,11 +133,11 @@ def main(*, device: str) -> int:
 
 
 def _check_execution_failure(request_json: dict[str, object]) -> None:
-    """Prove model exceptions and malformed returns close through one channel."""
+    """Prove model faults and contradictory token evidence close identically."""
 
     for inference, failure_name in (
         (_FailingInference(), "model exception"),
-        (_MalformedGenerationInference(), "malformed model generation"),
+        (_ContradictoryTokenEvidenceInference(), "contradictory token evidence"),
     ):
         owner, worker = socket.socketpair()
         return_codes: list[int] = []
@@ -390,11 +391,15 @@ def _fake_resources() -> SimpleNamespace:
         ),
         device=SimpleNamespace(type="cpu"),
         tokenizer=_CapacityTokenizer(),
-        token_contract=SimpleNamespace(
+        token_contract=OutputTokenContract.of(
             vocab_size=9,
-            special=SimpleNamespace(
-                stripped_decode_token_ids=(1, 2, 3, 4, 5, 6),
-            ),
+            unk_token_id=0,
+            bos_token_id=1,
+            eos_token_id=2,
+            sep_token_id=3,
+            pad_token_id=4,
+            cls_token_id=5,
+            mask_token_id=6,
         ),
     )
 
@@ -426,12 +431,21 @@ class _FailingInference:
         raise RuntimeError("private inference diagnostic")
 
 
-class _MalformedGenerationInference:
+class _ContradictoryTokenEvidenceInference:
     def __init__(self) -> None:
         self.resources = _fake_resources()
 
-    def generate_from_nmr(self, **_arguments: object) -> object:
-        return object()
+    def generate_from_nmr(
+        self,
+        *,
+        decode: DecodeConfig,
+        **_arguments: object,
+    ) -> GenerationOutput:
+        candidates = [
+            GeneratedCandidate(token_ids=[8], tokens=["N"], text="N")
+            for _ in range(decode.num_return_sequences)
+        ]
+        return GenerationOutput(branch="nmr", decode=decode, candidates=candidates)
 
 
 if __name__ == "__main__":

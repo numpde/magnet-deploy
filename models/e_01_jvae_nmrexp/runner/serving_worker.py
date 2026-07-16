@@ -22,6 +22,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
     GenerationOutput,
     MoleculeInference,
 )
+from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.files import resolve_path
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.e01.runner_session import (
@@ -134,7 +135,6 @@ def _serve_loaded(
                 nmr_input=nmr_input,
                 decode_config=decode_config,
                 inference=inference,
-                maximum_token_id=maximum_token_id,
                 maximum_visible_token_bytes=maximum_visible_token_bytes,
             )
         except ServingExecutionError:
@@ -251,7 +251,6 @@ def _execute_generation(
     nmr_input: Client1HNmrInput,
     decode_config: DecodeConfig,
     inference: MoleculeInference,
-    maximum_token_id: int,
     maximum_visible_token_bytes: int,
 ) -> JsonValue:
     """Confine arbitrary model exceptions to the execution-failure channel."""
@@ -275,7 +274,8 @@ def _execute_generation(
         request_json=request_json,
         decode_config=decode_config,
         generation=generation,
-        maximum_token_id=maximum_token_id,
+        tokenizer=inference.resources.tokenizer,
+        token_contract=inference.resources.token_contract,
         maximum_visible_token_bytes=maximum_visible_token_bytes,
     )
 
@@ -343,7 +343,8 @@ def _generation_response(
     request_json: dict[str, JsonValue],
     decode_config: DecodeConfig,
     generation: object,
-    maximum_token_id: int,
+    tokenizer: object,
+    token_contract: OutputTokenContract,
     maximum_visible_token_bytes: int,
 ) -> JsonValue:
     """Return generated values with the exact validated execution command."""
@@ -374,7 +375,7 @@ def _generation_response(
             or not 1 <= len(candidate.token_ids) <= decode_config.max_new_tokens
             or any(
                 type(token_id) is not int
-                or not 0 <= token_id <= maximum_token_id
+                or not 0 <= token_id < token_contract.vocab_size
                 for token_id in candidate.token_ids
             )
         ):
@@ -393,6 +394,20 @@ def _generation_response(
             or candidate.text != "".join(candidate.tokens)
         ):
             raise ServingExecutionError("model returned invalid visible tokens")
+        try:
+            token_ids = torch.tensor(
+                candidate.token_ids,
+                dtype=torch.long,
+                device="cpu",
+            )
+            expected_tokens = token_contract.visible_token_texts(tokenizer, token_ids)
+        except Exception:
+            raise ServingExecutionError from None
+        if (
+            candidate.tokens != expected_tokens
+            or candidate.text != "".join(expected_tokens)
+        ):
+            raise ServingExecutionError("model returned contradictory token evidence")
         candidates.append(
             {
                 "text": candidate.text,
