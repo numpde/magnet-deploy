@@ -1491,16 +1491,23 @@ generated provider schemas are implemented and independently verified; runtime
 composition remains deferred. Add configuration parsing only with its first
 runtime consumer.
 
-The test image is the current CPU execution environment. `.dockerignore` keeps
-`.git`, credentials, caches, large model/checkpoint material, and runtime state
-out of its copied context; `.gitignore` independently keeps caches, credentials,
-rendered config, and runtime artifacts out of version control. Root
+The test image is the current CPU execution environment. Its content-keyed local
+base is the sole test-image layer allowed to acquire remote inputs; the explicit
+`make test-image/base/build` lane builds it from `containers/test/Dockerfile.base`
+and the exact root lock. Default checks first require that precise local base,
+then rebuild the current source/test layers with build networking disabled and
+pulling forbidden. A missing or stale base therefore fails locally with the
+preparation command instead of silently using stale source or reaching a
+registry. `.dockerignore` keeps `.git`, credentials, caches, large
+model/checkpoint material, and runtime state out of its copied context;
+`.gitignore` independently keeps caches, credentials, rendered config, and
+runtime artifacts out of version control. Root
 `pyproject.toml` is provider/test dependency intent and root `requirements.lock`
 is its generated exact closure; do not add a parallel `requirements.in`. The
 digest-pinned uv/Python lock image
 compiles that closure for Python 3.11 on x86_64 manylinux_2_17. Lock write and
-check use the same networked renderer; ordinary test execution remains
-networkless. The root lock transaction serializes one checkout, resolves from
+check use the same networked renderer. The root lock transaction serializes one
+checkout, resolves from
 an immutable intent snapshot under bounded Compose phases, rejects drift in the
 baselined lock/build inputs, tears down its checkout-qualified project, and only
 then compares or atomically publishes the complete lock.

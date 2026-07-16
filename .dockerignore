@@ -32,6 +32,7 @@ containers/*
 !containers/test/
 containers/test/*
 !containers/test/Dockerfile
+!containers/test/Dockerfile.base
 !containers/lock/
 containers/lock/*
 !containers/lock/Dockerfile

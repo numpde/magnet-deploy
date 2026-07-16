@@ -6,7 +6,10 @@ override DOCKER_COMPOSE := docker compose
 override TEST_COMPOSE_PROJECT := magnet-deploy-test
 override TEST_COMPOSE_FILE := compose/test.yml
 override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
+override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
+override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
 override NMR_API_V1_REVISION := 22affd6b0887ec4148791848c4d53421b5b0343a
+export TEST_BASE_IMAGE
 
 # Command-line selectors are untrusted Make syntax. Capture their literal values
 # once; the runner-lock boundary validates them before using them as path keys.
@@ -25,7 +28,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEV
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image-base lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -33,9 +36,11 @@ help:
 		'' \
 		'Operating rules:' \
 		'  Docker-backed lanes refuse root. Check lanes do not write the checkout.' \
-		'  Resolver lanes are networked. Test runtimes are networkless; cold image builds may fetch pinned inputs.' \
+		'  Resolver lanes are networked. Default checks rebuild current source without network access.' \
+		'  Build the exact local test dependency base explicitly after checkout or lock/base changes.' \
 		'' \
 		'Examples:' \
+		'  make test-image/base/build' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
 		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check' \
@@ -47,6 +52,10 @@ help:
 		'  make check                    Run supported local verification; no lock resolution or sibling access.' \
 		'                                Includes runner-input identity, selector/posture, unit, contract, and integration.' \
 		'  make test                     Exact alias for make check.' \
+		'' \
+		'Test dependency base (networked):' \
+		'  make test-image/base/build    Build the content-keyed local base required by default checks.' \
+		'                                Re-run after requirements.lock or Dockerfile.base changes.' \
 		'' \
 		'Runner dependency locks (networked):' \
 		'  make runner/list              List current filesystem declarations; no Docker or network.' \
@@ -91,6 +100,23 @@ help:
 runner/list:
 	@scripts/list-runner-targets.sh
 
+# Remote test dependencies are acquired only through this explicit operation;
+# its local tag is derived from precisely the Dockerfile and lock inputs.
+test-image/base/build:
+	@$(NON_ROOT_GUARD); \
+	docker build --pull \
+		--file containers/test/Dockerfile.base \
+		--tag "$(TEST_BASE_IMAGE)" .
+
+# Do not let Compose turn a missing local base into an implicit registry pull.
+# A stale base has a different content-derived tag and fails at the same seam.
+check/test-image-base:
+	@$(NON_ROOT_GUARD); \
+	if ! docker image inspect "$(TEST_BASE_IMAGE)" >/dev/null; then \
+		printf '%s\n' 'Missing the exact local test dependency base.' 'Run: make test-image/base/build' >&2; \
+		exit 2; \
+	fi
+
 lock/write:
 	@scripts/dependency-lock.sh write
 
@@ -132,7 +158,7 @@ upstream-contracts/check:
 upstream-contracts/write:
 	@$(MAKE) --no-print-directory upstream-contracts/render UPSTREAM_ACTION=write NMR_API_V1_DIR="$${NMR_API_V1_DIR:-}"
 
-upstream-contracts/render:
+upstream-contracts/render: check/test-image-base
 	@$(NON_ROOT_GUARD); \
 	if [[ "$(UPSTREAM_ACTION)" != check && "$(UPSTREAM_ACTION)" != write ]]; then printf '%s\n' 'UPSTREAM_ACTION must be check or write.' >&2; exit 2; fi; \
 	if [[ -z "$${NMR_API_V1_DIR:-}" || "$${NMR_API_V1_DIR}" != /* ]]; then printf '%s\n' 'NMR_API_V1_DIR must be an absolute checkout path.' >&2; exit 2; fi; \
@@ -148,11 +174,11 @@ upstream-contracts/render:
 		nmr_api/security/authentication/_rfc9421_types.py \
 		nmr_api/security/authentication/errors.py; \
 	tar -xf "$$tmp/source.tar" -C "$$tmp/source"; \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
+	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps --entrypoint python \
 		--volume "$$tmp/source:/upstream:ro" \
 		python-unit-test-runner -P /test-suites/repository/verify_upstream_http_signing.py \
 		--source /upstream; \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
+	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps --user "$$(id -u):$$(id -g)" --entrypoint python \
 		--volume "$$tmp/source:/upstream:ro" --volume "$$tmp/rendered:/rendered" \
 		python-unit-test-runner -P /test-suites/repository/render_upstream_projection.py \
 		--source /upstream --output-parent /rendered --source-revision $(NMR_API_V1_REVISION); \
@@ -173,10 +199,12 @@ e01-closure/check:
 e01-closure/write:
 	@MAGNET_DIR="$${MAGNET_DIR:-$${HOME}/repos/magnet}" models/e_01_jvae_nmrexp/render_magnet_closure.sh --write
 
+check/container-posture test/unit test/contract test/integration: check/test-image-base
+
 check/container-posture:
 	@$(NON_ROOT_GUARD); \
 	$(TEST_COMPOSE_CMD) config --quiet; \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
+	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/repository
 
 # Exercise GNU Make itself: command-line variables are recursive Make syntax,
@@ -210,17 +238,17 @@ check/runner-selector:
 
 test/unit:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
+	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/unit
 
 test/contract:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
+	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/contract
 
 test/integration:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
+	$(TEST_COMPOSE_CMD) run --build --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/integration
 
 check: check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration

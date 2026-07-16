@@ -92,6 +92,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "!containers/",
                 "!containers/test/",
                 "!containers/test/Dockerfile",
+                "!containers/test/Dockerfile.base",
                 "!containers/lock/",
                 "!containers/lock/Dockerfile",
                 "!containers/lock/Dockerfile.dockerignore",
@@ -159,7 +160,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         compose = (REVIEWED_ROOT / "compose/test.yml").read_text(encoding="utf-8")
         for required in (
             'user: "65532:65532"',
+            'network: none',
             'network_mode: "none"',
+            'pull_policy: never',
+            '${TEST_BASE_IMAGE:?set TEST_BASE_IMAGE}',
             "read_only: true",
             "cap_drop:",
             "- ALL",
@@ -180,16 +184,27 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(command_lines, ["      - /test-suites/unit"])
         self.assertNotIn("run_unittest.py", compose)
 
-    def test_dockerfile_pins_frontend_and_base_image_digests(self) -> None:
+    def test_test_image_has_one_pinned_networked_base(self) -> None:
         dockerfile = (
             REVIEWED_ROOT / "containers/test/Dockerfile"
         ).read_text(encoding="utf-8")
-        first_line = dockerfile.splitlines()[0]
+        self.assertIn("ARG TEST_BASE_IMAGE", dockerfile)
+        self.assertIn("FROM ${TEST_BASE_IMAGE}", dockerfile)
+        self.assertNotIn("pip install --require-hashes", dockerfile)
+        self.assertNotIn("@sha256:", dockerfile)
+
+        base_dockerfile = (
+            REVIEWED_ROOT / "containers/test/Dockerfile.base"
+        ).read_text(encoding="utf-8")
+        first_line = base_dockerfile.splitlines()[0]
         self.assertIn("docker/dockerfile:1.7@sha256:", first_line)
         from_line = next(
-            line for line in dockerfile.splitlines() if line.startswith("FROM ")
+            line
+            for line in base_dockerfile.splitlines()
+            if line.startswith("FROM ")
         )
         self.assertIn("@sha256:", from_line)
+        self.assertIn("pip install --require-hashes", base_dockerfile)
         self.assertIn("USER 65532:65532", dockerfile)
         self.assertEqual(
             [
@@ -270,19 +285,27 @@ class ReviewedSourcePostureTests(unittest.TestCase):
     def test_make_fixes_the_reviewed_compose_path_and_refuses_root(self) -> None:
         makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
+        self.assertIn("override TEST_BASE_IMAGE :=", makefile)
         self.assertIn("override NON_ROOT_GUARD", makefile)
         upstream_recipe = makefile.split(
-            "\nupstream-contracts/render:\n", 1
+            "\nupstream-contracts/render: check/test-image-base\n", 1
         )[1].split("\ne01-closure/check:\n", 1)[0]
         self.assertEqual(upstream_recipe.count("--entrypoint python"), 2)
         self.assertNotIn("/test-suites/repository/run_unittest.py", makefile)
+        self.assertIn(
+            "check/container-posture test/unit test/contract test/integration: "
+            "check/test-image-base",
+            makefile,
+        )
         for target, suite in (
             ("check/container-posture", "/test-suites/repository"),
             ("test/unit", "/test-suites/unit"),
             ("test/contract", "/test-suites/contract"),
             ("test/integration", "/test-suites/integration"),
         ):
-            recipe = makefile.split(f"\n{target}:\n", 1)[1].split("\n\n", 1)[0]
+            marker = f"\n{target}:\n"
+            self.assertIn(marker, makefile)
+            recipe = makefile.split(marker, 1)[1].split("\n\n", 1)[0]
             with self.subTest(target=target):
                 self.assertEqual(
                     next(
@@ -293,6 +316,17 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     f"python-unit-test-runner {suite}",
                 )
                 self.assertNotIn("--entrypoint", recipe)
+                self.assertIn("--pull never", recipe)
+        base_guard = makefile.split(
+            "\ncheck/test-image-base:\n", 1
+        )[1].split("\n\n", 1)[0]
+        self.assertIn("docker image inspect", base_guard)
+        self.assertIn("$(TEST_BASE_IMAGE)", base_guard)
+        base_build = makefile.split(
+            "\ntest-image/base/build:\n", 1
+        )[1].split("\n\n", 1)[0]
+        self.assertIn("containers/test/Dockerfile.base", base_build)
+        self.assertIn("--tag \"$(TEST_BASE_IMAGE)\"", base_build)
         self.assertIn("test/contract:", makefile)
         self.assertIn("test/integration:", makefile)
         self.assertIn("upstream-contracts/check:", makefile)
@@ -331,6 +365,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertLessEqual(
             {
                 "check",
+                "test-image/base/build",
                 "runner/list",
                 "runner/lock/check",
                 "runner/lock/write",
@@ -351,6 +386,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         for operator_fact in (
             "Resolver lanes are networked.",
+            "make test-image/base/build",
+            "Default checks rebuild current source without network access.",
             "Check lanes do not write the checkout.",
             "models/<RUNNER>/runner/targets/<TARGET>/requirements.lock",
             "contracts/upstream/nmr_api_v1",

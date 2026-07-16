@@ -5,7 +5,11 @@ services:
     build:
       context: ..
       dockerfile: containers/test/Dockerfile
+      network: none
+      args:
+        TEST_BASE_IMAGE: "${TEST_BASE_IMAGE:?set TEST_BASE_IMAGE}"
     image: magnet-deploy/python-unit-test:local
+    pull_policy: never
     user: "65532:65532"
     init: true
     network_mode: "none"

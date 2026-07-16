@@ -1,22 +1,9 @@
-# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 # The image installs the package, then runs tests from a separate directory so
 # source-tree imports cannot make an uninstalled package appear healthy.
-FROM docker.io/library/python:3.11-slim-bookworm@sha256:721dc13fd1be0a771e54b72097634291d628d0007dee9da777e2ce676a9c998f AS python_unit_runner
-
-ENV HOME=/tmp \
-    PYTHONHASHSEED=0 \
-    PYTHONSAFEPATH=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-
-RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
-    && printf '%s\n' 'magnet:x:65532:65532:magnet-deploy checks:/nonexistent:/usr/sbin/nologin' >> /etc/passwd
+ARG TEST_BASE_IMAGE=magnet-deploy/python-test-base:must-be-set-by-make
+FROM ${TEST_BASE_IMAGE} AS python_unit_runner
 
 WORKDIR /build
-COPY requirements.lock /build/requirements.lock
-RUN python -m pip install --require-hashes --only-binary=:all: \
-    --force-reinstall --requirement /build/requirements.lock
-
 COPY pyproject.toml /build/pyproject.toml
 COPY magnet_provider /build/magnet_provider
 # Package the one dependency-light E01 semantic value under its authoritative
@@ -52,6 +39,7 @@ COPY --chown=65532:65532 compose/test.yml /reviewed-root/compose/test.yml
 COPY --chown=65532:65532 compose/lock.yml /reviewed-root/compose/lock.yml
 COPY --chown=65532:65532 compose/runner-lock.yml /reviewed-root/compose/runner-lock.yml
 COPY --chown=65532:65532 containers/test/Dockerfile /reviewed-root/containers/test/Dockerfile
+COPY --chown=65532:65532 containers/test/Dockerfile.base /reviewed-root/containers/test/Dockerfile.base
 COPY --chown=65532:65532 containers/lock/Dockerfile /reviewed-root/containers/lock/Dockerfile
 COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/containers/lock/Dockerfile.dockerignore
 COPY --chown=65532:65532 containers/runner-lock/seed-and-compile.sh /reviewed-root/containers/runner-lock/seed-and-compile.sh
