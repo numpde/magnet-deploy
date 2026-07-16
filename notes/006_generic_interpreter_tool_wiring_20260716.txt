@@ -156,9 +156,9 @@ The generic parser handles the closed dispatch with explicit pattern matching:
         case _:
             raise InterpreterProtocolError("unexpected_tool_invocation")
 
-The invocation boundary owns exact tool names and argument members before this
-dispatch. The match expresses the complete behavior; it does not act as a
-permissive substitute for parsing.
+The invocation boundary first owns the carrier and field types; closed dispatch
+then owns the exact tool names and argument members. The match expresses the
+complete behavior rather than acting as a permissive substitute for parsing.
 
 `ReportedInputProblem` is an expected analysis outcome carrying the
 model-authored public message, which may quote the caller's submitted text. Its
@@ -324,13 +324,12 @@ use the same bytes.
 Implementation checklist
 ------------------------
 
-The groups below are dependency-aware review gates, not a claim that every
-repository must be edited serially. Groups 1 and 2 establish the interpretation
-boundary. Groups 3 and 4 can then proceed independently but both must land
-before the end-to-end proof in group 6. The Server A public surface in group 5
-may proceed in its sibling repository in parallel. Check an item only after its
-named code or evidence exists; update this note when implementation establishes
-a different durable fact.
+The remaining groups are dependency-aware review gates, not a claim that every
+repository must be edited serially. Group 1 unlocks provider composition in
+group 3. Group 2 may proceed independently in the sibling API, but both are
+needed for the final caller-visible proof. Group 4 applies to every change.
+Check an item only after its named code or evidence exists; update this note
+when implementation establishes a different durable fact.
 
 1. Complete the concrete LLM transport
 
@@ -359,8 +358,9 @@ a different durable fact.
 
 3. Complete runtime composition and caller-visible proof
 
-[ ] Compose the real E01 processor through `run_one(...)` after its concrete LLM
-    transport and serialized runner-session owner exist.
+[ ] Compose the real E01 processor and existing typed runner/session owner
+    through `run_one(...)` after the concrete LLM transport and production
+    runner startup/readiness path exist.
 [ ] Prove the authorized public attempt list returns the same code and message.
 
 4. Close repository hygiene
@@ -389,16 +389,13 @@ This work package is complete only when all of the following are true:
 - exhausted protocol/transport failure remains distinguishable from rejected
   user input;
 - multiple attempts remain separate public facts and no Job-wide error is
-  invented;
-- the temporary direct-JSON parser and superseded design claims are removed
-  after their last real consumer is replaced.
+  invented.
 
 
 Non-goals
 ---------
 
 This work does not choose scientific acceptance ranges, evidence rules,
-allowed chemistry, model release, provider
-selection, attempt winner policy, synchronous Job execution, automatic model
-fallback, production LLM transport/configuration, a general plug-in registry,
-an agent framework, a tool loop, or a fourth local process.
+allowed chemistry, model release, provider selection, attempt winner policy,
+synchronous Job execution, automatic model fallback, a transport or plug-in
+registry, an agent framework, a tool loop, or a fourth local process.

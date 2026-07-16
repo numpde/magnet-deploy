@@ -366,12 +366,13 @@ values never affect this key. A deliberate new provider attempt requires a new
 run generation or another explicit, reviewed identity input.
 
 
-In-memory state and restart behavior
-------------------------------------
+Target in-memory state and restart behavior
+-------------------------------------------
 
-One controller-owned serialization point applies lifecycle changes; asynchronous
-completions never mutate attempt state independently. Each live attempt retains
-only bounded generic data needed to finish it:
+The later polling controller will apply lifecycle changes through one owned
+serialization point; asynchronous completions must not mutate attempt state
+independently. Each live polling context retains only bounded generic data
+needed to finish it:
 
 - canonical feed/input identity;
 - provider_attempt_key and server execution_attempt_ref;
@@ -382,7 +383,7 @@ only bounded generic data needed to finish it:
 Typed interpretation, product admission, and runner correlation belong to the
 e01 analysis component, not the Server A context.
 
-Local phases deliberately use names distinct from Server A states:
+Its local phases use names distinct from Server A states:
 
     reading_input
       -> start_pending
@@ -398,9 +399,10 @@ that reservation without starting an attempt. Provider-input, interpretation,
 and model outcomes are internal to `analyzing`; the e01 component returns only
 success, an authorized failure code with its validated message, or a privacy-
 safe indeterminate hold. Once
-terminal intent exists it cannot be replaced. Transitions are explicit and
-tested. Components return bounded outcomes; they do not mutate controller state
-directly.
+terminal intent exists it cannot be replaced. These are target polling-state
+constraints: current `run_one(...)` proves the corresponding single-Job
+decisions without a retained context map. Components return bounded outcomes;
+they do not mutate controller state directly.
 
 All contexts disappear on exit, crash, reboot, or container replacement. On
 restart, start replay is authoritative:
@@ -409,17 +411,17 @@ restart, start replay is authoritative:
 - in_progress: enter bounded, operator-visible held state and do no work;
 - absent/new: process under the current run-generation policy.
 
-Held keys are retained for the current process so ordinary polling does not
+Held keys will be retained for the current process so ordinary polling does not
 replay them continuously. On another restart they will be rediscovered and
 held again. If the bounded hold capacity is exhausted, admission and polling
 stop visibly; the provider does not evict unresolved holds or pretend to be
 ready.
 
-A first-call replay of an old in_progress attempt atomically transfers from its
-temporary admission slot to `limits.replay_holds` when that pool has room. If
-the pool is full, it remains held in its admission slot, so the mandatory hold
-transition is always representable and discovery stops. A live context that
-becomes ambiguous always retains its original admission slot.
+A first-call replay of an old in_progress attempt transfers from its temporary
+admission slot to the configured replay-hold capacity when that pool has room.
+If the pool is full, it remains held in its admission slot, so the mandatory
+hold transition is always representable and discovery stops. A live context
+that becomes ambiguous always retains its original admission slot.
 
 This provider does not claim at-most-once LLM calls or GPU execution. Exact
 same-process terminal retries are possible because the prepared bytes remain
@@ -623,7 +625,8 @@ typed E01 runner owns deterministic projection and execution settings.
 Scientific evidence acceptance remains unresolved. The concrete LLM transport
 enters only with its privacy gate and is not part of the serving-runner slice.
 Runtime composition must join completed discovery, `run_one(...)`, that
-processor, and the serialized runner-session owner before polling is enabled.
+processor, and the existing serialized runner-session owner before polling is
+enabled.
 More runner instances require
 a later design revision backed by measured need; generic lock mechanics do not
 imply a registry.
@@ -643,13 +646,14 @@ cannot manufacture:
   two-call protocol budget, and model-version policy;
 - release-bound vocabulary artifacts plus provider scientific ranges, allowed
   labels, evidence, ordering, and maximum-total-atom policy;
-- reviewed checkpoint/config/tokenizer/vocabulary/normalization bundle and
-  tested GPU compatibility;
+- production approval of the checkpoint/config/tokenizer/vocabulary/
+  normalization bundle; the maintained CPU/CUDA lanes prove only mechanical
+  compatibility;
 - Job cutoff/backfill values and restart reconciliation procedure;
 - exact release maxima for scans, replay holds, delivery/deadline budgets, IPC
   frames, and accepted results;
-- deployment fencing, host egress enforcement, secret rotation, and operator
-  diagnostics.
+- controller/container replacement fencing, abrupt supervisor-death proof,
+  host egress enforcement, secret rotation, and operator diagnostics.
 
 
 Normative implementation baseline
@@ -800,9 +804,8 @@ top-level input schema before start; the freeform contract is classified after
 start so malformed or oversized provider content still has a durable attempt
 outcome.
 
-The temporary runner-local JSON interpreter has been deleted. The generic
-provider interpreter dispatches one typed submission or caller-facing problem;
-the E01 capability delegates submissions directly to
+The generic provider interpreter dispatches one typed submission or
+caller-facing problem. The E01 capability delegates submissions directly to
 `Client1HNmrInput.from_json_dict(...)`. The serving proof starts from an
 already-typed fixture and therefore does not retain a second parser.
 
@@ -1208,12 +1211,12 @@ the separate shutdown deadline.
 The e01 codec owns request/result semantic limits. Frame capacity is never
 evidence that a larger semantic value is accepted.
 
-One persistent runner handles one request at a time and owns no queue. V1 has
-exactly one configured E01 declaration instance and one admitted context, so
+One persistent runner handles one request at a time and owns no queue. The
+first runtime has one E01 runner and one admitted context, so
 the e01 processor dispatches its sole request directly and owns no queue. A
 context that becomes held retains its admission slot. Rediscovered in_progress
-attempts use the separate
-`limits.replay_holds` pool. Already-admitted terminal work always progresses
+attempts use the separate configured replay-hold capacity. Already-admitted
+terminal work always progresses
 while polling is paused. The generic controller observes only verified
 processor readiness and generic analysis outcome; capacity comes once from the
 singular runtime topology.
@@ -1426,29 +1429,22 @@ its committed result or failure payload. The controller records only the
 terminal state and attempt reference in bounded diagnostics, skips the Job, and
 does not claim local replay or byte-level reconstruction after process loss.
 
-Configuration contract
+Configuration boundary
 ~~~~~~~~~~~~~~~~~~~~~~
 
-`config/provider.v1.yaml` will be the non-secret deployment SSoT when runtime
-composition first consumes it. The configuration contains the deployment and
-run facts needed by real consumers,
-including reviewed policy values that are not constants of a versioned schema:
+No production entrypoint consumes configuration yet, so this design does not
+reserve a file path, format, environment variable, or versioned configuration
+schema. Fix those facts with the first composition root instead of making later
+code preserve an unused proposal.
 
-    schema_version
-    server.base_url
-    identity.provider_ref, key_id, private_key_file
-    run.generation_id, not_before, optional not_after
-    runner.socket_path
-    runner.cuda_device_uuid  # CUDA component only; absent for CPU
-
-No `${ENV:-default}` interpolation is allowed in the file. Secrets are file
-paths, never inline values. `MAGNET_PROVIDER_CONFIG` is the only required
-environment variable for entrypoints. The concrete LLM transport will own its
-credential source when selected. Unknown config keys, relative secret/artifact
-paths, symlinks, wrong file ownership/mode, malformed device assignments, or an
-unsafe runner socket path fail before readiness.
-Tests may use an explicit checked-in test config and fake credentials;
-production never falls back to it.
+That root must validate its complete graph before readiness and supply the
+facts already required by current constructors: Server A origin and signing
+identity, explicit run generation/window and delivery bounds, the private
+runner endpoint and startup/request/shutdown bounds, and the selected E01
+interpreter and execution composition. Hardware-specific worker launch facts
+remain E01 composition, not generic provider configuration. Secret bytes are
+never inline configuration; their eventual file or runtime-secret boundary
+must reject permissive ownership, symlink substitution, and silent defaults.
 
 `not_before` is required RFC 3339 UTC and inclusive: admit only feed entries
 with `created_at >= not_before`. `not_after`, when set, is RFC 3339 UTC and
@@ -1459,11 +1455,10 @@ following `next_cursor` after the first entry older than `not_before`. A new
 backfill always uses a new generation_id and run-generation fingerprint; v1
 does not mutate a running generation's window.
 
-V1 contains one singular e01 runner declaration, not a runner registry. A CUDA
-runner requires one exact `cuda_device_uuid`; a CPU runner forbids it. The
+The first runtime contains one singular E01 runner, not a runner registry. The
 admitted-context limit is one and the protocol owns its hard frame cap; neither
-is a readiness claim. A later schema version may introduce a collection only
-with actual scheduling.
+is a readiness claim. More runners require actual scheduling and capacity
+policy, not a predeclared configuration collection.
 
 Repository file map
 ~~~~~~~~~~~~~~~~~~~
@@ -1510,7 +1505,7 @@ an immutable intent snapshot under bounded Compose phases, rejects drift in the
 baselined lock/build inputs, tears down its checkout-qualified project, and only
 then compares or atomically publishes the complete lock.
 
-`controller.py` initially keeps only `ProviderProtocolClient` and
+`controller.py` keeps only `ProviderProtocolClient` and
 `ProviderAnalysisProcessor` beside `run_one(...)`. The first owns Server A
 deliveries; the second owns one selected model's complete analysis and returns
 processor-validated success, failure, or indeterminate. The controller checks

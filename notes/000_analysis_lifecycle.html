@@ -466,9 +466,9 @@
         <div>
           <h2>The essential truth</h2>
           <p class="section-copy">
-            The repository now proves the in-process join, but does not yet
-            provide the production entrypoint or external runtime composition.
-            “Implemented” below never means “deployed end to end.”
+            The repository implements and unit-proves both sides of the
+            in-process join, but no composition root constructs them together
+            yet. “Implemented” below never means “deployed end to end.”
           </p>
         </div>
         <span class="tag gap">not production-composed</span>
@@ -570,7 +570,7 @@
           <p>
             A closed value records what has been proved so later code cannot
             silently reinterpret weaker data as stronger data. For example, an
-            a model-submitted JSON value is not a typed E01 input until the
+            model-submitted JSON is not a typed E01 input until the
             authoritative constructor accepts it; scientific product admission
             remains a distinct policy even when the fields look similar.
           </p>
@@ -750,7 +750,7 @@
               <td><strong><a href="../magnet_provider/interpreter.py">Generic interpreter</a> + <a href="../magnet_provider/e01/processor.py">E01 capability</a></strong></td>
               <td>The generic layer owns the two-tool invocation and one protocol repair; E01 alone owns construction and product admission.</td>
               <td>Tool mechanics contain no E01 facts, while the capability imports the authoritative typed constructor without the heavy runner.</td>
-              <td>Keep this split while multiple capabilities can share the invocation policy. Do not add a registry before a second real capability exists.</td>
+              <td>Keep this split because generic invocation policy and E01 construction have different owners today. Do not add a registry before a second real capability exists.</td>
             </tr>
           </tbody>
         </table>
@@ -1002,7 +1002,7 @@
               <td>Interpret → accept → project → execute → build result</td>
               <td>Strictly sequential per analysis</td>
               <td>Proposals have no execution authority until deterministic policy accepts them.</td>
-              <td><span class="tag gap">bridge incomplete</span></td>
+              <td><span class="tag gap">components unit-proven; production join missing</span></td>
             </tr>
             <tr>
               <td>Supervisor watchdog and worker request loop</td>

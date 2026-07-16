@@ -3,8 +3,8 @@ Run-one controller work package
 
 Status: generic run-one lifecycle complete, including bounded delivery,
 ambiguity closure, and privacy-safe response evidence; the signed HTTP adapter
-is implemented separately; runtime composition and scientific execution remain
-gated
+is implemented separately; runtime composition and production scientific
+admission remain gated
 Date: 2026-07-13
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 
@@ -236,15 +236,16 @@ here.
 `notes/005_provider_job_discovery_work_package_20260715.txt` supersedes this
 note's earlier next-step routing and completes bounded discovery. The E01
 serving proof and processor policy now exist independently. Runtime composition
-still needs the concrete LLM transport and serialized runner-session owner
-described in `notes/006_generic_interpreter_tool_wiring_20260716.txt`. The
-generic controller continues to see only
+still needs the concrete LLM transport and startup/readiness composition around
+the existing serialized runner-session owner described in
+`notes/006_generic_interpreter_tool_wiring_20260716.txt`. The generic controller
+continues to see only
 `AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate`.
 
-Still absent by design are runtime HTTP composition, production polling, retry
-pacing and aggregate deadlines, persistence, concrete LLM transport, the async
-runner-session owner, and provider-serving runtime Compose. Add each only with
-its first runnable consumer.
+Still absent by design are the runtime entrypoint and HTTP-client composition,
+production polling, retry pacing and aggregate deadlines, persistence, the
+concrete LLM transport, runner startup/replacement, and provider-serving runtime
+Compose. Add each only with its first runnable consumer.
 
 
 Open questions and gates
