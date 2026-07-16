@@ -310,6 +310,17 @@ def _check_bad_input_rejection() -> None:
     else:
         raise AssertionError("interpreter accepted bad input")
 
+    try:
+        interpret_freeform_json(
+            ProviderFreeformInput(
+                text=json.dumps(CLIENT_JSON | {"smiles": "C"}),
+            )
+        )
+    except InputInterpretationError:
+        pass
+    else:
+        raise AssertionError("NMR-only interpreter accepted SMILES")
+
 
 def _build_generation_request() -> dict[str, object]:
     # The temporary direct interpreter and the eventual LLM-backed interpreter

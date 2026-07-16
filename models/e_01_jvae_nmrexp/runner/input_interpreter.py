@@ -22,10 +22,17 @@ def interpret_freeform_json(value: ProviderFreeformInput) -> Client1HNmrInput:
             object_pairs_hook=_object_without_duplicates,
             parse_constant=_reject_non_json_number,
         )
-        return Client1HNmrInput.from_json_dict(document)
+        client_input = Client1HNmrInput.from_json_dict(document)
+        # The copied facade is broader than this NMR-only analysis path. This
+        # temporary interpreter is the earliest admission point today, but a
+        # future accepted-semantic-input boundary may own the rule; the runner's
+        # exact-shape rejection remains a defensive check.
+        if client_input.smiles is not None:
+            raise ValueError("SMILES is outside the NMR-only analysis input")
+        return client_input
     except (KeyError, RecursionError, TypeError, ValueError):
-        # Normalize parser and facade validation failures only. Dependency or
-        # runtime faults remain distinguishable from rejected input.
+        # Normalize parser, facade, and this temporary admission failure only.
+        # Dependency or runtime faults remain distinguishable from rejected input.
         raise InputInterpretationError(
             "freeform text is not a valid E01 client input"
         ) from None
