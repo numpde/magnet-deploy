@@ -10,6 +10,8 @@ from typing import Literal, cast
 
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
+    CanonicalJsonTypeError,
+    CanonicalJsonValueError,
     JsonValue,
     canonical_json_bytes,
     parse_canonical_json_bytes,
@@ -257,8 +259,7 @@ def _validate_failure_response(
 ) -> None:
     if set(response) != {"request_id", "schema_id"}:
         raise RunnerSessionError("invalid_generate_failure_shape")
-    if response["request_id"] != request["request_id"]:
-        raise RunnerSessionError("generate_request_id_mismatch")
+    _require_matching_field(response, request=request, field_name="request_id")
 
 
 def _require_execution_facts(
@@ -267,8 +268,24 @@ def _require_execution_facts(
     request: dict[str, JsonValue],
 ) -> None:
     for field_name in ("request_id", "decode", "model_input", "seed"):
-        if response[field_name] != request[field_name]:
-            raise RunnerSessionError(f"generate_{field_name}_mismatch")
+        _require_matching_field(response, request=request, field_name=field_name)
+
+
+def _require_matching_field(
+    response: dict[str, JsonValue],
+    *,
+    request: dict[str, JsonValue],
+    field_name: str,
+) -> None:
+    reason = f"generate_{field_name}_mismatch"
+    try:
+        matches = canonical_json_bytes(response[field_name]) == canonical_json_bytes(
+            request[field_name]
+        )
+    except (CanonicalJsonTypeError, CanonicalJsonValueError):
+        raise RunnerSessionError(reason) from None
+    if not matches:
+        raise RunnerSessionError(reason)
 
 
 def receive_document(connection: socket.socket) -> JsonValue:

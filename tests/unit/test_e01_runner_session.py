@@ -104,6 +104,20 @@ class RunnerSessionTests(unittest.TestCase):
                 ):
                     validate_generate_response(response, request=request)
 
+    def test_rejects_nested_boolean_alias_for_integer_model_input(self) -> None:
+        request = _generate_request()
+        response = _generation_response(request)
+        response["model_input"] = {
+            "atom_counts": {"C": True},
+            "nmr": {"fixture": True},
+        }
+
+        with self.assertRaisesRegex(
+            RunnerSessionError,
+            "generate_model_input_mismatch",
+        ):
+            validate_generate_response(response, request=request)
+
     def test_rejects_invalid_generation_candidates(self) -> None:
         request = _generate_request()
         invalid_candidates = (
@@ -143,6 +157,21 @@ class RunnerSessionTests(unittest.TestCase):
                         response | {"message": "private diagnostic"},
                         request=request,
                     )
+
+    def test_rejects_boolean_alias_for_failure_request_id(self) -> None:
+        request = _generate_request() | {"request_id": 1}
+
+        with self.assertRaisesRegex(
+            RunnerSessionError,
+            "generate_request_id_mismatch",
+        ):
+            validate_generate_response(
+                {
+                    "request_id": True,
+                    "schema_id": GENERATE_REJECTED_SCHEMA_ID,
+                },
+                request=request,
+            )
 
     def test_rejects_unknown_malformed_or_mismatched_terminal_response(self) -> None:
         request = _generate_request()
