@@ -1,0 +1,1322 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Magnet provider analysis lifecycle</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17212b;
+      --muted: #586674;
+      --line: #cbd5df;
+      --page: #edf2f6;
+      --surface: #ffffff;
+      --band: #f6f8fa;
+      --current: #176b5f;
+      --current-bg: #e5f3ef;
+      --target: #315da8;
+      --target-bg: #e9f0fb;
+      --gap: #9a4d2e;
+      --gap-bg: #fff0e8;
+      --boundary: #705012;
+      --boundary-bg: #fff7dd;
+      --shadow: 0 1px 3px rgba(23, 33, 43, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--page);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+    }
+
+    a {
+      color: inherit;
+      text-decoration-color: rgba(49, 93, 168, 0.48);
+      text-underline-offset: 3px;
+    }
+
+    code {
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: rgba(23, 33, 43, 0.08);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.93em;
+      overflow-wrap: anywhere;
+    }
+
+    header {
+      border-bottom: 1px solid var(--line);
+      background:
+        linear-gradient(125deg, rgba(23, 107, 95, 0.12), transparent 44%),
+        linear-gradient(300deg, rgba(49, 93, 168, 0.10), transparent 46%),
+        #fbfcfd;
+    }
+
+    .shell {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+    }
+
+    header .shell {
+      padding: 48px 0 34px;
+    }
+
+    main {
+      padding: 28px 0 56px;
+    }
+
+    h1,
+    h2,
+    h3 {
+      margin: 0;
+      line-height: 1.15;
+      letter-spacing: 0;
+    }
+
+    h1 {
+      max-width: 900px;
+      font-size: clamp(2.2rem, 6vw, 4rem);
+    }
+
+    h2 {
+      margin-bottom: 10px;
+      font-size: 1.45rem;
+    }
+
+    h3 {
+      margin-bottom: 7px;
+      font-size: 1rem;
+    }
+
+    p {
+      margin: 0;
+    }
+
+    p + p {
+      margin-top: 10px;
+    }
+
+    .lede {
+      max-width: 850px;
+      margin-top: 16px;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    .legend,
+    .sources {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .legend {
+      margin-top: 20px;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      min-height: 26px;
+      padding: 3px 9px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 750;
+      white-space: nowrap;
+    }
+
+    .tag.current {
+      color: var(--current);
+      background: var(--current-bg);
+      border-color: rgba(23, 107, 95, 0.28);
+    }
+
+    .tag.target {
+      color: var(--target);
+      background: var(--target-bg);
+      border-color: rgba(49, 93, 168, 0.28);
+    }
+
+    .tag.gap {
+      color: var(--gap);
+      background: var(--gap-bg);
+      border-color: rgba(154, 77, 46, 0.3);
+    }
+
+    .tag.boundary {
+      color: var(--boundary);
+      background: var(--boundary-bg);
+      border-color: rgba(112, 80, 18, 0.3);
+    }
+
+    section {
+      margin-top: 18px;
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .section-copy {
+      max-width: 850px;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .grid.two {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .grid.three {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .card,
+    .callout,
+    .process,
+    .step {
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--band);
+    }
+
+    .card-title,
+    .process-title {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .card p,
+    .process p,
+    .step p,
+    .callout p {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .callout {
+      margin-top: 14px;
+      border-left: 4px solid var(--gap);
+      background: var(--gap-bg);
+    }
+
+    .callout.current {
+      border-left-color: var(--current);
+      background: var(--current-bg);
+    }
+
+    .callout.target {
+      border-left-color: var(--target);
+      background: var(--target-bg);
+    }
+
+    .process-map {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 76px minmax(0, 1fr) 76px minmax(0, 1fr);
+      align-items: stretch;
+      gap: 0;
+    }
+
+    .process {
+      background: var(--surface);
+    }
+
+    .process.current {
+      border-top: 4px solid var(--current);
+    }
+
+    .process.target {
+      border-top: 4px solid var(--target);
+    }
+
+    .connector {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .connector::after {
+      content: "→";
+      color: var(--boundary);
+      font-size: 1.6rem;
+      line-height: 1;
+    }
+
+    .inside {
+      display: grid;
+      gap: 7px;
+      margin-top: 10px;
+    }
+
+    .inside div {
+      padding: 8px 9px;
+      border-left: 3px solid var(--line);
+      background: var(--band);
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+
+    .flow {
+      display: grid;
+      gap: 9px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: flow;
+    }
+
+    .flow li {
+      position: relative;
+      min-height: 52px;
+      padding: 12px 12px 12px 54px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--band);
+      color: var(--muted);
+      font-size: 0.92rem;
+      counter-increment: flow;
+    }
+
+    .flow li::before {
+      content: counter(flow);
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      display: grid;
+      width: 29px;
+      height: 29px;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--current);
+      color: #fff;
+      font-size: 0.82rem;
+      font-weight: 800;
+    }
+
+    .flow.target li::before {
+      background: var(--target);
+    }
+
+    .flow strong {
+      color: var(--ink);
+    }
+
+    .boundary-list,
+    .plain-list {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .boundary-list li + li,
+    .plain-list li + li {
+      margin-top: 6px;
+    }
+
+    .matrix {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      min-width: 820px;
+      border-collapse: collapse;
+      background: var(--surface);
+    }
+
+    th,
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 0.88rem;
+    }
+
+    th {
+      color: var(--muted);
+      background: var(--band);
+      font-size: 0.75rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .sources {
+      margin-top: 10px;
+    }
+
+    .source {
+      padding: 5px 8px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+
+    .quiet {
+      color: var(--muted);
+      font-size: 0.87rem;
+    }
+
+    .top-gap {
+      margin-top: 14px;
+    }
+
+    @media (max-width: 900px) {
+      .grid.two,
+      .grid.three {
+        grid-template-columns: 1fr;
+      }
+
+      .process-map {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+
+      .connector {
+        min-height: 48px;
+      }
+
+      .connector::after {
+        content: "↓";
+      }
+    }
+
+    @media print {
+      body {
+        background: #fff;
+      }
+
+      .shell {
+        width: 100%;
+      }
+
+      section {
+        break-inside: avoid;
+        box-shadow: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="shell">
+      <h1>Magnet provider analysis lifecycle</h1>
+      <p class="lede">
+        A process-and-boundary map for one E01 analysis: what is implemented
+        today, what the serving proof actually proves, and how the pieces are
+        intended to become one same-host provider runtime.
+      </p>
+      <div class="legend" aria-label="Status legend">
+        <span class="tag current">implemented now</span>
+        <span class="tag target">target first production shape</span>
+        <span class="tag gap">missing connection or policy</span>
+        <span class="tag boundary">ownership boundary</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>The essential truth</h2>
+          <p class="section-copy">
+            The repository has the two hard halves, but not yet their concrete
+            join. “Implemented” below never means “deployed end to end.”
+          </p>
+        </div>
+        <span class="tag gap">not production-composed</span>
+      </div>
+      <div class="grid three">
+        <article class="card">
+          <div class="card-title">
+            <h3>Generic lifecycle exists</h3>
+            <span class="tag current">current</span>
+          </div>
+          <p>
+            <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>
+            reads one verified Job input, opens or replays its
+            <a href="../../nmr-api-v1/nmr_api/provider/routes.py">Server A attempt</a>,
+            delegates analysis once, and submits
+            complete or fail—or returns an explicit reconciliation fact.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title">
+            <h3>E01 serving proof exists</h3>
+            <span class="tag current">current</span>
+          </div>
+          <p>
+            A <a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">check harness</a>,
+            a <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">small owner-session supervisor</a>,
+            and a <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">heavy model worker</a>
+            exercise the private Unix-socket session against the real copied
+            E01 component on CPU or CUDA.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title">
+            <h3>The concrete E01 processor does not</h3>
+            <span class="tag gap">missing</span>
+          </div>
+          <p>
+            No production object yet turns
+            <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a>
+            into
+            accepted E01 semantics, runner traffic, and one generic
+            <code>AnalysisSucceeded</code>, <code>AnalysisFailed</code>, or
+            <code>AnalysisIndeterminate</code> value.
+          </p>
+        </article>
+      </div>
+      <div class="callout current">
+        <h3>Source-of-truth rule</h3>
+        <p>
+          This page explains ownership and sequence; it does not own protocol
+          shapes, scientific limits, failure labels, or runtime settings. The
+          linked code and the detailed design record remain authoritative.
+        </p>
+        <p>
+          “Server A” means the sibling
+          <a href="../../nmr-api-v1/notes/000_nmr_api_interaction_model.html">nmr-api-v1 Provider Execution API</a>.
+          It owns durable Jobs and execution attempts; it does not run the
+          analysis model.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>How to read the architecture</h2>
+          <p class="section-copy">
+            Not every named thing is a service. Separating these four concepts
+            prevents a useful code boundary from turning into an unnecessary
+            process, protocol, or deployment unit.
+          </p>
+        </div>
+        <span class="tag boundary">four different kinds of thing</span>
+      </div>
+      <div class="grid two">
+        <article class="card">
+          <div class="card-title"><h3>Process</h3><span class="tag boundary">failure and resource boundary</span></div>
+          <p>
+            An operating-system process has its own memory and lifetime. The
+            target needs three because the credentialed lifecycle owner, the
+            small lifetime fence, and the heavy model worker have distinct
+            dependencies and failure responsibilities.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title"><h3>Component</h3><span class="tag boundary">code ownership boundary</span></div>
+          <p>
+            A component is a module or object with one decision-making job. The
+            <a href="../magnet_provider/controller.py">controller</a>, E01
+            processor, interpreter, result builder, and
+            <a href="../magnet_provider/e01/runner_session.py">session client</a>
+            are components; in the target shape they all live in the
+            same provider process. They are not five services.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title"><h3>Value</h3><span class="tag boundary">authority boundary</span></div>
+          <p>
+            A closed value records what has been proved so later code cannot
+            silently reinterpret weaker data as stronger data. For example, an
+            interpretation proposal is not accepted semantic input, even when
+            both contain similar NMR fields.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title"><h3>Wire contract</h3><span class="tag boundary">process boundary</span></div>
+          <p>
+            A wire contract is needed only when memory is not shared. The E01
+            <a href="../magnet_provider/e01/runner_session.py">canonical-JSON session</a>
+            exists because provider and model worker are
+            separate processes. Internal provider components should pass typed
+            values directly rather than invent another serialization layer.
+          </p>
+        </article>
+      </div>
+      <div class="callout target">
+        <h3>The governing test</h3>
+        <p>
+          Keep a boundary when it protects a distinct authority, failure mode,
+          dependency set, or replacement seam. Merge or delete it when both
+          sides make the same decisions, fail together, and have no independent
+          consumer. A class name alone is never a reason for another layer.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Current shape: two separate executable lanes</h2>
+          <p class="section-copy">
+            Both lanes are real and tested. They meet only through test doubles
+            and a proof harness, not through a production entrypoint.
+          </p>
+        </div>
+        <span class="tag current">repository today</span>
+      </div>
+
+      <div class="grid two">
+        <article class="card">
+          <div class="card-title">
+            <h3>Lane A — generic Server A lifecycle</h3>
+            <span class="tag current">implemented module</span>
+          </div>
+          <ol class="flow">
+            <li><strong>Admit selection.</strong> Bind the selected Job to immutable run authority and the processor’s analysis-kind identity.</li>
+            <li><strong>Read input.</strong> Fetch and verify canonical input bytes against retained feed facts.</li>
+            <li><strong>Start attempt.</strong> Prepare one stable attempt key and one immutable start command; bounded retries preserve commit uncertainty.</li>
+            <li><strong>Delegate exactly once.</strong> Call <a href="../magnet_provider/controller.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress attempt.</li>
+            <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then deliver exact complete/fail bytes or return a reconciliation fact.</li>
+          </ol>
+          <div class="sources">
+            <a class="source" href="../magnet_provider/controller.py">magnet_provider/controller.py</a>
+            <a class="source" href="../magnet_provider/provider_http.py">magnet_provider/provider_http.py</a>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-title">
+            <h3>Lane B — checkpoint-backed E01 serving</h3>
+            <span class="tag current">proof harness</span>
+          </div>
+          <ol class="flow">
+            <li><strong>Construct fixture input.</strong> The harness uses a <a href="../models/e_01_jvae_nmrexp/runner/input_interpreter.py">temporary direct-JSON interpreter</a> and builds the runner request itself.</li>
+            <li><strong>Start the fence.</strong> The harness launches the <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">supervisor</a> and connects to its owner-only Unix socket.</li>
+            <li><strong>Start and load worker.</strong> After accepting that one owner, the supervisor spawns the heavy worker on the inherited connected descriptor.</li>
+            <li><strong>Require readiness.</strong> The worker loads the verified model and sends one bounded ready frame before requests are admitted.</li>
+            <li><strong>Exchange serial requests.</strong> The <a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">proof</a> covers success, reusable input rejection, execution failure, correlation, and response capacity.</li>
+            <li><strong>Close the lifetime fence.</strong> Owner-session loss makes the supervisor terminate and reap the worker.</li>
+          </ol>
+          <div class="sources">
+            <a class="source" href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">serving_session_check.py</a>
+            <a class="source" href="../models/e_01_jvae_nmrexp/runner/input_interpreter.py">input_interpreter.py</a>
+          </div>
+        </article>
+      </div>
+
+      <div class="callout">
+        <h3>What the current proof deliberately bypasses</h3>
+        <p>
+          The harness is not the provider. It directly creates
+          <a href="../magnet_provider/e01/provider_input.py"><code>ProviderFreeformInput</code></a>
+          from a copied fixture, so it does not exercise the canonical upstream
+          envelope parser in that same file. It also owns a
+          test-only projection into the runner request and never constructs the
+          generic analysis outcome consumed by
+          <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Why each piece exists—and when it would be redundant</h2>
+          <p class="section-copy">
+            This is the deletion test for the target. “Could be one function” is
+            not enough to merge distinct authority; “might be useful later” is
+            not enough to keep a layer.
+          </p>
+        </div>
+        <span class="tag boundary">necessity test</span>
+      </div>
+
+      <div class="matrix">
+        <table>
+          <thead>
+            <tr>
+              <th>Piece</th>
+              <th>Why the target needs it</th>
+              <th>Why it is not the adjacent piece</th>
+              <th>When to merge or delete it</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Provider process</strong></td>
+              <td>One credentialed owner must carry a Job from signed Server A input through an exact terminal outcome.</td>
+              <td>The model worker should not gain the Server A signing key, polling responsibility, or reconciliation state.</td>
+              <td>Merge with the worker only if accepting the heavy dependency set, GPU failure domain, and credential exposure in one process is an explicit tradeoff.</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../magnet_provider/controller.py">Generic controller</a></strong></td>
+              <td>The durable Server A attempt and reconciliation rules are necessary even for E01, but contain no E01 meaning.</td>
+              <td>E01 chemistry must not alter delivery, idempotency, or commit-ambiguity semantics.</td>
+              <td>Merge only if Server A lifecycle and E01 policy truly gain one owner and no second analysis component can reuse the lifecycle unchanged.</td>
+            </tr>
+            <tr>
+              <td><strong>Concrete E01 processor</strong></td>
+              <td>Some owner must close E01-specific interpretation, scientific acceptance, runner projection, and result meaning behind the generic outcome.</td>
+              <td>The controller lacks E01 meaning; the worker must not receive raw input or choose provider policy.</td>
+              <td>It may remain one cohesive module. Split internal collaborators only when a real replacement seam or independent policy owner appears.</td>
+            </tr>
+            <tr>
+              <td><strong>Interpreter + acceptance policy</strong></td>
+              <td>Freeform extraction can be uncertain; deterministic provider policy must separately decide whether extracted facts are usable.</td>
+              <td>An interpreter proposes evidence-backed facts. It cannot authorize its own proposal or silently pick scientific defaults.</td>
+              <td>If input becomes an exact trusted structure, remove interpretation. Keep acceptance only for product rules the exact schema cannot express.</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../magnet_provider/e01/runner_session.py">Session client module</a></strong></td>
+              <td>The process seam needs one owner for framing, correlation, readiness, and “sent but outcome unknown.”</td>
+              <td>The E01 processor decides what to send; the session client only proves what crossed the stream.</td>
+              <td>Keep it as an internal module, not a service. Merge it into the processor only if that makes the transport invariant clearer without duplicating it.</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">Model worker process</a></strong></td>
+              <td>The heavy ML closure, GPU context, model faults, and long load lifetime need isolation from credentials and Server A orchestration.</td>
+              <td>The provider can restart or fail without importing Torch; the worker can wedge or exit without possessing the signing key.</td>
+              <td>A one-process design would be simpler only if dependency isolation, GPU lifetime, and fault containment cease to matter.</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">Supervisor process</a></strong></td>
+              <td>Today it enforces one exact invariant: the worker may live only while the provider-owned session lives, even when model code is stuck.</td>
+              <td>The worker cannot reliably police its own death, and the separately composed provider is not its direct lifecycle parent.</td>
+              <td>It is replaceable—not sacred. Delete it if the runtime or a direct provider parent can prove the same accept-once, owner-loss, kill, and reap behavior.</td>
+            </tr>
+            <tr>
+              <td><strong>Runner-side validation</strong></td>
+              <td>A process boundary is untrusted, and only the loaded worker knows its actual vocabulary, device, atom slots, and response capacity.</td>
+              <td>Provider acceptance owns scientific/product rules; runner validation owns execution compatibility and defensive wire checks.</td>
+              <td>Delete duplicated scientific policy from the worker. Do not delete loaded-component or wire validation merely because provider code checked first.</td>
+            </tr>
+            <tr>
+              <td><strong>E01 result builder + generic result checks</strong></td>
+              <td>The builder owns result meaning and provenance; the controller owns only schema permission, envelope size, and terminal delivery safety.</td>
+              <td>Parsing E01 bytes in the generic controller would invert ownership and duplicate the result contract.</td>
+              <td>Keep one E01 builder. Remove any second E01 parser in generic code; retain generic outer bounds for every analysis kind.</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../models/e_01_jvae_nmrexp/runner/input_interpreter.py">Temporary direct-JSON interpreter</a></strong></td>
+              <td>It currently gives the checkpoint proof a bounded way to reach the existing facade without pretending an LLM exists.</td>
+              <td>It is a harness adapter, not the target interpretation or accepted-semantic boundary.</td>
+              <td>Delete it when the concrete processor owns the real path; do not preserve it as a parallel parser or compatibility API.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout">
+        <h3>Why three processes, not two?</h3>
+        <p>
+          Three is not a universal law. It is the smallest target composition
+          that simultaneously keeps provider credentials out of the heavy
+          worker and gives a small independent process authority to kill that
+          worker when the provider session dies. A two-process design becomes
+          better if the provider directly owns and reaps the worker, or the
+          runtime supplies an equivalent owner-death fence. Until then, removing
+          the supervisor would remove a guarantee, not merely a box.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Current three-process serving proof</h2>
+          <p class="section-copy">
+            These are the three application roles visible during the E01 check.
+            Shell and container-init processes are operational wrappers, not
+            analysis responsibilities.
+          </p>
+        </div>
+        <span class="tag current">current process tree</span>
+      </div>
+
+      <div class="process-map" aria-label="Current serving proof process topology">
+        <article class="process current">
+          <div class="process-title">
+            <h3><a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">1. Check harness</a></h3>
+            <span class="tag current">temporary owner</span>
+          </div>
+          <p>
+            Starts the supervisor, discovers the private endpoint, waits for
+            model readiness, sends requests one at a time, validates outcomes,
+            and closes the owner session.
+          </p>
+          <div class="inside">
+            <div>Temporary JSON interpretation</div>
+            <div>Test-only runner projection</div>
+            <div>Session client and proof assertions</div>
+          </div>
+        </article>
+        <div class="connector">connects UDS</div>
+        <article class="process current">
+          <div class="process-title">
+            <h3><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">2. Supervisor</a></h3>
+            <span class="tag boundary">lifetime only</span>
+          </div>
+          <p>
+            Publishes one mode-0600 socket inside a mode-0700 directory, accepts
+            exactly one owner, removes the public socket name, launches one
+            worker, and kills/reaps it when ownership disappears.
+          </p>
+          <div class="inside">
+            <div>Observes hangup/error and shutdown signals</div>
+            <div>Never reads or writes application frames</div>
+          </div>
+        </article>
+        <div class="connector">passes connected fd</div>
+        <article class="process current">
+          <div class="process-title">
+            <h3><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">3. Model worker</a></h3>
+            <span class="tag current">heavy process</span>
+          </div>
+          <p>
+            Loads the copied E01 component on the selected device, announces
+            readiness, validates model and decode input, calls inference, and
+            emits one exact success, rejection, or execution-failure response.
+          </p>
+          <div class="inside">
+            <div><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">Checkpoint, Torch, tokenizer, model vocabulary</a></div>
+            <div>One request at a time; no durable queue</div>
+          </div>
+        </article>
+      </div>
+
+      <div class="callout current">
+        <h3>Why the supervisor is a separate process</h3>
+        <p>
+          The process that must kill a wedged or GPU-heavy worker cannot be that
+          worker. The supervisor is intentionally small and dependency-light;
+          it remains able to observe owner loss and enforce termination even if
+          model code is blocked or broken. It is not a service layer and adds no
+          request semantics.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Target shape: one deployment, three local processes</h2>
+          <p class="section-copy">
+            The first production shape keeps the proven fence and worker. The
+            real provider process replaces the harness and owns the missing E01
+            analysis bridge. All three run on the same host. “Target” here means
+            the complete first production deployment, not a speculative
+            multi-runner fleet architecture.
+          </p>
+        </div>
+        <span class="tag target">first production composition</span>
+      </div>
+
+      <div class="process-map" aria-label="Target provider process topology">
+        <article class="process target">
+          <div class="process-title">
+            <h3>1. Provider process</h3>
+            <span class="tag target">lifecycle owner</span>
+          </div>
+          <p>
+            Speaks signed HTTPS to Server A and owns each Job from selection to
+            terminal submission. Generic lifecycle code delegates all E01
+            meaning to one concrete processor in this same process.
+          </p>
+          <div class="inside">
+            <div><a href="../magnet_provider/controller.py">Generic controller</a> + <a href="../magnet_provider/provider_http.py">signed provider client</a></div>
+            <div><a href="../magnet_provider/e01/provider_input.py">E01 input</a>, interpretation, acceptance, and result policy</div>
+            <div><a href="../magnet_provider/e01/runner_session.py">E01 private-session client</a></div>
+          </div>
+        </article>
+        <div class="connector">private UDS</div>
+        <article class="process target">
+          <div class="process-title">
+            <h3><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">2. Supervisor</a></h3>
+            <span class="tag current">already implemented</span>
+          </div>
+          <p>
+            Owns endpoint publication and the strict one-owner/one-worker
+            lifetime relation. It observes the same connected socket only for
+            owner loss; request bytes pass directly between provider and worker.
+          </p>
+          <div class="inside">
+            <div>Composition-owned socket path and shutdown policy</div>
+            <div>TERM/KILL/reap fence</div>
+          </div>
+        </article>
+        <div class="connector">inherited fd</div>
+        <article class="process target">
+          <div class="process-title">
+            <h3><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">3. Model worker</a></h3>
+            <span class="tag current">already implemented</span>
+          </div>
+          <p>
+            Remains the only process with the model bundle and heavy ML stack.
+            It receives already accepted, minimal E01 execution facts and owns
+            only loaded-model compatibility and execution.
+          </p>
+          <div class="inside">
+            <div>No Server A credential</div>
+            <div>No provider policy or scientific evidence judgement</div>
+            <div>No external network or durable state</div>
+          </div>
+        </article>
+      </div>
+
+      <div class="grid two top-gap">
+        <article class="card">
+          <div class="card-title">
+            <h3><a href="../../nmr-api-v1/nmr_api/provider/routes.py">Server A boundary</a></h3>
+            <span class="tag boundary">signed HTTPS</span>
+          </div>
+          <p>
+            Only the provider process discovers Jobs, reads canonical input,
+            starts attempts, and submits terminal outcomes through the
+            <a href="../magnet_provider/provider_http.py">signed provider client</a>.
+            The runner never polls or writes Server A state.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title">
+            <h3>Interpretation boundary</h3>
+            <span class="tag gap">mechanism deferred</span>
+          </div>
+          <p>
+            Interpretation is a logical E01 boundary inside the provider’s
+            analysis component, not a fourth local process in this shape. Its
+            output is an untrusted proposal; deterministic E01 policy decides
+            whether any proposal becomes accepted semantic input.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Target lifecycle for one Job</h2>
+          <p class="section-copy">
+            The ordering is intentional. A later boundary never gets authority
+            to reinterpret facts already fixed by an earlier owner.
+          </p>
+        </div>
+        <span class="tag target">sequential critical path</span>
+      </div>
+
+      <ol class="flow target">
+        <li><strong>Runtime composition → supervisor.</strong> Start one supervisor with the reviewed socket path, worker command, device, and termination limits. The supervisor publishes the private endpoint.</li>
+        <li><strong>Provider → supervisor/worker.</strong> Connect under one startup deadline. The supervisor accepts and removes the endpoint name, starts the worker, and the worker loads the component before emitting readiness.</li>
+        <li><strong>Provider controller → Server A.</strong> Discover an admitted Job, verify its canonical input against feed facts, derive the stable provider attempt key, and start the execution attempt.</li>
+        <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedCanonicalJobInput</code></a>. Generic code stops interpreting content here.</li>
+        <li><strong>E01 processor: classify input.</strong> Parse the canonical upstream envelope into bounded <a href="../magnet_provider/e01/provider_input.py"><code>ProviderFreeformInput</code></a>. Bad envelope or wrong contract becomes an exact analysis failure, not a runner call.</li>
+        <li><strong>E01 processor: interpret and accept.</strong> Convert freeform text into a proposal, then apply deterministic E01 scientific policy and evidence checks to construct one immutable accepted semantic value. These proposal and acceptance types are still missing.</li>
+        <li><strong>E01 processor: project request.</strong> Combine accepted semantics with processor-owned seed and decode settings to build the exact E01 generate request. The existing <a href="../magnet_provider/e01/runner_session.py">wire validator</a> checks the result; it does not choose policy.</li>
+        <li><strong>Provider ↔ worker.</strong> Send one bounded canonical-JSON frame over the <a href="../magnet_provider/e01/runner_session.py">private session</a> and require one exact correlated response. The supervisor remains off the data path.</li>
+        <li><strong>Worker: execute.</strong> Recheck loaded vocabulary and capacity, run the model once, and return success, deterministic rejection, or classified execution failure. Requests within one boot are handled serially.</li>
+        <li><strong>E01 processor → generic controller.</strong> Validate the runner observation and construct exactly one generic success, failure, or indeterminate outcome. Result construction and exact policy mapping are still missing.</li>
+        <li><strong>Generic controller → Server A.</strong> Enforce run-authority result/failure bounds, deliver exact complete or fail bytes, or hold the attempt when execution or terminal commitment cannot be known safely.</li>
+      </ol>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>What is sequential and what is parallel</h2>
+          <p class="section-copy">
+            Async I/O and multiple operating-system processes do not imply
+            concurrent model work. The first delivery intentionally has one
+            admitted E01 execution at a time.
+          </p>
+        </div>
+        <span class="tag boundary">concurrency contract</span>
+      </div>
+
+      <div class="matrix">
+        <table>
+          <thead>
+            <tr>
+              <th>Activity</th>
+              <th>Relationship</th>
+              <th>Reason</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Input read → attempt start → analysis → terminal submission</td>
+              <td>Strictly sequential per Job</td>
+              <td>Each step needs identity or durable state established by the prior step.</td>
+              <td><span class="tag current">controller implemented</span></td>
+            </tr>
+            <tr>
+              <td>Interpret → accept → project → execute → build result</td>
+              <td>Strictly sequential per analysis</td>
+              <td>Proposals have no execution authority until deterministic policy accepts them.</td>
+              <td><span class="tag gap">bridge incomplete</span></td>
+            </tr>
+            <tr>
+              <td>Supervisor watchdog and worker request loop</td>
+              <td>Parallel processes after worker spawn</td>
+              <td>The supervisor must remain responsive while model code loads or executes.</td>
+              <td><span class="tag current">implemented</span></td>
+            </tr>
+            <tr>
+              <td>Provider session client and worker</td>
+              <td>Concurrent peers; one request/response exchange at a time</td>
+              <td>The connected stream is full-duplex, but the protocol is deliberately serial and correlated.</td>
+              <td><span class="tag current">proof exercised</span></td>
+            </tr>
+            <tr>
+              <td>Several requests in one loaded boot</td>
+              <td>Sequential reuse</td>
+              <td>Input rejection keeps the boot usable; execution failure closes it. No worker threads or model batching are claimed.</td>
+              <td><span class="tag current">proof exercised</span></td>
+            </tr>
+            <tr>
+              <td>Several Jobs or several runner instances</td>
+              <td>Not part of the first composition</td>
+              <td>V1 describes one E01 runner and one admitted context. Scaling must add explicit capacity and ownership rather than accidental parallelism.</td>
+              <td><span class="tag target">later decision</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Responsibility boundaries</h2>
+          <p class="section-copy">
+            Each owner has one reason to change. A boundary is useful here only
+            when it prevents credentials, policy, private input, or heavy model
+            mechanics from leaking into the wrong process.
+          </p>
+        </div>
+        <span class="tag boundary">who decides what</span>
+      </div>
+
+      <div class="matrix">
+        <table>
+          <thead>
+            <tr>
+              <th>Owner</th>
+              <th>Owns</th>
+              <th>Must not own</th>
+              <th>Current truth</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><a href="../magnet_provider/controller.py">Generic controller</a></strong></td>
+              <td>Server A lifecycle, attempt identity, bounded retries, commitment ambiguity, outer result/failure authority</td>
+              <td>E01 JSON meaning, NMR policy, runner framing, model internals</td>
+              <td>Implemented as <code>run_one(...)</code>; no production entrypoint/composition</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../magnet_provider/provider_http.py">Signed provider client</a></strong></td>
+              <td>HTTP methods/paths, fresh delivery signatures, bounded responses, problem projection, commit certainty</td>
+              <td>Retry policy, Job selection, E01 meaning</td>
+              <td>Implemented; injected behind the generic protocol</td>
+            </tr>
+            <tr>
+              <td><strong>Concrete E01 processor</strong></td>
+              <td>Provider-input classification, interpretation acceptance, runner projection, runner-outcome mapping, attributable result bytes</td>
+              <td>Server A command delivery, process supervision, model execution</td>
+              <td>Target boundary; concrete implementation missing</td>
+            </tr>
+            <tr>
+              <td><strong>Interpreter</strong></td>
+              <td>Turning bounded freeform text into a bounded proposal with evidence</td>
+              <td>Scientific acceptance, runner invocation, terminal failure authority</td>
+              <td>Only a temporary direct-JSON harness shortcut exists</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../magnet_provider/e01/runner_session.py">E01 session client</a></strong></td>
+              <td>Private endpoint trust, startup readiness, bounded framing, correlation, transport ambiguity</td>
+              <td>Scientific policy, request construction, worker lifetime</td>
+              <td>Mechanics implemented; production processor ownership missing</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">Supervisor</a></strong></td>
+              <td>One-owner endpoint, worker spawn, owner-loss detection, TERM/KILL/reap</td>
+              <td>Application frames, retries, input/output meaning</td>
+              <td>Implemented and exercised</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">Model worker</a></strong></td>
+              <td>Component load, device match, loaded vocabulary/capacity, facade call, exact runner response</td>
+              <td>Credentials, Server A state, evidence judgement, scientific product acceptance</td>
+              <td>Implemented and checkpoint-exercised</td>
+            </tr>
+            <tr>
+              <td><strong>Runtime composition</strong></td>
+              <td>Process startup, private shared path, selected target/device, deadlines, replacement and shutdown</td>
+              <td>Scientific or protocol semantics</td>
+              <td>Target; production Compose/entrypoint missing</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Values crossing each boundary</h2>
+          <p class="section-copy">
+            The values show where authority narrows. The runner should never
+            receive raw provider envelopes or interpretation evidence.
+          </p>
+        </div>
+        <span class="tag boundary">data ownership</span>
+      </div>
+
+      <div class="matrix">
+        <table>
+          <thead>
+            <tr>
+              <th>From → to</th>
+              <th>Value</th>
+              <th>Meaning</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Server A client → generic controller</td>
+              <td><a href="../magnet_provider/job_input.py"><code>VerifiedCanonicalJobInput</code></a></td>
+              <td>Canonical bytes already bound to the selected feed identity; content still opaque to generic code</td>
+              <td><span class="tag current">implemented</span></td>
+            </tr>
+            <tr>
+              <td>Generic controller → E01 processor</td>
+              <td><a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a></td>
+              <td>Provider attempt identity plus the verified canonical input</td>
+              <td><span class="tag current">protocol implemented</span></td>
+            </tr>
+            <tr>
+              <td>E01 envelope parser → interpreter</td>
+              <td><a href="../magnet_provider/e01/provider_input.py"><code>ProviderFreeformInput</code></a></td>
+              <td>Bounded text from the exact E01 provider contract</td>
+              <td><span class="tag current">parser implemented</span></td>
+            </tr>
+            <tr>
+              <td>Interpreter → E01 acceptance policy</td>
+              <td>Interpretation proposal + evidence</td>
+              <td>Untrusted candidate facts; no permission to execute</td>
+              <td><span class="tag gap">missing</span></td>
+            </tr>
+            <tr>
+              <td>E01 acceptance → runner projector</td>
+              <td>Accepted semantic input</td>
+              <td>Immutable, canonical NMR meaning approved under explicit provider policy</td>
+              <td><span class="tag gap">missing</span></td>
+            </tr>
+            <tr>
+              <td>Provider process → model worker</td>
+              <td><a href="../magnet_provider/e01/runner_session.py"><code>magnet.e01.generate.v1</code></a></td>
+              <td>Minimal model input plus seed, decode settings, request id, and schema id</td>
+              <td><span class="tag current">wire contract; producer missing</span></td>
+            </tr>
+            <tr>
+              <td>Model worker → provider process</td>
+              <td><a href="../magnet_provider/e01/runner_session.py">success / rejected / execution-failed response</a></td>
+              <td>Exact correlated observation; success echoes the executed input and settings</td>
+              <td><span class="tag current">implemented</span></td>
+            </tr>
+            <tr>
+              <td>E01 processor → generic controller</td>
+              <td><a href="../magnet_provider/controller.py"><code>AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate</code></a></td>
+              <td>Model-specific details closed into the only three outcomes generic lifecycle code understands</td>
+              <td><span class="tag current">types; concrete mapping missing</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Failure channel and ownership</h2>
+          <p class="section-copy">
+            “Bad input” and “could not safely determine what happened” are
+            different product facts. The lifecycle must never collapse them.
+          </p>
+        </div>
+        <span class="tag boundary">honest failure</span>
+      </div>
+
+      <div class="grid three">
+        <article class="card">
+          <div class="card-title">
+            <h3>Rejected</h3>
+            <span class="tag target">exact failure</span>
+          </div>
+          <p>
+            Invalid provider envelope, unaccepted interpretation, or runner
+            input rejected before model execution should become a fixed,
+            privacy-safe <a href="../magnet_provider/controller.py"><code>AnalysisFailed</code></a>
+            pair owned by the E01 processor. The concrete mapping is not
+            implemented yet.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title">
+            <h3>Execution failed</h3>
+            <span class="tag current">runner classified</span>
+          </div>
+          <p>
+            The <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">worker</a>
+            emits one reasonless execution-failure response and
+            exits when the model call or returned facade value is unusable. The
+            future E01 processor decides the allowed provider failure pair.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title">
+            <h3>Indeterminate</h3>
+            <span class="tag current">transport classified</span>
+          </div>
+          <p>
+            Once a runner write was attempted, connection loss or a truncated
+            response cannot prove whether execution occurred. The
+            <a href="../magnet_provider/e01/runner_session.py">session</a> is
+            closed and the processor must return
+            <a href="../magnet_provider/controller.py"><code>AnalysisIndeterminate</code></a>;
+            the controller holds the attempt instead of reporting a false failure.
+          </p>
+        </article>
+      </div>
+      <div class="callout">
+        <h3>Protocol drift is not a customer failure</h3>
+        <p>
+          A complete malformed or mismatched runner response is a fatal contract
+          violation. Likewise, impossible Server A responses or adapter faults
+          stop safe progress and may carry reconciliation evidence. These are
+          operational/programmer failures, not evidence that the submitted NMR
+          input was bad.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>What remains before end-to-end service</h2>
+          <p class="section-copy">
+            This is the missing critical path, not a general roadmap.
+          </p>
+        </div>
+        <span class="tag gap">open implementation</span>
+      </div>
+      <ol class="plain-list">
+        <li>Implement the concrete E01 <a href="../magnet_provider/controller.py"><code>ProviderAnalysisProcessor</code></a> inside the provider process.</li>
+        <li>Replace the harness-only direct JSON shortcut with the bounded proposal and accepted-semantic boundaries; exact scientific acceptance rules remain an explicit product/science decision.</li>
+        <li>Implement the deterministic accepted-semantics → runner-request projector and runner-response → generic-outcome result builder.</li>
+        <li>Compose the provider process, <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">owner-session supervisor</a>, and selected <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">CPU/CUDA worker</a> on one host with the private shared Unix-socket directory.</li>
+        <li>Add the real provider entrypoint/configuration and prove one live Server A Job through start, E01 execution, and terminal submission.</li>
+      </ol>
+      <div class="callout target">
+        <h3>Deliberately not implied</h3>
+        <p>
+          No queue service, generic runner framework, multi-worker scheduler,
+          model thread pool, dynamic batching, or fourth local interpreter
+          process is justified by this first shape. Add concurrency only when a
+          measured capacity requirement supplies a real owner and contract.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
+          <h2>Owning sources</h2>
+          <p class="section-copy">
+            Start here when this overview and implementation appear to disagree.
+          </p>
+        </div>
+        <span class="tag current">repository-relative links</span>
+      </div>
+      <div class="grid two">
+        <article class="card">
+          <h3>Generic provider lifecycle</h3>
+          <ul class="boundary-list">
+            <li><a href="../magnet_provider/controller.py"><code>magnet_provider/controller.py</code></a> — lifecycle values, protocols, and <code>run_one(...)</code></li>
+            <li><a href="../magnet_provider/provider_http.py"><code>magnet_provider/provider_http.py</code></a> — signed Server A delivery adapter</li>
+            <li><a href="../magnet_provider/job_input.py"><code>magnet_provider/job_input.py</code></a> — verified canonical Job input</li>
+            <li><a href="../magnet_provider/e01/provider_input.py"><code>magnet_provider/e01/provider_input.py</code></a> — exact E01 freeform envelope</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>E01 serving boundary</h3>
+          <ul class="boundary-list">
+            <li><a href="../magnet_provider/e01/runner_session.py"><code>magnet_provider/e01/runner_session.py</code></a> — dependency-light wire/session contract</li>
+            <li><a href="../magnet_provider/e01/owner_session_endpoint.py"><code>magnet_provider/e01/owner_session_endpoint.py</code></a> — private filesystem endpoint trust</li>
+            <li><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"><code>owner_session_supervisor.py</code></a> — process lifetime fence</li>
+            <li><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py"><code>serving_worker.py</code></a> — heavy model service</li>
+            <li><a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py"><code>serving_session_check.py</code></a> — current proof harness</li>
+          </ul>
+        </article>
+      </div>
+      <div class="callout current">
+        <h3>Detailed design and proof records</h3>
+        <p>
+          Use <a href="001_gpu_provider_pull_worker_design_20260710.txt"><code>note 001</code></a>
+          for the normative working design, failure tables, wire shapes, and
+          unresolved product/scientific questions. Use
+          <a href="002_run_one_controller_work_package_20260713.txt"><code>note 002</code></a>
+          for the deliberately bounded generic-controller work package and
+          <a href="003_e01_runner_closure_audit_20260713.txt"><code>note 003</code></a>
+          for copied-component identity and closure evidence.
+        </p>
+      </div>
+      <p class="quiet top-gap">
+        This overview is intentionally dependency-free: it remains readable
+        offline, with JavaScript disabled, and when printed.
+      </p>
+    </section>
+  </main>
+</body>
+</html>
