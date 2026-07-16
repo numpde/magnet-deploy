@@ -34,8 +34,9 @@ class RouteProjectionTests(unittest.TestCase):
             for item in ROUTE_FACT_SPECS
             if item.route_name == "execution_attempt_start"
         )
+        route_fact = _require_route_call(_route_call(), spec=spec)
         self.assertEqual(
-            _require_route_call(_route_call(), spec=spec),
+            route_fact,
             {
                 "max_body_bytes": 4096,
                 "max_query_bytes": 0,
@@ -47,6 +48,9 @@ class RouteProjectionTests(unittest.TestCase):
                 "route_name": "execution_attempt_start",
             },
         )
+        self.assertIs(type(route_fact["max_body_bytes"]), int)
+        self.assertIs(type(route_fact["max_query_bytes"]), int)
+        self.assertIs(type(route_fact["requires_content_digest"]), bool)
 
     def test_rejects_nonliteral_or_incoherent_route_policy(self) -> None:
         from render_upstream_projection import ROUTE_FACT_SPECS, _require_route_call
@@ -60,6 +64,9 @@ class RouteProjectionTests(unittest.TestCase):
             {"name": '"wrong"'},
             {"method": "METHOD"},
             {"raw_path": 'b"relative"'},
+            {"requires_content_digest": "1"},
+            {"max_body_bytes": "False"},
+            {"max_query_bytes": "False"},
             {"max_query_bytes": "-1"},
             {"request_content_type": "None"},
         ):

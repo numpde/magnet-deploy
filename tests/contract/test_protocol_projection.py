@@ -191,6 +191,9 @@ class ProtocolProjectionTests(unittest.TestCase):
                     "schema_id",
                 },
             )
+            self.assertIs(type(document["max_body_bytes"]), int)
+            self.assertIs(type(document["max_query_bytes"]), int)
+            self.assertIs(type(document["requires_content_digest"]), bool)
             self.assertEqual(document["route_name"], route_name)
             self.assertEqual(
                 document["schema_id"],
@@ -230,7 +233,7 @@ class ProtocolProjectionTests(unittest.TestCase):
                 document["request_content_type"],
                 None if is_read else provider_http._JSON_CONTENT_TYPE,
             )
-            self.assertEqual(document["requires_content_digest"], not is_read)
+            self.assertIs(document["requires_content_digest"], not is_read)
             self.assertEqual(
                 document["response_content_type"],
                 provider_http._JSON_CONTENT_TYPE,
@@ -264,7 +267,7 @@ class ProtocolProjectionTests(unittest.TestCase):
                 "schema_id",
             },
         )
-        self.assertFalse(schema["additionalProperties"])
+        self.assertIs(schema["additionalProperties"], False)
 
     def test_job_feed_runtime_boundary_matches_projected_schema(self) -> None:
         raw = (
@@ -287,9 +290,10 @@ class ProtocolProjectionTests(unittest.TestCase):
                 "job_ref",
             },
         )
-        self.assertFalse(schema["additionalProperties"])
-        self.assertFalse(
-            schema["properties"]["jobs"]["items"]["additionalProperties"]
+        self.assertIs(schema["additionalProperties"], False)
+        self.assertIs(
+            schema["properties"]["jobs"]["items"]["additionalProperties"],
+            False,
         )
 
 
