@@ -42,9 +42,9 @@ readonly ACTION=$1
 [[ "$ACTION" == --check || "$ACTION" == --write || "$ACTION" == --check-contexts ]] ||
     die "action must be --check, --write or --check-contexts"
 
-# Lock the reviewed manifest inode rather than following a predictable name in
-# a shared temporary directory. Checks may coexist; writes exclude all peers.
-exec 9<"$PATHS_FILE"
+# Lock the stable owning directory so manifest replacement cannot split peers
+# across different lock objects. Checks may coexist; writes exclude all peers.
+exec 9<"$SCRIPT_DIR"
 if [[ "$ACTION" == --write ]]; then
     flock -x 9
 else
