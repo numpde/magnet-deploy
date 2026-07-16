@@ -31,9 +31,7 @@ from magnet_provider.e01.runner_session import (
     RunnerSessionClosed,
     exchange_generate_request,
     receive_document,
-    send_document,
     validate_generate_request,
-    validate_generate_response,
     validate_ready_document,
 )
 from runner.input_interpreter import (
@@ -164,7 +162,7 @@ def _connect_owner_session(
         time.sleep(0.01)
 
 
-def _check_execution_failure(request_json: dict[str, object]) -> None:
+def _check_execution_failure(request_json: dict[str, JsonValue]) -> None:
     """Prove model faults and contradictory token evidence close identically."""
 
     for inference, failure_name in (
@@ -188,14 +186,8 @@ def _check_execution_failure(request_json: dict[str, object]) -> None:
             with owner:
                 owner.settimeout(5)
                 validate_ready_document(receive_document(owner))
-                send_document(owner, request_json)
-                if (
-                    validate_generate_response(
-                        receive_document(owner),
-                        request=request_json,
-                    )
-                    != "execution_failed"
-                ):
+                outcome, _ = exchange_generate_request(owner, request_json)
+                if outcome != "execution_failed":
                     raise AssertionError(
                         f"{failure_name} was not classified as execution failure"
                     )
@@ -294,35 +286,20 @@ def _check_response_capacity(request_json: dict[str, JsonValue]) -> None:
             owner.settimeout(5)
             validate_ready_document(receive_document(owner))
 
-            send_document(owner, boundary_request)
-            if (
-                validate_generate_response(
-                    receive_document(owner), request=boundary_request
-                )
-                != "succeeded"
-            ):
+            outcome, _ = exchange_generate_request(owner, boundary_request)
+            if outcome != "succeeded":
                 raise AssertionError("exact response-capacity boundary was rejected")
             if inference.generation_calls != 1:
                 raise AssertionError("boundary request did not execute exactly once")
 
-            send_document(owner, oversized_request)
-            if (
-                validate_generate_response(
-                    receive_document(owner), request=oversized_request
-                )
-                != "rejected"
-            ):
+            outcome, _ = exchange_generate_request(owner, oversized_request)
+            if outcome != "rejected":
                 raise AssertionError("oversized aggregate response was not rejected")
             if inference.generation_calls != 1:
                 raise AssertionError("oversized aggregate response reached inference")
 
-            send_document(owner, reused_request)
-            if (
-                validate_generate_response(
-                    receive_document(owner), request=reused_request
-                )
-                != "succeeded"
-            ):
+            outcome, _ = exchange_generate_request(owner, reused_request)
+            if outcome != "succeeded":
                 raise AssertionError("capacity rejection made the boot unusable")
     finally:
         thread.join(timeout=5)
@@ -358,7 +335,7 @@ def _check_bad_input_rejection() -> None:
             raise AssertionError(f"interpreter accepted {case_name}")
 
 
-def _build_generation_request() -> dict[str, object]:
+def _build_generation_request() -> dict[str, JsonValue]:
     # The temporary direct interpreter and the eventual LLM-backed interpreter
     # share the facade-owned Client1HNmrInput boundary.
     model_input = interpret_freeform_json(
