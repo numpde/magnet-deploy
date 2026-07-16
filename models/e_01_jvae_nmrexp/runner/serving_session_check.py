@@ -327,8 +327,9 @@ def _check_bad_input_rejection() -> None:
 
 
 def _build_generation_request() -> dict[str, JsonValue]:
-    # The temporary direct interpreter and the eventual LLM-backed interpreter
-    # share the facade-owned Client1HNmrInput boundary.
+    # This bootstrap-only parser supplies a facade value for the serving proof.
+    # The real interpreter returns a proposal; accepted semantics and the
+    # runner projection remain outside this temporary shortcut.
     model_input = interpret_freeform_json(
         ProviderFreeformInput(text=json.dumps(CLIENT_JSON, indent=2))
     )

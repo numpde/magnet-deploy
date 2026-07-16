@@ -390,16 +390,20 @@ def open_ready_runner_session(
             connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
                 connection.settimeout(_remaining_seconds(startup_deadline))
-                connection.connect(socket_path)
+                try:
+                    connection.connect(socket_path)
+                except (FileNotFoundError, ConnectionRefusedError):
+                    # Only the bind/listen publication race is retryable. Once
+                    # connected, any readiness failure ends this attachment.
+                    connection.close()
+                    _wait_for_startup_retry(startup_deadline)
+                    continue
                 validate_ready_document(
                     _receive_document(connection, deadline=startup_deadline)
                 )
                 _remaining_seconds(startup_deadline)
                 connection.settimeout(None)
                 return connection
-            except (FileNotFoundError, ConnectionRefusedError):
-                connection.close()
-                _wait_for_startup_retry(startup_deadline)
             except BaseException:
                 connection.close()
                 raise
@@ -459,23 +463,25 @@ def _receive_exact(
     between_frames: bool,
     deadline: float | None,
 ) -> bytes:
-    chunks: list[bytes] = []
-    received = 0
-    while received < size:
+    received = bytearray()
+    while len(received) < size:
         if deadline is not None:
             connection.settimeout(_remaining_seconds(deadline))
-        chunk = connection.recv(size - received)
+        chunk = connection.recv(size - len(received))
         if not chunk:
-            if between_frames and received == 0:
+            if between_frames and not received:
                 raise RunnerSessionClosed("owner session closed")
             raise RunnerSessionError("truncated_frame")
-        chunks.append(chunk)
-        received += len(chunk)
-    return b"".join(chunks)
+        received.extend(chunk)
+    return bytes(received)
 
 
 def _validate_deadline(deadline: object) -> None:
-    if type(deadline) not in (int, float) or not math.isfinite(deadline):
+    try:
+        valid = type(deadline) in (int, float) and math.isfinite(deadline)
+    except OverflowError:
+        valid = False
+    if not valid:
         raise ValueError("E01 runner startup deadline must be finite")
 
 

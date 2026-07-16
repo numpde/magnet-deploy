@@ -117,7 +117,9 @@ def serve_one_owned_worker(
     argv = _validated_worker_argv(worker_argv)
     _require_timeout("terminate_grace_seconds", terminate_grace_seconds, allow_zero=True)
     _require_timeout("kill_wait_seconds", kill_wait_seconds, allow_zero=False)
-    parent_fd, socket_name, bind_path = _open_private_socket_directory(socket_path)
+    parent_fd, socket_name, bind_path = _open_owner_session_bind_directory(
+        socket_path
+    )
     listener: socket.socket | None = None
     socket_identity: tuple[int, int] | None = None
     try:
@@ -183,7 +185,9 @@ def serve_one_owned_worker(
         os.close(parent_fd)
 
 
-def _open_private_socket_directory(socket_path: object) -> tuple[int, str, str]:
+def _open_owner_session_bind_directory(
+    socket_path: object,
+) -> tuple[int, str, str]:
     parent_fd, socket_name = open_owner_session_directory(socket_path)
     try:
         # The provider connects through socket_path, while bind uses the held

@@ -135,6 +135,13 @@ class RunnerSessionTests(unittest.TestCase):
                     os.path.join(directory, "missing.sock"),
                     startup_deadline=time.monotonic(),
                 )
+            for invalid_deadline in (True, float("inf"), 10**1000):
+                with self.subTest(invalid_deadline=invalid_deadline):
+                    with self.assertRaisesRegex(ValueError, "must be finite"):
+                        open_ready_runner_session(
+                            os.path.join(directory, "missing.sock"),
+                            startup_deadline=invalid_deadline,
+                        )
 
     def test_validates_loaded_worker_readiness(self) -> None:
         self.assertEqual(
