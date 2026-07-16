@@ -792,6 +792,61 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
+    async def test_input_read_exception_is_a_data_free_fatal_fault(self) -> None:
+        calls: list[str] = []
+
+        class FailingInputReadClient(_ProtocolScript):
+            async def read_job_input(
+                self,
+                *,
+                job_ref: str,
+                analysis_kind_ref: str,
+            ) -> bytes:
+                if job_ref != JOB_REF or analysis_kind_ref != ANALYSIS_KIND_REF:
+                    raise AssertionError("unexpected input read")
+                calls.append("input.read")
+                raise RuntimeError("private input-read diagnostic")
+
+        client = FailingInputReadClient(calls)
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
+        try:
+            await run_one(
+                _selection(),
+                authority=_authority(),
+                delivery_policy=_delivery_policy(
+                    maximum_input_read_deliveries=3
+                ),
+                provider_client=client,
+                analysis_processor=processor,
+            )
+        except FatalRunError as exc:
+            caught = exc
+        else:
+            self.fail("input-read exception did not stop run_one")
+
+        self.assertEqual(caught.reason, "provider_input_delivery_exception")
+        self.assertIsNone(caught.reconciliation)
+        self.assertIsNone(caught.__cause__)
+        self.assertIsNone(caught.__context__)
+        self.assertNotIn("private", str(caught))
+        self.assertNotIn("private", repr(caught))
+
+        traceback = caught.__traceback__
+        found_run_one = False
+        while traceback is not None:
+            if traceback.tb_frame.f_code.co_name == "run_one":
+                found_run_one = True
+                retained_locals = traceback.tb_frame.f_locals
+                for name in ("analysis_processor", "provider_client"):
+                    self.assertNotIn(name, retained_locals)
+            traceback = traceback.tb_next
+        self.assertTrue(found_run_one)
+        self.assertEqual(calls, ["input.read"])
+        self.assertEqual(processor.requests, [])
+        self.assertIsNone(client.start_command)
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
     async def test_input_read_unavailability_retries_to_valid_input(self) -> None:
         calls: list[str] = []
         unavailable = JobInputReadUnavailable()

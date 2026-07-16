@@ -635,10 +635,21 @@ async def run_one(
     # Reads cannot commit lifecycle state, so a later authoritative outcome
     # resolves earlier unavailability without mutation-ambiguity history.
     for delivery_index in range(maximum_input_read_deliveries):
-        input_read_outcome = await provider_client.read_job_input(
-            job_ref=feed.job_ref,
-            analysis_kind_ref=analysis_kind_ref,
-        )
+        fatal_input_exception: FatalRunError | None = None
+        try:
+            input_read_outcome = await provider_client.read_job_input(
+                job_ref=feed.job_ref,
+                analysis_kind_ref=analysis_kind_ref,
+            )
+        except Exception:
+            fatal_input_exception = FatalRunError(
+                "provider_input_delivery_exception"
+            )
+        # Raise outside the adapter handler so a private read traceback cannot
+        # become context for the data-free controller fault.
+        if fatal_input_exception is not None:
+            del analysis_processor, provider_client
+            raise fatal_input_exception from None
         if type(input_read_outcome) is ProviderProtocolFailure:
             fatal_input_delivery = FatalRunError(
                 f"provider_input_delivery:{input_read_outcome.reason.value}"
