@@ -12,7 +12,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 
-from magnet_provider.e01.owner_session_endpoint import open_owner_session_directory
+from magnet_provider.owner_session_endpoint import open_owner_session_directory
 
 
 class OwnerSessionLost(RuntimeError):

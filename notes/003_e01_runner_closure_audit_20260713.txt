@@ -237,12 +237,15 @@ deployment identity.
 Owning corrections
 ------------------
 
-- `~/repos/magnet-deploy/magnet_provider/e01/` owns E01 provider policy and the
-  runner-session contract. Generic two-tool interpretation mechanics live in
+- `~/repos/magnet-deploy/magnet_provider/runner_session.py` and
+  `~/repos/magnet-deploy/magnet_provider/owner_session_endpoint.py` own private
+  attachment, bounded framing, terminal categories, and post-write uncertainty.
+  `~/repos/magnet-deploy/magnet_provider/e01/runner_session.py` owns the E01
+  frame cap, schemas, correlation, request/response validation, and model-input
+  projection. Generic two-tool interpretation mechanics live in
   `~/repos/magnet-deploy/magnet_provider/interpreter.py`; the deleted runner-
   local JSON parser is not a compatibility boundary. Heavy model loading and
-  execution remain under the model runner. Move additional mechanics to flat
-  `magnet_provider/` only after another capability proves the same meaning.
+  execution remain under the model runner.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
   revision-pinned source projection, E01 target dependency locks, CPU/CUDA
   image composition, immutable inference-input packaging and read-only runtime

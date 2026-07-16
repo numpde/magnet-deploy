@@ -26,13 +26,16 @@ from magnet_provider.canonical_json import JsonValue
 from magnet_provider.e01.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MAX_FRAME_BYTES,
-    RunnerSessionClosed,
     exchange_generate_request,
     open_ready_runner_session,
     project_model_input,
     receive_document,
     validate_generate_request,
     validate_ready_document,
+)
+from magnet_provider.runner_session import (
+    RunnerSessionClosed,
+    RunnerTerminalOutcome,
 )
 from runner.serving_worker import (
     EXECUTION_DEVICES,
@@ -79,7 +82,7 @@ def main(*, device: str) -> int:
             with owner:
                 owner.settimeout(120)
                 outcome, _ = exchange_generate_request(owner, request_json)
-                if outcome != "succeeded":
+                if outcome is not RunnerTerminalOutcome.SUCCEEDED:
                     raise AssertionError(
                         "valid model input did not produce a generation"
                     )
@@ -93,13 +96,13 @@ def main(*, device: str) -> int:
                     owner,
                     rejected_request,
                 )
-                if outcome != "rejected":
+                if outcome is not RunnerTerminalOutcome.REQUEST_REJECTED:
                     raise AssertionError("invalid model input was not rejected")
                 reused_request = validate_generate_request(
                     request_json | {"request_id": 3}
                 )
                 outcome, _ = exchange_generate_request(owner, reused_request)
-                if outcome != "succeeded":
+                if outcome is not RunnerTerminalOutcome.SUCCEEDED:
                     raise AssertionError(
                         "runner did not generate after input rejection"
                     )
@@ -173,7 +176,7 @@ def _check_execution_failure(request_json: dict[str, JsonValue]) -> None:
                 owner.settimeout(5)
                 validate_ready_document(receive_document(owner))
                 outcome, _ = exchange_generate_request(owner, request_json)
-                if outcome != "execution_failed":
+                if outcome is not RunnerTerminalOutcome.EXECUTION_FAILED:
                     raise AssertionError(
                         f"{failure_name} was not classified as execution failure"
                     )
@@ -273,19 +276,19 @@ def _check_response_capacity(request_json: dict[str, JsonValue]) -> None:
             validate_ready_document(receive_document(owner))
 
             outcome, _ = exchange_generate_request(owner, boundary_request)
-            if outcome != "succeeded":
+            if outcome is not RunnerTerminalOutcome.SUCCEEDED:
                 raise AssertionError("exact response-capacity boundary was rejected")
             if inference.generation_calls != 1:
                 raise AssertionError("boundary request did not execute exactly once")
 
             outcome, _ = exchange_generate_request(owner, oversized_request)
-            if outcome != "rejected":
+            if outcome is not RunnerTerminalOutcome.REQUEST_REJECTED:
                 raise AssertionError("oversized aggregate response was not rejected")
             if inference.generation_calls != 1:
                 raise AssertionError("oversized aggregate response reached inference")
 
             outcome, _ = exchange_generate_request(owner, reused_request)
-            if outcome != "succeeded":
+            if outcome is not RunnerTerminalOutcome.SUCCEEDED:
                 raise AssertionError("capacity rejection made the boot unusable")
     finally:
         thread.join(timeout=5)

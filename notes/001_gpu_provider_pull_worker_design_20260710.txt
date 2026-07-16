@@ -442,11 +442,12 @@ yet justify a named event system.
 `ProviderAnalysisProcessor` exposes one bounded analysis operation to the
 generic lifecycle. E01 owns typed interpretation/product admission and runner
 request/result meaning. Its implementation has generic-interpreter and runner-
-session ports; their concrete runtime owners remain open. The serving command,
-codec, session, and client
-remain under `magnet_provider/e01/`; heavy service and adapter code remains
-under `models/e_01_jvae_nmrexp/runner/`. Extract model-neutral session mechanics
-only when another real runner demonstrates the same lifecycle. Generic
+session ports; their concrete runtime owners remain open. Generic owner-session
+attachment, bounded canonical framing, terminal categories, and post-write
+uncertainty live in `magnet_provider/runner_session.py`. E01 schema ids, request
+and response validation, frame-cap selection, and model projection remain in
+`magnet_provider/e01/runner_session.py`; heavy service and adapter code remains
+under `models/e_01_jvae_nmrexp/runner/`. Generic
 `RUNNER`/`TARGET` build mechanics do not imply a generic serving protocol. The
 controller image contains no Torch, RDKit, checkpoint, or heavy Magnet inference
 import; it packages only the dependency-light copied E01 client-input leaf.
@@ -955,7 +956,7 @@ The implemented E01 analysis component uses these provider-owned failure codes:
     invalid_provider_input
     interpretation_rejected
     interpretation_unavailable
-    model_input_rejected
+    model_request_rejected
     model_execution_failed
 
 Failure messages are fixed, bounded templates except that
@@ -1014,8 +1015,8 @@ authority. A mismatch is fatal configuration drift and makes no start or
 analysis call.
 
 Processor readiness is revocable and binds one opaque epoch and analysis kind.
-Epochs support equality only; the generic
-controller does not order child boot identities or readiness events. Readiness
+Epochs support equality only; the generic controller does not order runner
+processes or readiness events. Readiness
 does not expose interpreter/runner phases or repeat configured capacity.
 Polling, admission, and new start delivery stop while already prepared terminal
 delivery continues. A fresh validated epoch returns the controller to `ready`.
@@ -1147,9 +1148,9 @@ and one exact final response. A separate acceptance acknowledgment is absent
 in v1: losing that acknowledgment cannot prove non-acceptance and therefore
 enables no safe retry. Add one only when scheduling, accounting, or cancellation
 has a real decision that consumes it. Do not build a general RPC framework or
-reserve generic wire names before that consumer exists. The first codec,
-session, and client are e01-owned; extraction of shared mechanics requires a
-second compatible runner.
+reserve generic wire names before that consumer exists. The shared layer is
+deliberately only session mechanics and the closed terminal meanings; the first
+codec and client remain E01-owned.
 
 The session is also a liveness fence, not merely request transport. Plain
 request/response HTTP is therefore not the default: reconnectability would
@@ -1164,24 +1165,25 @@ observed socket identity before starting the worker. Same-UID processes are
 inside this runtime trust boundary. The completed owner-session proof shows
 that session loss or INT/TERM terminates and reaps the direct worker
 independently of its ordinary Python task scheduling. CPU and CUDA serving
-checks exercise this concrete UDS listener. The dependency-light E01 session
-opens that private endpoint under one aggregate startup deadline, verifies its
-owner-only leaf, and requires one loaded-worker readiness frame before returning
-the blocking stream. Production Compose and processor-owned session lifecycle
-remain separate consumers; this check is not their implementation.
+checks exercise this concrete UDS listener. The generic session kernel opens
+that private endpoint under one aggregate startup deadline and verifies its
+owner-only leaf; the E01 adapter supplies the frame cap and loaded-worker
+readiness validator before returning the blocking stream. Production Compose
+and processor-owned session lifecycle remain separate consumers; this check is
+not their implementation.
 
-The dependency-light E01 session now owns one synchronous generation
-transaction over an already-connected, ready stream. It validates and frames
-the complete request before the first write. After a write is attempted, any
-transport loss, timeout, EOF, or truncated response closes the session and
+The E01 adapter validates one generation request before passing it to the
+generic synchronous exchange over an already-connected, ready stream. Generic
+mechanics frame the complete request before the first write. After a write is
+attempted, transport loss, timeout, EOF, or truncation closes the session and
 reports the request as indeterminate because partial delivery cannot be ruled
-out. A complete but malformed, uncorrelated, or unsupported response also
-closes the session, but remains fatal protocol drift. Only one exact validated
-terminal response returns its existing E01 outcome and response document. This
-exchange deliberately assumes an already-ready stream: it does not own
-attachment or startup, the operation deadline, task ownership, or mapping from
-an E01 outcome into a generic analysis result. The first processor consumer
-owns those remaining operation-lifecycle decisions.
+out. The E01 response validator still owns schema, correlation, echo, and
+candidate evidence. A complete but invalid response closes the session while
+preserving that precise protocol error. Only an exact generic terminal outcome
+plus the validated E01 response returns. The exchange does not own the
+operation deadline, async task ownership, boot-reuse policy, or mapping into a
+generic analysis result; the first processor/session-owner consumer owns those
+remaining operation-lifecycle decisions.
 
 Limits retain separate owners. The framing implementation has one hard cap that
 rejects an announced length before allocation. Runtime configuration will own
@@ -1216,8 +1218,9 @@ response, that ambiguity becomes `AnalysisIndeterminate`. A deterministic final
 rejection or execution failure may be mapped by E01 to an approved fixed
 failure. Protocol or configuration drift is fatal and is never a Job failure.
 
-Lifecycle authority is split deliberately. The e01 session owns boot identity,
-request correlation, ambiguity, and protocol quiescence. Inside the runner
+Lifecycle authority is split deliberately. The generic session kernel owns
+attachment, framing, terminal categories, and post-write ambiguity; the E01
+adapter owns request correlation and protocol quiescence. Inside the runner
 container, the pre-model supervisor owns termination and reaping of its one
 direct heavy worker after owner-session loss. The container runtime owns exit
 and restart ordering for the supervisor/container as a whole. Compose pins the
@@ -1241,15 +1244,17 @@ reserve one ahead of that consumer.
 Runner readiness is narrow runtime evidence. Compose separately assures the
 pinned image and execution-device assignment. Before the worker starts, the
 entrypoint verifies the root-owned source and six artifact bytes. The worker
-then loads the model and emits a fresh boot id. A CUDA runner additionally
+then loads the model and emits the exact E01 readiness frame. No separate boot
+identifier is carried because no lifecycle decision consumes one. A CUDA runner
+additionally
 requires exactly one visible expected GPU; a CPU runner makes no GPU claim.
 The runner does not echo image, manifest, or configured digests.
 
 The CPU and CUDA lanes implement the same concrete E01 session shape over the
 selected same-host transport. Each connects
 to the supervisor's fresh private UDS with an explicit startup device, preloads
-the real checkpoint, then requires a readiness frame containing a fresh boot
-id. The CUDA target requires exactly its selected GPU to be visible before
+the real checkpoint, then requires the exact E01 readiness frame. The CUDA
+target requires exactly its selected GPU to be visible before
 starting the session and synchronizes device work before sending a success
 response. Execution failure instead poisons and exits the boot. One
 canonical length-prefixed request carries a local
@@ -1271,10 +1276,11 @@ diagnostic fields and then exits; it cannot claim that the failed boot remains
 safe. The shared session check drives that branch with an in-memory failing
 inference through the same loaded-worker serving loop; no production fault-
 injection option exists. Readiness, command/decode wire facts, success,
-rejection, and execution-failure shapes are shared by the two E01 peers through the
-dependency-light E01 session module. They remain E01-specific; only canonical
-JSON is presently model-neutral. Failure frames contain no input or exception
-text. Outer request,
+rejection, and execution-failure shapes are shared by the two E01 peers through
+the dependency-light E01 adapter. Those schemas and payload facts remain
+E01-specific. Bounded framing, owner attachment, post-write uncertainty, and
+the three terminal meanings are model-neutral session facts. Failure frames
+contain no input or exception text. Outer request,
 schema, correlation, or decode drift remains a fatal protocol/programmer error,
 not a classified analysis result. The worker uses the copied run config to
 resolve tokenizer and vocabulary paths; it does not maintain a parallel

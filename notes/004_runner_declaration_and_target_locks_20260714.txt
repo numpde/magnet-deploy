@@ -184,11 +184,11 @@ model-component approval list is planned. These lanes do not prove scientific
 behavior or establish a supported CUDA/runtime-driver matrix.
 
 Model-specific Dockerfiles, entrypoints, verification and serving commands
-remain under the declaration. The dependency-light session contract remains
-under `magnet_provider/e01/`; the heavy worker remains in the model-owned
-runner. Move genuinely model-neutral mechanics to flat
-`magnet_provider/` only after another runner proves the same lifecycle; one
-model's serving proof does not justify them.
+remain under the declaration. Generic owner-session attachment, framing,
+terminal categories, and uncertainty live flat under `magnet_provider/`.
+The dependency-light E01 schemas and payload validators remain under
+`magnet_provider/e01/`; the heavy worker remains in the model-owned runner.
+This is a narrow mechanics seam, not a generic runner registry or codec.
 
 There is deliberately no target-selection manifest/parser, registry, plugin
 base class, inheritance, matrix generator, shared CUDA catalog, universal lock,

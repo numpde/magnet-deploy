@@ -1,4 +1,4 @@
-"""Filesystem trust checks shared by both ends of the E01 owner session."""
+"""Filesystem trust checks shared by both ends of a runner owner session."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ def open_owner_session_directory(socket_path: object) -> tuple[int, str]:
     """Validate a Linux UDS path and return its held private parent directory.
 
     The caller owns the returned descriptor and holds its validated parent
-    while operating on the leaf. This helper keeps the policy identical at
-    both peers; runtime composition protects the ancestor namespace identity.
+    while operating on the leaf. Runtime composition protects the ancestor
+    namespace identity.
     """
 
     if (
@@ -21,13 +21,13 @@ def open_owner_session_directory(socket_path: object) -> tuple[int, str]:
         or not os.path.isabs(socket_path)
         or os.path.normpath(socket_path) != socket_path
     ):
-        raise ValueError("E01 owner-session socket path must be absolute and normalized")
+        raise ValueError("owner-session socket path must be absolute and normalized")
     if len(os.fsencode(socket_path)) > 107:
-        raise ValueError("E01 owner-session socket path exceeds the Linux AF_UNIX limit")
+        raise ValueError("owner-session socket path exceeds the Linux AF_UNIX limit")
 
     parent_path, socket_name = os.path.split(socket_path)
     if not socket_name or os.path.realpath(parent_path) != parent_path:
-        raise ValueError("E01 owner-session directory must not traverse symlinks")
+        raise ValueError("owner-session directory must not traverse symlinks")
 
     parent_fd = os.open(
         parent_path,
@@ -41,7 +41,7 @@ def open_owner_session_directory(socket_path: object) -> tuple[int, str]:
             or stat.S_IMODE(parent_status.st_mode) != 0o700
         ):
             raise PermissionError(
-                "E01 owner-session directory must be owned by the effective UID "
+                "owner-session directory must be owned by the effective UID "
                 "with mode 0700"
             )
         return parent_fd, socket_name

@@ -33,15 +33,17 @@ from magnet_provider.interpreter import (
 )
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.e01.runner_session import (
-    GenerateOutcome,
-    RunnerRequestIndeterminate,
     project_model_input,
+)
+from magnet_provider.runner_session import (
+    RunnerRequestIndeterminate,
+    RunnerTerminalOutcome,
 )
 
 
 INTERPRETATION_UNAVAILABLE = "interpretation_unavailable"
 INVALID_PROVIDER_INPUT = "invalid_provider_input"
-MODEL_INPUT_REJECTED = "model_input_rejected"
+MODEL_REQUEST_REJECTED = "model_request_rejected"
 MODEL_EXECUTION_FAILED = "model_execution_failed"
 E01_ANALYSIS_KIND_REF = "mol_from_1h_peaks"
 RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
@@ -54,8 +56,8 @@ _INTERPRETATION_UNAVAILABLE_MESSAGE = (
 _SMILES_NOT_SUPPORTED_MESSAGE = (
     "This analysis accepts NMR evidence and a molecular formula, not SMILES."
 )
-_MODEL_INPUT_REJECTED_MESSAGE = (
-    "The interpreted input is not supported by the loaded E01 model."
+_MODEL_REQUEST_REJECTED_MESSAGE = (
+    "The interpreted request is not supported by the loaded E01 model."
 )
 _MODEL_EXECUTION_FAILED_MESSAGE = (
     "The E01 model could not complete the analysis."
@@ -75,7 +77,7 @@ class E01GenerationSession(Protocol):
         model_input: dict[str, JsonValue],
         seed: int,
         decode: dict[str, JsonValue],
-    ) -> tuple[GenerateOutcome, dict[str, JsonValue]]: ...
+    ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,17 +180,17 @@ class E01AnalysisProcessor:
             return AnalysisIndeterminate()
 
         match outcome:
-            case "rejected":
+            case RunnerTerminalOutcome.REQUEST_REJECTED:
                 return AnalysisFailed(
-                    MODEL_INPUT_REJECTED,
-                    _MODEL_INPUT_REJECTED_MESSAGE,
+                    MODEL_REQUEST_REJECTED,
+                    _MODEL_REQUEST_REJECTED_MESSAGE,
                 )
-            case "execution_failed":
+            case RunnerTerminalOutcome.EXECUTION_FAILED:
                 return AnalysisFailed(
                     MODEL_EXECUTION_FAILED,
                     _MODEL_EXECUTION_FAILED_MESSAGE,
                 )
-            case "succeeded":
+            case RunnerTerminalOutcome.SUCCEEDED:
                 return _generation_result(
                     provider_attempt_key=request.provider_attempt_key,
                     response=response,

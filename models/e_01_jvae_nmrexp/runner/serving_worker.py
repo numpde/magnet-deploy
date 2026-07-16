@@ -6,7 +6,6 @@ import argparse
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
-import secrets
 import socket
 from typing import cast
 
@@ -33,12 +32,12 @@ from magnet_provider.e01.runner_session import (
     GENERATE_RESPONSE_SCHEMA_ID,
     MAX_FRAME_BYTES,
     READY_SCHEMA_ID,
-    RunnerSessionClosed,
     receive_document,
     send_document,
     validate_generate_request,
     validate_generate_response,
 )
+from magnet_provider.runner_session import RunnerSessionClosed
 
 
 EXECUTION_FAILURE_STATUS = 70
@@ -93,10 +92,7 @@ def _serve_loaded(
     # reaching readiness additionally proves that the model loaded.
     send_document(
         connection,
-        {
-            "boot_id": secrets.token_hex(16),
-            "schema_id": READY_SCHEMA_ID,
-        },
+        {"schema_id": READY_SCHEMA_ID},
     )
 
     while True:
@@ -154,7 +150,7 @@ def _serve_loaded(
         # Validate the same E01 terminal contract as the peer before any
         # programmer-created malformed response can cross the process boundary.
         # This sits outside the classified model-failure catch deliberately.
-        validate_generate_response(response_json, request=request_json)
+        validate_generate_response(response_json, request_json)
         send_document(connection, response_json)
 
 

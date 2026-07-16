@@ -28,9 +28,11 @@ from magnet_provider.e01.runner_session import (
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
-    GenerateOutcome,
-    RunnerRequestIndeterminate,
     validate_generate_response,
+)
+from magnet_provider.runner_session import (
+    RunnerRequestIndeterminate,
+    RunnerTerminalOutcome,
 )
 from magnet_provider.job_input import VerifiedCanonicalJobInput
 
@@ -62,7 +64,9 @@ class _ScriptedInterpreter:
 class _RecordingSession:
     def __init__(
         self,
-        outcome: GenerateOutcome | RunnerRequestIndeterminate = "succeeded",
+        outcome: RunnerTerminalOutcome | RunnerRequestIndeterminate = (
+            RunnerTerminalOutcome.SUCCEEDED
+        ),
     ) -> None:
         self.outcome = outcome
         self.calls: list[dict[str, object]] = []
@@ -73,7 +77,7 @@ class _RecordingSession:
         model_input: dict[str, JsonValue],
         seed: int,
         decode: dict[str, JsonValue],
-    ) -> tuple[GenerateOutcome, dict[str, JsonValue]]:
+    ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
         request: dict[str, JsonValue] = {
             "decode": decode,
             "model_input": model_input,
@@ -84,7 +88,7 @@ class _RecordingSession:
         self.calls.append(request)
         if isinstance(self.outcome, RunnerRequestIndeterminate):
             raise self.outcome
-        if self.outcome == "succeeded":
+        if self.outcome is RunnerTerminalOutcome.SUCCEEDED:
             response: dict[str, JsonValue] = {
                 "branch": "nmr",
                 "candidates": [
@@ -102,13 +106,13 @@ class _RecordingSession:
                 "request_id": 1,
                 "schema_id": (
                     GENERATE_REJECTED_SCHEMA_ID
-                    if self.outcome == "rejected"
+                    if self.outcome is RunnerTerminalOutcome.REQUEST_REJECTED
                     else GENERATE_FAILED_SCHEMA_ID
                 ),
             }
         validated = validate_generate_response(
             response,
-            request=request,
+            request,
         )
         if validated != self.outcome:
             raise AssertionError("scripted runner outcome drifted")
@@ -305,8 +309,16 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_runner_terminal_outcomes_map_without_policy_injection(self) -> None:
         cases = (
-            ("rejected", AnalysisFailed, "model_input_rejected"),
-            ("execution_failed", AnalysisFailed, "model_execution_failed"),
+            (
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+                AnalysisFailed,
+                "model_request_rejected",
+            ),
+            (
+                RunnerTerminalOutcome.EXECUTION_FAILED,
+                AnalysisFailed,
+                "model_execution_failed",
+            ),
             (RunnerRequestIndeterminate(), AnalysisIndeterminate, None),
         )
         for runner_outcome, expected_type, expected_code in cases:

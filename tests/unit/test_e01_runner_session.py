@@ -13,11 +13,7 @@ from magnet_provider.e01.runner_session import (
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
-    MAX_FRAME_BYTES,
     READY_SCHEMA_ID,
-    RunnerRequestIndeterminate,
-    RunnerSessionClosed,
-    RunnerSessionError,
     exchange_generate_request,
     open_ready_runner_session,
     project_model_input,
@@ -26,6 +22,11 @@ from magnet_provider.e01.runner_session import (
     validate_generate_request,
     validate_generate_response,
     validate_ready_document,
+)
+from magnet_provider.runner_session import (
+    RunnerRequestIndeterminate,
+    RunnerSessionError,
+    RunnerTerminalOutcome,
 )
 
 
@@ -37,7 +38,6 @@ class RunnerSessionTests(unittest.TestCase):
         )
 
     def test_opens_one_private_ready_runner_session(self) -> None:
-        boot_id = "0123456789abcdef0123456789abcdef"
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "runner.sock")
             listener = _private_listener(socket_path)
@@ -50,7 +50,7 @@ class RunnerSessionTests(unittest.TestCase):
                         with connection:
                             send_document(
                                 connection,
-                                {"boot_id": boot_id, "schema_id": READY_SCHEMA_ID},
+                                {"schema_id": READY_SCHEMA_ID},
                             )
                 except BaseException as error:
                     server_failures.append(error)
@@ -82,7 +82,7 @@ class RunnerSessionTests(unittest.TestCase):
                         connection, _ = listener.accept()
                         with connection:
                             connection.settimeout(1)
-                            send_document(connection, {"schema_id": READY_SCHEMA_ID})
+                            send_document(connection, {})
                             observed_close.append(connection.recv(1))
                 except BaseException as error:
                     server_failures.append(error)
@@ -151,30 +151,19 @@ class RunnerSessionTests(unittest.TestCase):
                         )
 
     def test_validates_loaded_worker_readiness(self) -> None:
-        self.assertEqual(
-            validate_ready_document(
-                {
-                    "boot_id": "0123456789abcdef0123456789abcdef",
-                    "schema_id": READY_SCHEMA_ID,
-                }
-            ),
-            "0123456789abcdef0123456789abcdef",
-        )
+        self.assertIsNone(validate_ready_document({"schema_id": READY_SCHEMA_ID}))
 
     def test_rejects_invalid_readiness(self) -> None:
         invalid_values = (
             None,
-            {"schema_id": READY_SCHEMA_ID},
+            {},
             {
-                "boot_id": "0123456789abcdef0123456789abcdef",
                 "extra": 1,
                 "schema_id": READY_SCHEMA_ID,
             },
             {
-                "boot_id": "0123456789abcdef0123456789abcdef",
                 "schema_id": "magnet.e01.runner.ready.other",
             },
-            {"boot_id": "not-a-boot-id", "schema_id": READY_SCHEMA_ID},
         )
         for value in invalid_values:
             with self.subTest(value=value):
@@ -186,9 +175,9 @@ class RunnerSessionTests(unittest.TestCase):
         self.assertEqual(
             validate_generate_response(
                 _generation_response(request),
-                request=request,
+                request,
             ),
-            "succeeded",
+            RunnerTerminalOutcome.SUCCEEDED,
         )
 
     def test_rejects_invalid_generate_command_or_decode_policy(self) -> None:
@@ -230,7 +219,7 @@ class RunnerSessionTests(unittest.TestCase):
                     RunnerSessionError,
                     f"generate_{field_name}_mismatch",
                 ):
-                    validate_generate_response(response, request=request)
+                    validate_generate_response(response, request)
 
     def test_rejects_nested_boolean_alias_for_integer_model_input(self) -> None:
         request = _generate_request()
@@ -244,7 +233,7 @@ class RunnerSessionTests(unittest.TestCase):
             RunnerSessionError,
             "generate_model_input_mismatch",
         ):
-            validate_generate_response(response, request=request)
+            validate_generate_response(response, request)
 
     def test_rejects_invalid_generation_candidates(self) -> None:
         request = _generate_request()
@@ -260,13 +249,19 @@ class RunnerSessionTests(unittest.TestCase):
                 response = _generation_response(request)
                 response["candidates"] = candidates
                 with self.assertRaises(RunnerSessionError):
-                    validate_generate_response(response, request=request)
+                    validate_generate_response(response, request)
 
     def test_validates_both_exact_failure_outcomes(self) -> None:
         request = _generate_request()
         for schema_id, outcome in (
-            (GENERATE_REJECTED_SCHEMA_ID, "rejected"),
-            (GENERATE_FAILED_SCHEMA_ID, "execution_failed"),
+            (
+                GENERATE_REJECTED_SCHEMA_ID,
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+            ),
+            (
+                GENERATE_FAILED_SCHEMA_ID,
+                RunnerTerminalOutcome.EXECUTION_FAILED,
+            ),
         ):
             with self.subTest(schema_id=schema_id):
                 response = {
@@ -274,7 +269,7 @@ class RunnerSessionTests(unittest.TestCase):
                     "schema_id": schema_id,
                 }
                 self.assertEqual(
-                    validate_generate_response(response, request=request),
+                    validate_generate_response(response, request),
                     outcome,
                 )
                 with self.assertRaisesRegex(
@@ -283,7 +278,7 @@ class RunnerSessionTests(unittest.TestCase):
                 ):
                     validate_generate_response(
                         response | {"message": "private diagnostic"},
-                        request=request,
+                        request,
                     )
 
     def test_exchanges_one_exact_correlated_generation(self) -> None:
@@ -294,7 +289,7 @@ class RunnerSessionTests(unittest.TestCase):
             send_document(runner, response)
             self.assertEqual(
                 exchange_generate_request(owner, request),
-                ("succeeded", response),
+                (RunnerTerminalOutcome.SUCCEEDED, response),
             )
             self.assertEqual(receive_document(runner), request)
 
@@ -305,7 +300,7 @@ class RunnerSessionTests(unittest.TestCase):
         with owner, runner:
             with self.assertRaisesRegex(
                 RunnerSessionError,
-                "invalid_generate_request_json",
+                "invalid_request_json",
             ):
                 exchange_generate_request(owner, invalid_request)  # type: ignore[arg-type]
 
@@ -318,7 +313,7 @@ class RunnerSessionTests(unittest.TestCase):
             send_document(runner, response)
             self.assertEqual(
                 exchange_generate_request(owner, request),
-                ("succeeded", response),
+                (RunnerTerminalOutcome.SUCCEEDED, response),
             )
 
     def test_closes_uncertain_or_drifted_exchange(self) -> None:
@@ -367,7 +362,7 @@ class RunnerSessionTests(unittest.TestCase):
                     "request_id": True,
                     "schema_id": GENERATE_REJECTED_SCHEMA_ID,
                 },
-                request=request,
+                request,
             )
 
     def test_rejects_unknown_malformed_or_mismatched_terminal_response(self) -> None:
@@ -381,46 +376,7 @@ class RunnerSessionTests(unittest.TestCase):
         for value in invalid_values:
             with self.subTest(value=value):
                 with self.assertRaises(RunnerSessionError):
-                    validate_generate_response(value, request=request)  # type: ignore[arg-type]
-
-    def test_round_trips_one_canonical_document(self) -> None:
-        sender, receiver = socket.socketpair()
-        with sender, receiver:
-            send_document(sender, {"request_id": 1, "schema_id": "example"})
-            self.assertEqual(
-                receive_document(receiver),
-                {"request_id": 1, "schema_id": "example"},
-            )
-
-    def test_rejects_announced_oversize_before_body_read(self) -> None:
-        sender, receiver = socket.socketpair()
-        with sender, receiver:
-            sender.sendall(struct.pack(">I", MAX_FRAME_BYTES + 1))
-            with self.assertRaisesRegex(RunnerSessionError, "frame_too_large"):
-                receive_document(receiver)
-
-    def test_distinguishes_clean_close_from_truncated_frame(self) -> None:
-        sender, receiver = socket.socketpair()
-        with sender, receiver:
-            sender.close()
-            with self.assertRaises(RunnerSessionClosed):
-                receive_document(receiver)
-
-        sender, receiver = socket.socketpair()
-        with sender, receiver:
-            sender.sendall(struct.pack(">I", 3) + b"{")
-            sender.close()
-            with self.assertRaisesRegex(RunnerSessionError, "truncated_frame"):
-                receive_document(receiver)
-
-    def test_rejects_noncanonical_json(self) -> None:
-        sender, receiver = socket.socketpair()
-        with sender, receiver:
-            body = b'{"b":2, "a":1}'
-            sender.sendall(struct.pack(">I", len(body)) + body)
-            with self.assertRaisesRegex(RunnerSessionError, "invalid_canonical_json"):
-                receive_document(receiver)
-
+                    validate_generate_response(value, request)  # type: ignore[arg-type]
 
 def _generate_request() -> dict[str, object]:
     return {
