@@ -1,9 +1,9 @@
 E01 runner closure audit
 ========================
 
-Status: source closure pinned; CPU and selected-GPU CUDA checkpoint inference checks pass
-Date: 2026-07-13
-Sibling revision: 6f2575e1557f77d07dcf2bca8644a14a1b7190d5
+Status: refreshed source closure pinned and CPU-checked; CUDA evidence predates the refresh
+Date: 2026-07-16
+Sibling revision: dd16d0288619c765e806ef14a52663cd236bc7cb
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Runner-target design: notes/004_runner_declaration_and_target_locks_20260714.txt
 
@@ -18,7 +18,7 @@ and which owning boundary must close each remaining gate.
 Candidate snapshot
 ------------------
 
-The reviewed source closure contains exactly the 48 regular Git blobs named in
+The reviewed source closure contains exactly the 49 regular Git blobs named in
 `models/e_01_jvae_nmrexp/magnet_closure.paths`. Every source is read from the
 `MAGNET_DIR` Git object database at the full sibling revision above; the default
 checkout is `~/repos/magnet`, and its worktree is not an input. The explicit
@@ -33,7 +33,7 @@ for every regular file. Mode is `100755` when the candidate executable bit is
 set and `100644` otherwise; group/other write bits from the host checkout do not
 enter the identity. SHA-256 of that complete manifest is:
 
-    54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f
+    4e7d5a81409a591e206c302e2fe308bf7d17a702a9de9f01dfc116815c87561b
 
 `models/e_01_jvae_nmrexp/render_magnet_closure.sh` rejects any change to that
 identity before rendering. Its no-write lane compares the complete installed
@@ -47,7 +47,7 @@ inference bundle; it does not establish scientific acceptance or an aggregate
 production release.
 
 After regeneration, `make e01-closure/check MAGNET_DIR=~/repos/magnet` passed
-against the committed destination projection: 48 regular files, no extra empty
+against the committed destination projection: 49 regular files, no extra empty
 directories, and files at their normalized Git executable modes. The write
 lane still emits directories at `0755` and files at Git `0644`/`0755`; a later
 checkout may add or remove non-identity permission bits through its umask. The
@@ -99,7 +99,7 @@ hard kill can therefore leave visible multi-output drift; `check` fails closed
 and the next `write` repairs it.
 
 The old live-worktree copier and its host-Python inference invocation were removed.
-The 48 selected leaves are a reviewed projection, not proof that static import
+The 49 selected leaves are a reviewed projection, not proof that static import
 analysis found a globally minimal dependency closure.
 
 
@@ -167,10 +167,12 @@ This repository has separate exact Python dependency locks for the E01
 `cpu-x86_64` and `cuda13-x86_64` targets under
 `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/`. Both locks now
 have model-local image consumers whose exact Docker contexts and source-hash
-manifest derive from the 48-leaf projection. Startup rejects symlinks and
+manifest derive from the 49-leaf projection. Startup rejects symlinks and
 special files and verifies the complete source projection plus the reviewed
-six-file bundle. The CPU lane passed on 2026-07-14 with Python 3.12.12 and
-Torch 2.12.0+cpu. On 2026-07-14 ProArt local time (UTC+02:00), clean commit
+six-file bundle. The refreshed 49-file closure passed the maintained CPU
+checkpoint-inference lane on 2026-07-16. The CUDA check has not been rerun for
+these exact refreshed source bytes. On 2026-07-14 ProArt local time (UTC+02:00),
+the earlier 48-file closure at clean commit
 `5bcdcc066d5471b4138227d59f019701265449cb` ran the maintained command
 (host GPU UUID elided):
 
@@ -235,13 +237,12 @@ deployment identity.
 Owning corrections
 ------------------
 
-- `~/repos/magnet-deploy/magnet_provider/e01/` owns the dependency-light E01
-  input/session contract consumed by the serving lane. Heavy model loading and
-  execution remain under the model runner, along with the deliberately
-  temporary direct-JSON interpreter. Note 001 requires a separate trust
-  boundary for any future credentialed interpreter. Move genuinely model-neutral
-  mechanics to flat `magnet_provider/` only after another runner proves the same
-  lifecycle.
+- `~/repos/magnet-deploy/magnet_provider/e01/` owns E01 provider policy and the
+  runner-session contract. Generic two-tool interpretation mechanics live in
+  `~/repos/magnet-deploy/magnet_provider/interpreter.py`; the deleted runner-
+  local JSON parser is not a compatibility boundary. Heavy model loading and
+  execution remain under the model runner. Move additional mechanics to flat
+  `magnet_provider/` only after another capability proves the same meaning.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/` owns the completed
   revision-pinned source projection, E01 target dependency locks, CPU/CUDA
   image composition, immutable inference-input packaging and read-only runtime
@@ -273,11 +274,5 @@ Open decisions
 2. Is the complete 19,021-byte resolved training config the runtime input, or
    will the runner eventually consume a smaller generated runtime config? Bind
    the whole file until a real consumer justifies and verifies a projection.
-3. Which provider-policy boundary owns canonical decode policy, and which model
-   compatibility constraints, if any, must the runner cross-check without
-   duplicating that policy into its artifact inputs?
-4. The copied explicit test uses greedy decoding but does not pass the public
-   inference seed while the configured formula ordering is random. Its broad
-   branch/count/non-empty assertions passed and do not claim an exact output.
-   Should `~/repos/magnet` set `seed=0` so future mechanical failures reproduce
-   the same owned encoder ordering?
+3. Which decode-policy compatibility constraints, if any, must the runner
+   cross-check without duplicating provider-owned policy into artifact inputs?

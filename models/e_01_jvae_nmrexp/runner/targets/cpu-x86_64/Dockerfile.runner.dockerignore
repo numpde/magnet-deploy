@@ -35,6 +35,8 @@
 !models/e_01_jvae_nmrexp/magnet/mol/pyg_tools.py
 !models/e_01_jvae_nmrexp/magnet/stairway/
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/
+!models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/
+!models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/data/
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/data/molecule_inputs.py
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/data/nmr_schema.py
@@ -96,7 +98,6 @@
 !models/e_01_jvae_nmrexp/runner/build-requirements.lock
 !models/e_01_jvae_nmrexp/runner/checkpoint-inference-entrypoint.sh
 !models/e_01_jvae_nmrexp/runner/checkpoint-inference-inputs.sha256
-!models/e_01_jvae_nmrexp/runner/input_interpreter.py
 !models/e_01_jvae_nmrexp/runner/magnet-closure.sha256
 !models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
 !models/e_01_jvae_nmrexp/runner/serving_session_check.py

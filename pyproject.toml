@@ -19,4 +19,9 @@ dependencies = [
 build = ["setuptools==79.0.1"]
 
 [tool.setuptools.packages.find]
-include = ["magnet_provider*"]
+where = [".", "models/e_01_jvae_nmrexp"]
+include = [
+    "magnet_provider*",
+    "magnet.stairway.e_01_jvae_nmrexp.client_input",
+]
+namespaces = true

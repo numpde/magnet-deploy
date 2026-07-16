@@ -19,6 +19,11 @@ RUN python -m pip install --require-hashes --only-binary=:all: \
 
 COPY pyproject.toml /build/pyproject.toml
 COPY magnet_provider /build/magnet_provider
+# Package the one dependency-light E01 semantic value under its authoritative
+# module name.  The installed-wheel tests therefore exercise the same import
+# boundary as production without acquiring the heavy runner closure.
+COPY models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input \
+    /build/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input
 RUN python -m pip install --no-index --no-deps --no-build-isolation . \
     && python -m pip check \
     && rm -rf /build
@@ -27,7 +32,9 @@ RUN python -m pip install --no-index --no-deps --no-build-isolation . \
 # ordinary source/test edits must not invalidate the networked wheel layer.
 RUN --mount=type=bind,source=.,target=/context,ro \
     test -n "$(find /context/models -mindepth 2 -maxdepth 2 -type d -name runner -print -quit)" \
-    && test -z "$(find /context/models -mindepth 2 -maxdepth 2 ! -name runner -print -quit)"
+    && test -z "$(find /context/models -mindepth 2 -maxdepth 2 \
+        ! -name runner \
+        ! -path /context/models/e_01_jvae_nmrexp/magnet -print -quit)"
 
 COPY --chown=65532:65532 tests/unit /test-suites/unit
 COPY --chown=65532:65532 tests/contract /test-suites/contract

@@ -70,6 +70,31 @@ class RunnerRequestIndeterminate(RuntimeError):
         super().__init__("E01 runner request has no exact final response")
 
 
+def project_model_input(value: object) -> JsonValue:
+    """Project facade JSON into the E01 wire's float-free JSON domain."""
+
+    if type(value) is float:
+        # The wire deliberately forbids exponent notation. The facade has
+        # already rounded its finite floats; Decimal(str(...)) preserves that
+        # spelling while `f` expands any exponent into a plain decimal.
+        decimal = Decimal(str(value))
+        if not decimal.is_finite():
+            raise RunnerSessionError("invalid_model_input_projection")
+        rendered = format(decimal, "f")
+        if "." in rendered:
+            rendered = rendered.rstrip("0").rstrip(".")
+        return "0" if rendered == "-0" else rendered
+    if type(value) is list:
+        return [project_model_input(item) for item in value]
+    if type(value) is dict:
+        if any(type(key) is not str for key in value):
+            raise RunnerSessionError("invalid_model_input_projection")
+        return {key: project_model_input(item) for key, item in value.items()}
+    if value is None or type(value) in (bool, int, str):
+        return value
+    raise RunnerSessionError("invalid_model_input_projection")
+
+
 def validate_ready_document(document: JsonValue) -> str:
     """Validate one loaded-worker readiness frame and return its boot id."""
 

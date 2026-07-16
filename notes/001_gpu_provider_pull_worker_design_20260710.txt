@@ -98,17 +98,15 @@ e01 analysis processor
   Receives one `AnalysisRequest`, owns provider-input classification,
   interpretation acceptance, deterministic runner input, runner observation
   validation, and attributable result construction, and returns only the
-  generic success, failure, or indeterminate outcome. It retains the provider
-  attempt identity, raw freeform input, evidence, and provenance. The generic
-  controller neither observes nor coordinates its internal phases.
+  generic success, failure, or indeterminate outcome. The generic controller
+  neither observes nor coordinates its internal phases.
 
-interpreter
-  Owns the extraction prompt/adapter behavior and the OpenAI API credential. It
-  receives one bounded freeform request and returns one bounded proposal. The
-  e01 analysis component's deterministic semantic policy alone accepts or
-  rejects that proposal. In v1 the interpreter makes one direct OpenAI Chat
-  Completions call.
-  It has OpenAI-only egress and no Server A key, model bundle, or GPU.
+generic interpreter boundary
+  Runs inside the provider process. It exposes two generic tool outcomes,
+  owns closed dispatch and one protocol-only repair, and accepts an injected
+  one-call LLM transport. The selected capability supplies the disclosable
+  prompt and typed constructor. The concrete transport, endpoint, and
+  credential source remain a later composition concern.
 
 model runner
   Owns one verified e01 runtime component and its selected execution device. A
@@ -118,7 +116,9 @@ model runner
   has no credentials and no external network access.
 
 Only the generic provider transport speaks to Server A. Only the e01 processor
-speaks to the interpreter and runner through their bounded private seams.
+invokes the generic interpreter boundary and the runner session. A future local
+LLM server, if selected, is an external service behind the interpreter's
+transport rather than another provider-domain authority.
 
   Server A
       ^
@@ -130,12 +130,12 @@ speaks to the interpreter and runner through their bounded private seams.
       v
   e01 analysis processor
       |                    |
-      | bounded seam       | persistent bounded session
+      | generic call       | persistent bounded session
       v                    v
-  interpreter          e01 model runner
+  interpreter dispatch  e01 model runner
       |                    |
       v                    | runner-local adapter
-  OpenAI API                v
+  injected LLM transport   v
                        copied Magnet facade
 
 The first deployment runs one controller for one provider principal and one
@@ -164,12 +164,14 @@ For one discovered Job, the controller:
    operator reconciliation without recomputing it.
 7. Delegates the verified input and provider attempt key once to the selected,
    already identity-bound model-specific analysis component.
-8. The e01 component discriminates its freeform contract, performs the one-call
-   interpretation and deterministic acceptance, and invokes its runner.
+8. The e01 component discriminates its freeform contract, performs one initial
+   interpretation with at most one protocol-only repair, constructs the
+   authoritative typed input, applies E01 product admission, and invokes its
+   runner.
 9. The e01 component returns one processor-owned validated success, failure, or
    indeterminate observation. Success carries the separate result schema id and
    opaque canonical result bytes. The controller checks that outer schema id,
-   the byte/request ceilings, and fixed failure pairs against the run authority;
+   the byte/request ceilings, and allowed failure codes against the run authority;
    it does not parse e01 result content. Indeterminate
    analysis submits nothing and becomes an operator-visible hold.
 10. For validated success/failure only, prepares the exact terminal command in
@@ -190,8 +192,8 @@ contract:
 
 1. Server A canonical input envelope and fingerprint.
 2. Provider-owned freeform payload.
-3. OpenAI extraction response.
-4. Accepted semantic interpretation and provenance.
+3. Transport-parsed generic tool invocation.
+4. Authoritative typed E01 input.
 5. Runner/model input.
 6. Raw generation observation.
 7. Server A result or failure command.
@@ -205,7 +207,7 @@ fields.
 
 The reviewed e01 Magnet facade owns checkpoint-compatible model construction,
 its client-visible 1H NMR values and codec, tensor assembly, encoding, and
-generation. Its exact 48-file source closure is selected from the pinned
+generation. Its source closure is selected from the pinned
 `~/repos/magnet` Git object by
 `models/e_01_jvae_nmrexp/magnet_closure.paths`. Dependency-light e01 provider
 policy/result code lives under `magnet_provider/e01/`; copied
@@ -234,51 +236,36 @@ instructions. Extraction is limited to explicit formula counts and explicit
 unassigned 1H peaks. It does not infer missing chemistry or accept derived
 confidence as a substitute for source evidence.
 
-The OpenAI call performs extraction, not autonomous scientific execution. It
-has no tools and cannot choose a checkpoint, alter decode policy, submit to
-Server A, or declare a Job successful. Its response uses strict structured
-output and includes source-span evidence for extracted facts. A deterministic
-validator owns acceptance and may abstain or reject.
+The model call performs interpretation, not autonomous scientific execution.
+It receives exactly the generic `submit_interpretation(value)` and
+`report_input_problem(message)` tools; it cannot choose a checkpoint, alter
+decode policy, submit to Server A, or declare a Job successful. The E01
+capability supplies disclosable prompt instructions and the existing typed
+  constructor.
 
-Evidence offsets are half-open spans into the exact submitted UTF-8 text under
-one specified offset convention. Normalization must not make evidence point at
-a different string. Unknown fields, duplicate facts, non-finite numbers,
-unsupported units or vocabularies, non-1H nuclei, invalid ranges, and configured
-formula/peak/J limits are deterministic rejections.
-
-The interpretation policy records an exact OpenAI model snapshot,
-prompt digest, output-schema version, decoding settings, postprocessor version,
-and semantic-validator version. A mutable model alias must not silently change
-production behavior.
-
-Within one live attempt there is exactly one non-streaming OpenAI call. Any
-timeout, disconnect, rate limit, refusal, empty content, or invalid structured
-output fails that attempt; v1 makes no automatic second call. Raw prompts,
+Within one live attempt there is one initial model call and at most one generic
+protocol-repair call. Transport failure is not retried here. Raw prompts,
 responses, and scientific input are not logged.
 
-Sending input to OpenAI is a production gate. Data classification, retention,
-training-use, region, deletion, and OpenAI terms must be approved before
-production use.
+The concrete LLM transport is not selected. Its endpoint identity, request
+limits, credential handling, data classification, retention, and operational
+policy enter with that first real transport consumer, not as speculative E01
+schema machinery.
 
 
 Semantic and model boundaries
 -----------------------------
 
-The accepted interpretation is the exact provider-owned semantic schema fixed
-below. It preserves textual facts, source evidence, and canonical decimal
-strings above Magnet's tensor API rather than converting early to binary float.
-
-Controller-side scientific acceptance ends at immutable
-`AcceptedSemanticInput`. It owns evidence support, accepted ranges/precision,
-allowed labels, peak/J ordering, and provenance. The e01 processor projects
-only accepted model-needed facts into its runner request. A runner-only adapter
-adjacent to the copied model constructs the reviewed facade's
-`Client1HNmrInput`. The copied facade then owns
+The current interpreter handoff is the dependency-light
+`Client1HNmrInput.from_json_dict(...)` boundary. Scientific evidence policy is
+still unresolved and must not be implied by that constructor. The E01
+processor projects its typed value into the runner request. The copied facade
+owns
 `Client1HNmrPeak`, `Client1HNmrInput`,
 `Client1HNmrCodec.to_model`, finite scalar/J checks, element validation and
 ordering, vocabulary-backed label-to-id lookup, eight-slot J padding, and
 tensor construction. Do not duplicate those mappings or model-facing values.
-Model tensor types must not leak into OpenAI or Server A contracts. SMILES stays
+Model tensor types must not leak into LLM or Server A contracts. SMILES stays
 absent from the NMR-only provider input.
 
 The runner returns an e01/GRIMACE generation observation, not a claim that a
@@ -288,7 +275,7 @@ visible tokens, direct-concatenation text, candidate generation order, and
 model/decode identity. It does not invent confidence, rank, validity,
 deduplication, parsed molecules, or a termination reason. Those require an
 explicit implementation and a new result-schema version. A replacement model
-may preserve the semantic input contract while requiring a different output
+may preserve the typed input contract while requiring a different output
 schema or AnalysisKind.
 
 
@@ -374,7 +361,7 @@ retained state without pretending that a whole-request transport limit is a
 per-field upstream rule. Both fingerprints are exact lowercase
 `sha256:<64 hex>` strings.
 
-Time, process id, container id, GPU id, retry count, OpenAI request id, and random
+Time, process id, container id, GPU id, retry count, LLM request id, and random
 values never affect this key. A deliberate new provider attempt requires a new
 run generation or another explicit, reviewed identity input.
 
@@ -392,8 +379,8 @@ only bounded generic data needed to finish it:
 - exact prepared result or failure body, when available;
 - current phase and deadlines.
 
-E01 proposal, accepted semantics, interpreter correlation, and runner
-correlation belong to the e01 analysis component, not the Server A context.
+Typed interpretation, product admission, and runner correlation belong to the
+e01 analysis component, not the Server A context.
 
 Local phases deliberately use names distinct from Server A states:
 
@@ -408,8 +395,9 @@ Local phases deliberately use names distinct from Server A states:
 Retained feed/authority drift is rejected before admission. The key is then
 reserved before the Server A input-read effect; input-envelope drift removes
 that reservation without starting an attempt. Provider-input, interpretation,
-semantic, and model outcomes are internal to `analyzing`; the e01 component
-returns only success, fixed failure, or privacy-safe indeterminate hold. Once
+and model outcomes are internal to `analyzing`; the e01 component returns only
+success, an authorized failure code with its validated message, or a privacy-
+safe indeterminate hold. Once
 terminal intent exists it cannot be replaced. Transitions are explicit and
 tested. Components return bounded outcomes; they do not mutate controller state
 directly.
@@ -433,13 +421,13 @@ the pool is full, it remains held in its admission slot, so the mandatory hold
 transition is always representable and discovery stops. A live context that
 becomes ambiguous always retains its original admission slot.
 
-This provider does not claim at-most-once OpenAI calls or GPU execution. Exact
+This provider does not claim at-most-once LLM calls or GPU execution. Exact
 same-process terminal retries are possible because the prepared bytes remain
 in memory. After process loss, a terminal state can be observed and skipped,
 but the old terminal payload cannot be recovered locally.
 
 Explicit recomputation of an in_progress attempt is a later operator action,
-not automatic restart behavior. Its fencing, model-identity, OpenAI-cost, and
+not automatic restart behavior. Its fencing, model-identity, LLM-cost, and
 audit policy must be decided before it exists.
 
 
@@ -452,14 +440,16 @@ operations require correlation and one serialized lifecycle owner, but do not
 yet justify a named event system.
 
 `ProviderAnalysisProcessor` exposes one bounded analysis operation to the
-generic lifecycle. E01 owns proposal/semantic state and runner request/result
-meaning. Its first real implementation may introduce interpreter and runner
-collaborators internally. The first serving command, codec, session, and client
+generic lifecycle. E01 owns typed interpretation/product admission and runner
+request/result meaning. Its implementation has generic-interpreter and runner-
+session ports; their concrete runtime owners remain open. The serving command,
+codec, session, and client
 remain under `magnet_provider/e01/`; heavy service and adapter code remains
 under `models/e_01_jvae_nmrexp/runner/`. Extract model-neutral session mechanics
 only when another real runner demonstrates the same lifecycle. Generic
 `RUNNER`/`TARGET` build mechanics do not imply a generic serving protocol. The
-controller image contains no Torch, RDKit, checkpoint, or copied Magnet import.
+controller image contains no Torch, RDKit, checkpoint, or heavy Magnet inference
+import; it packages only the dependency-light copied E01 client-input leaf.
 
 Model runners are persistent containers created and assigned by Compose under
 the deployment supervisor. Each loads one verified component, binds its
@@ -514,7 +504,7 @@ governing principles are:
 - fatal process configuration: invalid credentials, release/artifact mismatch,
   unsupported protocol/schema, corrupt model, or impossible resource limits;
 - retry in the same live phase: bounded transient Server A transport failure;
-  an OpenAI transport failure ends the one permitted call, and context-bound
+  an LLM transport failure ends interpretation without protocol repair, and context-bound
   runner transport loss holds because execution is ambiguous;
 - fail this attempt: malformed/ambiguous input, deterministic semantic
   rejection, unsupported chemistry, bounded model failure, or invalid output;
@@ -532,7 +522,7 @@ context only at process, task, and protocol boundaries; they must preserve the
 original cause and never convert programmer defects into scientific failures.
 
 Shutdown is another explicit transition. STOPPING halts polling and admission,
-sets one final deadline, and defines whether each in-flight start, OpenAI call,
+sets one final deadline, and defines whether each in-flight start, LLM call,
 runner call, and terminal submission may drain or is cancelled. A terminal HTTP
 timeout remains an uncertain commit until authoritative replay resolves it;
 process cancellation cannot assume the server rolled back.
@@ -544,7 +534,7 @@ Security and deployment posture
 The trust split is mandatory even in the first production deployment:
 
 - only the controller receives the Server A signing key and Server A egress;
-- only the interpreter receives the OpenAI API key and OpenAI API egress;
+- only the future concrete LLM transport receives its API credential and egress;
 - runners receive no credentials and have no external network;
 - checkpoint, tokenizer, and config artifacts are digest-verified, read-only,
   and supplied as one compatible release;
@@ -565,8 +555,9 @@ Repository and container shape
 Grow the owning boundary with each delivery slice: deployment-wide Server A
 lifecycle under flat `magnet_provider/`, e01 policy/result code under
 `magnet_provider/e01/`, and model/artifact/runner-build inputs under
-`models/e_01_jvae_nmrexp/`. Copied research/model code lives only in its
-replaceable `magnet/` subtree. Avoid a generic plugin system, repository
+`models/e_01_jvae_nmrexp/`. Copied research/model code lives in its replaceable
+`magnet/` subtree; the provider wheel includes only its dependency-light
+`client_input` leaf under the authoritative module name. Avoid a generic plugin system, repository
 interfaces without a current replacement seam, or one shared mega-model
 spanning all boundaries.
 
@@ -586,7 +577,7 @@ Verification strategy
 
 Tests grow with delivery slices and prove product boundaries, not a preselected
 module graph. The normative test matrix owns exact proof obligations. Default
-lanes are networkless, credential-free, and CPU-only; live OpenAI and real-GPU
+lanes are networkless, credential-free, and CPU-only; live LLM and real-GPU
 probes remain explicit gates. Repository checks cover generated artifacts,
 locks, containers, Compose posture, and diff hygiene. Test-only escape hatches
 fail closed outside an explicit test environment.
@@ -610,24 +601,25 @@ supervisor process. This proves the pre-model fencing mechanism without fixing
 product framing, schema, transport, or a process-tree contract. The supervisor
 now supplies the accepted private session descriptor to the serving worker.
 
-The CPU and selected-GPU CUDA serving lanes preserve pre-load bundle
-verification, consume one explicit reviewed E01 inference-request fixture,
-invoke the copied facade through one runner-local adapter, and return one
-bounded raw generation observation. Both prove the same complete
-request/session/inference/response path; target composition selects only the
-execution device and CUDA runtime checks. They do not introduce another
-protocol or model component.
+The CPU and CUDA serving commands share one request/session/inference/response
+path: pre-load bundle verification, one reviewed E01 request fixture, the copied
+facade through one runner-local adapter, and one bounded raw generation
+observation. Target composition selects only the execution device and CUDA
+runtime checks. Exact passing revisions and targets belong to the closure audit;
+the commands do not introduce another protocol or model component.
 
 That mechanical slice relies on the existing source and six-file artifact
 manifests and successful model load. It creates no second model-component or
 deployment identity. The slice proves model serving mechanics, not provider
 scientific acceptance or production approval.
 
-The later E01 processor adds evidence-bearing semantic acceptance, interpretation
-and attributable result construction around that runner seam. The OpenAI adapter
-enters only with its privacy gate and is not part of the serving-runner
-slice. Runtime composition then joins completed discovery, `run_one(...)`, and
-the real E01 processor before polling is enabled. More runner instances require
+The E01 processor now adds typed interpretation, product admission, deterministic
+runner projection, and attributable result construction around that runner seam.
+Scientific evidence acceptance remains unresolved. The concrete LLM transport
+enters only with its privacy gate and is not part of the serving-runner slice.
+Runtime composition must join completed discovery, `run_one(...)`, that
+processor, and the serialized runner-session owner before polling is enabled.
+More runner instances require
 a later design revision backed by measured need; generic lock mechanics do not
 imply a registry.
 
@@ -642,8 +634,8 @@ The normative baseline closes the engineering contracts needed for fake
 end-to-end implementation. Production remains gated on facts that this note
 cannot manufacture:
 
-- approved OpenAI model snapshot, privacy/retention terms, credentials,
-  one-call budget, and model-version policy;
+- approved LLM transport/model identity, privacy/retention terms, credentials,
+  two-call protocol budget, and model-version policy;
 - release-bound vocabulary artifacts plus provider scientific ranges, allowed
   labels, evidence, ordering, and maximum-total-atom policy;
 - reviewed checkpoint/config/tokenizer/vocabulary/normalization bundle and
@@ -666,21 +658,15 @@ design change with a contract test, not a local refactor.
 Pinned inputs
 ~~~~~~~~~~~~~
 
-- nmr-api-v1 source revision:
-  22affd6b0887ec4148791848c4d53421b5b0343a
-- magnet-deploy revision at design time, before the current model refresh:
-  d881ba1d5808e98d21afaa193c3e4922ce54e6e8
-- e01 facade source closure:
-  `~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/inference.py` at
-  6f2575e1557f77d07dcf2bca8644a14a1b7190d5, selected by
-  `models/e_01_jvae_nmrexp/magnet_closure.paths` with aggregate manifest
-  SHA-256 `54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f`
+- `contracts/upstream/nmr_api_v1/manifest.json` owns the current nmr-api-v1
+  source revision and byte identities for the projected Server A contract.
+- `models/e_01_jvae_nmrexp/render_magnet_closure.sh` owns the current Magnet
+  source revision and reviewed closure identities; the dated evidence record is
+  `notes/003_e01_runner_closure_audit_20260713.txt`.
 - analysis_kind_ref: mol_from_1h_peaks
 - Server A input schema id: nmr.job.specification.v1
 - provider input contract ref: magnet.e01.freeform.v1
-- accepted semantic schema id: magnet.e01.semantic_input.v1
 - result schema id: magnet.e01.generation_observation.v1
-- interpreter IPC protocol: magnet.interpreter.ipc.v1
 
 No serving-runner protocol identifier is fixed before its first executable
 consumer. Its first request/result semantics are e01-specific; do not infer a
@@ -794,7 +780,7 @@ hostile parsing without weakening the authoritative post-parse UTF-8 limit.
 Parsing must reject duplicate JSON object keys, non-canonical input bytes,
 wrong schema/contract ids, fractional JSON numbers, and mismatches among feed
 facts, input response facts, decoded byte length, and SHA-256 fingerprint.
-These are protocol/input errors before the OpenAI call.
+These are protocol/input errors before any LLM call.
 
 The input-read response boundary first binds the feed and response Job,
 input-schema, byte-length, and fingerprint facts, strictly decodes canonical
@@ -809,212 +795,55 @@ top-level input schema before start; the freeform contract is classified after
 start so malformed or oversized provider content still has a durable attempt
 outcome.
 
-The current bootstrap interpreter is model-local and deliberately temporary.
-`models/e_01_jvae_nmrexp/runner/input_interpreter.py` parses the already-bounded
-`ProviderFreeformInput.text` as ordinary JSON, then delegates its meaning and
-validation to `Client1HNmrInput.from_json_dict(...)`. It introduces neither a
-parallel input value nor a second schema. This proves only the current facade
-handoff. The real LLM-backed interpreter instead returns a bounded proposal;
-the e01 processor owns accepted semantics and the runner-only adapter
-constructs the facade-owned `Client1HNmrInput`. Scientific acceptance and
-process placement remain later concerns rather than hidden behavior in this
-bootstrap parser.
+The temporary runner-local JSON interpreter has been deleted. The generic
+provider interpreter dispatches one typed submission or caller-facing problem;
+the E01 capability delegates submissions directly to
+`Client1HNmrInput.from_json_dict(...)`. The serving proof starts from an
+already-typed fixture and therefore does not retain a second parser.
 
 Interpreter request and response
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Before provider readiness, the e01 processor establishes the private
-interpreter IPC connection and sends the protocol version and frame limit. The
-interpreter validates its configured prompt, proposal schema, and OpenAI model
-configuration locally, then returns a bounded readiness response. This preflight performs no
-OpenAI request. Missing/mismatched attestation or connection loss keeps the
-processor and provider unready; the generic controller observes only the
-processor's identity and one opaque readiness epoch. The controller derives its
-one admission slot from validated v1 configuration, not readiness.
+The implemented interpreter is an in-provider generic call/dispatch boundary;
+its concrete LLM transport remains open and no separate interpreter process is
+established.
 
-One request contains exactly:
+Each call exposes exactly `submit_interpretation(value)` and
+`report_input_problem(message)`. Tool names and argument objects are closed at
+the generic boundary. Explicit dispatch either asks the E01 capability to
+construct the existing `Client1HNmrInput`, or carries the validated public
+problem message as a completed rejected-input outcome. The LLM never selects a
+failure code.
 
-    {
-      "protocol": "magnet.interpreter.ipc.v1",
-      "intent_id": "...",
-      "input_fingerprint": "sha256:...",
-      "policy_fingerprint": "sha256:...",
-      "text": "..."
-    }
+Malformed tool output, including a value rejected by the typed constructor,
+receives at most one generic protocol-repair call. A model-reported input
+problem completes immediately. Transport failure receives no protocol retry.
+No proposal type, interpretation schema, accepted-semantic document,
+fingerprint, or interpreter IPC protocol is introduced.
 
-`intent_id` is bounded local correlation derived from retained provider attempt
-identity and interpretation generation. Its exact construction belongs to the
-first e01 processor/interpreter consumer that retains and checks that
-correlation; proposal parsing only verifies the expected opaque echo. Do not
-reserve an interpretation-generation scheme before that consumer. V1 does not
-retry an interpretation call. The
-interpreter sends only `text` and this opaque id to OpenAI. No Job, project,
-provider, or Server A references leave this boundary.
-
-The implementation is one direct official-SDK Chat Completions call:
-
-    client.chat.completions.create(
-        model=settings.openai.model_snapshot,
-        messages=[system_message, user_message],
-        response_format={
-            "type": "json_schema",
-            "json_schema": {
-                "name": "magnet_e01_interpretation_v1",
-                "strict": True,
-                "schema": interpretation_proposal_json_schema,
-            },
-        },
-        temperature=0,
-        max_completion_tokens=settings.openai.max_completion_tokens,
-    )
-
-The request is non-streaming. The system message is the versioned extraction
-policy; the user message contains the exact freeform text delimited as data.
-Do not set `tools`, `tool_choice`, functions, conversation/thread state,
-background work, a fallback model, or an alternative endpoint. The real
-adapter parses its one returned message as ordinary strict JSON and applies the
-local proposal and semantic validation. The fake-backed generic controller has
-no OpenAI response bytes and therefore does not justify this parser early.
-Ordinary and canonical parsing must share the existing closed JSON-domain
-mechanics rather than duplicate UTF-8, duplicate-key, number, or nesting logic.
-A refusal, missing content, invalid JSON, or schema failure ends the attempt; it
-never causes a follow-up OpenAI call.
-
-OpenAI Structured Outputs use the following explicit evidence-bearing schema:
-
-    EvidenceSpan = {"start": int, "end": int}
-    DecimalFact = {"value": canonical_decimal_string,
-                   "evidence": [EvidenceSpan, ...]}
-    TextFact = {"value": str, "evidence": [EvidenceSpan, ...]}
-    IntegerFact = {"value": positive_int,
-                   "evidence": [EvidenceSpan, ...]}
-
-Offsets are zero-based, half-open Python Unicode code-point indexes into the
-exact submitted `text`. Every fact has at least one non-empty in-range span.
-The deterministic validator confirms that each cited substring supports the
-value; evidence is not accepted merely because offsets are well formed.
-
-The proposed response contains exactly:
-
-    {
-      "schema_id": "magnet.e01.interpretation_proposal.v1",
-      "intent_id": "...",
-      "atom_counts": [
-        {"element": TextFact, "count": IntegerFact}
-      ],
-      "spectrometer_mhz": DecimalFact,
-      "nucleus": TextFact,
-      "solvent": TextFact,
-      "peaks": [
-        {
-          "shift_lo_ppm": DecimalFact,
-          "shift_hi_ppm": DecimalFact,
-          "integral": DecimalFact,
-          "j_hz": [DecimalFact, ...],
-          "multiplicity": TextFact
-        }
-      ]
-    }
-
-Unknown fields are rejected. Formula, spectrum-wide MHz/solvent/nucleus, and
-every model-required peak field are mandatory. `nucleus.value` must be exactly
-`1H`. Hoisting the spectrum-wide facts makes contradictory per-peak MHz,
-solvent, or nucleus values unrepresentable and matches the reviewed facade's
-`Client1HNmrInput`. Formula alternatives, uncertain values, inferred missing
-facts, confidence scores, assignments, and SMILES are rejected rather than
-guessed. Invalid structured output receives no semantic retry.
-
-Accepted semantic input
-~~~~~~~~~~~~~~~~~~~~~~~
-
-The e01 analysis component validates the proposal and constructs one immutable
-`magnet.e01.semantic_input.v1` document. Evidence remains attached to the fact
-it supports; do not create a second JSON-pointer index over the same fields. The
-accepted document contains exactly:
-
-    {
-      "schema_id": "magnet.e01.semantic_input.v1",
-      "input_fingerprint": "sha256:...",
-      "policy_fingerprint": "sha256:...",
-      "atom_counts": [
-        {"element": TextFact, "count": IntegerFact}
-      ],
-      "spectrometer_mhz": DecimalFact,
-      "nucleus": {"value": "1H", "evidence": [EvidenceSpan, ...]},
-      "solvent": TextFact,
-      "peaks": [
-        {
-          "shift_lo_ppm": DecimalFact,
-          "shift_hi_ppm": DecimalFact,
-          "integral": DecimalFact,
-          "j_hz": [DecimalFact, ...],
-          "multiplicity": TextFact
-        }
-      ]
-    }
-
-`EvidenceSpan`, `DecimalFact`, `TextFact`, and `IntegerFact` are the closed
-structural types defined for the proposal above. Every evidence list remains
-non-empty and every span satisfies `start < end` within the exact submitted
-text. `atom_counts` remains a list because the element and count have distinct
-evidence. Policy rejects duplicate elements and fixes accepted atom, peak, and J
-order before construction; conversion to the facade's atom-count mapping occurs
-once at the facade handoff. The document contains no `intent_id`, raw response,
-confidence, inferred fact, or parallel evidence index.
-
-Canonical decimal strings match
-`-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?`, with `-0` separately forbidden.
-There are no leading zeroes, exponent, plus sign, trailing fractional zero,
-NaN, or infinity; zero is exactly `0`. Parse with `Decimal` during provider
-acceptance and convert only when constructing the copied facade's client input.
-
-Structural v1 limits are fixed now:
-
-- 1 to 32 distinct positive atom counts;
-- 1 to 256 peaks;
-- 0 to 8 J values per peak;
-- 1 to 16 candidates;
-- 1 to 256 generated token ids per candidate;
-- accepted semantic canonical bytes at most 131,072;
-- interpreter request and response frames at most 262,144 bytes.
-
-Provider scientific policy must still fix and test:
-
-- accepted elements and maximum total atom count;
-- allowed multiplicity and solvent labels, derived from or checked against the
-  verified vocabulary artifacts rather than a second hand-maintained id map;
-- numeric ranges and accepted precision for ppm, integral, MHz, and Hz;
-- peak and J ordering/duplicate policy;
-- whether the currently mandatory integral, MHz, multiplicity, and solvent
-  policy should change in a later schema.
-
-The reviewed sibling facade and pending deployment refresh include categorical
-vocabulary artifacts and a codec that performs label-to-id lookup. Once that
-refresh is committed and verified, it closes the mechanical mapping location,
-not the provider's scientific acceptance policy. Production still needs
-reviewed allowed-label, range/precision, evidence, ordering, and
-maximum-total-atom rules. Generic fake-backed lifecycle work does not depend on
-those e01 decisions.
+The capability prompt may explain the E01 shape and vocabulary, but the
+existing constructor remains the structural authority. E01 product admission
+then rejects a non-null SMILES value because this runner supports only the NMR
+branch. Scientific ranges, precision, evidence, ordering, allowed labels and
+elements, and the total-atom ceiling remain deliberately unresolved; they must
+be approved before being added as deterministic E01 policy. The concrete LLM
+transport and its request limits are likewise deferred until that transport is
+selected.
 
 Model adapter and deterministic request
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The sole conversion path, split at the future runner boundary, is:
+The sole implemented conversion path is:
 
-    AcceptedSemanticInput
+    Client1HNmrInput(smiles=None)
       -> bounded E01 inference request projection
-      -> Client1HNmrPeak / Client1HNmrInput(smiles=None)
       -> MoleculeInference.generate_from_nmr()
 
-Controller-side provider acceptance preserves the decided peak order and
-enforces the evidence/range/precision policy. The e01 processor retains that
-complete value for attributable result construction and projects only the
-formula/peak facts required by inference, together with local correlation,
-derived seed, and exact decode policy. Raw freeform text, evidence, provenance,
+The E01 processor retains the typed value for attributable result construction
+and projects only the formula/peak facts required by inference, together with
+local correlation, derived seed, and exact decode policy. Raw freeform text,
 provider attempt identity, and Server A capabilities do not cross the runner
-boundary. The runner-only adapter adjacent to
-`models/e_01_jvae_nmrexp/magnet/` converts the accepted model facts into the
-facade values above. Its exact module enters only with the runner image. The
+boundary. The
 copied facade sorts atom counts by atomic number, maps labels through verified
 vocabulary artifacts, checks finite client numbers, pads J values to eight
 slots, and builds one model batch row.
@@ -1022,12 +851,12 @@ slots, and builds one model batch row.
 `Client1HNmrCodec.to_model()` exactly once. Provider code must not call the codec
 first or construct `NmrInput` itself.
 
-The field conversion is explicit: `shift_lo_ppm -> shift_lo`,
-`shift_hi_ppm -> shift_hi`, `spectrometer_mhz -> mhz`, `j_hz -> j_vals`,
-`multiplicity` and `solvent` are looked up inside the facade, and the fixed 1H
-contract uses the model config's proton nucleus id. Provider code passes
-`smiles=None`. Do not add a parallel label-to-id map or an
-`as_model_input()` wrapper that the facade does not expose.
+The runner projection preserves the authoritative typed field names and renders
+finite numeric values as canonical non-exponent decimal strings. Multiplicity
+and solvent are looked up inside the facade, and the fixed 1H contract uses the
+model config's proton nucleus id. Provider code admits only `smiles=None`. Do
+not add a parallel label-to-id map or an `as_model_input()` wrapper that the
+facade does not expose.
 
 The decode policy is immutable provider configuration in this exact float-free
 canonical projection. Initial values match the current facade defaults:
@@ -1062,19 +891,27 @@ provider behavior without claiming bitwise GPU reproducibility.
 Result contract
 ~~~~~~~~~~~~~~~
 
-The e01 analysis component prepares canonical JSON with exactly these members.
-`CanonicalDecodePolicy` is the complete object above and
-`AcceptedSemanticInput` is the complete semantic-input document above, including
-its schema and input/policy fingerprints:
+The E01 analysis component prepares canonical JSON with exactly these members.
+`model_input` and `decode` are the exact validated facts echoed by the runner;
+no additional interpretation or aggregate fingerprint is introduced:
 
     {
       "schema_id": "magnet.e01.generation_observation.v1",
       "provider_attempt_key": "...",
-      "interpretation_fingerprint": "sha256:...",
       "seed": 0,
       "branch": "nmr",
       "decode": CanonicalDecodePolicy,
-      "semantic_input": AcceptedSemanticInput,
+      "model_input": {
+        "atom_counts": {"C": 2, "H": 6},
+        "nmr": {
+          "mhz": "400",
+          "peaks": [{
+            "integral": "3", "j_vals": ["7"], "multiplicity": "d",
+            "shift_hi": "1.1", "shift_lo": "1"
+          }],
+          "solvent": "CDCl3"
+        }
+      },
       "candidates": [
         {
           "index": 0,
@@ -1085,11 +922,10 @@ its schema and input/policy fingerprints:
       ]
     }
 
-The capitalized values above name the exact closed JSON shapes already defined;
-they are not strings or extensibility points. Do not repeat `input_fingerprint`
-or `policy_fingerprint` at result top level. The result builder accepts the
-already validated semantic value and canonical decode projection, checks their
-exact types, and is the sole constructor of `AnalysisSucceeded`.
+The capitalized decode value above names the complete closed object already
+defined; it is not a string or extensibility point. The result builder consumes
+the already correlated runner response and is the sole constructor of
+`AnalysisSucceeded`.
 
 Candidate order is generation order. `tokens` are the facade's EOS-trimmed
 visible GRIMACE tokens; `text` is their direct concatenation. No field claims
@@ -1114,18 +950,19 @@ reference against its own prepared command.
 Failure contract
 ~~~~~~~~~~~~~~~~
 
-The e01 analysis component uses only these provider-owned failure codes in v1:
+The implemented E01 analysis component uses these provider-owned failure codes:
 
     invalid_provider_input
     interpretation_rejected
     interpretation_unavailable
     model_input_rejected
     model_execution_failed
-    model_output_invalid
-    provider_deadline_exceeded
 
-Failure messages are fixed, bounded templates with no raw input, extracted
-facts, prompts, OpenAI response, generated text, exception repr, or secret.
+Failure messages are fixed, bounded templates except that
+`interpretation_rejected` may carry the interpreter's already-validated,
+model-authored caller-facing message. That explanation may quote caller input;
+it is model output and must be treated as such. No SDK envelope, prompt,
+exception representation, credential, or runner-generated text is propagated.
 The exact `(failure_code, failure_message)` pair is created once and retained
 for exact replay. Protocol/authentication/conflict/programmer failures are not
 laundered into this vocabulary; they hold or stop the controller.
@@ -1240,7 +1077,7 @@ Whatever correlation mechanism is chosen must reject stale, duplicate,
 unknown-context, and wrong-operation completions without changing state, and
 emit only bounded diagnostics. Interpreter and runner correlation remains
 internal to the e01 processor; the generic controller receives only success,
-fixed failure, or indeterminate analysis.
+classified failure, or indeterminate analysis.
 
 This table is normative together with the admission, shutdown, and HTTP outcome
 rules; no row overrides those surrounding invariants:
@@ -1408,8 +1245,8 @@ then loads the model and emits a fresh boot id. A CUDA runner additionally
 requires exactly one visible expected GPU; a CPU runner makes no GPU claim.
 The runner does not echo image, manifest, or configured digests.
 
-The implemented CPU and selected-GPU CUDA proofs now establish the first
-concrete E01 session shape over the selected same-host transport. Each connects
+The CPU and CUDA lanes implement the same concrete E01 session shape over the
+selected same-host transport. Each connects
 to the supervisor's fresh private UDS with an explicit startup device, preloads
 the real checkpoint, then requires a readiness frame containing a fresh boot
 id. The CUDA target requires exactly its selected GPU to be visible before
@@ -1582,10 +1419,10 @@ including reviewed policy values that are not constants of a versioned schema:
 
 No `${ENV:-default}` interpolation is allowed in the file. Secrets are file
 paths, never inline values. `MAGNET_PROVIDER_CONFIG` is the only required
-environment variable for entrypoints. The interpreter credential is supplied
-only to the interpreter as `OPENAI_API_KEY_FILE`. Unknown config keys,
-relative secret/artifact paths, symlinks, wrong file ownership/mode, malformed
-device assignments, or an unsafe runner socket path fail before readiness.
+environment variable for entrypoints. The concrete LLM transport will own its
+credential source when selected. Unknown config keys, relative secret/artifact
+paths, symlinks, wrong file ownership/mode, malformed device assignments, or an
+unsafe runner socket path fail before readiness.
 Tests may use an explicit checked-in test config and fake credentials;
 production never falls back to it.
 
@@ -1653,28 +1490,27 @@ then compares or atomically publishes the complete lock.
 `ProviderAnalysisProcessor` beside `run_one(...)`. The first owns Server A
 deliveries; the second owns one selected model's complete analysis and returns
 processor-validated success, failure, or indeterminate. The controller checks
-the outer result schema id, byte/request bounds, and fixed failure pairs against
-its explicit run authority without parsing result content. Interpreter and
-model-executor boundaries are internal to the later e01 implementation, not
-phases of the generic controller.
+the outer result schema id, byte/request bounds, and allowed failure codes
+against its explicit run authority without parsing result content. Interpreter
+and model-executor boundaries are internal to the E01 implementation, not phases
+of the generic controller.
 Exact prepared commands, closed results, and small retry helpers enforce the
 sequential lifecycle. Do not add an event/effect reducer before concurrent
 polling or IPC gives it a real consumer. Do not add `ports.py`, fake-only
 `server_a.py`, YAML config, entrypoint, or global fake modules.
 
-Not yet justified are interpretation-response parsing, e01 semantic/result
-modules, polling, scheduler, or persistence packages; runtime Compose; OpenAI
-dependencies; or generic service/repository layers. The CPU and selected-GPU
-CUDA checkpoint lanes prove
-the same bounded E01 session over the concrete private UDS, including verified
-source/artifact bytes, model readiness, a real facade call, and the owner fence.
-The CUDA result proves one observed target composition, not a supported
-GPU/driver matrix. These lanes do not implement processor-owned session
-lifecycle or production composition and do not approve scientific acceptance.
-Add each later mechanism only with its first runnable consumer. The OpenAI SDK
-and ordinary structured-output parsing enter with the real e01 adapter. Do not
-add LangChain, an agents SDK, prompt chains, tool loops, model routing, or
-fallback orchestration.
+Not yet justified are polling, scheduler, or persistence packages; runtime
+Compose; a concrete LLM SDK dependency; or generic service/repository layers.
+The target checkpoint lanes are maintained proof commands for the bounded E01
+session over the private UDS, including source/artifact verification, model
+readiness, a real facade call, and the owner fence. Exact dated evidence belongs
+to `notes/003_e01_runner_closure_audit_20260713.txt`; it must not be generalized
+to an untested source or device composition. These lanes do not implement
+processor-owned session lifecycle or production composition and do not approve
+scientific acceptance.
+Add each later mechanism only with its first runnable consumer. The concrete LLM
+transport owns its SDK response parsing. Do not add LangChain, an agents SDK,
+prompt chains, tool loops, model routing, or fallback orchestration.
 
 The durable rule is smaller than the tree: split a module only when the split
 protects a trust/ownership boundary, removes real duplication, or provides a
@@ -1726,9 +1562,9 @@ Deferred seams, not current features
 ------------------------------------
 
 The durable replacement seams are Server A delivery and one model-specific
-analysis operation. Interpreter and runner boundaries remain internal to the
-e01 processor when their first implementations arrive; no context-store or
-event-transport API is reserved now.
+analysis operation. Generic-interpreter and runner-session ports are internal
+to the E01 processor; their concrete runtime owners remain open. No context-
+store or event-transport API is reserved now.
 
 Explicitly deferred:
 
@@ -1740,10 +1576,10 @@ Explicitly deferred:
   scheduling;
 - dynamic or cross-Job batching;
 - generic multi-model/provider plugin architecture;
-- automatic OpenAI fallback or reinterpretation after acceptance;
+- automatic LLM fallback or reinterpretation after acceptance;
 - unreviewed formula inference, chemistry validation, ranking, or ABORT
   semantics;
-- publication of raw freeform input, prompts, OpenAI responses, or generated
+- publication of raw freeform input, prompts, LLM responses, or generated
   structures in logs.
 
 Persistence should be added only when measured restart loss or throughput makes

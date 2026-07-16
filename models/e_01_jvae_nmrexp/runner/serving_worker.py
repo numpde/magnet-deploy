@@ -14,9 +14,11 @@ from omegaconf import OmegaConf
 import torch
 
 from magnet import PATHS
-from magnet.stairway.e_01_jvae_nmrexp.inference import (
+from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
     Client1HNmrPeak,
+)
+from magnet.stairway.e_01_jvae_nmrexp.inference import (
     DecodeConfig,
     GeneratedCandidate,
     GenerationOutput,

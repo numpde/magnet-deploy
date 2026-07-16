@@ -20,6 +20,7 @@ from magnet_provider.e01.runner_session import (
     RunnerSessionError,
     exchange_generate_request,
     open_ready_runner_session,
+    project_model_input,
     receive_document,
     send_document,
     validate_generate_request,
@@ -29,6 +30,12 @@ from magnet_provider.e01.runner_session import (
 
 
 class RunnerSessionTests(unittest.TestCase):
+    def test_model_input_projection_uses_plain_canonical_decimals(self) -> None:
+        self.assertEqual(
+            project_model_input([400.0, 1.1, 1e-10, 1e20]),
+            ["400", "1.1", "0.0000000001", "100000000000000000000"],
+        )
+
     def test_opens_one_private_ready_runner_session(self) -> None:
         boot_id = "0123456789abcdef0123456789abcdef"
         with tempfile.TemporaryDirectory() as directory:

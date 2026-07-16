@@ -501,16 +501,16 @@
         </article>
         <article class="card">
           <div class="card-title">
-            <h3>The concrete E01 processor does not</h3>
-            <span class="tag gap">missing</span>
+            <h3>E01 processor policy exists</h3>
+            <span class="tag current">implemented, not composed</span>
           </div>
           <p>
-            No production object yet turns
+            The <a href="../magnet_provider/e01/processor.py">E01 processor</a> turns
             <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a>
-            into
-            accepted E01 semantics, runner traffic, and one generic
+            into a typed E01 input, projected generation facts, and one generic
             <code>AnalysisSucceeded</code>, <code>AnalysisFailed</code>, or
-            <code>AnalysisIndeterminate</code> value.
+            <code>AnalysisIndeterminate</code> value. Its concrete LLM transport
+            and serialized async runner session are still absent.
           </p>
         </article>
       </div>
@@ -568,8 +568,9 @@
           <p>
             A closed value records what has been proved so later code cannot
             silently reinterpret weaker data as stronger data. For example, an
-            interpretation proposal is not accepted semantic input, even when
-            both contain similar NMR fields.
+            a model-submitted JSON value is not a typed E01 input until the
+            authoritative constructor accepts it; scientific product admission
+            remains a distinct policy even when the fields look similar.
           </p>
         </article>
         <article class="card">
@@ -631,7 +632,7 @@
             <span class="tag current">proof harness</span>
           </div>
           <ol class="flow">
-            <li><strong>Construct fixture input.</strong> The harness uses a <a href="../models/e_01_jvae_nmrexp/runner/input_interpreter.py">temporary direct-JSON interpreter</a> and builds the runner request itself.</li>
+            <li><strong>Construct fixture input.</strong> The harness constructs the existing <a href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py"><code>Client1HNmrInput</code></a> fixture directly and builds the runner request itself; it does not duplicate freeform interpretation.</li>
             <li><strong>Start the fence.</strong> The harness launches the <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">supervisor</a> and connects to its owner-only Unix socket.</li>
             <li><strong>Start and load worker.</strong> After accepting that one owner, the supervisor spawns the heavy worker on the inherited connected descriptor.</li>
             <li><strong>Require readiness.</strong> The worker loads the verified model and sends one bounded ready frame before requests are admitted.</li>
@@ -640,7 +641,7 @@
           </ol>
           <div class="sources">
             <a class="source" href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">serving_session_check.py</a>
-            <a class="source" href="../models/e_01_jvae_nmrexp/runner/input_interpreter.py">input_interpreter.py</a>
+            <a class="source" href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py">client_input/__init__.py</a>
           </div>
         </article>
       </div>
@@ -648,10 +649,10 @@
       <div class="callout">
         <h3>What the current proof deliberately bypasses</h3>
         <p>
-          The harness is not the provider. It directly creates
-          <a href="../magnet_provider/e01/provider_input.py"><code>ProviderFreeformInput</code></a>
-          from a copied fixture, so it does not exercise the canonical upstream
-          envelope parser in that same file. It also owns a
+          The harness is not the provider. It starts from a copied typed fixture,
+          so it does not exercise the canonical upstream envelope parser in
+          <a href="../magnet_provider/e01/provider_input.py"><code>provider_input.py</code></a>
+          or the generic interpretation path. It also owns a
           test-only projection into the runner request and never constructs the
           generic analysis outcome consumed by
           <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>.
@@ -697,14 +698,14 @@
             </tr>
             <tr>
               <td><strong>Concrete E01 processor</strong></td>
-              <td>Some owner must close E01-specific interpretation, scientific acceptance, runner projection, and result meaning behind the generic outcome.</td>
+              <td>One owner closes E01-specific interpretation, product admission, runner projection, and result meaning behind the generic outcome.</td>
               <td>The controller lacks E01 meaning; the worker must not receive raw input or choose provider policy.</td>
               <td>It may remain one cohesive module. Split internal collaborators only when a real replacement seam or independent policy owner appears.</td>
             </tr>
             <tr>
-              <td><strong>Interpreter + acceptance policy</strong></td>
-              <td>Freeform extraction can be uncertain; deterministic provider policy must separately decide whether extracted facts are usable.</td>
-              <td>An interpreter proposes evidence-backed facts. It cannot authorize its own proposal or silently pick scientific defaults.</td>
+              <td><strong>Interpreter + E01 construction/admission</strong></td>
+              <td>Freeform interpretation can be uncertain; the E01 constructor and product policy decide whether a submitted value is usable.</td>
+              <td>The generic interpreter owns tool mechanics, not E01 fields, runner invocation, or scientific defaults.</td>
               <td>If input becomes an exact trusted structure, remove interpretation. Keep acceptance only for product rules the exact schema cannot express.</td>
             </tr>
             <tr>
@@ -738,10 +739,10 @@
               <td>Keep one E01 builder. Remove any second E01 parser in generic code; retain generic outer bounds for every analysis kind.</td>
             </tr>
             <tr>
-              <td><strong><a href="../models/e_01_jvae_nmrexp/runner/input_interpreter.py">Temporary direct-JSON interpreter</a></strong></td>
-              <td>It currently gives the checkpoint proof a bounded way to reach the existing facade without pretending an LLM exists.</td>
-              <td>It is a harness adapter, not the target interpretation or accepted-semantic boundary.</td>
-              <td>Delete it when the concrete processor owns the real path; do not preserve it as a parallel parser or compatibility API.</td>
+              <td><strong><a href="../magnet_provider/interpreter.py">Generic interpreter</a> + <a href="../magnet_provider/e01/processor.py">E01 capability</a></strong></td>
+              <td>The generic layer owns the two-tool invocation and one protocol repair; E01 alone owns construction and product admission.</td>
+              <td>Tool mechanics contain no E01 facts, while the capability imports the authoritative typed constructor without the heavy runner.</td>
+              <td>Keep this split while multiple capabilities can share the invocation policy. Do not add a registry before a second real capability exists.</td>
             </tr>
           </tbody>
         </table>
@@ -785,8 +786,8 @@
             and closes the owner session.
           </p>
           <div class="inside">
-            <div>Temporary JSON interpretation</div>
-            <div>Test-only runner projection</div>
+            <div>Authoritative typed fixture construction</div>
+            <div>Shared runner projection</div>
             <div>Session client and proof assertions</div>
           </div>
         </article>
@@ -842,8 +843,8 @@
           <h2>Target shape: one deployment, three local processes</h2>
           <p class="section-copy">
             The first production shape keeps the proven fence and worker. The
-            real provider process replaces the harness and owns the missing E01
-            analysis bridge. All three run on the same host. “Target” here means
+            real provider process replaces the harness and composes the existing
+            E01 analysis bridge. All three run on the same host. “Target” here means
             the complete first production deployment, not a speculative
             multi-runner fleet architecture.
           </p>
@@ -919,13 +920,14 @@
         <article class="card">
           <div class="card-title">
             <h3>Interpretation boundary</h3>
-            <span class="tag gap">mechanism deferred</span>
+            <span class="tag current">policy implemented; transport deferred</span>
           </div>
           <p>
             Interpretation is a logical E01 boundary inside the provider’s
-            analysis component, not a fourth local process in this shape. Its
-            output is an untrusted proposal; deterministic E01 policy decides
-            whether any proposal becomes accepted semantic input.
+            analysis component, not a fourth local process in this shape. The
+            generic layer dispatches one typed submission or reported input
+            problem; the E01 capability owns construction and NMR-only
+            admission. The concrete two-tool LLM transport remains open.
           </p>
         </article>
       </div>
@@ -949,11 +951,11 @@
         <li><strong>Provider controller → Server A.</strong> Discover an admitted Job, verify its canonical input against feed facts, derive the stable provider attempt key, and start the execution attempt.</li>
         <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedCanonicalJobInput</code></a>. Generic code stops interpreting content here.</li>
         <li><strong>E01 processor: classify input.</strong> Parse the canonical upstream envelope into bounded <a href="../magnet_provider/e01/provider_input.py"><code>ProviderFreeformInput</code></a>. Bad envelope or wrong contract becomes an exact analysis failure, not a runner call.</li>
-        <li><strong>E01 processor: interpret and accept.</strong> Convert freeform text into a proposal, then apply deterministic E01 scientific policy and evidence checks to construct one immutable accepted semantic value. These proposal and acceptance types are still missing.</li>
-        <li><strong>E01 processor: project request.</strong> Combine accepted semantics with processor-owned seed and decode settings to build the exact E01 generate request. The existing <a href="../magnet_provider/e01/runner_session.py">wire validator</a> checks the result; it does not choose policy.</li>
+        <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> dispatches one tool invocation; the <a href="../magnet_provider/e01/processor.py">E01 capability</a> constructs the existing typed input and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
+        <li><strong>E01 processor: project request.</strong> Combine the typed input with processor-owned seed and decode settings to build the exact E01 generate request. The existing <a href="../magnet_provider/e01/runner_session.py">wire validator</a> checks the result; it does not choose policy.</li>
         <li><strong>Provider ↔ worker.</strong> Send one bounded canonical-JSON frame over the <a href="../magnet_provider/e01/runner_session.py">private session</a> and require one exact correlated response. The supervisor remains off the data path.</li>
         <li><strong>Worker: execute.</strong> Recheck loaded vocabulary and capacity, run the model once, and return success, deterministic rejection, or classified execution failure. Requests within one boot are handled serially.</li>
-        <li><strong>E01 processor → generic controller.</strong> Validate the runner observation and construct exactly one generic success, failure, or indeterminate outcome. Result construction and exact policy mapping are still missing.</li>
+        <li><strong>E01 processor → generic controller.</strong> Consume the session's already-correlated runner observation and construct exactly one generic success, failure, or indeterminate outcome. This policy and result mapping are implemented; the real serialized async session owner is not.</li>
         <li><strong>Generic controller → Server A.</strong> Enforce run-authority result/failure bounds, deliver exact complete or fail bytes, or hold the attempt when execution or terminal commitment cannot be known safely.</li>
       </ol>
     </section>
@@ -1063,19 +1065,19 @@
               <td><strong>Concrete E01 processor</strong></td>
               <td>Provider-input classification, interpretation acceptance, runner projection, runner-outcome mapping, attributable result bytes</td>
               <td>Server A command delivery, process supervision, model execution</td>
-              <td>Target boundary; concrete implementation missing</td>
+              <td>Policy, projection, and outcome mapping implemented; runtime collaborators not composed</td>
             </tr>
             <tr>
               <td><strong>Interpreter</strong></td>
-              <td>Turning bounded freeform text into a bounded proposal with evidence</td>
-              <td>Scientific acceptance, runner invocation, terminal failure authority</td>
-              <td>Only a temporary direct-JSON harness shortcut exists</td>
+              <td>Generic two-tool dispatch into capability-owned typed construction</td>
+              <td>E01 meaning, runner invocation, terminal failure authority</td>
+              <td>Dispatch/capability implemented; concrete LLM transport missing</td>
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/e01/runner_session.py">E01 session client</a></strong></td>
               <td>Private endpoint trust, startup readiness, bounded framing, correlation, transport ambiguity</td>
               <td>Scientific policy, request construction, worker lifetime</td>
-              <td>Mechanics implemented; production processor ownership missing</td>
+              <td>Blocking mechanics implemented; serialized async owner missing</td>
             </tr>
             <tr>
               <td><strong><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">Supervisor</a></strong></td>
@@ -1142,22 +1144,16 @@
               <td><span class="tag current">parser implemented</span></td>
             </tr>
             <tr>
-              <td>Interpreter → E01 acceptance policy</td>
-              <td>Interpretation proposal + evidence</td>
-              <td>Untrusted candidate facts; no permission to execute</td>
-              <td><span class="tag gap">missing</span></td>
-            </tr>
-            <tr>
-              <td>E01 acceptance → runner projector</td>
-              <td>Accepted semantic input</td>
-              <td>Immutable, canonical NMR meaning approved under explicit provider policy</td>
-              <td><span class="tag gap">missing</span></td>
+              <td>Interpreter → E01 processor</td>
+              <td><a href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py"><code>Client1HNmrInput</code></a> or a reported problem</td>
+              <td>The existing constructor has accepted the exact submitted value; scientific evidence policy remains explicitly unresolved</td>
+              <td><span class="tag current">implemented</span></td>
             </tr>
             <tr>
               <td>Provider process → model worker</td>
               <td><a href="../magnet_provider/e01/runner_session.py"><code>magnet.e01.generate.v1</code></a></td>
               <td>Minimal model input plus seed, decode settings, request id, and schema id</td>
-              <td><span class="tag current">wire contract; producer missing</span></td>
+              <td><span class="tag current">contract and projection implemented; async owner missing</span></td>
             </tr>
             <tr>
               <td>Model worker → provider process</td>
@@ -1169,7 +1165,7 @@
               <td>E01 processor → generic controller</td>
               <td><a href="../magnet_provider/controller.py"><code>AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate</code></a></td>
               <td>Model-specific details closed into the only three outcomes generic lifecycle code understands</td>
-              <td><span class="tag current">types; concrete mapping missing</span></td>
+              <td><span class="tag current">implemented</span></td>
             </tr>
           </tbody>
         </table>
@@ -1192,14 +1188,15 @@
         <article class="card">
           <div class="card-title">
             <h3>Rejected</h3>
-            <span class="tag target">exact failure</span>
+            <span class="tag current">exact failure</span>
           </div>
           <p>
-            Invalid provider envelope, unaccepted interpretation, or runner
-            input rejected before model execution should become a fixed,
-            privacy-safe <a href="../magnet_provider/controller.py"><code>AnalysisFailed</code></a>
-            pair owned by the E01 processor. The concrete mapping is not
-            implemented yet.
+            Invalid provider input, rejected interpretation, unavailable
+            interpretation, and runner input rejection become explicit
+            <a href="../magnet_provider/controller.py"><code>AnalysisFailed</code></a>
+            outcomes in the <a href="../magnet_provider/e01/processor.py">E01
+            processor</a>. The controller authorizes their fixed codes; only the
+            model-reported input-problem message is variable.
           </p>
         </article>
         <article class="card">
@@ -1209,9 +1206,11 @@
           </div>
           <p>
             The <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">worker</a>
-            emits one reasonless execution-failure response and
-            exits when the model call or returned facade value is unusable. The
-            future E01 processor decides the allowed provider failure pair.
+            emits one reasonless execution-failure response and exits when the
+            model call or returned facade value is unusable. The current
+            <a href="../magnet_provider/e01/processor.py">E01 processor</a> maps
+            that classification to <code>model_execution_failed</code> without
+            exposing an exception or generated value.
           </p>
         </article>
         <article class="card">
@@ -1252,9 +1251,9 @@
         <span class="tag gap">open implementation</span>
       </div>
       <ol class="plain-list">
-        <li>Implement the concrete E01 <a href="../magnet_provider/controller.py"><code>ProviderAnalysisProcessor</code></a> inside the provider process.</li>
-        <li>Replace the harness-only direct JSON shortcut with the bounded proposal and accepted-semantic boundaries; exact scientific acceptance rules remain an explicit product/science decision.</li>
-        <li>Implement the deterministic accepted-semantics → runner-request projector and runner-response → generic-outcome result builder.</li>
+        <li>Implement the concrete two-tool LLM transport that returns one closed invocation to the generic interpreter.</li>
+        <li>Implement the serialized async E01 generation-session owner with request IDs, deadlines, and cancellation fencing around the existing blocking UDS exchange.</li>
+        <li>Compose the implemented <a href="../magnet_provider/e01/processor.py"><code>E01AnalysisProcessor</code></a> through <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>; exact scientific acceptance rules remain an explicit product/science decision.</li>
         <li>Compose the provider process, <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">owner-session supervisor</a>, and selected <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">CPU/CUDA worker</a> on one host with the private shared Unix-socket directory.</li>
         <li>Add the real provider entrypoint/configuration and prove one live Server A Job through start, E01 execution, and terminal submission.</li>
       </ol>

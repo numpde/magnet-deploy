@@ -10,7 +10,6 @@ report writing live elsewhere.
 from __future__ import annotations
 
 import reprlib
-from math import isfinite
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
@@ -19,21 +18,22 @@ from typing import Any
 
 import torch
 from omegaconf import OmegaConf
-from rdkit import Chem
 
 from magnet.datasets_read.cat_vocab import CategoricalVocabulary
 from magnet.engine.device_batches import move_to_device
-from magnet.mol.pyg_tools import ATOM_VOCAB_SIZES
+from magnet.stairway.e_01_jvae_nmrexp.client_input import (
+    Client1HNmrInput,
+    Client1HNmrPeak,
+    _atom_symbol_from_z,
+    _atom_z_from_symbol,
+)
 from magnet.stairway.e_01_jvae_nmrexp.data.molecule_inputs import pyg_batch_from_preprocessed_mols
 from magnet.stairway.e_01_jvae_nmrexp.data.nmr_schema import NMR_J_SLOTS
 from magnet.stairway.e_01_jvae_nmrexp.data.transform_preprocess_mol import MoleculePreprocessPolicy
 from magnet.stairway.e_01_jvae_nmrexp.model.model import EncodedBranch, SkyTowerModel
 from magnet.tokenizers.from_inventory import FromInventoryTokenizer, tokenizer_from_inventory_json
 from magnet.tokenizers.output_token_contract import OutputTokenContract
-from magnet.utils.misc import Require, is_positive_int, r
-
-_PERIODIC_TABLE = Chem.GetPeriodicTable()
-_MAX_ATOMIC_NUM = ATOM_VOCAB_SIZES["atomic_num"]
+from magnet.utils.misc import Require, is_positive_int
 
 
 def _describe_value(value: object) -> str:
@@ -42,68 +42,13 @@ def _describe_value(value: object) -> str:
     return f"{reprlib.repr(value)} (type={type(value).__name__})"
 
 
-def _is_plain_number(value: object) -> bool:
-    """Accept ordinary numeric scalars without treating booleans as numbers."""
-
-    return type(value) in (float, int)
-
-
 def _is_plain_int(value: object) -> bool:
     """Accept ordinary integer scalars without treating booleans as 1/0."""
 
     return type(value) is int
 
 
-def _atom_z_from_symbol(symbol: str) -> int:
-    """Return the atomic number for one exact, canonical element symbol."""
-
-    Require(type(symbol) is str) | TypeError(
-        f"atom_counts expects element-symbol keys, but {_describe_value(symbol) = }",
-    )
-
-    Require(bool(symbol)) | ValueError(
-        f"atom_counts expects non-empty element symbols, but {symbol = }",
-    )
-
-    Require(
-        symbol.isalpha() and
-        symbol[0].isupper() and
-        ((len(symbol) == 1) or symbol[1:].islower()),
-    ) | ValueError(
-        f"atom_counts keys must use canonical element symbols, but {symbol = }",
-    )
-
-    try:
-        atom_z = int(_PERIODIC_TABLE.GetAtomicNumber(symbol))
-    except RuntimeError as err:
-        raise ValueError(f"atom_counts contains an unknown element symbol, but {symbol = }") from err
-
-    Require(1 <= atom_z <= _MAX_ATOMIC_NUM) | ValueError(
-        f"atom_counts contains an unknown element symbol, but {symbol = }",
-    )
-
-    Require(_PERIODIC_TABLE.GetElementSymbol(atom_z) == symbol) | ValueError(
-        f"atom_counts keys must use canonical element symbols, but {symbol = }",
-    )
-
-    return atom_z
-
-
-def _atom_symbol_from_z(atom_z: int) -> str:
-    """Return the canonical element symbol for one chemical atomic number."""
-
-    Require(_is_plain_int(atom_z)) | TypeError(
-        f"expected atomic number int, but {_describe_value(atom_z) = }",
-    )
-
-    Require(1 <= atom_z <= _MAX_ATOMIC_NUM) | ValueError(
-        f"expected atomic number in model vocabulary, but {atom_z = }",
-    )
-
-    return _PERIODIC_TABLE.GetElementSymbol(int(atom_z))
-
-
-def _atom_z_rows_from_counts(atom_counts: dict[str, int]) -> list[int]:
+def _atom_z_rows_from_counts(atom_counts: Mapping[str, int]) -> list[int]:
     """
     Expand client atom counts into deterministic model-facing atom-Z rows.
 
@@ -134,25 +79,14 @@ def _atom_counts_from_z_rows(atom_z_rows: list[int]) -> dict[str, int]:
     return atom_counts
 
 
-def _compact_j_vals(values: list[float]) -> list[float]:
-    """Drop trailing zero J slots when writing client/API records."""
-
-    n = len(values)
-
-    while n > 0 and values[n - 1] == 0.0:
-        n -= 1
-
-    return values[:n]
-
-
-def _model_j_vals(values: list[float]) -> list[float]:
+def _model_j_vals(values: tuple[float, ...]) -> list[float]:
     """Restore the fixed NMRExp J-slot width for model-facing tensors."""
 
     Require(len(values) <= NMR_J_SLOTS) | ValueError(
         f"client J list exceeds source width, but {len(values) = }, {NMR_J_SLOTS = }",
     )
 
-    return values + ([0.0] * (NMR_J_SLOTS - len(values)))
+    return list(values) + ([0.0] * (NMR_J_SLOTS - len(values)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,214 +353,6 @@ class NmrInput:
             f"{tuple(self.atom_formula.atom_z.shape) = }, "
             f"{tuple(self.atom_formula.batch.shape) = }",
         )
-
-
-@dataclass(frozen=True, slots=True)
-class Client1HNmrPeak:
-    """One row of client-visible, unassigned 1H NMR peak-list annotations."""
-
-    shift_lo: float
-    shift_hi: float
-    integral: float
-    j_vals: list[float]
-    multiplicity: str | None
-
-    def __post_init__(self) -> None:
-        class_name = self.__class__.__name__
-
-        for name in ("shift_lo", "shift_hi", "integral"):
-            value = getattr(self, name)
-
-            Require(_is_plain_number(value)) | TypeError(
-                f"{class_name}: expected numeric peak scalar, but {name = }, "
-                f"{_describe_value(value) = }",
-            )
-            Require(isfinite(value)) | ValueError(
-                f"{class_name}: expected finite peak scalar, but "
-                f"{name = }, {value = }",
-            )
-
-        Require(type(self.j_vals) is list) | TypeError(
-            f"{class_name}: expected list of J-coupling values, "
-            f"but {_describe_value(self.j_vals) = }",
-        )
-
-        for value in self.j_vals:
-            Require(_is_plain_number(value)) | TypeError(
-                f"{class_name}: expected numeric J-coupling value, "
-                f"but {_describe_value(value) = }",
-            )
-            Require(isfinite(value)) | ValueError(
-                f"{class_name}: expected finite J-coupling value, but {value = }",
-            )
-
-        Require(
-            (self.multiplicity is None) or (type(self.multiplicity) is str),
-        ) | TypeError(
-            f"{class_name}: expected str or None multiplicity, "
-            f"but {_describe_value(self.multiplicity) = }",
-        )
-
-    @classmethod
-    def from_json_dict(cls, payload: Mapping[str, Any]) -> Client1HNmrPeak:
-        """Read one peak from the semantic JSON fixture/API shape."""
-
-        Require(isinstance(payload, Mapping)) | TypeError(
-            f"{cls.__name__}: expected JSON object for one peak, but "
-            f"{_describe_value(payload) = }",
-        )
-
-        return cls(
-            shift_lo=payload["shift_lo"],
-            shift_hi=payload["shift_hi"],
-            integral=payload["integral"],
-            j_vals=payload["j_vals"],
-            multiplicity=payload["multiplicity"],
-        )
-
-    def as_json_dict(self) -> dict[str, Any]:
-        """Return the plain JSON object clients should send or inspect."""
-
-        # The NMRExp source reserves a fixed J width. Trailing zeros are storage
-        # padding, not represented couplings, so client records keep only the
-        # represented values.
-        j_vals = _compact_j_vals([
-            r(float(value), digits=6)
-            for value in self.j_vals
-        ])
-
-        return {
-            "shift_lo": r(float(self.shift_lo), digits=6),
-            "shift_hi": r(float(self.shift_hi), digits=6),
-            "integral": r(float(self.integral), digits=6),
-            "j_vals": j_vals,
-            "multiplicity": self.multiplicity,
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class Client1HNmrInput:
-    """Client-visible, unassigned 1H NMR peak-list annotations plus formula."""
-
-    peaks: list[Client1HNmrPeak]
-    atom_counts: dict[str, int]
-    solvent: str
-    mhz: float
-    smiles: str | None = None
-
-    def __post_init__(self) -> None:
-        class_name = self.__class__.__name__
-
-        Require(type(self.peaks) is list) | TypeError(
-            f"{class_name}: expected list of peaks, but {_describe_value(self.peaks) = }",
-        )
-        Require(bool(self.peaks)) | ValueError(
-            f"{class_name}: expected at least one peak, but {self.peaks = }",
-        )
-
-        for peak in self.peaks:
-            Require(isinstance(peak, Client1HNmrPeak)) | TypeError(
-                f"{class_name}: expected Client1HNmrPeak rows, but "
-                f"{_describe_value(peak) = }",
-            )
-
-        Require(type(self.solvent) is str) | TypeError(
-            f"{class_name}: expected solvent str, but {_describe_value(self.solvent) = }",
-        )
-        Require(bool(self.solvent)) | ValueError(
-            f"{class_name}: expected non-empty solvent str, but {self.solvent = }",
-        )
-        Require(_is_plain_number(self.mhz)) | TypeError(
-            f"{class_name}: expected numeric MHz, but {_describe_value(self.mhz) = }",
-        )
-        Require(isfinite(self.mhz)) | ValueError(
-            f"{class_name}: expected finite MHz, but {self.mhz = }",
-        )
-        Require(self.mhz > 0) | ValueError(
-            f"{class_name}: expected positive MHz, but {self.mhz = }",
-        )
-
-        Require(type(self.atom_counts) is dict) | TypeError(
-            f"{class_name}: expected atom_counts object like {{'C': 16, 'O': 1}}, "
-            f"but {_describe_value(self.atom_counts) = }",
-        )
-        Require(bool(self.atom_counts)) | ValueError(
-            f"{class_name}: expected at least one element count, but {self.atom_counts = }",
-        )
-
-        for (symbol, count) in self.atom_counts.items():
-            _atom_z_from_symbol(symbol)
-
-            Require(_is_plain_int(count)) | TypeError(
-                f"{class_name}: expected plain int atom count, but "
-                f"{symbol = }, {_describe_value(count) = }",
-            )
-            Require(count >= 1) | ValueError(
-                f"{class_name}: expected positive atom count; omit zero-count "
-                f"elements instead, but {symbol = }, {count = }",
-            )
-
-        Require((self.smiles is None) or (type(self.smiles) is str)) | TypeError(
-            f"{class_name}: expected optional SMILES string, "
-            f"but {_describe_value(self.smiles) = }",
-        )
-        Require((self.smiles is None) or bool(self.smiles)) | ValueError(
-            f"{class_name}: expected non-empty SMILES when provided, "
-            f"but {_describe_value(self.smiles) = }",
-        )
-
-    @classmethod
-    def from_json_dict(cls, payload: Mapping[str, Any]) -> Client1HNmrInput:
-        """Read one semantic 1H NMR client record."""
-
-        Require(isinstance(payload, Mapping)) | TypeError(
-            f"{cls.__name__}: expected JSON object, but {_describe_value(payload) = }",
-        )
-        nmr = payload["nmr"]
-        Require(isinstance(nmr, Mapping)) | TypeError(
-            f"{cls.__name__}: expected nested 'nmr' JSON object, but "
-            f"{_describe_value(nmr) = }",
-        )
-        peaks = nmr["peaks"]
-        Require(type(peaks) is list) | TypeError(
-            f"{cls.__name__}: expected nmr.peaks list, but {_describe_value(peaks) = }",
-        )
-
-        return cls(
-            smiles=payload.get("smiles"),
-            atom_counts=payload["atom_counts"],
-            solvent=nmr["solvent"],
-            mhz=nmr["mhz"],
-            peaks=[
-                Client1HNmrPeak.from_json_dict(peak)
-                for peak in peaks
-            ],
-        )
-
-    def as_json_dict(self) -> dict[str, Any]:
-        """Return the semantic JSON object accepted by `from_json_dict(...)`."""
-
-        atom_counts = {
-            symbol: self.atom_counts[symbol]
-            for symbol in sorted(self.atom_counts, key=_atom_z_from_symbol)
-        }
-
-        payload: dict[str, Any] = {
-            "atom_counts": atom_counts,
-            "nmr": {
-                "solvent": self.solvent,
-                "mhz": r(float(self.mhz), digits=6),
-                "peaks": [
-                    peak.as_json_dict()
-                    for peak in self.peaks
-                ],
-            },
-        }
-
-        if self.smiles is not None:
-            payload["smiles"] = self.smiles
-
-        return payload
 
 
 @dataclass(frozen=True, slots=True)

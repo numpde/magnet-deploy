@@ -1127,7 +1127,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         calls: list[str] = []
         processor_outcome = AnalysisFailed(
             FAILURE_CODE,
-            "A useful processor-owned explanation distinct from authority.",
+            "Ambiguous интеграл; provide 核磁共鳴 evidence 🧪.",
         )
         client = _ProtocolScript(
             calls,
@@ -1198,34 +1198,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.replayed)
         self.assertFalse(hasattr(result, "failure_code"))
         self.assertFalse(hasattr(result, "failure_message"))
-
-    async def test_allowed_failure_code_accepts_distinct_unicode_message(
-        self,
-    ) -> None:
-        calls: list[str] = []
-        message = "Ambiguous интеграл; provide 核磁共鳴 evidence 🧪."
-        client = _ProtocolScript(
-            calls,
-            fail_outcomes=(_fail_response(failure_message=message),),
-        )
-
-        result = await run_one(
-            _selection(),
-            authority=_authority(),
-            delivery_policy=_delivery_policy(),
-            provider_client=client,
-            analysis_processor=_AnalysisScript(
-                calls,
-                AnalysisFailed(FAILURE_CODE, message),
-            ),
-        )
-
-        self.assertIs(type(result), AttemptFailReceipt)
-        self.assertIsNotNone(client.fail_command)
-        self.assertEqual(
-            client.fail_command.failure_message,  # type: ignore[union-attr]
-            message,
-        )
 
     async def test_fresh_attempt_submits_one_exact_authorized_success(self) -> None:
         authority = _authority()

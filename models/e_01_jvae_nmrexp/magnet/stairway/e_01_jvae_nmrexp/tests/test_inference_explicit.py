@@ -18,9 +18,9 @@ from pathlib import Path
 from omegaconf import OmegaConf
 
 from magnet import PATHS
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet.stairway.e_01_jvae_nmrexp.inference import (
-    Client1HNmrInput,
     DecodeConfig,
     MoleculeInference,
 )

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 from pathlib import Path
 import socket
@@ -14,6 +13,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 from magnet.stairway.e_01_jvae_nmrexp.inference import (
     DecodeConfig,
     GeneratedCandidate,
@@ -23,20 +23,16 @@ from magnet.stairway.e_01_jvae_nmrexp.tests.test_inference_explicit import CLIEN
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 
 from magnet_provider.canonical_json import JsonValue
-from magnet_provider.e01.provider_input import ProviderFreeformInput
 from magnet_provider.e01.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MAX_FRAME_BYTES,
     RunnerSessionClosed,
     exchange_generate_request,
     open_ready_runner_session,
+    project_model_input,
     receive_document,
     validate_generate_request,
     validate_ready_document,
-)
-from runner.input_interpreter import (
-    InputInterpretationError,
-    interpret_freeform_json,
 )
 from runner.serving_worker import (
     EXECUTION_DEVICES,
@@ -51,7 +47,6 @@ _ROOT = Path("/opt/e01")
 
 
 def main(*, device: str) -> int:
-    _check_bad_input_rejection()
     request_json = validate_generate_request(_build_generation_request())
     _check_response_capacity(request_json)
     _check_execution_failure(request_json)
@@ -303,36 +298,11 @@ def _check_response_capacity(request_json: dict[str, JsonValue]) -> None:
         raise AssertionError("capacity-check worker failed") from worker_errors[0]
 
 
-def _check_bad_input_rejection() -> None:
-    rejected_inputs = (
-        ("missing required fields", "{}"),
-        ("SMILES", json.dumps(CLIENT_JSON | {"smiles": "C"})),
-        (
-            "lone-surrogate solvent",
-            json.dumps(
-                CLIENT_JSON
-                | {
-                    "nmr": CLIENT_JSON["nmr"] | {"solvent": "\ud800"},
-                }
-            ),
-        ),
-    )
-    for case_name, text in rejected_inputs:
-        try:
-            interpret_freeform_json(ProviderFreeformInput(text=text))
-        except InputInterpretationError:
-            pass
-        else:
-            raise AssertionError(f"interpreter accepted {case_name}")
-
-
 def _build_generation_request() -> dict[str, JsonValue]:
-    # This bootstrap-only parser supplies a facade value for the serving proof.
-    # The real interpreter returns a proposal; accepted semantics and the
-    # runner projection remain outside this temporary shortcut.
-    model_input = interpret_freeform_json(
-        ProviderFreeformInput(text=json.dumps(CLIENT_JSON, indent=2))
-    )
+    # The serving proof starts at the already-typed model boundary; freeform
+    # interpretation is provider behavior and has its own dependency-light
+    # checks rather than a second runner-local parser.
+    model_input = Client1HNmrInput.from_json_dict(CLIENT_JSON)
     return {
         "decode": {
             "do_sample": False,
@@ -347,23 +317,11 @@ def _build_generation_request() -> dict[str, JsonValue]:
         },
         # The copied compatibility fixture remains the one scientific example;
         # this projection changes only facade JSON floats into wire decimals.
-        "model_input": _wire_decimals(model_input.as_json_dict()),
+        "model_input": project_model_input(model_input.as_json_dict()),
         "request_id": 1,
         "schema_id": GENERATE_REQUEST_SCHEMA_ID,
         "seed": 0,
     }
-
-
-def _wire_decimals(value: object) -> object:
-    if type(value) is float:
-        return format(value, ".15g")
-    if type(value) is list:
-        return [_wire_decimals(item) for item in value]
-    if type(value) is dict:
-        return {key: _wire_decimals(item) for key, item in value.items()}
-    return value
-
-
 class _AcceptAllVocabulary:
     def id_for(self, _value: object) -> int:
         return 0

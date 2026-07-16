@@ -1,8 +1,7 @@
 from functools import lru_cache
-from itertools import pairwise
+from itertools import accumulate, pairwise
 
 import numpy as np
-import pandas as pd
 from inclusive import range
 
 from magnet.twig2 import get_logger
@@ -24,8 +23,9 @@ BOND_DIR = tuple(range[0, 7])  # NONE, UP, DOWN, …
 
 
 def make_slices(vocab_sizes: dict):
-    c = pd.Series(vocab_sizes).cumsum()
-    return dict(zip(c.index, pairwise([0, *c])))
+    boundaries = accumulate(vocab_sizes.values(), initial=0)
+
+    return dict(zip(vocab_sizes, pairwise(boundaries)))
 
 
 # Slice map for atom vector layout
@@ -70,7 +70,10 @@ def one_hot(x, vocab):
     except ValueError:
         raise ValueError(f"Unknown value: {x = } not in `vocab`")
 
-    return np.eye(len(vocab), dtype=np.float16)[idx]
+    encoded = np.zeros(len(vocab), dtype=np.float16)
+    encoded[idx] = 1.0
+
+    return encoded
 
 
 @lru_cache(maxsize=None)
@@ -152,7 +155,7 @@ def graph_dict_to_pyg_dict(graph) -> dict:
     keys: x, edge_index, edge_attr, atom_z
     """
     if graph['atoms']:
-        x = np.stack([encode_atom(a) for a in graph['atoms']]).astype(np.float16)
+        x = np.stack([encode_atom(a) for a in graph['atoms']])
         atom_z = np.fromiter((int(a['atomic_num']) for a in graph['atoms']), dtype=np.int16)
     else:
         x = np.zeros((0, ATOM_VOCAB_SIZES_TOTAL), dtype=np.float16)
@@ -172,13 +175,7 @@ def graph_dict_to_pyg_dict(graph) -> dict:
         edge_attr = np.stack(edge_attr_list)
     else:
         edge_index = np.empty((2, 0), dtype=np.int16)
-
-        dummy = {
-            'bond_type': 0, 'is_conjugated': False, 'is_aromatic': False,
-            'stereo': 0, 'had_stereo': False, 'bond_dir': 0, 'is_in_ring': False,
-        }
-
-        edge_attr = np.zeros((0, encode_bond(dummy).shape[0]), dtype=np.float16)
+        edge_attr = np.empty((0, BOND_VOCAB_SIZES_TOTAL), dtype=np.float16)
 
     return { 'x': x, 'edge_index': edge_index, 'edge_attr': edge_attr, 'atom_z': atom_z }
 

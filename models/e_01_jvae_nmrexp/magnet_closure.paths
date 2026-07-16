@@ -9,6 +9,7 @@ mol/__init__.py
 mol/mol_and_smiles.py
 mol/mol_graph_data.py
 mol/pyg_tools.py
+stairway/e_01_jvae_nmrexp/client_input/__init__.py
 stairway/e_01_jvae_nmrexp/data/molecule_inputs.py
 stairway/e_01_jvae_nmrexp/data/nmr_schema.py
 stairway/e_01_jvae_nmrexp/data/transform_preprocess_mol.py

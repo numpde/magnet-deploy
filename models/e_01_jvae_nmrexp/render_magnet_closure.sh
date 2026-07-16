@@ -2,9 +2,9 @@
 set -euo pipefail
 export LC_ALL=C
 
-readonly REVISION="6f2575e1557f77d07dcf2bca8644a14a1b7190d5"
-readonly EXPECTED_CLOSURE_SHA256="54da9e43a772872027fb100852bb3bb79f7cfddaee552abcf187c6483e0fd77f"
-readonly EXPECTED_SOURCE_MANIFEST_SHA256="7dd01bd6cf7e1acdcaee0f0802983e6d1e4565873bf9441afdecc0cf0dc74809"
+readonly REVISION="dd16d0288619c765e806ef14a52663cd236bc7cb"
+readonly EXPECTED_CLOSURE_SHA256="4e7d5a81409a591e206c302e2fe308bf7d17a702a9de9f01dfc116815c87561b"
+readonly EXPECTED_SOURCE_MANIFEST_SHA256="b65f8f0eded5db5de9b554f2afa13f9d2dd444bd7539531ba09a0e2e4c4534bf"
 readonly EXPECTED_INFERENCE_INPUTS_SHA256="c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996"
 readonly SOURCE_PREFIX="src/magnet"
 
@@ -27,7 +27,6 @@ readonly -a SERVING_INPUTS=(
     magnet_provider/e01/runner_session.py
     magnet_provider/job_input.py
     magnet_provider/resource_ref.py
-    models/e_01_jvae_nmrexp/runner/input_interpreter.py
     models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
     models/e_01_jvae_nmrexp/runner/serving_session_check.py
     models/e_01_jvae_nmrexp/runner/serving_worker.py
@@ -38,10 +37,11 @@ die() {
     exit 2
 }
 
-[[ $# -eq 1 ]] || die "usage: $0 --check|--write|--check-contexts"
+[[ $# -eq 1 ]] || die "usage: $0 --check|--write|--check-contexts|--check-installed"
 readonly ACTION=$1
-[[ "$ACTION" == --check || "$ACTION" == --write || "$ACTION" == --check-contexts ]] ||
-    die "action must be --check, --write or --check-contexts"
+[[ "$ACTION" == --check || "$ACTION" == --write || \
+    "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]] ||
+    die "unsupported action: $ACTION"
 
 # Lock the stable owning directory so manifest replacement cannot split peers
 # across different lock objects. Checks may coexist; writes exclude all peers.
@@ -218,7 +218,14 @@ check_context_policies() {
         "$parent/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
 }
 
-if [[ "$ACTION" == --check-contexts ]]; then
+if [[ "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]]; then
+    if [[ "$ACTION" == --check-installed ]]; then
+        [[ -f "$SOURCE_MANIFEST" && ! -L "$SOURCE_MANIFEST" ]] ||
+            die "not a regular source manifest: $SOURCE_MANIFEST"
+        source_manifest_digest=$(sha256sum "$SOURCE_MANIFEST")
+        [[ ${source_manifest_digest%% *} == "$EXPECTED_SOURCE_MANIFEST_SHA256" ]] ||
+            die "source manifest differs from its reviewed identity"
+    fi
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     render_context_policies "$work"

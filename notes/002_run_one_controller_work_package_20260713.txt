@@ -20,7 +20,8 @@ first consumer.
 
 The fake-backed in-process run-one proof is complete. It proves Server A
 identity, replay, ambiguity, and exact terminal-command reuse. The package does
-not claim runtime composition, OpenAI, IPC, GPU, or scientific correctness.
+not claim runtime composition, LLM transport, runner IPC, GPU, or scientific
+correctness.
 
 
 Architectural correction
@@ -134,18 +135,14 @@ evidence, decimal/range policy, allowed labels, ordering, and provenance before
 constructing the facade's client input.
 
 The exact facade sources are selected by
-`models/e_01_jvae_nmrexp/magnet_closure.paths` from sibling revision
-`6f2575e1557f77d07dcf2bca8644a14a1b7190d5`. Recheck this plan deliberately
-when that revision changes; never derive provider policy from a newer sibling
-worktree by accident.
+`models/e_01_jvae_nmrexp/magnet_closure.paths`; never derive provider policy
+from a newer sibling worktree by accident.
 
 The dated, digest-bound audit of the copied closure is recorded in
-`notes/003_e01_runner_closure_audit_20260713.txt`. It confirms exact current
-equivalence to the pinned sibling files. Source reproducibility, seed coverage,
-normalization validation, tokenizer import ownership, and maintained CPU/CUDA
-checkpoint-check images are closed. The reviewed six-file development bundle
-is accepted for mechanical runner work; a provider-serving runner release and
-scientific acceptance remain open.
+`notes/003_e01_runner_closure_audit_20260713.txt`. It owns exact equivalence and
+dated target evidence for the pinned sibling files. The reviewed six-file
+development bundle is accepted for mechanical runner work; a provider-serving
+runner release and scientific acceptance remain open.
 Do not patch the copied tree locally or derive provider scientific acceptance
 policy from its mechanical inference fixture.
 
@@ -153,12 +150,10 @@ policy from its mechanical inference fixture.
 What is not needed now
 ----------------------
 
-Do not add an interpretation-response byte parser for the fake-backed run-one
-slice. The fake `ProviderAnalysisProcessor` returns a typed generic outcome, not
-OpenAI JSON. Ordinary JSON decoding, strict structured-output validation, and
-intent echo checking enter with the real OpenAI adapter, their first consumer.
-They should reuse the existing closed JSON-domain mechanics rather than create
-a second decoder.
+Do not add an interpretation-response byte parser to the generic run-one
+lifecycle. Its `ProviderAnalysisProcessor` boundary returns a typed generic
+outcome. The concrete LLM transport owns parsing its first real response into
+one generic tool invocation.
 
 Do not add duplicate accepted-semantic or model-input dataclasses ahead of the
 e01 processor. Do not add `ports.py`, `interpretation.py`,
@@ -239,19 +234,16 @@ canonical codecs are tested in their operation modules rather than narrated
 here.
 
 `notes/005_provider_job_discovery_work_package_20260715.txt` supersedes this
-note's earlier next-step routing and completes bounded discovery. The next
-independent executable boundary is the model-local E01 serving runner described
-by the parent design: one verified request/session/inference/response path with
-no Server A or interpretation responsibility. The later e01 processor owns
-freeform classification, one-call interpretation and evidence validation,
-accepted semantic provenance, construction of the runner request, runner
-observation validation, the e01 result document, and fixed provider failure
-vocabulary. The generic controller continues to see only
+note's earlier next-step routing and completes bounded discovery. The E01
+serving proof and processor policy now exist independently. Runtime composition
+still needs the concrete LLM transport and serialized runner-session owner
+described in `notes/006_generic_interpreter_tool_wiring_20260716.txt`. The
+generic controller continues to see only
 `AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate`.
 
-Still absent by design are runtime HTTP composition, production polling,
-retry pacing and aggregate deadlines, persistence, interpreter/runner IPC,
-OpenAI dependencies, and provider-serving runtime Compose. Add each only with
+Still absent by design are runtime HTTP composition, production polling, retry
+pacing and aggregate deadlines, persistence, concrete LLM transport, the async
+runner-session owner, and provider-serving runtime Compose. Add each only with
 its first runnable consumer.
 
 
@@ -263,7 +255,7 @@ Open questions and gates
 2. The runner verifies the existing source and six-file artifact manifests
    before model load. Controller policy labels must be compatible with the
    runner-owned vocabularies; configuration echo is not verification.
-3. OpenAI privacy/retention approval blocks the real interpreter.
+3. LLM transport/model selection and its privacy/retention approval remain open.
 4. Production polling remains blocked until configuration fixes exact maxima for
    replay holds, scan pages, delivery/deadline budgets, IPC frames, and accepted
    results, and until the chosen HTTP client proves which failures establish

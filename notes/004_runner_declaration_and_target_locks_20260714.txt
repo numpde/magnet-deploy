@@ -154,10 +154,9 @@ hard-bounded here. Each target waits at most ten minutes for its host lock.
 Compose phases set TERM deadlines of one minute for configuration, six hours
 for image construction, ten minutes for checkpoint inference, and one minute
 for teardown, each followed by a 30-second forced-kill grace. Each context
-admits exactly the 48 leaves in
-`magnet_closure.paths` plus shared runner inputs and its target-owned inputs;
-`render_magnet_closure.sh` derives both Docker ignore projections and the shared
-48-entry source-hash manifest. Ignored or untracked research files cannot reach
+admits the leaves in `magnet_closure.paths` plus shared runner inputs and its
+target-owned inputs; `render_magnet_closure.sh` derives both Docker ignore
+projections and the shared source-hash manifest. Ignored or untracked research files cannot reach
 the daemon, and the shared entrypoint verifies the admitted source bytes before
 import. Each image definition packages the same static six-entry `sha256sum`
 manifest, rejects symlinks and special files, verifies all six identities before
@@ -173,54 +172,21 @@ separates build from run, and owns bounded teardown after success, failure,
 timeout, or a received HUP/INT/TERM signal. This closed command is not a generic
 runner parser, hardware selector, or registry.
 
-On 2026-07-14 the CPU lane built Python 3.12.12 with Torch 2.12.0+cpu from the
-checked-in lock and passed the exact NMR checkpoint inference test. The first
-run also exposed and rejected an anonymous numeric UID: Torch calls
-`getpwuid()` while deriving its cache path. The corrected image uses the base
-image's named `nobody` identity. This is direct CPU import/load/inference
-evidence for the locked closure, not a claim about other hosts or targets.
-The copied test does not yet pass the facade's explicit seed while its formula
-ordering is random. Its compatibility assertions intentionally avoid an exact
-token sequence; making that upstream test's owned ordering repeatable remains
-an open decision in the closure audit.
-
-On 2026-07-14 ProArt local time (UTC+02:00), clean commit
-`5bcdcc066d5471b4138227d59f019701265449cb` built the checked-in Torch
-2.12.0+cu130 target and passed on one explicitly selected NVIDIA RTX 2000 Ada
-Generation device with compute capability 8.9, driver 580.159.03 and Torch CUDA
-13.0. The container exposed only that GPU, kept every named model parameter and
-buffer on `cuda:0`, allocated CUDA memory and completed the exact checkpoint
-inference check. This is one observed mechanical compatibility result for the
-reviewed development bundle, not scientific acceptance, an aggregate
-production release or a supported GPU/driver matrix.
-
-On 2026-07-16 the CPU lane and the selected ProArt RTX 2000 Ada CUDA lane ran
-the same framed serving-session proof. Both loaded the real checkpoint only in
-the supervised heavy worker, generated successfully, classified bad input,
-reused the loaded boot after rejection, then closed the owner socket and
-observed the supervised worker shut down. Shared in-memory checks exercised
-the exact response-capacity boundary and classified execution-failure branch;
-the repository supervisor check separately proved kill-and-reap fencing for a
-worker blocked outside socket reads. CUDA used the exact selected visible GPU
-and synchronized device work before each success response. CUDA-specific
-launcher logic is limited to GPU/runtime preflight and reporting; it invokes the
-shared session check and no longer performs a duplicate direct model load.
-
 Limits and next consumer
 ------------------------
 
-A target lock alone remains only a resolved Python dependency closure. The
-passing CPU and selected-GPU CUDA lanes add exact framed serving evidence and
-bind the six-file reviewed development bundle to read-only image execution.
-Repository review of the pinned projection authorizes that mechanical bundle;
-no second independent model-component approval list is planned. These lanes do
-not prove scientific behavior or establish a supported CUDA/runtime-driver
-matrix.
+A target lock alone remains only a resolved Python dependency closure. A passing
+target lane adds framed serving evidence and binds the six-file reviewed
+development bundle to read-only image execution. Exact dated results belong in
+`notes/003_e01_runner_closure_audit_20260713.txt`. Repository review of the
+pinned projection authorizes that mechanical bundle; no second independent
+model-component approval list is planned. These lanes do not prove scientific
+behavior or establish a supported CUDA/runtime-driver matrix.
 
 Model-specific Dockerfiles, entrypoints, verification and serving commands
 remain under the declaration. The dependency-light session contract remains
-under `magnet_provider/e01/`; the heavy worker and input interpreter remain in
-the model-owned runner. Move genuinely model-neutral mechanics to flat
+under `magnet_provider/e01/`; the heavy worker remains in the model-owned
+runner. Move genuinely model-neutral mechanics to flat
 `magnet_provider/` only after another runner proves the same lifecycle; one
 model's serving proof does not justify them.
 
