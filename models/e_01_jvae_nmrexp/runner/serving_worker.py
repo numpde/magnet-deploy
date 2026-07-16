@@ -18,6 +18,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
     Client1HNmrInput,
     Client1HNmrPeak,
     DecodeConfig,
+    GeneratedCandidate,
     GenerationOutput,
     MoleculeInference,
 )
@@ -341,21 +342,33 @@ def _generation_response(
     *,
     request_json: dict[str, JsonValue],
     decode_config: DecodeConfig,
-    generation: GenerationOutput,
+    generation: object,
     maximum_token_id: int,
     maximum_visible_token_bytes: int,
 ) -> JsonValue:
     """Return generated values with the exact validated execution command."""
 
+    # Facade outputs are owned values, not a structural port. Guard their exact
+    # carriers before attribute or equality access so a foreign return cannot
+    # bypass the runner's classified execution-failure channel.
+    if type(generation) is not GenerationOutput:
+        raise ServingExecutionError("model returned an invalid generation")
+    if (
+        type(generation.branch) is not str
+        or type(generation.decode) is not DecodeConfig
+        or type(generation.candidates) is not list
+    ):
+        raise ServingExecutionError("model returned an invalid generation")
     if (
         generation.branch != "nmr"
         or generation.decode != decode_config
-        or type(generation.candidates) is not list
         or len(generation.candidates) != decode_config.num_return_sequences
     ):
         raise ServingExecutionError("model returned an invalid candidate set")
     candidates: list[JsonValue] = []
     for candidate in generation.candidates:
+        if type(candidate) is not GeneratedCandidate:
+            raise ServingExecutionError("model returned an invalid candidate")
         if (
             type(candidate.token_ids) is not list
             or not 1 <= len(candidate.token_ids) <= decode_config.max_new_tokens

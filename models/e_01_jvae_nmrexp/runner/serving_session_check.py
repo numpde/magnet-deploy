@@ -11,6 +11,11 @@ import sys
 import threading
 from types import SimpleNamespace
 
+from magnet.stairway.e_01_jvae_nmrexp.inference import (
+    DecodeConfig,
+    GeneratedCandidate,
+    GenerationOutput,
+)
 from magnet.stairway.e_01_jvae_nmrexp.tests.test_inference_explicit import CLIENT_JSON
 
 from magnet_provider.canonical_json import JsonValue
@@ -127,56 +132,62 @@ def main(*, device: str) -> int:
 
 
 def _check_execution_failure(request_json: dict[str, object]) -> None:
-    """Prove a model exception produces one final response and ends the boot."""
+    """Prove model exceptions and malformed returns close through one channel."""
 
-    owner, worker = socket.socketpair()
-    return_codes: list[int] = []
-    worker_errors: list[BaseException] = []
+    for inference, failure_name in (
+        (_FailingInference(), "model exception"),
+        (_MalformedGenerationInference(), "malformed model generation"),
+    ):
+        owner, worker = socket.socketpair()
+        return_codes: list[int] = []
+        worker_errors: list[BaseException] = []
 
-    def run_worker() -> None:
-        try:
-            with worker:
-                return_codes.append(
-                    _serve_loaded(worker, inference=_FailingInference())
-                )
-        except BaseException as error:
-            worker_errors.append(error)
-
-    thread = threading.Thread(target=run_worker, daemon=True)
-    thread.start()
-    try:
-        with owner:
-            owner.settimeout(5)
-            validate_ready_document(receive_document(owner))
-            send_document(owner, request_json)
-            if (
-                validate_generate_response(
-                    receive_document(owner),
-                    request=request_json,
-                )
-                != "execution_failed"
-            ):
-                raise AssertionError(
-                    "model exception was not classified as execution failure"
-                )
+        def run_worker() -> None:
             try:
-                receive_document(owner)
-            except RunnerSessionClosed:
-                pass
-            else:
-                raise AssertionError("failed runner emitted more than one final response")
-    finally:
-        owner.close()
-        worker.close()
-        thread.join(timeout=5)
-    if thread.is_alive():
-        raise AssertionError("failed runner did not exit")
-    if worker_errors:
-        raise AssertionError(
-            "failed runner raised outside its error channel"
-        ) from worker_errors[0]
-    if return_codes != [EXECUTION_FAILURE_STATUS]:
-        raise AssertionError("failed runner did not return its execution-failure status")
+                with worker:
+                    return_codes.append(_serve_loaded(worker, inference=inference))
+            except BaseException as error:
+                worker_errors.append(error)
+
+        thread = threading.Thread(target=run_worker, daemon=True)
+        thread.start()
+        try:
+            with owner:
+                owner.settimeout(5)
+                validate_ready_document(receive_document(owner))
+                send_document(owner, request_json)
+                if (
+                    validate_generate_response(
+                        receive_document(owner),
+                        request=request_json,
+                    )
+                    != "execution_failed"
+                ):
+                    raise AssertionError(
+                        f"{failure_name} was not classified as execution failure"
+                    )
+                try:
+                    receive_document(owner)
+                except RunnerSessionClosed:
+                    pass
+                else:
+                    raise AssertionError(
+                        "failed runner emitted more than one final response"
+                    )
+        finally:
+            owner.close()
+            worker.close()
+            thread.join(timeout=5)
+        if thread.is_alive():
+            raise AssertionError(f"{failure_name} runner did not exit")
+        if worker_errors:
+            raise AssertionError(
+                f"{failure_name} runner raised outside its error channel"
+            ) from worker_errors[0]
+        if return_codes != [EXECUTION_FAILURE_STATUS]:
+            raise AssertionError(
+                f"{failure_name} runner did not return its execution-failure status"
+            )
 
 
 def _check_response_capacity(request_json: dict[str, JsonValue]) -> None:
@@ -382,13 +393,18 @@ class _CapacityInference:
         self.resources = _fake_resources()
         self.generation_calls = 0
 
-    def generate_from_nmr(self, *, decode: object, **_arguments: object) -> object:
+    def generate_from_nmr(
+        self,
+        *,
+        decode: DecodeConfig,
+        **_arguments: object,
+    ) -> GenerationOutput:
         self.generation_calls += 1
         candidates = [
-            SimpleNamespace(token_ids=[8], tokens=["C"], text="C")
+            GeneratedCandidate(token_ids=[8], tokens=["C"], text="C")
             for _ in range(decode.num_return_sequences)
         ]
-        return SimpleNamespace(branch="nmr", decode=decode, candidates=candidates)
+        return GenerationOutput(branch="nmr", decode=decode, candidates=candidates)
 
 
 class _FailingInference:
@@ -397,6 +413,14 @@ class _FailingInference:
 
     def generate_from_nmr(self, **_arguments: object) -> None:
         raise RuntimeError("private inference diagnostic")
+
+
+class _MalformedGenerationInference:
+    def __init__(self) -> None:
+        self.resources = _fake_resources()
+
+    def generate_from_nmr(self, **_arguments: object) -> object:
+        return object()
 
 
 if __name__ == "__main__":
