@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import socket
-import stat
 import subprocess
 import sys
 import tempfile
@@ -30,6 +29,7 @@ from magnet_provider.e01.runner_session import (
     MAX_FRAME_BYTES,
     RunnerSessionClosed,
     exchange_generate_request,
+    open_ready_runner_session,
     receive_document,
     validate_generate_request,
     validate_ready_document,
@@ -76,10 +76,13 @@ def main(*, device: str) -> int:
         )
         owner: socket.socket | None = None
         try:
-            owner = _connect_owner_session(supervisor, socket_path)
+            _require_endpoint_publication(supervisor, socket_path)
+            owner = open_ready_runner_session(
+                socket_path,
+                startup_deadline=time.monotonic() + 120,
+            )
             with owner:
                 owner.settimeout(120)
-                validate_ready_document(receive_document(owner))
                 outcome, _ = exchange_generate_request(owner, request_json)
                 if outcome != "succeeded":
                     raise AssertionError(
@@ -129,37 +132,25 @@ def main(*, device: str) -> int:
     return 0
 
 
-def _connect_owner_session(
+def _require_endpoint_publication(
     supervisor: subprocess.Popen[bytes],
     socket_path: str,
-) -> socket.socket:
-    """Join the check's freshly spawned endpoint without defining retry policy."""
+) -> None:
+    """Fail promptly when this proof's freshly spawned supervisor cannot start."""
 
     deadline = time.monotonic() + 5
     while True:
         if supervisor.poll() is not None:
-            raise AssertionError("owner-session supervisor exited before readiness")
+            raise AssertionError("owner-session supervisor exited before publication")
         try:
-            status = os.stat(socket_path, follow_symlinks=False)
+            os.lstat(socket_path)
+            return
         except FileNotFoundError:
-            status = None
-        if status is not None:
-            if not stat.S_ISSOCK(status.st_mode):
-                raise AssertionError("owner-session endpoint is not a socket")
-            if status.st_uid != os.geteuid() or stat.S_IMODE(status.st_mode) != 0o600:
-                raise AssertionError("owner-session endpoint is not owner-only")
-            connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            try:
-                connection.connect(socket_path)
-                return connection
-            except (FileNotFoundError, ConnectionRefusedError):
-                connection.close()
-            except BaseException:
-                connection.close()
-                raise
-        if time.monotonic() >= deadline:
-            raise AssertionError("owner-session endpoint did not become ready")
-        time.sleep(0.01)
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AssertionError("owner-session endpoint was not published")
+        time.sleep(min(0.01, remaining))
 
 
 def _check_execution_failure(request_json: dict[str, JsonValue]) -> None:

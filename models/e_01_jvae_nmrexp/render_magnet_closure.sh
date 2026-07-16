@@ -22,6 +22,7 @@ readonly -a SERVING_INPUTS=(
     magnet_provider/__init__.py
     magnet_provider/canonical_json.py
     magnet_provider/e01/__init__.py
+    magnet_provider/e01/owner_session_endpoint.py
     magnet_provider/e01/provider_input.py
     magnet_provider/e01/runner_session.py
     magnet_provider/job_input.py

@@ -813,10 +813,12 @@ The current bootstrap interpreter is model-local and deliberately temporary.
 `models/e_01_jvae_nmrexp/runner/input_interpreter.py` parses the already-bounded
 `ProviderFreeformInput.text` as ordinary JSON, then delegates its meaning and
 validation to `Client1HNmrInput.from_json_dict(...)`. It introduces neither a
-parallel input value nor a second schema. The real LLM-backed interpreter must
-ultimately construct the same facade-owned `Client1HNmrInput`; scientific
-acceptance and process placement remain later concerns rather than hidden
-behavior in this parser.
+parallel input value nor a second schema. This proves only the current facade
+handoff. The real LLM-backed interpreter instead returns a bounded proposal;
+the e01 processor owns accepted semantics and the runner-only adapter
+constructs the facade-owned `Client1HNmrInput`. Scientific acceptance and
+process placement remain later concerns rather than hidden behavior in this
+bootstrap parser.
 
 Interpreter request and response
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1325,9 +1327,11 @@ observed socket identity before starting the worker. Same-UID processes are
 inside this runtime trust boundary. The completed owner-session proof shows
 that session loss or INT/TERM terminates and reaps the direct worker
 independently of its ordinary Python task scheduling. CPU and CUDA serving
-checks exercise this concrete UDS listener. Provider-side UDS opening and
-readiness ownership, plus production Compose, remain separate consumers; this
-check is not their implementation.
+checks exercise this concrete UDS listener. The dependency-light E01 session
+opens that private endpoint under one aggregate startup deadline, verifies its
+owner-only leaf, and requires one loaded-worker readiness frame before returning
+the blocking stream. Production Compose and processor-owned session lifecycle
+remain separate consumers; this check is not their implementation.
 
 The dependency-light E01 session now owns one synchronous generation
 transaction over an already-connected, ready stream. It validates and frames
@@ -1337,10 +1341,10 @@ reports the request as indeterminate because partial delivery cannot be ruled
 out. A complete but malformed, uncorrelated, or unsupported response also
 closes the session, but remains fatal protocol drift. Only one exact validated
 terminal response returns its existing E01 outcome and response document. This
-small function deliberately does not open the UDS, establish readiness, choose
-deadlines or task ownership, retry, or map the E01 outcome into a generic
-analysis result; those decisions belong to the first real E01 processor
-consumer.
+exchange deliberately assumes an already-ready stream: it does not own
+attachment or startup, the operation deadline, task ownership, or mapping from
+an E01 outcome into a generic analysis result. The first processor consumer
+owns those remaining operation-lifecycle decisions.
 
 Limits retain separate owners. The framing implementation has one hard cap that
 rejects an announced length before allocation. Runtime configuration will own
@@ -1659,18 +1663,18 @@ polling or IPC gives it a real consumer. Do not add `ports.py`, fake-only
 `server_a.py`, YAML config, entrypoint, or global fake modules.
 
 Not yet justified are interpretation-response parsing, e01 semantic/result
-modules, polling, scheduler, or persistence packages; provider-side UDS
-opening/readiness ownership and runtime Compose; OpenAI dependencies; or generic
-service/repository layers. The CPU and selected-GPU CUDA checkpoint lanes prove
+modules, polling, scheduler, or persistence packages; runtime Compose; OpenAI
+dependencies; or generic service/repository layers. The CPU and selected-GPU
+CUDA checkpoint lanes prove
 the same bounded E01 session over the concrete private UDS, including verified
 source/artifact bytes, model readiness, a real facade call, and the owner fence.
 The CUDA result proves one observed target composition, not a supported
-GPU/driver matrix. These lanes do not implement the provider connection or
-production composition and do not approve scientific acceptance. Add each
-later mechanism only with its first runnable consumer. The OpenAI SDK and
-ordinary structured-output parsing enter with the real e01 adapter. Do not add
-LangChain, an agents SDK, prompt chains, tool loops, model routing, or fallback
-orchestration.
+GPU/driver matrix. These lanes do not implement processor-owned session
+lifecycle or production composition and do not approve scientific acceptance.
+Add each later mechanism only with its first runnable consumer. The OpenAI SDK
+and ordinary structured-output parsing enter with the real e01 adapter. Do not
+add LangChain, an agents SDK, prompt chains, tool loops, model routing, or
+fallback orchestration.
 
 The durable rule is smaller than the tree: split a module only when the split
 protects a trust/ownership boundary, removes real duplication, or provides a

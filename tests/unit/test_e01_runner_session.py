@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import os
 import socket
 import struct
+import tempfile
+import threading
+import time
 import unittest
 
 from magnet_provider.e01.runner_session import (
@@ -15,6 +19,7 @@ from magnet_provider.e01.runner_session import (
     RunnerSessionClosed,
     RunnerSessionError,
     exchange_generate_request,
+    open_ready_runner_session,
     receive_document,
     send_document,
     validate_generate_request,
@@ -24,6 +29,113 @@ from magnet_provider.e01.runner_session import (
 
 
 class RunnerSessionTests(unittest.TestCase):
+    def test_opens_one_private_ready_runner_session(self) -> None:
+        boot_id = "0123456789abcdef0123456789abcdef"
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "runner.sock")
+            listener = _private_listener(socket_path)
+            server_failures: list[BaseException] = []
+
+            def serve_readiness() -> None:
+                try:
+                    with listener:
+                        connection, _ = listener.accept()
+                        with connection:
+                            send_document(
+                                connection,
+                                {"boot_id": boot_id, "schema_id": READY_SCHEMA_ID},
+                            )
+                except BaseException as error:
+                    server_failures.append(error)
+
+            server = threading.Thread(target=serve_readiness, daemon=True)
+            server.start()
+            try:
+                connection = open_ready_runner_session(
+                    socket_path,
+                    startup_deadline=time.monotonic() + 2,
+                )
+                with connection:
+                    self.assertIsNone(connection.gettimeout())
+            finally:
+                server.join(timeout=2)
+            self.assertFalse(server.is_alive())
+            self.assertEqual(server_failures, [])
+
+    def test_ready_session_closes_invalid_peer_and_rejects_bad_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "runner.sock")
+            listener = _private_listener(socket_path)
+            observed_close: list[bytes] = []
+            server_failures: list[BaseException] = []
+
+            def serve_invalid_readiness() -> None:
+                try:
+                    with listener:
+                        connection, _ = listener.accept()
+                        with connection:
+                            connection.settimeout(1)
+                            send_document(connection, {"schema_id": READY_SCHEMA_ID})
+                            observed_close.append(connection.recv(1))
+                except BaseException as error:
+                    server_failures.append(error)
+
+            server = threading.Thread(target=serve_invalid_readiness, daemon=True)
+            server.start()
+            try:
+                with self.assertRaisesRegex(RunnerSessionError, "invalid_ready_shape"):
+                    open_ready_runner_session(
+                        socket_path,
+                        startup_deadline=time.monotonic() + 1,
+                    )
+            finally:
+                server.join(timeout=2)
+            self.assertFalse(server.is_alive())
+            self.assertEqual(server_failures, [])
+            self.assertEqual(observed_close, [b""])
+
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "not-a-socket")
+            os.mkdir(socket_path)
+            with self.assertRaisesRegex(RuntimeError, "not a Unix socket"):
+                open_ready_runner_session(
+                    socket_path,
+                    startup_deadline=time.monotonic() + 1,
+                )
+
+    def test_ready_session_uses_one_aggregate_startup_deadline(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "runner.sock")
+            listener = _private_listener(socket_path)
+            observed_close: list[bytes] = []
+
+            def accept_without_readiness() -> None:
+                with listener:
+                    connection, _ = listener.accept()
+                    with connection:
+                        connection.settimeout(1)
+                        observed_close.append(connection.recv(1))
+
+            server = threading.Thread(target=accept_without_readiness, daemon=True)
+            server.start()
+            try:
+                with self.assertRaisesRegex(TimeoutError, "timed out"):
+                    open_ready_runner_session(
+                        socket_path,
+                        startup_deadline=time.monotonic() + 0.05,
+                    )
+            finally:
+                server.join(timeout=2)
+            self.assertFalse(server.is_alive())
+            self.assertEqual(observed_close, [b""])
+
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(TimeoutError, "deadline expired"):
+                open_ready_runner_session(
+                    os.path.join(directory, "missing.sock"),
+                    startup_deadline=time.monotonic(),
+                )
+
     def test_validates_loaded_worker_readiness(self) -> None:
         self.assertEqual(
             validate_ready_document(
@@ -326,6 +438,15 @@ def _generation_response(request: dict[str, object]) -> dict[str, object]:
         "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
         "seed": request["seed"],
     }
+
+
+def _private_listener(socket_path: str) -> socket.socket:
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(socket_path)
+    os.chmod(socket_path, 0o600)
+    listener.listen(1)
+    listener.settimeout(1)
+    return listener
 
 
 if __name__ == "__main__":

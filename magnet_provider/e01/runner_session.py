@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+import math
+import os
 import re
 import socket
+import stat
 import struct
+import time
 from typing import Literal, cast
 
 from magnet_provider.canonical_json import (
@@ -16,6 +20,7 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.e01.owner_session_endpoint import open_owner_session_directory
 
 
 READY_SCHEMA_ID = "magnet.e01.runner.ready.v1"
@@ -43,6 +48,7 @@ MAX_FRAME_BYTES = 262_144
 _HEADER = struct.Struct(">I")
 _BOOT_ID = re.compile(r"[0-9a-f]{32}", re.ASCII)
 _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?")
+_STARTUP_RETRY_SECONDS = 0.01
 
 
 class RunnerSessionError(ValueError):
@@ -298,23 +304,107 @@ def _require_matching_field(
 def receive_document(connection: socket.socket) -> JsonValue:
     """Receive one complete bounded canonical-JSON document."""
 
-    header = _receive_exact(connection, _HEADER.size, between_frames=True)
-    (body_size,) = _HEADER.unpack(header)
-    if body_size == 0:
-        raise RunnerSessionError("empty_frame")
-    if body_size > MAX_FRAME_BYTES:
-        raise RunnerSessionError("frame_too_large")
-    body = _receive_exact(connection, body_size, between_frames=False)
+    return _receive_document(connection, deadline=None)
+
+
+def _receive_document(
+    connection: socket.socket,
+    *,
+    deadline: float | None,
+) -> JsonValue:
+    """Receive one document within an optional caller-owned deadline."""
+
+    original_timeout = connection.gettimeout()
     try:
-        return parse_canonical_json_bytes(body)
-    except CanonicalJsonDecodeError:
-        raise RunnerSessionError("invalid_canonical_json") from None
+        header = _receive_exact(
+            connection,
+            _HEADER.size,
+            between_frames=True,
+            deadline=deadline,
+        )
+        (body_size,) = _HEADER.unpack(header)
+        if body_size == 0:
+            raise RunnerSessionError("empty_frame")
+        if body_size > MAX_FRAME_BYTES:
+            raise RunnerSessionError("frame_too_large")
+        body = _receive_exact(
+            connection,
+            body_size,
+            between_frames=False,
+            deadline=deadline,
+        )
+        try:
+            document = parse_canonical_json_bytes(body)
+        except CanonicalJsonDecodeError:
+            raise RunnerSessionError("invalid_canonical_json") from None
+        if deadline is not None:
+            _remaining_seconds(deadline)
+        return document
+    finally:
+        if deadline is not None:
+            connection.settimeout(original_timeout)
 
 
 def send_document(connection: socket.socket, document: JsonValue) -> None:
     """Send one complete bounded canonical-JSON document."""
 
     connection.sendall(_document_frame(document))
+
+
+def open_ready_runner_session(
+    socket_path: str,
+    *,
+    startup_deadline: float,
+) -> socket.socket:
+    """Connect to one private E01 runner and require loaded-worker readiness.
+
+    ``startup_deadline`` is an absolute ``time.monotonic()`` value covering
+    endpoint discovery, connect, and the complete readiness frame. A successful
+    return clears the startup timeout; the request owner chooses its operation
+    deadline separately.
+    """
+
+    _validate_deadline(startup_deadline)
+    _remaining_seconds(startup_deadline)
+    parent_fd, socket_name = open_owner_session_directory(socket_path)
+    try:
+        while True:
+            _remaining_seconds(startup_deadline)
+            try:
+                endpoint = os.stat(
+                    socket_name,
+                    dir_fd=parent_fd,
+                    follow_symlinks=False,
+                )
+            except FileNotFoundError:
+                _wait_for_startup_retry(startup_deadline)
+                continue
+            if not stat.S_ISSOCK(endpoint.st_mode):
+                raise RuntimeError("E01 runner endpoint is not a Unix socket")
+            if (
+                endpoint.st_uid != os.geteuid()
+                or stat.S_IMODE(endpoint.st_mode) != 0o600
+            ):
+                raise PermissionError("E01 runner endpoint is not owner-only")
+
+            connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                connection.settimeout(_remaining_seconds(startup_deadline))
+                connection.connect(socket_path)
+                validate_ready_document(
+                    _receive_document(connection, deadline=startup_deadline)
+                )
+                _remaining_seconds(startup_deadline)
+                connection.settimeout(None)
+                return connection
+            except (FileNotFoundError, ConnectionRefusedError):
+                connection.close()
+                _wait_for_startup_retry(startup_deadline)
+            except BaseException:
+                connection.close()
+                raise
+    finally:
+        os.close(parent_fd)
 
 
 def exchange_generate_request(
@@ -367,10 +457,13 @@ def _receive_exact(
     size: int,
     *,
     between_frames: bool,
+    deadline: float | None,
 ) -> bytes:
     chunks: list[bytes] = []
     received = 0
     while received < size:
+        if deadline is not None:
+            connection.settimeout(_remaining_seconds(deadline))
         chunk = connection.recv(size - received)
         if not chunk:
             if between_frames and received == 0:
@@ -379,3 +472,19 @@ def _receive_exact(
         chunks.append(chunk)
         received += len(chunk)
     return b"".join(chunks)
+
+
+def _validate_deadline(deadline: object) -> None:
+    if type(deadline) not in (int, float) or not math.isfinite(deadline):
+        raise ValueError("E01 runner startup deadline must be finite")
+
+
+def _remaining_seconds(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("E01 runner session deadline expired")
+    return remaining
+
+
+def _wait_for_startup_retry(deadline: float) -> None:
+    time.sleep(min(_STARTUP_RETRY_SECONDS, _remaining_seconds(deadline)))
