@@ -11,8 +11,10 @@ from magnet_provider.e01.runner_session import (
     GENERATE_RESPONSE_SCHEMA_ID,
     MAX_FRAME_BYTES,
     READY_SCHEMA_ID,
+    RunnerRequestIndeterminate,
     RunnerSessionClosed,
     RunnerSessionError,
+    exchange_generate_request,
     receive_document,
     send_document,
     validate_generate_request,
@@ -157,6 +159,75 @@ class RunnerSessionTests(unittest.TestCase):
                         response | {"message": "private diagnostic"},
                         request=request,
                     )
+
+    def test_exchanges_one_exact_correlated_generation(self) -> None:
+        request = _generate_request()
+        response = _generation_response(request)
+        owner, runner = socket.socketpair()
+        with owner, runner:
+            send_document(runner, response)
+            self.assertEqual(
+                exchange_generate_request(owner, request),
+                ("succeeded", response),
+            )
+            self.assertEqual(receive_document(runner), request)
+
+    def test_rejects_request_json_before_write_and_preserves_session(self) -> None:
+        request = _generate_request()
+        invalid_request = request | {"model_input": {"invalid": object()}}
+        owner, runner = socket.socketpair()
+        with owner, runner:
+            with self.assertRaisesRegex(
+                RunnerSessionError,
+                "invalid_generate_request_json",
+            ):
+                exchange_generate_request(owner, invalid_request)  # type: ignore[arg-type]
+
+            runner.settimeout(0.01)
+            with self.assertRaises(TimeoutError):
+                runner.recv(1)
+            runner.settimeout(None)
+
+            response = _generation_response(request)
+            send_document(runner, response)
+            self.assertEqual(
+                exchange_generate_request(owner, request),
+                ("succeeded", response),
+            )
+
+    def test_closes_uncertain_or_drifted_exchange(self) -> None:
+        request = _generate_request()
+
+        owner, runner = socket.socketpair()
+        runner.close()
+        with owner:
+            with self.assertRaises(RunnerRequestIndeterminate):
+                exchange_generate_request(owner, request)
+            self.assertEqual(owner.fileno(), -1)
+
+        owner, runner = socket.socketpair()
+        with owner, runner:
+            runner.sendall(struct.pack(">I", 2) + b"{")
+            runner.shutdown(socket.SHUT_WR)
+            with self.assertRaises(RunnerRequestIndeterminate):
+                exchange_generate_request(owner, request)
+            self.assertEqual(owner.fileno(), -1)
+
+        owner, runner = socket.socketpair()
+        with owner, runner:
+            send_document(
+                runner,
+                {
+                    "request_id": 8,
+                    "schema_id": GENERATE_REJECTED_SCHEMA_ID,
+                },
+            )
+            with self.assertRaisesRegex(
+                RunnerSessionError,
+                "generate_request_id_mismatch",
+            ):
+                exchange_generate_request(owner, request)
+            self.assertEqual(owner.fileno(), -1)
 
     def test_rejects_boolean_alias_for_failure_request_id(self) -> None:
         request = _generate_request() | {"request_id": 1}

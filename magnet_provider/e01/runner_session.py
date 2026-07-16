@@ -57,6 +57,13 @@ class RunnerSessionClosed(EOFError):
     """The owning peer closed the stream between complete frames."""
 
 
+class RunnerRequestIndeterminate(RuntimeError):
+    """A write was attempted but no exact final runner response was obtained."""
+
+    def __init__(self) -> None:
+        super().__init__("E01 runner request has no exact final response")
+
+
 def validate_ready_document(document: JsonValue) -> str:
     """Validate one loaded-worker readiness frame and return its boot id."""
 
@@ -307,10 +314,52 @@ def receive_document(connection: socket.socket) -> JsonValue:
 def send_document(connection: socket.socket, document: JsonValue) -> None:
     """Send one complete bounded canonical-JSON document."""
 
+    connection.sendall(_document_frame(document))
+
+
+def exchange_generate_request(
+    connection: socket.socket,
+    request: JsonValue,
+) -> tuple[GenerateOutcome, dict[str, JsonValue]]:
+    """Send one valid command and require its exact correlated final response.
+
+    Request validation and framing complete before the first write. Once a
+    write is attempted, transport loss or a truncated response cannot prove
+    whether the runner acquired the command, so this function closes the owner
+    session before reporting an indeterminate request. A complete malformed or
+    drifting response is instead fatal protocol drift.
+    """
+
+    request_json = validate_generate_request(request)
+    try:
+        frame = _document_frame(request_json)
+    except (CanonicalJsonTypeError, CanonicalJsonValueError):
+        raise RunnerSessionError("invalid_generate_request_json") from None
+
+    try:
+        connection.sendall(frame)
+        response = receive_document(connection)
+        outcome = validate_generate_response(response, request=request_json)
+    except RunnerSessionClosed:
+        connection.close()
+        raise RunnerRequestIndeterminate() from None
+    except RunnerSessionError as error:
+        connection.close()
+        if error.reason == "truncated_frame":
+            raise RunnerRequestIndeterminate() from None
+        raise
+    except OSError:
+        connection.close()
+        raise RunnerRequestIndeterminate() from None
+
+    return outcome, cast(dict[str, JsonValue], response)
+
+
+def _document_frame(document: JsonValue) -> bytes:
     body = canonical_json_bytes(document)
     if not body or len(body) > MAX_FRAME_BYTES:
         raise RunnerSessionError("frame_too_large")
-    connection.sendall(_HEADER.pack(len(body)) + body)
+    return _HEADER.pack(len(body)) + body
 
 
 def _receive_exact(

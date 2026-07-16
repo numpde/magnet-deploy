@@ -1325,9 +1325,22 @@ observed socket identity before starting the worker. Same-UID processes are
 inside this runtime trust boundary. The completed owner-session proof shows
 that session loss or INT/TERM terminates and reaps the direct worker
 independently of its ordinary Python task scheduling. CPU and CUDA serving
-checks exercise this concrete UDS listener. Provider-side connection and
-production Compose remain separate consumers; this check is not their
-implementation.
+checks exercise this concrete UDS listener. Provider-side UDS opening and
+readiness ownership, plus production Compose, remain separate consumers; this
+check is not their implementation.
+
+The dependency-light E01 session now owns one synchronous generation
+transaction over an already-connected, ready stream. It validates and frames
+the complete request before the first write. After a write is attempted, any
+transport loss, timeout, EOF, or truncated response closes the session and
+reports the request as indeterminate because partial delivery cannot be ruled
+out. A complete but malformed, uncorrelated, or unsupported response also
+closes the session, but remains fatal protocol drift. Only one exact validated
+terminal response returns its existing E01 outcome and response document. This
+small function deliberately does not open the UDS, establish readiness, choose
+deadlines or task ownership, retry, or map the E01 outcome into a generic
+analysis result; those decisions belong to the first real E01 processor
+consumer.
 
 Limits retain separate owners. The framing implementation has one hard cap that
 rejects an announced length before allocation. Runtime configuration will own
@@ -1646,8 +1659,8 @@ polling or IPC gives it a real consumer. Do not add `ports.py`, fake-only
 `server_a.py`, YAML config, entrypoint, or global fake modules.
 
 Not yet justified are interpretation-response parsing, e01 semantic/result
-modules, polling, scheduler, or persistence packages; a provider-side runner
-connection and runtime Compose; OpenAI dependencies; or generic
+modules, polling, scheduler, or persistence packages; provider-side UDS
+opening/readiness ownership and runtime Compose; OpenAI dependencies; or generic
 service/repository layers. The CPU and selected-GPU CUDA checkpoint lanes prove
 the same bounded E01 session over the concrete private UDS, including verified
 source/artifact bytes, model readiness, a real facade call, and the owner fence.

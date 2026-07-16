@@ -29,6 +29,7 @@ from magnet_provider.e01.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MAX_FRAME_BYTES,
     RunnerSessionClosed,
+    exchange_generate_request,
     receive_document,
     send_document,
     validate_generate_request,
@@ -81,12 +82,8 @@ def main(*, device: str) -> int:
             with owner:
                 owner.settimeout(120)
                 validate_ready_document(receive_document(owner))
-                send_document(owner, request_json)
-                response_json = receive_document(owner)
-                if (
-                    validate_generate_response(response_json, request=request_json)
-                    != "succeeded"
-                ):
+                outcome, _ = exchange_generate_request(owner, request_json)
+                if outcome != "succeeded":
                     raise AssertionError(
                         "valid model input did not produce a generation"
                     )
@@ -96,26 +93,17 @@ def main(*, device: str) -> int:
                         "request_id": 2,
                     }
                 )
-                send_document(owner, rejected_request)
-                if (
-                    validate_generate_response(
-                        receive_document(owner),
-                        request=rejected_request,
-                    )
-                    != "rejected"
-                ):
+                outcome, _ = exchange_generate_request(
+                    owner,
+                    rejected_request,
+                )
+                if outcome != "rejected":
                     raise AssertionError("invalid model input was not rejected")
                 reused_request = validate_generate_request(
                     request_json | {"request_id": 3}
                 )
-                send_document(owner, reused_request)
-                if (
-                    validate_generate_response(
-                        receive_document(owner),
-                        request=reused_request,
-                    )
-                    != "succeeded"
-                ):
+                outcome, _ = exchange_generate_request(owner, reused_request)
+                if outcome != "succeeded":
                     raise AssertionError(
                         "runner did not generate after input rejection"
                     )
