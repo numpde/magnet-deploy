@@ -164,7 +164,7 @@ def _require_resource_ref(name: str, value: object) -> None:
 
 
 def _require_input_schema_id(value: object) -> None:
-    if value != JOB_INPUT_SCHEMA_ID or type(value) is not str:
+    if type(value) is not str or value != JOB_INPUT_SCHEMA_ID:
         raise JobInputError("invalid_input_schema_id")
 
 

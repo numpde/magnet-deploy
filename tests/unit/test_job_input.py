@@ -173,6 +173,10 @@ class JobInputReadResponseTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "canonical_input_byte_length_mismatch")
 
     def test_rejects_wrong_feed_carrier_and_invalid_feed_values(self) -> None:
+        class HostileSchemaId:
+            def __eq__(self, _other: object) -> bool:
+                raise AssertionError("foreign schema equality was evaluated")
+
         raw_input = _canonical_input()
         with self.assertRaises(JobInputError) as caught:
             parse_job_input_read_response(b"{}", feed=None)  # type: ignore[arg-type]
@@ -180,6 +184,7 @@ class JobInputReadResponseTests(unittest.TestCase):
 
         for change, reason in (
             ({"job_ref": "bad"}, "invalid_job_ref"),
+            ({"input_schema_id": HostileSchemaId()}, "invalid_input_schema_id"),
             ({"input_fingerprint": "private"}, "invalid_input_fingerprint"),
             ({"input_byte_length": True}, "invalid_input_byte_length"),
         ):
