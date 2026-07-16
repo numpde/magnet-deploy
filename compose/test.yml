@@ -21,9 +21,4 @@ services:
     tmpfs:
       - /tmp:size=32m,mode=1777,noexec,nosuid,nodev
     command:
-      - discover
-      - -s
       - /test-suites/unit
-      - -p
-      - test_*.py
-      - -v

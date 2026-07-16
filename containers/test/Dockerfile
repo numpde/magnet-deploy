@@ -55,4 +55,4 @@ COPY --chown=65532:65532 models /reviewed-root/models
 
 USER 65532:65532
 WORKDIR /tmp
-ENTRYPOINT ["python", "-P", "-m", "unittest"]
+ENTRYPOINT ["python", "-P", "/test-suites/repository/run_unittest.py"]

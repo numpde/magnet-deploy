@@ -170,6 +170,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         for forbidden in ("privileged:", "network_mode: host", "/var/run/docker.sock"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, compose)
+        command_block = compose.split("\n    command:\n", 1)[1]
+        command_lines = command_block.split("\n    ", 1)[0].splitlines()
+        self.assertEqual(command_lines, ["      - /test-suites/unit"])
+        self.assertNotIn("run_unittest.py", compose)
 
     def test_dockerfile_pins_frontend_and_base_image_digests(self) -> None:
         dockerfile = (
@@ -182,6 +186,17 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         self.assertIn("@sha256:", from_line)
         self.assertIn("USER 65532:65532", dockerfile)
+        self.assertEqual(
+            [
+                line
+                for line in dockerfile.splitlines()
+                if line.startswith("ENTRYPOINT ")
+            ],
+            [
+                'ENTRYPOINT ["python", "-P", '
+                '"/test-suites/repository/run_unittest.py"]'
+            ],
+        )
 
         lock_dockerfile = (
             REVIEWED_ROOT / "containers/lock/Dockerfile"
@@ -251,11 +266,28 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
         self.assertIn("override NON_ROOT_GUARD", makefile)
-        self.assertIn("run --build --rm --no-deps --entrypoint python", makefile)
-        self.assertIn("/test-suites/repository/run_unittest.py", makefile)
-        self.assertIn("/test-suites/unit", makefile)
-        self.assertIn("/test-suites/contract", makefile)
-        self.assertIn("/test-suites/integration", makefile)
+        upstream_recipe = makefile.split(
+            "\nupstream-contracts/render:\n", 1
+        )[1].split("\ne01-closure/check:\n", 1)[0]
+        self.assertEqual(upstream_recipe.count("--entrypoint python"), 2)
+        self.assertNotIn("/test-suites/repository/run_unittest.py", makefile)
+        for target, suite in (
+            ("check/container-posture", "/test-suites/repository"),
+            ("test/unit", "/test-suites/unit"),
+            ("test/contract", "/test-suites/contract"),
+            ("test/integration", "/test-suites/integration"),
+        ):
+            recipe = makefile.split(f"\n{target}:\n", 1)[1].split("\n\n", 1)[0]
+            with self.subTest(target=target):
+                self.assertEqual(
+                    next(
+                        line.strip()
+                        for line in recipe.splitlines()
+                        if "python-unit-test-runner" in line
+                    ),
+                    f"python-unit-test-runner {suite}",
+                )
+                self.assertNotIn("--entrypoint", recipe)
         self.assertIn("test/contract:", makefile)
         self.assertIn("test/integration:", makefile)
         self.assertIn("upstream-contracts/check:", makefile)

@@ -176,9 +176,8 @@ e01-closure/write:
 check/container-posture:
 	@$(NON_ROOT_GUARD); \
 	$(TEST_COMPOSE_CMD) config --quiet; \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
-		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
-		/test-suites/repository
+	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
+		python-unit-test-runner /test-suites/repository
 
 # Exercise GNU Make itself: command-line variables are recursive Make syntax,
 # so a shell-only selector test cannot prove that capture is non-evaluating.
@@ -211,21 +210,18 @@ check/runner-selector:
 
 test/unit:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
-		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
-		/test-suites/unit
+	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
+		python-unit-test-runner /test-suites/unit
 
 test/contract:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
-		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
-		/test-suites/contract
+	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
+		python-unit-test-runner /test-suites/contract
 
 test/integration:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --build --rm --no-deps --entrypoint python \
-		python-unit-test-runner -P /test-suites/repository/run_unittest.py \
-		/test-suites/integration
+	$(TEST_COMPOSE_CMD) run --build --rm --no-deps \
+		python-unit-test-runner /test-suites/integration
 
 check: check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration
 
