@@ -1304,6 +1304,124 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         self.assertIsNone(client.complete_command)
 
+    async def test_terminal_delivery_exceptions_retain_exact_intent(self) -> None:
+        class CompleteExceptionClient(_ProtocolScript):
+            async def complete_attempt(
+                self,
+                command: PreparedAttemptComplete,
+                /,
+            ) -> bytes:
+                self._calls.append("attempt.complete")
+                self.complete_commands.append(command)
+                raise RuntimeError("private complete diagnostic")
+
+        class FailExceptionClient(_ProtocolScript):
+            async def fail_attempt(
+                self,
+                command: PreparedAttemptFail,
+                /,
+            ) -> bytes:
+                self._calls.append("attempt.fail")
+                self.fail_commands.append(command)
+                raise RuntimeError("private fail diagnostic")
+
+        cases = (
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                CompleteExceptionClient,
+                "provider_complete_delivery_exception",
+                CompleteReconciliationNeeded,
+                ("provider_client", "complete_command"),
+            ),
+            (
+                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                FailExceptionClient,
+                "provider_fail_delivery_exception",
+                FailReconciliationNeeded,
+                (
+                    "provider_client",
+                    "fail_command",
+                    "outcome",
+                    "failure_code",
+                    "failure_message",
+                ),
+            ),
+        )
+        for (
+            analysis_outcome,
+            client_type,
+            fatal_reason,
+            reconciliation_type,
+            removed_locals,
+        ) in cases:
+            with self.subTest(reason=fatal_reason):
+                calls: list[str] = []
+                client = client_type(calls)
+                processor = _AnalysisScript(calls, analysis_outcome)
+                try:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(
+                            maximum_terminal_deliveries=3
+                        ),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+                except FatalRunError as exc:
+                    caught = exc
+                else:
+                    self.fail("terminal delivery exception did not stop run_one")
+
+                terminal_commands = (
+                    client.complete_commands
+                    if reconciliation_type is CompleteReconciliationNeeded
+                    else client.fail_commands
+                )
+                self.assertEqual(len(terminal_commands), 1)
+                terminal_command = terminal_commands[0]
+                self.assertEqual(caught.reason, fatal_reason)
+                self.assertEqual(
+                    caught.reconciliation,
+                    reconciliation_type(
+                        reason=(
+                            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                        ),
+                        provider_attempt_key=(
+                            client.start_command.provider_attempt_key  # type: ignore[union-attr]
+                        ),
+                        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                        terminal_command_sha256=(
+                            "sha256:"
+                            + sha256(terminal_command.canonical_body).hexdigest()
+                        ),
+                    ),
+                )
+                self.assertIsNone(caught.__cause__)
+                self.assertIsNone(caught.__context__)
+                self.assertNotIn("private", str(caught))
+                self.assertNotIn("private", repr(caught))
+
+                traceback = caught.__traceback__
+                found_run_one = False
+                while traceback is not None:
+                    if traceback.tb_frame.f_code.co_name == "run_one":
+                        found_run_one = True
+                        retained_locals = traceback.tb_frame.f_locals
+                        for name in removed_locals:
+                            self.assertNotIn(name, retained_locals)
+                        for retained in retained_locals.values():
+                            self.assertIsNot(
+                                type(retained),
+                                type(terminal_command),
+                            )
+                    traceback = traceback.tb_next
+                self.assertTrue(found_run_one)
+                if reconciliation_type is CompleteReconciliationNeeded:
+                    self.assertIsNone(client.fail_command)
+                else:
+                    self.assertIsNone(client.complete_command)
+
     async def test_terminal_retry_reuses_exact_command_to_matching_replay(self) -> None:
         cases = (
             (

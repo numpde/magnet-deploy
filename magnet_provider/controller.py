@@ -800,10 +800,27 @@ async def run_one(
         )
         del outcome, allowed_failures
 
-        complete_outcome, prior_terminal_certainty = await _deliver_mutation(
-            lambda: provider_client.complete_attempt(complete_command),
-            maximum_deliveries=maximum_terminal_deliveries,
-        )
+        fatal_complete_exception: FatalRunError | None = None
+        try:
+            complete_outcome, prior_terminal_certainty = await _deliver_mutation(
+                lambda: provider_client.complete_attempt(complete_command),
+                maximum_deliveries=maximum_terminal_deliveries,
+            )
+        except Exception:
+            fatal_complete_exception = FatalRunError(
+                "provider_complete_delivery_exception",
+                reconciliation=CompleteReconciliationNeeded(
+                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=start_receipt.execution_attempt_ref,
+                    terminal_command_sha256=terminal_command_sha256,
+                ),
+            )
+        # An adapter exception cannot prove whether the prepared command
+        # committed; retain only its identity after leaving the handler.
+        if fatal_complete_exception is not None:
+            del provider_client, complete_command
+            raise fatal_complete_exception from None
         if type(complete_outcome) is ProviderProtocolFailure:
             complete_reconciliation = None
             if (
@@ -907,10 +924,27 @@ async def run_one(
     terminal_command_sha256 = (
         "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
-    fail_outcome, prior_terminal_certainty = await _deliver_mutation(
-        lambda: provider_client.fail_attempt(fail_command),
-        maximum_deliveries=maximum_terminal_deliveries,
-    )
+    fatal_fail_exception: FatalRunError | None = None
+    try:
+        fail_outcome, prior_terminal_certainty = await _deliver_mutation(
+            lambda: provider_client.fail_attempt(fail_command),
+            maximum_deliveries=maximum_terminal_deliveries,
+        )
+    except Exception:
+        fatal_fail_exception = FatalRunError(
+            "provider_fail_delivery_exception",
+            reconciliation=FailReconciliationNeeded(
+                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+            ),
+        )
+    # The same commit-possible rule applies symmetrically to failure delivery.
+    if fatal_fail_exception is not None:
+        del provider_client, fail_command
+        del outcome, failure_code, failure_message
+        raise fatal_fail_exception from None
     if type(fail_outcome) is ProviderProtocolFailure:
         fail_reconciliation = None
         if (
