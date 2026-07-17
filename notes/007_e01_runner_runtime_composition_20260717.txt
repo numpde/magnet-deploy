@@ -92,13 +92,10 @@ Current facts
   isolated check project names, same-UID host serialization, bounded Docker
   calls, and volume cleanup. Check success includes successful teardown; its
   fallback cleanup preserves the primary failure instead of claiming success.
-- At clean commit `0f255e39f0062be76ec32b4145d8cc7b2b8a048a`, the local CPU
-  lane built image
-  `sha256:d34cd460856198cb2ec07a45ac08bff71f36c72a173c43c5112360faa3f315f0`
-  and passed the two-container composition proof. This establishes the named
-  tmpfs volume on this Docker host, real worker readiness, rejection/reuse,
-  processor success, owner-loss status 72, and bounded cleanup. It does not
-  establish CUDA or ProArt behavior.
+- The public CPU composition check establishes the named tmpfs volume on the
+  executing Docker host, real worker readiness, rejection/reuse, processor
+  success, owner-loss status 72, and bounded cleanup against the exact committed
+  image it selects. It does not establish CUDA or another host's behavior.
 - There is no production provider process entrypoint yet. Therefore this work
   can establish the production runner service and the provider-side composition
   seam, but cannot honestly claim a complete production provider container.

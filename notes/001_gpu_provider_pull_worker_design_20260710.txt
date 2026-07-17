@@ -450,8 +450,9 @@ and response validation, and frame-cap selection remain in the shared
 `magnet_provider/e01/runner_session.py`. Typed projection, request construction,
 fixed execution settings, and boot-reuse policy live in the provider-only
 `magnet_provider/e01/runner.py`; heavy service code remains under
-`models/e_01_jvae_nmrexp/runner/`. Production readiness replacement remains
-open. Generic
+`models/e_01_jvae_nmrexp/runner/`. The provider-side boot owner and production
+runner composition now implement readiness attachment and later replacement;
+the production provider process root remains open. Generic
 `RUNNER`/`TARGET` build mechanics do not imply a generic serving protocol. The
 controller image contains no Torch, RDKit, checkpoint, or heavy Magnet inference
 import; it packages only the dependency-light copied E01 client-input leaf.
@@ -1176,9 +1177,9 @@ independently of its ordinary Python task scheduling. CPU and CUDA serving
 checks exercise this concrete UDS listener. The generic session kernel opens
 that private endpoint under one aggregate startup deadline and verifies its
 owner-only leaf; the E01 adapter supplies the frame cap and loaded-worker
-readiness validator before returning the blocking stream. Production Compose
-and readiness replacement remain separate consumers; this check is not their
-implementation.
+readiness validator before returning the blocking stream. The production runner
+Compose and provider-side boot owner now consume those mechanics; the complete
+provider process root does not yet.
 
 `RunnerSession` owns asynchronous access to one already-ready blocking
 stream. Its fixed inputs are the socket, frame cap, response validator, and
@@ -1230,8 +1231,9 @@ Runner transitions are closed and small:
 
 `draining` may retain the one active request. `busy` begins when the complete
 request has been validated and exclusively acquired; it need not be a separate
-wire observation. Idle connection loss is not monitored or classified
-separately yet; replacement belongs to production composition. Delivery is
+wire observation. Idle connection loss is not proactively monitored; the next
+request retires the failed attachment, and later work must explicitly establish
+a replacement before selection. Delivery is
 ambiguous whenever the owner cannot prove the request was wholly untransmitted;
 local write completion, `drain()`, missing acknowledgment, and EOF cannot prove
 whether the peer acquired a complete frame. Without one exact final runner
@@ -1258,9 +1260,9 @@ timed-out or cancelled ownership; a request deadline becomes indeterminate,
 while task cancellation remains cancellation. Closing the socket cannot preempt
 a CPU-stuck response validator, but the sole E01 validator is finite and
 frame-bounded. Supervisor-observed process exit proves termination and resource
-teardown, not clean protocol quiescence or a classified analysis. Exact
-automatic-restart policy enters with runtime Compose; this design does not
-reserve one ahead of that consumer.
+teardown, not clean protocol quiescence or a classified analysis. Runner Compose
+now owns `restart: unless-stopped`; fencing and graceful shutdown of the future
+provider process remain composition-root concerns.
 
 Runner readiness is narrow runtime evidence. Compose separately assures the
 pinned image and execution-device assignment. Before the worker starts, the
@@ -1492,8 +1494,8 @@ e01 policy. No compatibility re-export preserves the old lie.
 
 The narrow route-fact projection, signed HTTP adapter, signature proofs, and
 generated provider schemas are implemented and independently verified; runtime
-composition remains deferred. Add configuration parsing only with its first
-runtime consumer.
+provider composition remains deferred. Runner composition is implemented in
+note 007. Add configuration parsing only with its first runtime consumer.
 
 The test image is the current CPU execution environment. Its content-keyed local
 base is the sole test-image layer allowed to acquire remote inputs; the explicit
@@ -1530,15 +1532,13 @@ sequential lifecycle. Do not add an event/effect reducer before concurrent
 polling or IPC gives it a real consumer. Do not add `ports.py`, fake-only
 `server_a.py`, YAML config, entrypoint, or global fake modules.
 
-Not yet justified are polling, scheduler, or persistence packages; runtime
-Compose; a concrete LLM SDK dependency; or generic service/repository layers.
-The target checkpoint lanes are maintained proof commands for the bounded E01
-session over the private UDS, including source/artifact verification, model
-readiness, a real facade call, and the owner fence. Exact dated evidence belongs
-to `notes/003_e01_runner_closure_audit_20260713.txt`; it must not be generalized
-to an untested source or device composition. These lanes do not exercise the
-provider's async session owner or implement production composition, and they do
-not approve scientific acceptance.
+Not yet justified are polling, scheduler, or persistence packages; a concrete
+LLM SDK dependency; or generic service/repository layers. The runner composition
+proof exercises the provider's async boot owner over the private UDS, including
+source/artifact verification, model readiness, a real facade call, and the owner
+fence. It proves the selected image and device lane, not complete provider
+composition or scientific acceptance. Exact copied-component evidence belongs
+to `notes/003_e01_runner_closure_audit_20260713.txt`.
 Add each later mechanism only with its first runnable consumer. The concrete LLM
 transport owns its SDK response parsing. Do not add LangChain, an agents SDK,
 prompt chains, tool loops, model routing, or fallback orchestration.
@@ -1561,9 +1561,6 @@ Open implementation questions at this boundary:
   admit only their minimum; do not infer product policy from envelope capacity.
 - Which bounded operational sink, if any, owns validated public request ids?
   Do not widen lifecycle outcomes before that consumer exists.
-- Which composition owner creates the fresh mode-0700 same-UID socket directory
-  under a namespace where no other principal can rename it, then supplies its
-  absolute path to the provider and runner without widening access?
 - Which runtime proof establishes that abrupt supervisor death, rather than the
   now-covered INT/TERM path, cannot leave the direct worker alive? The
   owner-session probe does not establish this separate container-death contract.
@@ -1595,9 +1592,10 @@ Deferred seams, not current features
 The durable replacement seams are Server A delivery and one model-specific
 analysis operation. Generic interpretation is internal to the E01 processor;
 generic session mechanics and the typed E01 runner remain separate provider
-boundaries. Production entrypoint, readiness replacement, and shutdown
-composition remain open. No context-store or event-transport API is reserved
-now.
+boundaries. Runner readiness/replacement and shutdown are proof-composed;
+production provider entrypoint, recurring discovery, interpreter transport, and
+graceful process shutdown remain open. No context-store or event-transport API
+is reserved now.
 
 Explicitly deferred:
 
