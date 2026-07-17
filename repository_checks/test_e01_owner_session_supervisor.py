@@ -62,6 +62,43 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 )
             self.assertEqual(socket_path.read_text(encoding="ascii"), "keep")
 
+            lock_path = root / ".owner-session.lock"
+            socket_path.unlink()
+            lock_path.chmod(0o640)
+            with self.assertRaises(PermissionError):
+                module.serve_one_owned_worker(
+                    socket_path=str(socket_path),
+                    worker_argv=worker_argv,
+                    terminate_grace_seconds=0.05,
+                    kill_wait_seconds=1,
+                )
+            self.assertFalse(socket_path.exists())
+            lock_path.chmod(0o600)
+
+            suspicious_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            suspicious_socket.bind(str(socket_path))
+            os.chmod(socket_path, 0o660)
+            try:
+                with self.assertRaises(FileExistsError):
+                    module.serve_one_owned_worker(
+                        socket_path=str(socket_path),
+                        worker_argv=worker_argv,
+                        terminate_grace_seconds=0.05,
+                        kill_wait_seconds=1,
+                    )
+                self.assertTrue(stat.S_ISSOCK(socket_path.lstat().st_mode))
+            finally:
+                suspicious_socket.close()
+                socket_path.unlink()
+
+            with self.assertRaisesRegex(ValueError, "reserved lock leaf"):
+                module.serve_one_owned_worker(
+                    socket_path=str(lock_path),
+                    worker_argv=worker_argv,
+                    terminate_grace_seconds=0.05,
+                    kill_wait_seconds=1,
+                )
+
             target = root / "target"
             target.mkdir(mode=0o700)
             link = root / "link"
@@ -97,6 +134,74 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 )
         finally:
             short_root.rmdir()
+
+    def test_recovers_an_admissible_stale_socket_under_its_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "owner.sock"
+            stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            stale.bind(str(socket_path))
+            os.chmod(socket_path, 0o600)
+            stale.close()
+
+            supervisor = _start_private_supervisor(
+                socket_path,
+                [sys.executable, __file__, "worker-exit", "0"],
+            )
+            owner: socket.socket | None = None
+            try:
+                _wait_for_private_endpoint(
+                    supervisor,
+                    socket_path,
+                    deadline=time.monotonic() + 2,
+                )
+                owner = _connect_private_endpoint(supervisor, socket_path)
+                self.assertEqual(supervisor.wait(timeout=2), 0)
+                lock_path = Path(directory) / ".owner-session.lock"
+                lock_status = lock_path.lstat()
+                self.assertTrue(stat.S_ISREG(lock_status.st_mode))
+                self.assertEqual(stat.S_IMODE(lock_status.st_mode), 0o600)
+            finally:
+                if owner is not None:
+                    owner.close()
+                _stop_process(supervisor)
+
+    def test_competing_supervisor_cannot_replace_the_live_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "owner.sock"
+            first = _start_private_supervisor(
+                socket_path,
+                [sys.executable, __file__, "worker-exit", "0"],
+            )
+            second: subprocess.Popen[str] | None = None
+            owner: socket.socket | None = None
+            try:
+                _wait_for_private_endpoint(
+                    first,
+                    socket_path,
+                    deadline=time.monotonic() + 2,
+                )
+                live_identity = (
+                    socket_path.lstat().st_dev,
+                    socket_path.lstat().st_ino,
+                )
+                second = _start_private_supervisor(
+                    socket_path,
+                    [sys.executable, __file__, "worker-exit", "0"],
+                    stderr=subprocess.PIPE,
+                )
+                self.assertNotEqual(second.wait(timeout=2), 0)
+                self.assertEqual(
+                    (socket_path.lstat().st_dev, socket_path.lstat().st_ino),
+                    live_identity,
+                )
+                owner = _connect_private_endpoint(first, socket_path)
+                self.assertEqual(first.wait(timeout=2), 0)
+            finally:
+                if owner is not None:
+                    owner.close()
+                if second is not None:
+                    _stop_process(second)
+                _stop_process(first)
 
     def test_private_owner_loss_reaps_worker_and_preserves_replacement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -261,6 +366,7 @@ def _start_private_supervisor(
     worker_argv: list[str],
     *,
     stdout: int | None = None,
+    stderr: int | None = None,
 ) -> subprocess.Popen[str]:
     return subprocess.Popen(
         [
@@ -274,6 +380,7 @@ def _start_private_supervisor(
             *worker_argv,
         ],
         stdout=stdout,
+        stderr=stderr,
         text=True,
     )
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import math
 import os
 import select
@@ -13,6 +14,9 @@ import sys
 from collections.abc import Sequence
 
 from magnet_provider.owner_session_endpoint import open_owner_session_directory
+
+
+_SUPERVISOR_LOCK_NAME = ".owner-session.lock"
 
 
 class OwnerSessionLost(RuntimeError):
@@ -120,18 +124,35 @@ def serve_one_owned_worker(
     parent_fd, socket_name, bind_path = _open_owner_session_bind_directory(
         socket_path
     )
+    lock_fd = -1
     listener: socket.socket | None = None
     socket_identity: tuple[int, int] | None = None
     try:
+        lock_fd = _acquire_supervisor_lock(parent_fd)
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
-            os.stat(socket_name, dir_fd=parent_fd, follow_symlinks=False)
+            stale_status = os.stat(
+                socket_name,
+                dir_fd=parent_fd,
+                follow_symlinks=False,
+            )
         except FileNotFoundError:
             pass
         else:
-            raise FileExistsError(
-                f"refusing pre-existing owner-session path: {socket_path}"
-            )
+            stale_identity = (stale_status.st_dev, stale_status.st_ino)
+            if (
+                not stat.S_ISSOCK(stale_status.st_mode)
+                or stale_status.st_uid != os.geteuid()
+                or stat.S_IMODE(stale_status.st_mode) != 0o600
+                or not _unlink_owned_socket(
+                    parent_fd,
+                    socket_name,
+                    stale_identity,
+                )
+            ):
+                raise FileExistsError(
+                    f"refusing suspicious owner-session path: {socket_path}"
+                )
 
         # AF_UNIX applies the process umask when creating its filesystem node.
         # Startup is single-threaded; restore the inherited mask immediately.
@@ -182,7 +203,54 @@ def serve_one_owned_worker(
             listener.close()
         if socket_identity is not None:
             _unlink_owned_socket(parent_fd, socket_name, socket_identity)
+        if lock_fd >= 0:
+            os.close(lock_fd)
         os.close(parent_fd)
+
+
+def _acquire_supervisor_lock(parent_fd: int) -> int:
+    """Fence stale-socket cleanup to one supervisor for this runtime directory."""
+
+    flags = os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW
+    try:
+        lock_fd = os.open(
+            _SUPERVISOR_LOCK_NAME,
+            flags | os.O_CREAT | os.O_EXCL,
+            0o600,
+            dir_fd=parent_fd,
+        )
+    except FileExistsError:
+        lock_fd = os.open(
+            _SUPERVISOR_LOCK_NAME,
+            flags,
+            dir_fd=parent_fd,
+        )
+    else:
+        try:
+            os.fchmod(lock_fd, 0o600)
+        except BaseException:
+            os.close(lock_fd)
+            raise
+    try:
+        lock_status = os.fstat(lock_fd)
+        if (
+            not stat.S_ISREG(lock_status.st_mode)
+            or lock_status.st_uid != os.geteuid()
+            or stat.S_IMODE(lock_status.st_mode) != 0o600
+        ):
+            raise PermissionError(
+                "owner-session supervisor lock is not an owner-only regular file"
+            )
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(
+                "another owner-session supervisor owns this runtime directory"
+            ) from None
+        return lock_fd
+    except BaseException:
+        os.close(lock_fd)
+        raise
 
 
 def _open_owner_session_bind_directory(
@@ -190,6 +258,8 @@ def _open_owner_session_bind_directory(
 ) -> tuple[int, str, str]:
     parent_fd, socket_name = open_owner_session_directory(socket_path)
     try:
+        if socket_name == _SUPERVISOR_LOCK_NAME:
+            raise ValueError("owner-session socket path uses the reserved lock leaf")
         # The provider connects through socket_path, while bind uses the held
         # directory descriptor. Linux applies the same independent 108-byte
         # sockaddr_un field to both spellings.
