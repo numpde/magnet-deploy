@@ -29,7 +29,7 @@ MAX_JOB_FEED_PAGE_ITEMS = 100
 MAX_JOB_FEED_QUERY_BYTES = 2_048
 # nmr-api-v1 does not publish a success-body limit. This local compatibility
 # ceiling bounds buffering while admitting the complete supported page shape.
-MAX_JOB_FEED_RESPONSE_BYTES = 512 * 1_024
+MAX_JOB_FEED_RESPONSE_BYTES = 65_536
 
 _CURSOR = re.compile(
     r"(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2}|[A-Za-z0-9_-]{3})?",

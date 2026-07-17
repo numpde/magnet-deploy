@@ -307,15 +307,14 @@ provider or credential identity and the deployment must not extract a second
 PEM file. `magnet-deploy` validates the artifact locally and derives the
 `Ed25519PrivateKey` used by `ProviderHttpClient`.
 
-There is a prerequisite compatibility correction. Advance the sibling revision
-in `~/repos/magnet-deploy/Makefile` to
-`9652937079351fde44687fe9946ad9b5e7502590`, regenerate the complete projection,
-and reconcile route/schema drift in one change. This is the newest commit that
+The compatibility projection is pinned in `~/repos/magnet-deploy/Makefile` at
+`9652937079351fde44687fe9946ad9b5e7502590`. This is the newest commit that
 changed the projected contract sources; later sibling commits leave those
 sources identical, so pinning them would couple this repository to unrelated
-work. Export the exact object with `git archive`; never project uncommitted
-sibling worktree files. The Makefile pin and rendered manifest remain the
-build-time compatibility authorities; runtime does not compare Git revisions.
+work. The renderer projects consumed route facts from the sibling's published
+provider OpenAPI and copies the exact schemas from that Git object. It never
+reads uncommitted sibling files. The Makefile pin and rendered manifest remain
+the build-time compatibility authorities; runtime does not compare revisions.
 
 The relevant sibling authorities are:
 
@@ -324,7 +323,9 @@ The relevant sibling authorities are:
 - `~/repos/nmr-api-v1/nmr_api/security/private_signing_credential.py` for the
   closed envelope and private/public key coherence;
 - `~/repos/nmr-api-v1/nmr_api/provider/schema_contracts.py` for published
-  provider schema identity; and
+  provider schema identity;
+- `~/repos/nmr-api-v1/nmr_api/provider/openapi/openapi.v1.json` for published
+  route, response, error, and byte-budget facts; and
 - `~/repos/nmr-api-v1/nmr_api/provider/credential_bootstrap.py` and
   `~/repos/nmr-api-v1/secrets/README.md` for artifact production and handoff.
 

@@ -14,7 +14,7 @@ from magnet_provider.attempt_outcome import (
     MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
     MAX_ATTEMPT_FAIL_BODY_BYTES,
     MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
-    MAX_RESULT_SCHEMA_ID_BYTES,
+    MAX_CANONICAL_RESULT_BYTES,
     AttemptCompleteReceipt,
     AttemptFailReceipt,
     AttemptOutcomeError,
@@ -143,13 +143,12 @@ class PreparedAttemptCompleteTests(unittest.TestCase):
 
     def test_enforces_exact_whole_body_ceiling(self) -> None:
         maximum_result_bytes = maximum_complete_result_bytes(result_schema_id="x")
-        self.assertEqual(maximum_result_bytes, 786_249)
+        self.assertEqual(maximum_result_bytes, MAX_CANONICAL_RESULT_BYTES)
         largest = prepare_attempt_complete(
             execution_attempt_ref=EXECUTION_REF,
             result_schema_id="x",
             canonical_result=b"x" * maximum_result_bytes,
         )
-        self.assertEqual(len(largest.canonical_body), 1_048_574)
         self.assertLessEqual(
             len(largest.canonical_body),
             MAX_ATTEMPT_COMPLETE_BODY_BYTES,
@@ -162,20 +161,28 @@ class PreparedAttemptCompleteTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.reason, "complete_body_too_large")
 
-    def test_result_schema_id_defensive_bound_is_inclusive(self) -> None:
-        command = prepare_attempt_complete(
+    def test_result_schema_id_is_bounded_by_the_whole_request(self) -> None:
+        sample = prepare_attempt_complete(
             execution_attempt_ref=EXECUTION_REF,
-            result_schema_id="x" * MAX_RESULT_SCHEMA_ID_BYTES,
+            result_schema_id="x",
             canonical_result=b"result",
         )
-        self.assertEqual(len(command.result_schema_id), MAX_RESULT_SCHEMA_ID_BYTES)
+        maximum_schema_bytes = (
+            MAX_ATTEMPT_COMPLETE_BODY_BYTES - len(sample.canonical_body) + 1
+        )
+        command = prepare_attempt_complete(
+            execution_attempt_ref=EXECUTION_REF,
+            result_schema_id="x" * maximum_schema_bytes,
+            canonical_result=b"result",
+        )
+        self.assertEqual(len(command.canonical_body), MAX_ATTEMPT_COMPLETE_BODY_BYTES)
         with self.assertRaises(AttemptOutcomeError) as caught:
             prepare_attempt_complete(
                 execution_attempt_ref=EXECUTION_REF,
-                result_schema_id="x" * (MAX_RESULT_SCHEMA_ID_BYTES + 1),
+                result_schema_id="x" * (maximum_schema_bytes + 1),
                 canonical_result=b"result",
             )
-        self.assertEqual(caught.exception.reason, "invalid_result_schema_id")
+        self.assertEqual(caught.exception.reason, "complete_body_too_large")
 
     def test_rejects_invalid_fields_and_body(self) -> None:
         cases = (
@@ -341,12 +348,18 @@ class AttemptCompleteResponseTests(unittest.TestCase):
                     self.assertNotIn("provider.result.v2", str(caught.exception))
 
     def test_provider_response_ceiling_is_exact_and_retains_longer_drift(self) -> None:
-        schema_id = '"' * MAX_RESULT_SCHEMA_ID_BYTES
         command = _complete_command()
+        sample = _complete_response(
+            analysis_result_ref=_analysis_result_ref(result_schema_id="x"),
+            committed_at="9999-12-31T23:59:59.999999Z",
+            result_byte_length=MAX_CANONICAL_RESULT_BYTES,
+            result_schema_id="x",
+        )
+        schema_id = "x" * (MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES - len(sample) + 1)
         response = _complete_response(
             analysis_result_ref=_analysis_result_ref(result_schema_id=schema_id),
             committed_at="9999-12-31T23:59:59.999999Z",
-            result_byte_length=MAX_ATTEMPT_COMPLETE_BODY_BYTES,
+            result_byte_length=MAX_CANONICAL_RESULT_BYTES,
             result_schema_id=schema_id,
         )
         self.assertEqual(len(response), MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES)
@@ -387,17 +400,25 @@ class PreparedAttemptFailTests(unittest.TestCase):
         )
 
     def test_body_ceiling_is_inclusive(self) -> None:
+        sample = prepare_attempt_fail(
+            execution_attempt_ref=EXECUTION_REF,
+            failure_code="x",
+            failure_message="y",
+        )
+        maximum_message_bytes = (
+            MAX_ATTEMPT_FAIL_BODY_BYTES - len(sample.canonical_body) + 1
+        )
         maximum = prepare_attempt_fail(
             execution_attempt_ref=EXECUTION_REF,
             failure_code="x",
-            failure_message="y" * 3_870,
+            failure_message="y" * maximum_message_bytes,
         )
         self.assertEqual(len(maximum.canonical_body), MAX_ATTEMPT_FAIL_BODY_BYTES)
         with self.assertRaises(AttemptOutcomeError) as caught:
             prepare_attempt_fail(
                 execution_attempt_ref=EXECUTION_REF,
                 failure_code="x",
-                failure_message="y" * 3_871,
+                failure_message="y" * (maximum_message_bytes + 1),
             )
         self.assertEqual(caught.exception.reason, "fail_body_too_large")
 
@@ -509,8 +530,14 @@ class AttemptFailResponseTests(unittest.TestCase):
                 self.assertFalse(hasattr(caught.exception, "failure_message"))
 
     def test_response_ceiling_covers_every_maximum_accepted_command(self) -> None:
-        failure_code = "x" * 1_000
-        failure_message = "\\" * 1_435 + "x"
+        failure_code = "x"
+        sample = _fail_command(
+            failure_code=failure_code,
+            failure_message="y",
+        )
+        failure_message = "y" * (
+            MAX_ATTEMPT_FAIL_BODY_BYTES - len(sample.canonical_body) + 1
+        )
         command = _fail_command(
             failure_code=failure_code,
             failure_message=failure_message,
@@ -521,7 +548,7 @@ class AttemptFailResponseTests(unittest.TestCase):
             failure_code=failure_code,
             failure_message=failure_message,
         )
-        self.assertEqual(len(response), MAX_ATTEMPT_FAIL_RESPONSE_BYTES)
+        self.assertLessEqual(len(response), MAX_ATTEMPT_FAIL_RESPONSE_BYTES)
         receipt = parse_attempt_fail_response(response, command=command)
         self.assertFalse(receipt.replayed)
 
@@ -533,7 +560,10 @@ class AttemptFailResponseTests(unittest.TestCase):
         self.assertFalse(hasattr(drift.exception, "response"))
 
         with self.assertRaises(InvalidFailResponse) as caught:
-            parse_attempt_fail_response(response + b"x", command=command)
+            parse_attempt_fail_response(
+                b"x" * (MAX_ATTEMPT_FAIL_RESPONSE_BYTES + 1),
+                command=command,
+            )
         self.assertEqual(caught.exception.reason, "response_too_large")
 
     def test_committed_at_is_evidence_not_a_freshness_check(self) -> None:

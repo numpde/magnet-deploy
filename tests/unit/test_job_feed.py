@@ -256,7 +256,7 @@ class JobFeedPageTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.reason, "response_too_large")
 
-    def test_local_response_ceiling_admits_the_supported_page_extremes(self) -> None:
+    def test_route_ceiling_precedes_individually_valid_field_extremes(self) -> None:
         analysis_kind_ref = "a" * 512
         query_without_cursor = render_job_feed_query(
             analysis_kind_ref=analysis_kind_ref,
@@ -282,13 +282,14 @@ class JobFeedPageTests(unittest.TestCase):
             analysis_kind_ref=analysis_kind_ref,
         )
 
-        self.assertLessEqual(len(raw), MAX_JOB_FEED_RESPONSE_BYTES)
-        parsed = parse_job_feed_page(
-            raw,
-            analysis_kind_ref=analysis_kind_ref,
-            limit=MAX_JOB_FEED_PAGE_ITEMS,
-        )
-        self.assertEqual(len(parsed.jobs), MAX_JOB_FEED_PAGE_ITEMS)
+        self.assertGreater(len(raw), MAX_JOB_FEED_RESPONSE_BYTES)
+        with self.assertRaises(JobFeedError) as caught:
+            parse_job_feed_page(
+                raw,
+                analysis_kind_ref=analysis_kind_ref,
+                limit=MAX_JOB_FEED_PAGE_ITEMS,
+            )
+        self.assertEqual(caught.exception.reason, "response_too_large")
 
 
 class JobFeedTraversalTests(unittest.IsolatedAsyncioTestCase):

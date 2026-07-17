@@ -9,6 +9,7 @@ from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
     MAX_ATTEMPT_START_BODY_BYTES,
+    MAX_ATTEMPT_START_RESPONSE_BYTES,
 )
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
@@ -16,26 +17,34 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     MAX_ATTEMPT_COMPLETE_BODY_BYTES,
+    MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
     MAX_ATTEMPT_FAIL_BODY_BYTES,
+    MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
+    MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
+    MAX_CANONICAL_RESULT_BYTES,
 )
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.job_feed import (
     JOBS_LIST_RESPONSE_SCHEMA_ID,
     MAX_JOB_FEED_QUERY_BYTES,
+    MAX_JOB_FEED_RESPONSE_BYTES,
 )
-from magnet_provider.job_input import JOB_INPUT_READ_RESPONSE_SCHEMA_ID
+from magnet_provider.job_input import (
+    JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+    MAX_JOB_INPUT_READ_RESPONSE_BYTES,
+)
 from magnet_provider import provider_http
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
 PROJECTED_SCHEMA_IDS = {
-    "execution_attempt_complete_command_request.v1.schema.json": (
+    "execution_attempt_complete_request.v1.schema.json": (
         ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID
     ),
     "execution_attempt_complete_response.v1.schema.json": (
         ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID
     ),
-    "execution_attempt_fail_command_request.v1.schema.json": (
+    "execution_attempt_fail_request.v1.schema.json": (
         ATTEMPT_FAIL_REQUEST_SCHEMA_ID
     ),
     "execution_attempt_fail_response.v1.schema.json": (
@@ -49,6 +58,9 @@ PROJECTED_SCHEMA_IDS = {
     ),
     "job_input_read_response.v1.schema.json": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
     "jobs_list_response.v1.schema.json": JOBS_LIST_RESPONSE_SCHEMA_ID,
+    "provider_private_signing.v1.schema.json": (
+        "nmr.provider.private_signing_credential.v1"
+    ),
 }
 ROUTE_NAMES = (
     "jobs_list",
@@ -57,6 +69,18 @@ ROUTE_NAMES = (
     "execution_attempt_complete",
     "execution_attempt_fail",
 )
+REQUEST_SCHEMA_IDS = {
+    "execution_attempt_start": ATTEMPT_START_REQUEST_SCHEMA_ID,
+    "execution_attempt_complete": ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
+    "execution_attempt_fail": ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
+}
+RESPONSE_SCHEMA_IDS = {
+    "jobs_list": JOBS_LIST_RESPONSE_SCHEMA_ID,
+    "job_input_read": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+    "execution_attempt_start": ATTEMPT_START_RESPONSE_SCHEMA_ID,
+    "execution_attempt_complete": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
+    "execution_attempt_fail": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+}
 
 
 class ProtocolProjectionTests(unittest.TestCase):
@@ -80,7 +104,7 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(manifest["schema_id"], "magnet.upstream.nmr_api_v1.v1")
         self.assertEqual(
             manifest["source_revision"],
-            "22affd6b0887ec4148791848c4d53421b5b0343a",
+            "9652937079351fde44687fe9946ad9b5e7502590",
         )
 
         entries = manifest["schemas"]
@@ -161,7 +185,7 @@ class ProtocolProjectionTests(unittest.TestCase):
             self.assertIn(route_name, ROUTE_NAMES)
             self.assertEqual(
                 route_fact["source_path"],
-                "nmr_api/provider/routes.py",
+                "nmr_api/provider/openapi/openapi.v1.json",
             )
             filename = f"{route_name}.v1.json"
             local_path = PurePosixPath(route_fact["local_path"])
@@ -182,18 +206,26 @@ class ProtocolProjectionTests(unittest.TestCase):
                 {
                     "max_body_bytes",
                     "max_query_bytes",
+                    "max_response_body_bytes",
                     "method",
+                    "problem_statuses",
                     "raw_path",
                     "request_content_type",
+                    "request_schema_id",
                     "requires_content_digest",
+                    "response_cache_control",
                     "response_content_type",
+                    "response_schema_id",
                     "route_name",
                     "schema_id",
                 },
             )
             self.assertIs(type(document["max_body_bytes"]), int)
             self.assertIs(type(document["max_query_bytes"]), int)
+            self.assertIs(type(document["max_response_body_bytes"]), int)
+            self.assertIs(type(document["problem_statuses"]), list)
             self.assertIs(type(document["requires_content_digest"]), bool)
+            self.assertEqual(document["response_cache_control"], "no-store")
             self.assertEqual(document["route_name"], route_name)
             self.assertEqual(
                 document["schema_id"],
@@ -213,6 +245,18 @@ class ProtocolProjectionTests(unittest.TestCase):
             documents["execution_attempt_fail"]["max_body_bytes"],
             MAX_ATTEMPT_FAIL_BODY_BYTES,
         )
+        runtime_response_limits = {
+            "jobs_list": MAX_JOB_FEED_RESPONSE_BYTES,
+            "job_input_read": MAX_JOB_INPUT_READ_RESPONSE_BYTES,
+            "execution_attempt_start": MAX_ATTEMPT_START_RESPONSE_BYTES,
+            "execution_attempt_complete": MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
+            "execution_attempt_fail": MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
+        }
+        for name, runtime_limit in runtime_response_limits.items():
+            self.assertLessEqual(
+                runtime_limit,
+                documents[name]["max_response_body_bytes"],
+            )
         runtime_paths = {
             "job_input_read": provider_http._JOB_INPUT_PATH,
             "execution_attempt_start": provider_http._ATTEMPT_START_PATH,
@@ -237,6 +281,27 @@ class ProtocolProjectionTests(unittest.TestCase):
             self.assertEqual(
                 document["response_content_type"],
                 provider_http._JSON_CONTENT_TYPE,
+            )
+            self.assertEqual(
+                document["request_schema_id"],
+                None if is_read else REQUEST_SCHEMA_IDS[name],
+            )
+            self.assertEqual(
+                document["response_schema_id"],
+                RESPONSE_SCHEMA_IDS[name],
+            )
+            self.assertIn(400, document["problem_statuses"])
+            self.assertIn(401, document["problem_statuses"])
+            self.assertIn(403, document["problem_statuses"])
+            self.assertIn(431, document["problem_statuses"])
+            self.assertIn(500, document["problem_statuses"])
+            self.assertIn(503, document["problem_statuses"])
+            self.assertTrue(
+                {
+                    status
+                    for status in document["problem_statuses"]
+                    if status < 500
+                }.issubset(provider_http._PROBLEM_PROFILES)
             )
         job_input = documents["job_input_read"]
         self.assertEqual(
@@ -269,6 +334,22 @@ class ProtocolProjectionTests(unittest.TestCase):
         )
         self.assertIs(schema["additionalProperties"], False)
 
+    def test_attempt_payload_limits_match_projected_schemas(self) -> None:
+        complete = _projected_schema(
+            "execution_attempt_complete_request.v1.schema.json"
+        )
+        self.assertEqual(
+            complete["properties"]["canonical_result_base64"]["maxLength"],
+            4 * MAX_CANONICAL_RESULT_BYTES // 3,
+        )
+        fail = _projected_schema(
+            "execution_attempt_fail_request.v1.schema.json"
+        )
+        self.assertEqual(
+            fail["x-nmr-max-failure-json-payload-bytes"],
+            MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
+        )
+
     def test_job_feed_runtime_boundary_matches_projected_schema(self) -> None:
         raw = (
             PROJECTION_ROOT / "schemas/jobs_list_response.v1.schema.json"
@@ -295,6 +376,13 @@ class ProtocolProjectionTests(unittest.TestCase):
             schema["properties"]["jobs"]["items"]["additionalProperties"],
             False,
         )
+
+
+def _projected_schema(filename: str) -> dict[str, object]:
+    raw = (PROJECTION_ROOT / "schemas" / filename).read_bytes()
+    document = parse_canonical_json_bytes(raw[:-1])
+    assert isinstance(document, dict)
+    return document
 
 
 if __name__ == "__main__":

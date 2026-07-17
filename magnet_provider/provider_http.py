@@ -60,7 +60,7 @@ _ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
 _ATTEMPT_FAIL_PATH = "/provider/v1/execution-attempts/fail"
 _JOB_INPUT_QUERY_FIELD = "analysis_kind_ref"
 _MAX_JOB_INPUT_QUERY_BYTES = 512
-_MAX_PROBLEM_BYTES = 1_024
+_MAX_PROBLEM_BYTES = 4_096
 _JSON_CONTENT_TYPE = "application/json"
 _PROBLEM_CONTENT_TYPE = "application/problem+json"
 _SIGNATURE_LABEL = "sig-operation"
@@ -103,7 +103,23 @@ _PROBLEM_PROFILES = {
         "Operation conflict",
         None,
     ),
+    413: _ProblemProfile(
+        "urn:nmr-api:problem:request-content-too-large",
+        "Request content too large",
+        ProviderProtocolFailureReason.BAD_REQUEST,
+    ),
+    414: _ProblemProfile(
+        "urn:nmr-api:problem:uri-too-long",
+        "URI too long",
+        ProviderProtocolFailureReason.BAD_REQUEST,
+    ),
+    431: _ProblemProfile(
+        "urn:nmr-api:problem:request-header-fields-too-large",
+        "Request header fields too large",
+        ProviderProtocolFailureReason.BAD_REQUEST,
+    ),
 }
+_INPUT_PROBLEM_STATUSES = frozenset({400, 413, 414, 431})
 
 
 class ProviderHttpClient:
@@ -564,8 +580,10 @@ def _is_valid_problem(
         document = parse_canonical_json_bytes(body)
     except CanonicalJsonDecodeError:
         return False
-    required = {"instance", "request_id", "status", "title", "type"}
-    if type(document) is not dict or not required.issubset(document):
+    fields = {"instance", "request_id", "status", "title", "type"}
+    if status in _INPUT_PROBLEM_STATUSES:
+        fields.update(("code", "detail"))
+    if type(document) is not dict or set(document) != fields:
         return False
     request_id = document["request_id"]
     if (
@@ -579,6 +597,18 @@ def _is_valid_problem(
         or _single_header(headers, "x-request-id") != request_id
     ):
         return False
+    if status in _INPUT_PROBLEM_STATUSES:
+        code = document["code"]
+        detail = document["detail"]
+        if (
+            type(code) is not str
+            or len(code) > 128
+            or re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", code) is None
+            or type(detail) is not str
+            or not detail
+            or len(detail.encode("utf-8")) > 1_024
+        ):
+            return False
     return True
 
 

@@ -17,27 +17,23 @@ from magnet_provider.canonical_json import (
 
 
 ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID = (
-    "nmr.provider.execution_attempt_complete_command_request.v1"
+    "nmr.provider.execution_attempt_complete_request.v1"
 )
 ATTEMPT_FAIL_REQUEST_SCHEMA_ID = (
-    "nmr.provider.execution_attempt_fail_command_request.v1"
+    "nmr.provider.execution_attempt_fail_request.v1"
 )
 ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID = (
     "nmr.provider.execution_attempt_complete_response.v1"
 )
 ATTEMPT_FAIL_RESPONSE_SCHEMA_ID = "nmr.provider.execution_attempt_fail_response.v1"
 # Bound to generated pinned route facts by test_protocol_projection.py.
-MAX_ATTEMPT_COMPLETE_BODY_BYTES = 1_048_576
-MAX_ATTEMPT_FAIL_BODY_BYTES = 4_096
-# Provider-owned defensive response bounds; Server A declares no response cap.
-MAX_RESULT_SCHEMA_ID_BYTES = 1_024
-# Fixed envelope + maximum refs/fingerprint/integer/timestamp/schema, allowing
-# every accepted schema-id byte to require one additional JSON escape byte.
-MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES = 2_551
-_MAX_FAILURE_TEXT_BYTES = MAX_ATTEMPT_FAIL_BODY_BYTES
-# Any pair accepted in a 4,096-byte fail command fits after replacing the
-# command's fixed envelope with the longest response envelope (+55 bytes).
-MAX_ATTEMPT_FAIL_RESPONSE_BYTES = 4_151
+MAX_ATTEMPT_COMPLETE_BODY_BYTES = 1_179_829
+MAX_ATTEMPT_FAIL_BODY_BYTES = 4_273
+MAX_CANONICAL_RESULT_BYTES = 786_432
+MAX_RESULT_SCHEMA_ID_BYTES = 1_245_184
+MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES = 1_245_184
+MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES = 4_096
+MAX_ATTEMPT_FAIL_RESPONSE_BYTES = 65_536
 
 _ANALYSIS_RESULT_REF = re.compile(r"analysis_result:sha256:[0-9a-f]{64}", re.ASCII)
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
@@ -188,7 +184,10 @@ def maximum_complete_result_bytes(*, result_schema_id: str) -> int:
     )
     fixed_body_bytes = len(sample_body) - 4
     available_base64_bytes = MAX_ATTEMPT_COMPLETE_BODY_BYTES - fixed_body_bytes
-    return 3 * (available_base64_bytes // 4)
+    return min(
+        MAX_CANONICAL_RESULT_BYTES,
+        3 * (available_base64_bytes // 4),
+    )
 
 
 def prepare_attempt_fail(
@@ -360,7 +359,7 @@ def _validate_complete_response(value: object) -> None:
     _require_positive_int(
         "result_byte_length",
         value.result_byte_length,
-        maximum=MAX_ATTEMPT_COMPLETE_BODY_BYTES,
+        maximum=MAX_CANONICAL_RESULT_BYTES,
     )
     _require_utc_datetime("committed_at", value.committed_at)
     if type(value.replayed) is not bool:
@@ -396,7 +395,7 @@ def _validated_fail_response(
     failure_message = _require_text(
         "failure_message",
         document["failure_message"],
-        max_bytes=_MAX_FAILURE_TEXT_BYTES,
+        max_bytes=MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
     )
     replayed = document["replayed"]
     committed_at = _parse_server_timestamp(document["committed_at"])
@@ -468,7 +467,7 @@ def _fail_body(
     _require_text(
         "failure_message",
         failure_message,
-        max_bytes=MAX_ATTEMPT_FAIL_BODY_BYTES,
+        max_bytes=MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
     )
     body = canonical_json_bytes(
         {
@@ -525,7 +524,7 @@ def _require_result_bytes(value: object) -> None:
     # The full request is smaller than this only after base64 expansion; this
     # cheap guard prevents obviously oversized collaborator output from being
     # copied before the exact envelope check below.
-    if len(value) > MAX_ATTEMPT_COMPLETE_BODY_BYTES:
+    if len(value) > MAX_CANONICAL_RESULT_BYTES:
         raise AttemptOutcomeError("complete_body_too_large")
 
 

@@ -387,6 +387,9 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             (400, ProviderProtocolFailureReason.BAD_REQUEST),
             (401, ProviderProtocolFailureReason.AUTHENTICATION_FAILED),
             (403, ProviderProtocolFailureReason.AUTHORIZATION_DENIED),
+            (413, ProviderProtocolFailureReason.BAD_REQUEST),
+            (414, ProviderProtocolFailureReason.BAD_REQUEST),
+            (431, ProviderProtocolFailureReason.BAD_REQUEST),
         ):
             with self.subTest(status=status):
                 outcome = await _start_with_response(_problem_response(status))
@@ -766,19 +769,32 @@ def _problem_response(
         ),
         404: ("urn:nmr-api:problem:not-found", "Resource not found"),
         409: ("urn:nmr-api:problem:operation-conflict", "Operation conflict"),
+        413: (
+            "urn:nmr-api:problem:request-content-too-large",
+            "Request content too large",
+        ),
+        414: ("urn:nmr-api:problem:uri-too-long", "URI too long"),
+        431: (
+            "urn:nmr-api:problem:request-header-fields-too-large",
+            "Request header fields too large",
+        ),
         503: ("urn:nmr-api:problem:service-unavailable", "Service unavailable"),
     }
     problem_type, title = profiles[status]
     request_id = "request:test"
-    body = canonical_json_bytes(
-        {
-            "instance": "urn:nmr-api:request:request%3Atest",
-            "request_id": request_id,
-            "status": status,
-            "title": title,
-            "type": problem_type,
-        }
-    )
+    document = {
+        "instance": "urn:nmr-api:request:request%3Atest",
+        "request_id": request_id,
+        "status": status,
+        "title": title,
+        "type": problem_type,
+    }
+    if status in {400, 413, 414, 431}:
+        document.update(
+            code="request_rejected",
+            detail="The signed request was rejected.",
+        )
+    body = canonical_json_bytes(document)
     return httpx.Response(
         status,
         headers={

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
-from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 import shutil
@@ -16,46 +14,24 @@ from magnet_provider.canonical_json import (
 
 
 SCHEMA_SOURCE_DIRECTORY = Path("nmr_api/provider/schemas")
-ROUTES_SOURCE = Path("nmr_api/provider/routes.py")
-
-
-@dataclass(frozen=True, slots=True)
-class _RouteFactSpec:
-    assignment_name: str
-    route_name: str
-
-
-ROUTE_FACT_SPECS = (
-    _RouteFactSpec(
-        assignment_name="JOBS_LIST_ROUTE",
-        route_name="jobs_list",
-    ),
-    _RouteFactSpec(
-        assignment_name="JOB_INPUT_READ_ROUTE",
-        route_name="job_input_read",
-    ),
-    _RouteFactSpec(
-        assignment_name="EXECUTION_ATTEMPT_START_ROUTE",
-        route_name="execution_attempt_start",
-    ),
-    _RouteFactSpec(
-        assignment_name="EXECUTION_ATTEMPT_COMPLETE_ROUTE",
-        route_name="execution_attempt_complete",
-    ),
-    _RouteFactSpec(
-        assignment_name="EXECUTION_ATTEMPT_FAIL_ROUTE",
-        route_name="execution_attempt_fail",
-    ),
+OPENAPI_SOURCE = Path("nmr_api/provider/openapi/openapi.v1.json")
+ROUTE_NAMES = (
+    "jobs_list",
+    "job_input_read",
+    "execution_attempt_start",
+    "execution_attempt_complete",
+    "execution_attempt_fail",
 )
 SCHEMA_FILENAMES = (
-    "execution_attempt_complete_command_request.v1.schema.json",
+    "execution_attempt_complete_request.v1.schema.json",
     "execution_attempt_complete_response.v1.schema.json",
-    "execution_attempt_fail_command_request.v1.schema.json",
+    "execution_attempt_fail_request.v1.schema.json",
     "execution_attempt_fail_response.v1.schema.json",
     "execution_attempt_start_request.v1.schema.json",
     "execution_attempt_start_response.v1.schema.json",
     "job_input_read_response.v1.schema.json",
     "jobs_list_response.v1.schema.json",
+    "provider_private_signing.v1.schema.json",
 )
 
 
@@ -69,6 +45,7 @@ def render(*, source_root: Path, output_parent: Path, source_revision: str) -> P
     schema_output.mkdir(parents=True)
 
     entries: list[dict[str, object]] = []
+    schemas: dict[str, dict[str, object]] = {}
     source_directory = source_root / SCHEMA_SOURCE_DIRECTORY
     for filename in SCHEMA_FILENAMES:
         source = source_directory / filename
@@ -82,6 +59,7 @@ def render(*, source_root: Path, output_parent: Path, source_revision: str) -> P
             raise ValueError(f"upstream schema has no exact $id: {filename}")
         if document.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
             raise ValueError(f"upstream schema uses an unexpected draft: {filename}")
+        schemas[filename] = document
 
         destination = schema_output / filename
         shutil.copyfile(source, destination, follow_symlinks=False)
@@ -99,6 +77,7 @@ def render(*, source_root: Path, output_parent: Path, source_revision: str) -> P
     route_facts = _render_route_facts(
         source_root=source_root,
         output_root=output_root,
+        schemas=schemas,
     )
 
     manifest = {
@@ -117,43 +96,34 @@ def _render_route_facts(
     *,
     source_root: Path,
     output_root: Path,
+    schemas: dict[str, dict[str, object]],
 ) -> list[dict[str, object]]:
-    """Project the fixed route profiles consumed by the HTTP adapter."""
+    """Project only routes consumed by this provider from published OpenAPI."""
 
-    source = source_root / ROUTES_SOURCE
+    source = source_root / OPENAPI_SOURCE
     if source.is_symlink() or not source.is_file():
-        raise ValueError("upstream routes source is not a regular file")
-    tree = ast.parse(source.read_bytes(), filename=ROUTES_SOURCE.as_posix())
-    expected_assignments = {spec.assignment_name for spec in ROUTE_FACT_SPECS}
-    assignment_pairs = [
-        (node.targets[0].id, node.value)
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and len(node.targets) == 1
-        and isinstance(node.targets[0], ast.Name)
-        and node.targets[0].id in expected_assignments
-    ]
-    assignments = dict(assignment_pairs)
+        raise ValueError("upstream provider OpenAPI is not a regular file")
+    raw_openapi = source.read_bytes()
+    if not raw_openapi.endswith(b"\n") or raw_openapi.endswith(b"\n\n"):
+        raise ValueError("upstream provider OpenAPI must end with one LF")
+    openapi = parse_canonical_json_bytes(raw_openapi[:-1])
     if (
-        len(assignment_pairs) != len(expected_assignments)
-        or set(assignments) != expected_assignments
+        type(openapi) is not dict
+        or openapi.get("x-nmr-contract-id") != "nmr.provider.http.v1"
     ):
-        raise ValueError("upstream attempt route assignments have drifted")
-
+        raise ValueError("upstream provider OpenAPI identity has drifted")
+    operations = _operations_by_name(openapi)
     output: list[dict[str, object]] = []
-    for spec in ROUTE_FACT_SPECS:
-        call = assignments[spec.assignment_name]
-        if not isinstance(call, ast.Call):
-            raise ValueError(
-                f"upstream {spec.route_name} route assignment has drifted"
-            )
-        document = _require_route_call(call, spec=spec)
-        fact_path = Path(f"route_facts/{spec.route_name}.v1.json")
+    for route_name in ROUTE_NAMES:
+        document = _route_fact(
+            route_name=route_name,
+            operation=operations[route_name],
+            schemas=schemas,
+        )
+        fact_path = Path(f"route_facts/{route_name}.v1.json")
         document = {
             **document,
-            "schema_id": (
-                f"magnet.upstream.nmr_api_v1.{spec.route_name}_route.v1"
-            ),
+            "schema_id": f"magnet.upstream.nmr_api_v1.{route_name}_route.v1",
         }
         raw = canonical_json_bytes(document) + b"\n"
         destination = output_root / fact_path
@@ -164,117 +134,172 @@ def _render_route_facts(
             {
                 "byte_length": len(raw),
                 "local_path": fact_path.as_posix(),
-                "route_name": spec.route_name,
+                "route_name": route_name,
                 "sha256": "sha256:" + sha256(raw).hexdigest(),
-                "source_path": ROUTES_SOURCE.as_posix(),
+                "source_path": OPENAPI_SOURCE.as_posix(),
             }
         )
     return output
 
 
-def _require_route_call(
-    call: ast.Call,
+def _operations_by_name(
+    openapi: dict[str, object],
+) -> dict[str, tuple[str, str, dict[str, object]]]:
+    paths = openapi.get("paths")
+    if type(paths) is not dict:
+        raise ValueError("upstream provider OpenAPI paths have drifted")
+    operations: dict[str, tuple[str, str, dict[str, object]]] = {}
+    for raw_path, path_item in paths.items():
+        if type(raw_path) is not str or type(path_item) is not dict:
+            raise ValueError("upstream provider OpenAPI paths have drifted")
+        for method, operation in path_item.items():
+            if type(method) is not str or type(operation) is not dict:
+                raise ValueError("upstream provider OpenAPI operation has drifted")
+            name = operation.get("operationId")
+            if name in ROUTE_NAMES:
+                if name in operations:
+                    raise ValueError(f"upstream {name} operation is duplicated")
+                operations[name] = (method.upper(), raw_path, operation)
+    if set(operations) != set(ROUTE_NAMES):
+        raise ValueError("upstream provider operations have drifted")
+    return operations
+
+
+def _route_fact(
     *,
-    spec: _RouteFactSpec,
+    route_name: str,
+    operation: tuple[str, str, dict[str, object]],
+    schemas: dict[str, dict[str, object]],
 ) -> dict[str, object]:
-    """Measure the literals consumed by the provider HTTP adapter."""
-
-    if (
-        call.args
-        or not isinstance(call.func, ast.Name)
-        or call.func.id != "ProviderRouteContract"
-    ):
-        raise ValueError(f"upstream {spec.route_name} route constructor has drifted")
-    keywords = {
-        keyword.arg: keyword.value
-        for keyword in call.keywords
-        if keyword.arg is not None
-    }
-    if len(keywords) != len(call.keywords):
-        raise ValueError(f"upstream {spec.route_name} route keywords have drifted")
-
-    if _literal_keyword(keywords, "name") != spec.route_name:
-        raise ValueError(f"upstream {spec.route_name} route identity has drifted")
-
-    method = _literal_keyword(keywords, "method")
-    raw_path = _literal_keyword(keywords, "raw_path")
-    requires_content_digest = _literal_keyword(
-        keywords, "requires_content_digest"
+    method, raw_path, document = operation
+    request_schema_id = _optional_text(document, "x-nmr-request-schema-id")
+    response_schema_id = _required_text(document, "x-nmr-response-schema-id")
+    maximum_body = _nonnegative_int(document, "x-nmr-max-request-bytes")
+    maximum_query = _nonnegative_int(document, "x-nmr-max-query-bytes")
+    maximum_response_body = _positive_int(document, "x-nmr-max-response-bytes")
+    requires_content_digest = document.get("x-nmr-requires-content-digest")
+    request_content_type = _request_content_type(
+        document,
+        request_schema_id=request_schema_id,
     )
-    maximum_body = _literal_keyword(keywords, "max_body_bytes")
-    maximum_query = _literal_keyword(keywords, "max_query_bytes")
-    request_content_type = _literal_keyword(keywords, "request_content_type")
-    response_content_type = _literal_keyword(keywords, "response_content_type")
+    response_content_type, response_cache_control = _success_response_facts(
+        document,
+        response_schema_id=response_schema_id,
+    )
+    schema_ids = {schema["$id"] for schema in schemas.values()}
     if (
-        type(method) is not str
-        or not method
-        or not method.isascii()
-        or type(raw_path) is not bytes
-        or not raw_path.startswith(b"/")
-        or not _is_nonempty_ascii_bytes(raw_path)
+        method not in {"GET", "POST"}
+        or not raw_path.startswith("/")
         or type(requires_content_digest) is not bool
-        or type(maximum_body) is not int
-        or maximum_body < 0
-        or type(maximum_query) is not int
-        or maximum_query < 0
-        or not _is_optional_ascii_bytes(request_content_type)
-        or not _is_nonempty_ascii_bytes(response_content_type)
         or requires_content_digest != (request_content_type is not None)
+        or (request_schema_id is not None and request_schema_id not in schema_ids)
+        or response_schema_id not in schema_ids
     ):
-        raise ValueError(f"upstream {spec.route_name} route policy has drifted")
+        raise ValueError(f"upstream {route_name} route policy has drifted")
+    responses = document.get("responses")
+    if type(responses) is not dict or "200" not in responses:
+        raise ValueError(f"upstream {route_name} responses have drifted")
+    try:
+        problem_statuses = sorted(
+            int(status) for status in responses if status != "200"
+        )
+    except (TypeError, ValueError):
+        raise ValueError(f"upstream {route_name} responses have drifted") from None
+    if any(status < 400 or status > 599 for status in problem_statuses):
+        raise ValueError(f"upstream {route_name} responses have drifted")
     return {
         "max_body_bytes": maximum_body,
         "max_query_bytes": maximum_query,
+        "max_response_body_bytes": maximum_response_body,
         "method": method,
-        "raw_path": raw_path.decode("ascii"),
-        "request_content_type": (
-            None
-            if request_content_type is None
-            else request_content_type.decode("ascii")
-        ),
+        "problem_statuses": problem_statuses,
+        "raw_path": raw_path,
+        "request_content_type": request_content_type,
+        "request_schema_id": request_schema_id,
         "requires_content_digest": requires_content_digest,
-        "response_content_type": response_content_type.decode("ascii"),
-        "route_name": spec.route_name,
+        "response_cache_control": response_cache_control,
+        "response_content_type": response_content_type,
+        "response_schema_id": response_schema_id,
+        "route_name": route_name,
     }
 
 
-_MISSING = object()
+def _request_content_type(
+    operation: dict[str, object],
+    *,
+    request_schema_id: str | None,
+) -> str | None:
+    request_body = operation.get("requestBody")
+    if request_schema_id is None:
+        if request_body is not None:
+            raise ValueError("bodyless upstream route declares requestBody")
+        return None
+    if type(request_body) is not dict or request_body.get("required") is not True:
+        raise ValueError("upstream request body policy has drifted")
+    content = request_body.get("content")
+    _require_schema_ref(content, "application/json", request_schema_id)
+    return "application/json"
 
 
-def _literal_keyword(
-    keywords: dict[str, ast.expr],
-    name: str,
-) -> object:
-    value = keywords.get(name)
+def _success_response_facts(
+    operation: dict[str, object],
+    *,
+    response_schema_id: str,
+) -> tuple[str, str]:
+    responses = operation.get("responses")
+    if type(responses) is not dict or type(responses.get("200")) is not dict:
+        raise ValueError("upstream success response has drifted")
+    success = responses["200"]
+    assert isinstance(success, dict)
+    _require_schema_ref(
+        success.get("content"),
+        "application/json",
+        response_schema_id,
+    )
+    headers = success.get("headers")
+    if type(headers) is not dict or type(headers.get("Cache-Control")) is not dict:
+        raise ValueError("upstream response cache policy has drifted")
+    cache_header = headers["Cache-Control"]
+    assert isinstance(cache_header, dict)
+    if cache_header.get("schema") != {"const": "no-store"}:
+        raise ValueError("upstream response cache policy has drifted")
+    return "application/json", "no-store"
+
+
+def _require_schema_ref(content: object, media_type: str, schema_id: str) -> None:
+    expected = {media_type: {"schema": {"$ref": f"#/components/schemas/{schema_id}"}}}
+    if content != expected:
+        raise ValueError("upstream OpenAPI schema binding has drifted")
+
+
+def _required_text(document: dict[str, object], field: str) -> str:
+    value = document.get(field)
+    if type(value) is not str or not value:
+        raise ValueError(f"upstream OpenAPI {field} has drifted")
+    return value
+
+
+def _optional_text(document: dict[str, object], field: str) -> str | None:
+    value = document.get(field)
     if value is None:
-        raise ValueError(f"upstream route is missing {name}")
-    parsed = _literal_or_missing(value)
-    if parsed is _MISSING:
-        raise ValueError(f"upstream route {name} is not literal")
-    return parsed
+        return None
+    if type(value) is not str or not value:
+        raise ValueError(f"upstream OpenAPI {field} has drifted")
+    return value
 
 
-def _literal_or_missing(value: ast.expr | None) -> object:
-    if value is None:
-        return _MISSING
-    try:
-        return ast.literal_eval(value)
-    except (TypeError, ValueError, SyntaxError):
-        return _MISSING
+def _nonnegative_int(document: dict[str, object], field: str) -> int:
+    value = document.get(field)
+    if type(value) is not int or value < 0:
+        raise ValueError(f"upstream OpenAPI {field} has drifted")
+    return value
 
 
-def _is_nonempty_ascii_bytes(value: object) -> bool:
-    if type(value) is not bytes or not value:
-        return False
-    try:
-        value.decode("ascii")
-    except UnicodeDecodeError:
-        return False
-    return True
-
-
-def _is_optional_ascii_bytes(value: object) -> bool:
-    return value is None or _is_nonempty_ascii_bytes(value)
+def _positive_int(document: dict[str, object], field: str) -> int:
+    value = _nonnegative_int(document, field)
+    if value == 0:
+        raise ValueError(f"upstream OpenAPI {field} has drifted")
+    return value
 
 
 def main() -> int:
