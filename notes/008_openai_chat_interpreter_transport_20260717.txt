@@ -1,0 +1,126 @@
+OpenAI-compatible interpreter transport and fallback
+=====================================================
+
+Status: implemented except for the still-absent production provider process
+root that will read deployment configuration and construct the clients
+Date: 2026-07-17
+Generic tool contract: notes/006_generic_interpreter_tool_wiring_20260716.txt
+Runner composition: notes/007_e01_runner_runtime_composition_20260717.txt
+
+
+Owned boundary
+--------------
+
+`~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns one
+narrow OpenAI Chat Completions wire profile. It reads an ordered directory of
+endpoint TOML files at composition, sends the two generic tools, bounds HTTP
+time and response bytes, and converts one assistant message into the generic
+turn used by `~/repos/magnet-deploy/magnet_provider/interpreter.py`.
+
+The adapter imports no E01 code. The generic interpreter owns endpoint order,
+bounded conversation, closed tool dispatch, typed-constructor rejection, and
+safe endpoint-selection provenance. E01 owns only its prompt and constructor.
+The runner process receives only the constructed `Client1HNmrInput`.
+
+
+Runtime configuration
+---------------------
+
+The eventual provider process root receives one interpreter configuration
+directory path from deployment wiring and calls `load_openai_chat_endpoints`.
+It owns the shared `httpx.AsyncClient`, its TLS and proxy policy, the endpoint
+tuple, and client closure. No processor, runner, or model code reads environment
+variables or endpoint files.
+
+The directory contains one complete combination per file. Lexicographic
+filename order is fallback order:
+
+    /run/secrets/magnet-provider/openai-chat.d/
+      10-remote.toml
+      20-local.toml
+
+Each file has exactly these fields:
+
+    id = "proart-gpt-oss-20b"
+    base_url = "https://models.example/v1"
+    api_key = "..."
+    model = "openai/gpt-oss-20b"
+
+The combination mirrors the normal OpenAI client inputs: base URL, API key,
+and request model. `id` is the stable non-secret reporting identity. There are
+no numbered environment variables, per-field overrides, implicit defaults, or
+credential fallbacks. Endpoint files are runtime secrets and are never
+committed. At most four files are admitted.
+
+
+Hot-loaded prompts
+------------------
+
+The code-owned prompts are ordinary packaged Markdown files:
+
+- `~/repos/magnet-deploy/magnet_provider/prompts/interpreter.md` is the generic
+  system prompt;
+- `~/repos/magnet-deploy/magnet_provider/e01/prompts/interpreter.md` is the E01
+  capability user message;
+- `~/repos/magnet-deploy/magnet_provider/prompts/protocol_correction.md` is the
+  generic repair user message.
+
+The interpreter reads all three once at the beginning of every interpretation.
+Therefore an atomic mounted-file replacement affects the next analysis without
+restarting the provider, while one in-flight analysis cannot change policy
+between turns. Missing, invalid UTF-8, empty, or oversized prompt files make the
+interpreter unavailable; they never become evidence of bad caller input.
+
+The base prompt is an ordered message list:
+
+    0  system  generic interpreter policy
+    1  user    selected capability policy
+    2  user    untrusted caller source text
+
+The source is never concatenated into an instruction message. Prompt files must
+remain disclosable because a model can quote them in a caller-visible reported
+problem. They contain no credentials, proprietary examples, or raw scientific
+inputs.
+
+
+Conversation and fallback
+-------------------------
+
+Each endpoint receives at most `MAX_TURNS_PER_ENDPOINT == 3` turns. After a
+rejected invocation, the generic interpreter retains the assistant message,
+adds one fixed tool-result error for every assistant tool-call ID, and appends
+the generic correction user message. This is a real OpenAI tool conversation,
+not a stateless replay. The assistant response exists only in memory for this
+bounded continuation and is never logged or persisted.
+
+A valid submission or reported input problem is terminal. Transport failure,
+an assistant message that cannot be continued faithfully, or three exhausted
+turns advances to the next configured endpoint. Every fallback endpoint starts
+from a fresh base prompt; it never inherits another model's failed conversation.
+The maximum call count is four endpoints times three turns. Every HTTP turn also
+has a composition-supplied timeout and a 256-KiB response ceiling.
+
+
+Provenance and failure
+----------------------
+
+`InterpretationResult` carries the selected configuration ID, selected model,
+and ordered attempted configuration IDs alongside the typed value. The E01
+generation observation records these safe facts under `interpretation`; it
+never records URLs, tokens, prompts, source text, or assistant responses.
+
+`ReportedInputProblem` and `InterpreterUnavailable` retain the same safe routing
+facts. The E01 processor emits one content-free structured routing event keyed
+by provider attempt before mapping either outcome. The current upstream failure
+command has only code and message, so the processor does not leak deployment
+topology into a caller-facing failure.
+
+
+Remaining composition work
+--------------------------
+
+The repository still has no production provider process entrypoint. That root
+must supply the configuration directory, construct the shared HTTP client and
+ordered endpoints, inject them into `E01AnalysisProcessor`, and close the client
+unconditionally. Do not add environment reads to the loader, processor, or
+runner merely to approximate that absent root.

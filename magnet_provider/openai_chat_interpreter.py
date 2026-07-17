@@ -1,0 +1,321 @@
+"""OpenAI Chat Completions transport for generic interpretation turns."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+import json
+import math
+from pathlib import Path
+import re
+import tomllib
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+
+from magnet_provider.interpreter import (
+    MAX_INTERPRETER_ENDPOINTS,
+    InterpreterEndpoint,
+    InterpreterPrompt,
+    InterpreterTool,
+    InterpreterToolInvocation,
+    InterpreterTransportError,
+    InterpreterTurn,
+)
+
+
+_CONFIGURATION_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}", re.ASCII)
+_MAX_RESPONSE_BYTES = 256 * 1024
+_CONFIG_FIELDS = {"id", "base_url", "api_key", "model"}
+_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": InterpreterTool.SUBMIT_INTERPRETATION,
+            "description": "Submit the complete interpreted value.",
+            "parameters": {
+                "type": "object",
+                "properties": {"value": {}},
+                "required": ["value"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": InterpreterTool.REPORT_INPUT_PROBLEM,
+            "description": "Explain why the source cannot be interpreted reliably.",
+            "parameters": {
+                "type": "object",
+                "properties": {"message": {"type": "string"}},
+                "required": ["message"],
+                "additionalProperties": False,
+            },
+        },
+    },
+]
+
+
+@dataclass(frozen=True, slots=True)
+class _EndpointConfig:
+    configuration_id: str
+    base_url: str
+    api_key: str = field(repr=False)
+    model: str
+
+
+class _OpenAIChatCall:
+    __slots__ = (
+        "_api_key",
+        "_http_client",
+        "_model",
+        "_request_timeout",
+        "_url",
+    )
+
+    def __init__(
+        self,
+        config: _EndpointConfig,
+        *,
+        http_client: httpx.AsyncClient,
+        request_timeout: float,
+    ) -> None:
+        self._api_key = config.api_key
+        self._http_client = http_client
+        self._model = config.model
+        self._request_timeout = request_timeout
+        self._url = config.base_url + "/chat/completions"
+
+    async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
+        request = self._http_client.build_request(
+            "POST",
+            self._url,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            json={
+                "model": self._model,
+                "messages": prompt,
+                "tools": _TOOLS,
+                "tool_choice": "required",
+                "stream": False,
+            },
+        )
+        try:
+            async with asyncio.timeout(self._request_timeout):
+                response = await self._http_client.send(request, stream=True)
+                try:
+                    if response.status_code != 200:
+                        raise InterpreterTransportError("endpoint_status")
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > _MAX_RESPONSE_BYTES:
+                            raise InterpreterTransportError("response_too_large")
+                finally:
+                    await response.aclose()
+        except InterpreterTransportError:
+            raise
+        except (httpx.TransportError, TimeoutError):
+            raise InterpreterTransportError("endpoint_unavailable") from None
+
+        try:
+            return _parse_completion(bytes(body))
+        except (UnicodeError, ValueError, TypeError, RecursionError):
+            raise InterpreterTransportError("invalid_response_envelope") from None
+
+
+def load_openai_chat_endpoints(
+    directory: str | Path,
+    *,
+    http_client: httpx.AsyncClient,
+    http_io_timeout_seconds: float,
+) -> tuple[InterpreterEndpoint, ...]:
+    """Load one ordered endpoint per TOML file from a runtime directory.
+
+    Filenames determine fallback order. Their contents are read once at
+    composition; unlike prompts, endpoint identity and credentials cannot
+    change underneath an in-flight provider process.
+    """
+
+    if not isinstance(http_client, httpx.AsyncClient):
+        raise TypeError("http_client must be an httpx.AsyncClient")
+    timeout = _require_timeout(http_io_timeout_seconds)
+    config_directory = Path(directory)
+    try:
+        paths = sorted(config_directory.glob("*.toml"))
+    except OSError:
+        raise ValueError("interpreter configuration directory is unreadable") from None
+    if not paths:
+        raise ValueError("interpreter configuration directory has no TOML files")
+    if len(paths) > MAX_INTERPRETER_ENDPOINTS:
+        raise ValueError(
+            f"at most {MAX_INTERPRETER_ENDPOINTS} interpreter endpoints are supported"
+        )
+
+    configs = tuple(_read_config(path) for path in paths)
+    configuration_ids = [config.configuration_id for config in configs]
+    if len(set(configuration_ids)) != len(configuration_ids):
+        raise ValueError("interpreter configuration IDs must be unique")
+    return tuple(
+        InterpreterEndpoint(
+            config.configuration_id,
+            config.model,
+            _OpenAIChatCall(
+                config,
+                http_client=http_client,
+                request_timeout=timeout,
+            ),
+        )
+        for config in configs
+    )
+
+
+def _read_config(path: Path) -> _EndpointConfig:
+    try:
+        with path.open("rb") as config_file:
+            document = tomllib.load(config_file)
+    except (OSError, tomllib.TOMLDecodeError):
+        raise ValueError("invalid interpreter endpoint configuration") from None
+    if set(document) != _CONFIG_FIELDS:
+        raise ValueError("invalid interpreter endpoint configuration fields")
+
+    configuration_id = document["id"]
+    model = document["model"]
+    api_key = document["api_key"]
+    if (
+        type(configuration_id) is not str
+        or _CONFIGURATION_ID.fullmatch(configuration_id) is None
+    ):
+        raise ValueError("invalid interpreter configuration ID")
+    if type(model) is not str or not model.strip():
+        raise ValueError("invalid interpreter model")
+    if type(api_key) is not str or not api_key:
+        raise ValueError("invalid interpreter API key")
+    return _EndpointConfig(
+        configuration_id=configuration_id,
+        base_url=_canonical_base_url(document["base_url"]),
+        api_key=api_key,
+        model=model,
+    )
+
+
+def _canonical_base_url(value: object) -> str:
+    if type(value) is not str:
+        raise ValueError("invalid interpreter base URL")
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("invalid interpreter base URL")
+    path = parsed.path.rstrip("/")
+    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
+
+def _require_timeout(value: object) -> float:
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError("http_io_timeout_seconds must be positive and finite")
+    return float(value)
+
+
+def _parse_completion(body: bytes) -> InterpreterTurn:
+    document = json.loads(
+        body.decode("utf-8", errors="strict"),
+        object_pairs_hook=_object_without_duplicates,
+    )
+    if type(document) is not dict:
+        raise ValueError
+    choices = document.get("choices")
+    if type(choices) is not list or len(choices) != 1 or type(choices[0]) is not dict:
+        raise ValueError
+    raw_message = choices[0].get("message")
+    if type(raw_message) is not dict or raw_message.get("role") != "assistant":
+        raise ValueError
+    content = raw_message.get("content")
+    if content is not None and type(content) is not str:
+        raise ValueError
+
+    assistant_message: dict[str, object] = {
+        "role": "assistant",
+        "content": content,
+    }
+    raw_tool_calls = raw_message.get("tool_calls")
+    if raw_tool_calls is None:
+        return InterpreterTurn(assistant_message, None, ())
+    normalized = _normalize_tool_calls(raw_tool_calls)
+    if normalized is None:
+        return InterpreterTurn(assistant_message, None, None)
+    assistant_message["tool_calls"] = normalized
+    invocation = _parse_invocation(normalized)
+    return InterpreterTurn(
+        assistant_message,
+        invocation,
+        tuple(tool_call["id"] for tool_call in normalized),
+    )
+
+
+def _normalize_tool_calls(value: object) -> list[dict[str, object]] | None:
+    if type(value) is not list or not value:
+        return None
+    normalized: list[dict[str, object]] = []
+    for item in value:
+        if type(item) is not dict:
+            return None
+        call_id = item.get("id")
+        function = item.get("function")
+        if (
+            type(call_id) is not str
+            or not call_id
+            or item.get("type") != "function"
+            or type(function) is not dict
+            or type(function.get("name")) is not str
+            or type(function.get("arguments")) is not str
+        ):
+            return None
+        normalized.append(
+            {
+                "id": call_id,
+                "type": "function",
+                "function": {
+                    "name": function["name"],
+                    "arguments": function["arguments"],
+                },
+            }
+        )
+    return normalized
+
+
+def _parse_invocation(
+    tool_calls: list[dict[str, object]],
+) -> InterpreterToolInvocation | None:
+    if len(tool_calls) != 1:
+        return None
+    function = tool_calls[0]["function"]
+    if type(function) is not dict:
+        return None
+    try:
+        arguments = json.loads(
+            function["arguments"],
+            object_pairs_hook=_object_without_duplicates,
+        )
+    except (json.JSONDecodeError, TypeError, RecursionError, ValueError):
+        return None
+    return InterpreterToolInvocation(function["name"], arguments)
+
+
+def _object_without_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    value: dict[str, object] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate JSON member")
+        value[key] = item
+    return value

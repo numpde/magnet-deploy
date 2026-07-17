@@ -61,7 +61,7 @@ Current facts
   reports readiness only after model load. A rejected request leaves the worker
   reusable; a classified execution failure is sent before the worker exits.
 - `~/repos/magnet-deploy/magnet_provider/e01/processor.py` already accepts an
-  injected `E01Generator` and an independent injected `InterpreterCall`.
+  injected `E01Generator` and independent ordered interpreter endpoints.
   Runner composition must satisfy the former without absorbing the latter.
 - `~/repos/magnet-deploy/magnet_provider/e01/runner_boot_owner.py` owns zero or
   one attached E01 boot. It establishes readiness before selection, never
@@ -109,7 +109,7 @@ Steady state contains three processes in two containers:
     provider container                         runner container
 
     provider process                           owner-session supervisor
-      injected InterpreterCall     private       serving worker subprocess
+      injected endpoints           private       serving worker subprocess
       E01AnalysisProcessor          UDS
       E01RunnerBootOwner          <------->
       E01Runner for current boot
@@ -123,9 +123,9 @@ dependency-light and responsive while heavy model code loads or executes. Do
 not move the worker into the provider process: model dependencies, GPU
 resources, fatal execution, and process replacement are runner concerns.
 
-Do not add a third container for the interpreter. Injection is a Python port,
-not a deployment claim. A later concrete transport may make an external HTTPS
-call without changing this runner shape.
+Do not add a third container for the interpreter. The concrete provider-side
+Chat Completions transport makes external HTTP(S) calls without changing this
+runner shape.
 
 
 Ownership boundaries
@@ -450,8 +450,7 @@ shutdown:
 
     try:
         processor = E01AnalysisProcessor(
-            system_prompt=system_prompt,
-            interpreter_call=interpreter_call,
+            interpreter_endpoints=interpreter_endpoints,
             generator=runner,
         )
 

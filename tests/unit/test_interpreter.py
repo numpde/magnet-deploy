@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 from hashlib import sha256
+from importlib.resources import files
+import json
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
@@ -22,14 +27,16 @@ from magnet_provider.e01.processor import (
     RESULT_SCHEMA_ID,
 )
 from magnet_provider.interpreter import (
+    InterpreterEndpoint,
     InterpreterToolInvocation,
     InterpreterTransportError,
+    InterpreterTurn,
 )
+from magnet_provider.job_input import VerifiedCanonicalJobInput
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
     RunnerTerminalOutcome,
 )
-from magnet_provider.job_input import VerifiedCanonicalJobInput
 
 
 REPORTED_MESSAGE = "Provide the molecular formula before retrying. Δ"
@@ -69,21 +76,21 @@ def _scripted_model_input() -> dict[str, JsonValue]:
     }
 
 
-class _ScriptedInterpreter:
+class _ScriptedEndpointCall:
     def __init__(
         self,
-        *responses: InterpreterToolInvocation | InterpreterTransportError,
+        *responses: InterpreterTurn | InterpreterTransportError,
     ) -> None:
         self.responses = list(responses)
-        self.calls: list[tuple[str, str, bool]] = []
+        self.prompts: list[list[dict[str, object]]] = []
 
     async def __call__(
         self,
-        prompt: str,
-        source_text: str,
-        repair: bool,
-    ) -> InterpreterToolInvocation:
-        self.calls.append((prompt, source_text, repair))
+        prompt: list[dict[str, object]],
+    ) -> InterpreterTurn:
+        # Snapshot the nested message objects: later conversational repair must
+        # not make an earlier recorded request appear to contain future turns.
+        self.prompts.append(json.loads(json.dumps(prompt)))
         response = self.responses.pop(0)
         if isinstance(response, InterpreterTransportError):
             raise response
@@ -127,8 +134,42 @@ class _RecordingGenerator:
 
 
 class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self._temporary_directory = tempfile.TemporaryDirectory()
+        root = Path(self._temporary_directory.name)
+        self.generic_prompt_path = root / "generic.md"
+        self.e01_prompt_path = root / "e01.md"
+        self.correction_prompt_path = root / "correction.md"
+        self.generic_prompt_path.write_text("generic-v1\n", encoding="utf-8")
+        self.e01_prompt_path.write_text("e01-v1\n", encoding="utf-8")
+        self.correction_prompt_path.write_text(
+            "correction-v1\n",
+            encoding="utf-8",
+        )
+        self._prompt_patches = (
+            patch(
+                "magnet_provider.interpreter._SYSTEM_PROMPT_PATH",
+                self.generic_prompt_path,
+            ),
+            patch(
+                "magnet_provider.e01.processor._INTERPRETER_PROMPT_PATH",
+                self.e01_prompt_path,
+            ),
+            patch(
+                "magnet_provider.interpreter._CORRECTION_PROMPT_PATH",
+                self.correction_prompt_path,
+            ),
+        )
+        for prompt_patch in self._prompt_patches:
+            prompt_patch.start()
+
+    def tearDown(self) -> None:
+        for prompt_patch in reversed(self._prompt_patches):
+            prompt_patch.stop()
+        self._temporary_directory.cleanup()
+
     async def test_invalid_provider_envelope_stops_before_interpretation(self) -> None:
-        interpreter = _ScriptedInterpreter()
+        call = _ScriptedEndpointCall()
         generator = _RecordingGenerator()
         invalid_input = canonical_json_bytes(
             {
@@ -137,84 +178,88 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-        processor = _processor(interpreter, generator)
+        processor = _processor(_endpoint("only", call), generator)
         outcome = await processor.process(_request(invalid_input))
 
         self.assertEqual(processor.analysis_kind_ref, E01_ANALYSIS_KIND_REF)
         self.assertEqual(outcome.failure_code, "invalid_provider_input")
-        self.assertEqual(interpreter.calls, [])
+        self.assertEqual(call.prompts, [])
         self.assertEqual(generator.calls, [])
 
-    async def test_reported_problem_is_one_call_and_reaches_processor_unchanged(
+    async def test_prompts_are_reread_for_each_interpretation(self) -> None:
+        call = _ScriptedEndpointCall(
+            _submitted_turn(_semantic_input(), call_id="call-1"),
+            _submitted_turn(_semantic_input(), call_id="call-2"),
+        )
+        processor = _processor(_endpoint("only", call), _RecordingGenerator())
+
+        await processor.process(_request())
+        self.generic_prompt_path.write_text("generic-v2\n", encoding="utf-8")
+        self.e01_prompt_path.write_text("e01-v2\n", encoding="utf-8")
+        await processor.process(_request())
+
+        self.assertEqual(
+            [message["content"] for message in call.prompts[0]],
+            ["generic-v1\n", "e01-v1\n", _source_text()],
+        )
+        self.assertEqual(
+            [message["content"] for message in call.prompts[1]],
+            ["generic-v2\n", "e01-v2\n", _source_text()],
+        )
+
+    async def test_three_turn_limit_preserves_assistant_tool_context(self) -> None:
+        first = _unknown_turn("call-1")
+        second = _unknown_turn("call-2")
+        third = _unknown_turn("call-3")
+        call = _ScriptedEndpointCall(first, second, third)
+
+        outcome = await _processor(
+            _endpoint("only", call),
+            _RecordingGenerator(),
+        ).process(_request())
+
+        self.assertEqual(outcome.failure_code, "interpretation_unavailable")
+        self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
+        self.assertEqual(call.prompts[1][3], first.assistant_message)
+        self.assertEqual(
+            call.prompts[1][4],
+            {
+                "role": "tool",
+                "tool_call_id": "call-1",
+                "content": "correction-v1\n",
+            },
+        )
+        self.assertEqual(call.prompts[2][6], second.assistant_message)
+
+    async def test_fallback_starts_fresh_and_reports_selected_configuration(
         self,
     ) -> None:
-        interpreter = _ScriptedInterpreter(
-            InterpreterToolInvocation(
-                "report_input_problem",
-                {"message": REPORTED_MESSAGE},
-            )
+        primary = _ScriptedEndpointCall(
+            _unknown_turn("primary-1"),
+            _unknown_turn("primary-2"),
+            _unknown_turn("primary-3"),
         )
+        fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
         generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, generator).process(_request())
-
-        self.assertEqual(
-            outcome,
-            AnalysisFailed("interpretation_rejected", REPORTED_MESSAGE),
-        )
-        self.assertEqual(len(interpreter.calls), 1)
-        self.assertEqual(generator.calls, [])
-
-    async def test_protocol_failure_has_one_bounded_repair(self) -> None:
-        interpreter = _ScriptedInterpreter(
-            InterpreterToolInvocation("unknown", {}),
-            InterpreterToolInvocation("unknown", {}),
-        )
-        generator = _RecordingGenerator()
-
-        outcome = await _processor(interpreter, generator).process(_request())
-
-        self.assertEqual(outcome.failure_code, "interpretation_unavailable")
-        self.assertEqual(len(interpreter.calls), 2)
-        self.assertFalse(interpreter.calls[0][2])
-        self.assertTrue(interpreter.calls[1][2])
-        self.assertEqual(generator.calls, [])
-
-    async def test_transport_failure_stops_without_repair(self) -> None:
-        interpreter = _ScriptedInterpreter(InterpreterTransportError())
-        generator = _RecordingGenerator()
-
-        outcome = await _processor(interpreter, generator).process(_request())
-
-        self.assertEqual(outcome.failure_code, "interpretation_unavailable")
-        self.assertEqual(len(interpreter.calls), 1)
-        self.assertFalse(interpreter.calls[0][2])
-        self.assertEqual(generator.calls, [])
-
-    async def test_repaired_submission_runs_one_attributable_generation(self) -> None:
-        interpreter = _ScriptedInterpreter(
-            InterpreterToolInvocation("submit_interpretation", {"value": {}}),
-            InterpreterToolInvocation(
-                "submit_interpretation",
-                {"value": _semantic_input()},
-            ),
-        )
-        generator = _RecordingGenerator()
-
-        outcome = await _processor(interpreter, generator).process(_request())
+        outcome = await _processor(
+            _endpoint("remote", primary, model="remote-model"),
+            generator,
+            _endpoint("local", fallback, model="local-model"),
+        ).process(_request())
 
         self.assertIsInstance(outcome, AnalysisSucceeded)
-        self.assertEqual(len(interpreter.calls), 2)
-        self.assertEqual(
-            generator.calls,
-            [
-                (
-                    Client1HNmrInput.from_json_dict(_semantic_input()),
-                    "e01-test-attempt",
-                )
-            ],
-        )
+        self.assertEqual([len(prompt) for prompt in primary.prompts], [3, 6, 9])
+        self.assertEqual(len(fallback.prompts[0]), 3)
         result = parse_canonical_json_bytes(outcome.canonical_result)
+        self.assertEqual(
+            result["interpretation"],
+            {
+                "attempted_configuration_ids": ["remote", "local"],
+                "configuration_id": "local",
+                "model": "local-model",
+            },
+        )
         self.assertEqual(outcome.result_schema_id, RESULT_SCHEMA_ID)
         self.assertEqual(
             set(result),
@@ -222,6 +267,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 "branch",
                 "candidates",
                 "decode",
+                "interpretation",
                 "model_input",
                 "provider_attempt_key",
                 "schema_id",
@@ -234,61 +280,89 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["decode"], _scripted_decode())
         self.assertEqual(result["model_input"], _scripted_model_input())
         self.assertEqual(result["candidates"][0]["index"], 0)
-
-    async def test_repaired_response_can_report_the_input_problem(self) -> None:
-        interpreter = _ScriptedInterpreter(
-            InterpreterToolInvocation("unknown", {}),
-            InterpreterToolInvocation(
-                "report_input_problem",
-                {"message": REPORTED_MESSAGE},
-            ),
+        self.assertEqual(
+            generator.calls,
+            [
+                (
+                    Client1HNmrInput.from_json_dict(_semantic_input()),
+                    "e01-test-attempt",
+                )
+            ],
         )
-        generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, generator).process(_request())
+    async def test_transport_failure_falls_back_without_protocol_repair(self) -> None:
+        primary = _ScriptedEndpointCall(InterpreterTransportError())
+        fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
+
+        outcome = await _processor(
+            _endpoint("remote", primary),
+            _RecordingGenerator(),
+            _endpoint("local", fallback),
+        ).process(_request())
+
+        self.assertIsInstance(outcome, AnalysisSucceeded)
+        self.assertEqual(len(primary.prompts), 1)
+        self.assertEqual(len(fallback.prompts), 1)
+
+    async def test_reported_problem_is_terminal_and_reaches_processor_unchanged(
+        self,
+    ) -> None:
+        primary = _ScriptedEndpointCall(_reported_problem_turn(REPORTED_MESSAGE))
+        fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
+
+        with self.assertLogs("magnet_provider.e01.processor", level="INFO") as logs:
+            outcome = await _processor(
+                _endpoint("remote", primary),
+                _RecordingGenerator(),
+                _endpoint("local", fallback),
+            ).process(_request())
 
         self.assertEqual(
             outcome,
             AnalysisFailed("interpretation_rejected", REPORTED_MESSAGE),
         )
-        self.assertEqual([call[2] for call in interpreter.calls], [False, True])
-        self.assertEqual(generator.calls, [])
+        self.assertEqual(len(primary.prompts), 1)
+        self.assertEqual(fallback.prompts, [])
+        self.assertEqual(
+            logs.records[0].magnet_interpreter_configuration_id,
+            "remote",
+        )
+        self.assertEqual(
+            logs.records[0].magnet_interpreter_attempted_configuration_ids,
+            ("remote",),
+        )
+        self.assertNotIn(REPORTED_MESSAGE, logs.records[0].getMessage())
 
     async def test_invalid_reported_message_is_repaired_not_truncated(self) -> None:
-        interpreter = _ScriptedInterpreter(
-            InterpreterToolInvocation(
-                "report_input_problem",
-                {"message": "x" * 5_000},
-            ),
-            InterpreterToolInvocation(
-                "report_input_problem",
-                {"message": REPORTED_MESSAGE},
-            ),
+        first = _reported_problem_turn("x" * 5_000)
+        call = _ScriptedEndpointCall(
+            first,
+            _reported_problem_turn(REPORTED_MESSAGE),
         )
 
-        outcome = await _processor(interpreter, _RecordingGenerator()).process(
-            _request()
-        )
+        outcome = await _processor(
+            _endpoint("only", call),
+            _RecordingGenerator(),
+        ).process(_request())
 
         self.assertEqual(outcome.failure_message, REPORTED_MESSAGE)
-        self.assertEqual(len(interpreter.calls), 2)
+        self.assertEqual(len(call.prompts), 2)
+        self.assertEqual(call.prompts[1][3], first.assistant_message)
 
     async def test_valid_but_unsupported_smiles_is_not_retried_or_executed(
         self,
     ) -> None:
         value = _semantic_input() | {"smiles": "CCO"}
-        interpreter = _ScriptedInterpreter(
-            InterpreterToolInvocation(
-                "submit_interpretation",
-                {"value": value},
-            )
-        )
+        call = _ScriptedEndpointCall(_submitted_turn(value))
         generator = _RecordingGenerator()
 
-        outcome = await _processor(interpreter, generator).process(_request())
+        outcome = await _processor(
+            _endpoint("only", call),
+            generator,
+        ).process(_request())
 
         self.assertEqual(outcome.failure_code, "interpretation_rejected")
-        self.assertEqual(len(interpreter.calls), 1)
+        self.assertEqual(len(call.prompts), 1)
         self.assertEqual(generator.calls, [])
 
     async def test_runner_terminal_outcomes_map_without_policy_injection(self) -> None:
@@ -307,30 +381,94 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         for runner_outcome, expected_type, expected_code in cases:
             with self.subTest(runner_outcome=runner_outcome):
-                interpreter = _ScriptedInterpreter(
-                    InterpreterToolInvocation(
-                        "submit_interpretation",
-                        {"value": _semantic_input()},
-                    )
-                )
+                call = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
                 generator = _RecordingGenerator(runner_outcome)
 
-                outcome = await _processor(interpreter, generator).process(_request())
+                outcome = await _processor(
+                    _endpoint("only", call),
+                    generator,
+                ).process(_request())
 
                 self.assertIs(type(outcome), expected_type)
                 if expected_code is not None:
                     self.assertEqual(outcome.failure_code, expected_code)
 
 
+class PackagedPromptTests(unittest.TestCase):
+    def test_all_code_owned_prompts_are_installed_as_markdown(self) -> None:
+        package = files("magnet_provider")
+        for relative_path in (
+            "prompts/interpreter.md",
+            "prompts/protocol_correction.md",
+            "e01/prompts/interpreter.md",
+        ):
+            with self.subTest(relative_path=relative_path):
+                prompt = package.joinpath(*relative_path.split("/"))
+                self.assertTrue(prompt.is_file())
+                self.assertTrue(prompt.read_text(encoding="utf-8").strip())
+
+
+def _endpoint(
+    configuration_id: str,
+    call: _ScriptedEndpointCall,
+    *,
+    model: str = "scripted-model",
+) -> InterpreterEndpoint:
+    return InterpreterEndpoint(configuration_id, model, call)
+
+
 def _processor(
-    interpreter: _ScriptedInterpreter,
+    first_endpoint: InterpreterEndpoint,
     generator: _RecordingGenerator,
+    *remaining_endpoints: InterpreterEndpoint,
 ) -> E01AnalysisProcessor:
     return E01AnalysisProcessor(
-        system_prompt="runtime-injected prompt",
-        interpreter_call=interpreter,
+        interpreter_endpoints=(first_endpoint, *remaining_endpoints),
         generator=generator,
     )
+
+
+def _assistant_turn(
+    name: str,
+    arguments: object,
+    *,
+    call_id: str = "call-1",
+) -> InterpreterTurn:
+    message: dict[str, object] = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": call_id,
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "arguments": json.dumps(arguments),
+                },
+            }
+        ],
+    }
+    return InterpreterTurn(
+        assistant_message=message,
+        invocation=InterpreterToolInvocation(name, arguments),
+        tool_call_ids=(call_id,),
+    )
+
+
+def _submitted_turn(value: object, *, call_id: str = "call-1") -> InterpreterTurn:
+    return _assistant_turn(
+        "submit_interpretation",
+        {"value": value},
+        call_id=call_id,
+    )
+
+
+def _reported_problem_turn(message: str) -> InterpreterTurn:
+    return _assistant_turn("report_input_problem", {"message": message})
+
+
+def _unknown_turn(call_id: str) -> InterpreterTurn:
+    return _assistant_turn("unknown", {}, call_id=call_id)
 
 
 def _request(canonical_input: bytes | None = None) -> AnalysisRequest:
@@ -340,7 +478,7 @@ def _request(canonical_input: bytes | None = None) -> AnalysisRequest:
                 "schema_id": "nmr.job.specification.v1",
                 "specification": {
                     "contract_ref": "magnet.e01.freeform.v1",
-                    "text": "unassigned proton NMR description",
+                    "text": _source_text(),
                 },
             }
         )
@@ -353,6 +491,10 @@ def _request(canonical_input: bytes | None = None) -> AnalysisRequest:
             canonical_input=canonical_input,
         ),
     )
+
+
+def _source_text() -> str:
+    return "unassigned proton NMR description"
 
 
 def _semantic_input() -> dict[str, object]:

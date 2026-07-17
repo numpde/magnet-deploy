@@ -2,12 +2,13 @@ Generic interpreter tool wiring and caller-visible failures
 ===========================================================
 
 Status: generic dispatch, E01 processor mapping, and generic failure-code
-authorization are implemented; runner composition is implemented separately in
-note 007, while the concrete LLM transport, production provider composition,
-and public failure-read route remain open
+authorization are implemented; note 008 owns the implemented OpenAI-compatible
+transport, hot-loaded prompts, bounded conversational repair, and fallback;
+production provider composition and the public failure-read route remain open
 Date: 2026-07-16
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Lifecycle overview: notes/000_analysis_lifecycle.html
+Transport continuation: notes/008_openai_chat_interpreter_transport_20260717.txt
 
 
 Purpose
@@ -52,9 +53,9 @@ Current facts
   `AnalysisOutputExpectation.allowed_failure_codes` and preserves the exact
   already-validated message.
 - `~/repos/magnet-deploy/magnet_provider/interpreter.py` implements closed
-  dispatch and one protocol-only repair. Its injected call boundary returns one
-  already-parsed invocation; the later concrete transport must expose the two
-  tools and reject missing or multiple calls.
+  dispatch, three bounded conversational turns per endpoint, ordered fallback,
+  and safe selection provenance. The concrete Chat Completions adapter lives in
+  `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py`.
 - `~/repos/magnet-deploy/magnet_provider/e01/processor.py` owns E01
   construction/admission, runner-outcome mapping, and the canonical
   generation-observation result. It depends only on a typed async generation
@@ -86,7 +87,7 @@ the selected analysis plug-in:
     generic LLM parser
         |
         | InterpretationCapability[T]
-        |   system_prompt
+        |   interpreter_prompt_path
         |   construct_interpretation(value) -> T
         v
     selected capability (first: e01)
@@ -184,30 +185,11 @@ contract.
 Bounded protocol retry
 ----------------------
 
-The generic interpreter makes at most two LLM calls for one interpretation.
-It retries only `InterpreterProtocolError`, including a tool invocation that
-cannot be parsed or a submitted value that the capability explicitly classifies
-as not constructible, or a reported message that cannot construct the fixed
-provider failure.
-
-The second call receives the same input and prompt with `repair=True`. The
-concrete transport owns the generic repair instruction; no prompt text,
-private exception, or e01-specific repair state is committed here.
-
-Do not retry `ReportedInputProblem`: it is the model's completed answer. Do not
-hide an LLM transport/service failure inside the protocol retry. After the
-second protocol failure, or after a transport/service failure, return the fixed
-provider failure `interpretation_unavailable`. There is no third call, model
-fallback, conversational repair loop, or retry after accepted construction.
-
-The two-call maximum belongs to the generic interpreter invocation policy. It
-does not become a runner retry or generic controller retry.
-
-This work requires only an injected one-call transport callable so invocation,
-retry, and outcome wiring can be proved without network access. Selecting an
-OpenAI-compatible URL, token source, model, SDK, request DTOs, or production
-transport belongs to the later transport slice. Do not add a transport
-registry, provider hierarchy, or speculative client interface here.
+The implemented continuation and fallback policy is specified in note 008.
+Each endpoint gets at most three conversational turns: one initial turn and two
+repairs. A rejected assistant message and all matching tool-result errors stay
+in that endpoint's in-memory conversation. A fallback endpoint starts from the
+fresh three-message base prompt. A reported input problem remains terminal.
 
 
 E01 processor mapping
@@ -335,10 +317,10 @@ when implementation establishes a different durable fact.
 
 1. Complete the concrete LLM transport
 
-[ ] Parse one complete LLM response into one closed invocation; reject missing,
+[x] Parse one complete LLM response into one closed invocation; reject missing,
     unknown, multiple, or malformed tool invocations as
     `InterpreterProtocolError`.
-[ ] Prove the concrete transport does not log prompts, source input, SDK
+[x] Prove the concrete transport does not log prompts, source input, SDK
     responses, credentials, or model-authored reported-problem text.
 
 2. Add the public nmr-api-v1 attempt surface
@@ -367,7 +349,9 @@ when implementation establishes a different durable fact.
 
 4. Close repository hygiene
 
-[ ] Keep prompts, responses, credentials, and raw scientific inputs out of Git.
+[ ] Keep credentials, responses, and raw scientific inputs out of Git. The
+    reviewed generic and E01 Markdown prompts are deliberately code-owned and
+    must contain only disclosable policy.
 [ ] Run the maintained checks in each changed repository and commit each
     repository at a coherent capability boundary.
 
@@ -382,7 +366,8 @@ This work package is complete only when all of the following are true:
 - the e01 capability supplies the prompt and existing typed constructor;
 - no separately maintained e01 interpretation schema or value exists;
 - dispatch uses explicit closed `match`/`case`;
-- protocol retry performs at most two total LLM calls;
+- each endpoint receives at most three turns and the configured endpoint count
+  is bounded, so the total call budget is finite;
 - the LLM controls only the rejected-input message, never the failure code;
 - every surfaced reported-input message already satisfies the existing
   failure-pair contract, without a duplicate message limit or rewriting;

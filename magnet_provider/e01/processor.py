@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import logging
+from pathlib import Path
 from typing import Protocol, cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
@@ -21,7 +22,8 @@ from magnet_provider.e01.provider_input import (
     parse_provider_freeform_input,
 )
 from magnet_provider.interpreter import (
-    InterpreterCall,
+    InterpretationResult,
+    InterpreterEndpoint,
     InterpreterProtocolError,
     InterpreterUnavailable,
     REPORTED_INPUT_PROBLEM_CODE,
@@ -41,6 +43,8 @@ MODEL_REQUEST_REJECTED = "model_request_rejected"
 MODEL_EXECUTION_FAILED = "model_execution_failed"
 E01_ANALYSIS_KIND_REF = "mol_from_1h_peaks"
 RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
+_INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
+_LOGGER = logging.getLogger(__name__)
 _INVALID_PROVIDER_INPUT_MESSAGE = (
     "The submitted analysis input is not a supported E01 freeform request."
 )
@@ -73,18 +77,12 @@ class E01Generator(Protocol):
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]: ...
 
 
-@dataclass(frozen=True, slots=True)
 class _E01InterpretationCapability:
-    """Runtime-injected prompt plus the authoritative E01 constructor."""
+    """Own the hot-loaded E01 prompt and authoritative typed constructor."""
 
-    # The model can echo prompt text into a caller-visible problem report, so
-    # composition must supply only disclosable instructions—never credentials
-    # or confidential prose. repr=False also prevents incidental local logging.
-    system_prompt: str = field(repr=False)
-
-    def __post_init__(self) -> None:
-        if type(self.system_prompt) is not str or not self.system_prompt:
-            raise TypeError("system_prompt must be non-empty text")
+    @property
+    def interpreter_prompt_path(self) -> Path:
+        return _INTERPRETER_PROMPT_PATH
 
     def construct_interpretation(self, value: object, /) -> Client1HNmrInput:
         try:
@@ -103,16 +101,15 @@ class E01AnalysisProcessor:
     def __init__(
         self,
         *,
-        system_prompt: str,
-        interpreter_call: InterpreterCall,
+        interpreter_endpoints: tuple[InterpreterEndpoint, ...],
         generator: E01Generator,
     ) -> None:
-        if not callable(interpreter_call):
-            raise TypeError("interpreter_call must be callable")
+        if type(interpreter_endpoints) is not tuple or not interpreter_endpoints:
+            raise TypeError("interpreter_endpoints must be a non-empty tuple")
         if not callable(getattr(generator, "generate", None)):
             raise TypeError("generator.generate must be callable")
-        self._capability = _E01InterpretationCapability(system_prompt)
-        self._interpreter_call = interpreter_call
+        self._capability = _E01InterpretationCapability()
+        self._interpreter_endpoints = interpreter_endpoints
         self._generator = generator
 
     @property
@@ -137,18 +134,44 @@ class E01AnalysisProcessor:
             )
 
         try:
-            interpreted = await interpret(
+            interpretation = await interpret(
                 source_text=source_text,
                 capability=self._capability,
-                call=self._interpreter_call,
+                endpoints=self._interpreter_endpoints,
             )
         except ReportedInputProblem as problem:
+            _report_interpreter_route(
+                provider_attempt_key=request.provider_attempt_key,
+                disposition="reported_input_problem",
+                configuration_id=problem.configuration_id,
+                model=problem.model,
+                attempted_configuration_ids=problem.attempted_configuration_ids,
+            )
             return AnalysisFailed(REPORTED_INPUT_PROBLEM_CODE, problem.message)
-        except InterpreterUnavailable:
+        except InterpreterUnavailable as unavailable:
+            _report_interpreter_route(
+                provider_attempt_key=request.provider_attempt_key,
+                disposition="unavailable",
+                configuration_id=None,
+                model=None,
+                attempted_configuration_ids=(
+                    unavailable.attempted_configuration_ids
+                ),
+            )
             return AnalysisFailed(
                 INTERPRETATION_UNAVAILABLE,
                 _INTERPRETATION_UNAVAILABLE_MESSAGE,
             )
+        _report_interpreter_route(
+            provider_attempt_key=request.provider_attempt_key,
+            disposition="submitted_interpretation",
+            configuration_id=interpretation.configuration_id,
+            model=interpretation.model,
+            attempted_configuration_ids=(
+                interpretation.attempted_configuration_ids
+            ),
+        )
+        interpreted = interpretation.value
         if interpreted.smiles is not None:
             # This is a valid facade value outside the current NMR-only product
             # capability, not a malformed model response worth retrying.
@@ -178,6 +201,7 @@ class E01AnalysisProcessor:
             case RunnerTerminalOutcome.SUCCEEDED:
                 return _generation_result(
                     provider_attempt_key=request.provider_attempt_key,
+                    interpretation=interpretation,
                     response=response,
                 )
             case _:
@@ -187,6 +211,7 @@ class E01AnalysisProcessor:
 def _generation_result(
     *,
     provider_attempt_key: str,
+    interpretation: InterpretationResult[Client1HNmrInput],
     response: dict[str, JsonValue],
 ) -> AnalysisSucceeded:
     candidates = cast(list[JsonValue], response["candidates"])
@@ -197,9 +222,41 @@ def _generation_result(
             for index, candidate in enumerate(candidates)
         ],
         "decode": response["decode"],
+        "interpretation": {
+            "attempted_configuration_ids": list(
+                interpretation.attempted_configuration_ids
+            ),
+            "configuration_id": interpretation.configuration_id,
+            "model": interpretation.model,
+        },
         "model_input": response["model_input"],
         "provider_attempt_key": provider_attempt_key,
         "schema_id": RESULT_SCHEMA_ID,
         "seed": response["seed"],
     }
     return AnalysisSucceeded(RESULT_SCHEMA_ID, canonical_json_bytes(document))
+
+
+def _report_interpreter_route(
+    *,
+    provider_attempt_key: str,
+    disposition: str,
+    configuration_id: str | None,
+    model: str | None,
+    attempted_configuration_ids: tuple[str, ...],
+) -> None:
+    """Emit only safe routing facts; prompts and model content stay private."""
+
+    _LOGGER.info(
+        "interpreter route selected",
+        extra={
+            "magnet_event": "interpreter_route",
+            "magnet_provider_attempt_key": provider_attempt_key,
+            "magnet_interpreter_disposition": disposition,
+            "magnet_interpreter_configuration_id": configuration_id,
+            "magnet_interpreter_model": model,
+            "magnet_interpreter_attempted_configuration_ids": (
+                attempted_configuration_ids
+            ),
+        },
+    )

@@ -5,9 +5,10 @@ Deployment repository for verified Magnet model providers.
 The repository currently contains the signed Server A client and one-Job
 lifecycle, bounded Job discovery and input handling, generic interpretation
 dispatch, the E01 processor, and CPU/CUDA images for the private E01 runner
-service. The production runner process boundary is composed and exercised; the
-production provider entrypoint, recurring discovery loop, and concrete LLM
-transport remain deliberately absent.
+service. The OpenAI-compatible interpreter transport, hot-loaded prompts, and
+ordered endpoint fallback are implemented. The production runner process
+boundary is composed and exercised; the production provider entrypoint and
+recurring discovery loop remain deliberately absent.
 
 ## Operator map
 
@@ -38,6 +39,8 @@ documented by `make help`.
   runner declaration, Job discovery, and interpreter slices.
 - `notes/007_e01_runner_runtime_composition_20260717.txt` owns the implemented
   E01 runner process and container composition.
+- `notes/008_openai_chat_interpreter_transport_20260717.txt` owns interpreter
+  endpoint configuration, prompt loading, repair, fallback, and provenance.
 
 These notes explain intent and evidence. The checked-in code and `make help`
 remain authoritative for current commands.

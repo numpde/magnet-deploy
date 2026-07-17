@@ -25,3 +25,8 @@ include = [
     "magnet.stairway.e_01_jvae_nmrexp.client_input",
 ]
 namespaces = true
+
+[tool.setuptools.package-data]
+# Prompts are code-owned policy but remain ordinary files so a mounted update
+# takes effect on the next interpretation without restarting the provider.
+magnet_provider = ["prompts/*.md", "e01/prompts/*.md"]

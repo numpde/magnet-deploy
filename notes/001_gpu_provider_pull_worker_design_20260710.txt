@@ -103,10 +103,11 @@ e01 analysis processor
 
 generic interpreter boundary
   Runs inside the provider process. It exposes two generic tool outcomes,
-  owns closed dispatch and one protocol-only repair, and accepts an injected
-  one-call LLM transport. The selected capability supplies the disclosable
-  prompt and typed constructor. The concrete transport, endpoint, and
-  credential source remain a later composition concern.
+  owns closed dispatch, bounded conversational repair, and ordered endpoint
+  fallback. The selected capability supplies its disclosable hot-loaded prompt
+  and typed constructor. The concrete Chat Completions transport and endpoint
+  file loader are implemented; the absent production process root still owns
+  their eventual configuration and HTTP-client lifetime.
 
 model runner
   Owns one verified e01 runtime component and its selected execution device. A
@@ -164,8 +165,8 @@ For one discovered Job, the controller:
    operator reconciliation without recomputing it.
 7. Delegates the verified input and provider attempt key once to the selected,
    already identity-bound model-specific analysis component.
-8. The e01 component discriminates its freeform contract, performs one initial
-   interpretation with at most one protocol-only repair, constructs the
+8. The e01 component discriminates its freeform contract, performs bounded
+   interpretation across ordered endpoints, constructs the
    authoritative typed input, applies E01 product admission, and invokes its
    runner.
 9. The e01 component returns one processor-owned validated success, failure, or
@@ -813,9 +814,9 @@ already-typed fixture and therefore does not retain a second parser.
 Interpreter request and response
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The implemented interpreter is an in-provider generic call/dispatch boundary;
-its concrete LLM transport remains open and no separate interpreter process is
-established.
+The implemented interpreter is an in-provider generic call/dispatch boundary
+with a concrete OpenAI-compatible Chat Completions transport. No separate
+interpreter process is established.
 
 Each call exposes exactly `submit_interpretation(value)` and
 `report_input_problem(message)`. Tool names and argument objects are closed at

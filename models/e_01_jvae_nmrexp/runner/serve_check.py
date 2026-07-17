@@ -17,7 +17,11 @@ from magnet_provider.controller import (
 from magnet_provider.e01.processor import E01AnalysisProcessor
 from magnet_provider.e01.provider_input import PROVIDER_INPUT_CONTRACT_REF
 from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
-from magnet_provider.interpreter import InterpreterToolInvocation
+from magnet_provider.interpreter import (
+    InterpreterEndpoint,
+    InterpreterToolInvocation,
+    InterpreterTurn,
+)
 from magnet_provider.job_input import (
     JOB_INPUT_SCHEMA_ID,
     VerifiedCanonicalJobInput,
@@ -27,7 +31,6 @@ from magnet_provider.runner_session import RunnerTerminalOutcome
 
 _INPUT_PATH = Path(__file__).with_name("serve-check-input.json")
 _SOCKET_PATH = "/run/magnet/runner.sock"
-_SYSTEM_PROMPT = "E01 composition check prompt"
 _SOURCE_TEXT = "E01 composition check input"
 
 
@@ -59,24 +62,46 @@ async def _check() -> None:
             raise AssertionError("loaded-vocabulary rejection was not classified")
 
         async def interpreter_call(
-            system_prompt: str,
-            source_text: str,
-            repair: bool,
-        ) -> InterpreterToolInvocation:
-            if (system_prompt, source_text, repair) != (
-                _SYSTEM_PROMPT,
-                _SOURCE_TEXT,
-                False,
+            prompt: list[dict[str, object]],
+        ) -> InterpreterTurn:
+            if (
+                [message.get("role") for message in prompt]
+                != ["system", "user", "user"]
+                or prompt[-1].get("content") != _SOURCE_TEXT
             ):
                 raise AssertionError("processor passed unexpected interpreter facts")
-            return InterpreterToolInvocation(
-                "submit_interpretation",
-                {"value": interpreted.as_json_dict()},
+            arguments = {"value": interpreted.as_json_dict()}
+            assistant_message: dict[str, object] = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "serve-check-call",
+                        "type": "function",
+                        "function": {
+                            "name": "submit_interpretation",
+                            "arguments": json.dumps(arguments),
+                        },
+                    }
+                ],
+            }
+            return InterpreterTurn(
+                assistant_message=assistant_message,
+                invocation=InterpreterToolInvocation(
+                    "submit_interpretation",
+                    arguments,
+                ),
+                tool_call_ids=("serve-check-call",),
             )
 
         processor = E01AnalysisProcessor(
-            system_prompt=_SYSTEM_PROMPT,
-            interpreter_call=interpreter_call,
+            interpreter_endpoints=(
+                InterpreterEndpoint(
+                    "serve-check",
+                    "scripted",
+                    interpreter_call,
+                ),
+            ),
             generator=owner,
         )
         result = await processor.process(_analysis_request())
