@@ -110,6 +110,8 @@ class E01AnalysisProcessor:
     ) -> None:
         if type(interpreter_endpoints) is not tuple or not interpreter_endpoints:
             raise TypeError("interpreter_endpoints must be a non-empty tuple")
+        if not callable(getattr(generator, "ensure_ready", None)):
+            raise TypeError("generator.ensure_ready must be callable")
         if not callable(getattr(generator, "generate", None)):
             raise TypeError("generator.generate must be callable")
         self._capability = E01InterpretationCapability()

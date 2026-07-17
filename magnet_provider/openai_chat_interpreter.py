@@ -214,27 +214,29 @@ def load_openai_chat_endpoints(
         )
 
     configs = tuple(_read_config(path) for path in paths)
-    try:
-        endpoints = tuple(
-            InterpreterEndpoint(
+    endpoints: list[InterpreterEndpoint] = []
+    for config in configs:
+        call = _OpenAIChatCall(
+            config,
+            http_client=http_client,
+            request_timeout=timeout,
+        )
+        try:
+            endpoint = InterpreterEndpoint(
                 config.configuration_id,
                 config.model,
-                _OpenAIChatCall(
-                    config,
-                    http_client=http_client,
-                    request_timeout=timeout,
-                ),
+                call,
             )
-            for config in configs
-        )
-    except TypeError:
-        # Endpoint provenance is generic result evidence. Keep its one contract
-        # in InterpreterEndpoint while projecting config rejection locally.
-        raise ValueError("invalid interpreter endpoint identity") from None
+        except TypeError:
+            # Endpoint provenance is generic result evidence. Keep its one
+            # contract in InterpreterEndpoint while projecting config rejection
+            # locally. The narrow handler must not relabel call construction.
+            raise ValueError("invalid interpreter endpoint identity") from None
+        endpoints.append(endpoint)
     configuration_ids = [endpoint.configuration_id for endpoint in endpoints]
     if len(set(configuration_ids)) != len(configuration_ids):
         raise ValueError("interpreter configuration IDs must be unique")
-    return endpoints
+    return tuple(endpoints)
 
 
 def _read_config(path: Path) -> _EndpointConfig:

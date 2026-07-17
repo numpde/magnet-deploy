@@ -209,6 +209,30 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             prompt_patch.stop()
         self._temporary_directory.cleanup()
 
+    def test_processor_rejects_incomplete_generator_at_composition(self) -> None:
+        class MissingReadiness:
+            async def generate(self) -> None:
+                return None
+
+        class MissingGeneration:
+            async def ensure_ready(self) -> None:
+                return None
+
+        endpoint = _endpoint("only", _ScriptedEndpointCall())
+        for generator, missing_method in (
+            (MissingReadiness(), "ensure_ready"),
+            (MissingGeneration(), "generate"),
+        ):
+            with self.subTest(missing_method=missing_method):
+                with self.assertRaisesRegex(
+                    TypeError,
+                    rf"generator\.{missing_method} must be callable",
+                ):
+                    E01AnalysisProcessor(
+                        interpreter_endpoints=(endpoint,),
+                        generator=generator,
+                    )
+
     async def test_processor_maps_only_bounded_runner_absence_to_unready(
         self,
     ) -> None:
