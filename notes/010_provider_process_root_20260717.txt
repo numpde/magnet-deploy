@@ -82,7 +82,10 @@ arrive; the list is not a file-count quota.
     Consumes candidates from the feed traversal one at a time. Owns processor-
     unavailability pacing, controller outcome classification, interruptible
     pacing between traversals/candidates, and process hold/unready decisions.
-    It owns no cursor, page validation, or attempt-admission ordering.
+    It owns no cursor, page validation, attempt-admission ordering, status-file
+    I/O, signal handling, or component construction. Introduce this module only
+    in the same change as its first process-root consumer; a standalone polling
+    package would need speculative status callbacks or a generic runtime facade.
 
 `magnet_provider/controller.py`
     Owns the last reversible admission gate: after authoritative input read and
@@ -384,15 +387,16 @@ Implementation gates
 1. Feed traversal (implemented): one continuation-bearing bounded traversal
    yields ordered candidates, ordered exhaustion, and page-budget capacity
    exhaustion without controller semantics.
-2. Polling policy: consume that traversal with fake boundaries and prove
-   continuation past terminal replay, paced processor-unavailability retry,
-   concrete hold, traversal-capacity unready, fatal, and stop behavior. The
-   controller-owned pre-start readiness gate is implemented.
-3. Process composition: settle every open first-production bound and the E01
-   product result ceiling without a transport-maximum fallback; add strict
-   startup input, credential compatibility, direct component construction,
-   cleanup drain, signals, and bounded shutdown.
-4. Deployment composition: add the provider image to the existing stable runner
+2. Polling and process composition: land together so every polling decision has
+   its first real process-state and shutdown consumer. Prove continuation past
+   terminal replay, paced processor-unavailability retry, concrete hold,
+   traversal-capacity unready, fatal and stop behavior; settle every open
+   first-production bound and the E01 product result ceiling without a
+   transport-maximum fallback; then add strict startup input, credential
+   compatibility, direct component construction, cleanup drain, signals, and
+   bounded shutdown. The controller-owned pre-start readiness gate is already
+   implemented.
+3. Deployment composition: add the provider image to the existing stable runner
    project and operator lane, project truthful status, then prove fake Server A
    HTTP and a fake OpenAI-compatible interpreter through the real provider image
    and CPU runner UDS boundary. Real Server A, interpreter, and GPU proofs remain
@@ -405,3 +409,6 @@ Open decisions
 
 - Exact polling, runner, interpreter, and shutdown bounds.
 - The E01 product result-size ceiling.
+- The plain-HTTP trust boundary for local interpreter fallback. Remote endpoint
+  credentials require HTTPS; define the actual container-to-local-model route
+  before restricting which non-HTTPS host identities are admissible.
