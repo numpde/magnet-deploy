@@ -29,6 +29,13 @@ from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
 _FIXTURE_PATH = Path(__file__).with_name("fixtures") / "e01_interpreter_cases.json"
 _HTTP_IO_TIMEOUT_SECONDS = 60.0
 _MAX_REPEATS = 10
+_MIN_REQUEST_START_INTERVAL_SECONDS = 5.0
+
+
+@dataclass(frozen=True, slots=True)
+class _EndpointCheck:
+    duration_ms: int
+    transport_failure: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -364,17 +371,79 @@ def _evaluation_runs(
                     yield repetition, molecule, case, True
 
 
+async def _check_endpoint(
+    endpoint: InterpreterEndpoint,
+) -> _EndpointCheck:
+    started = monotonic()
+    try:
+        await endpoint.call(
+            [
+                {
+                    "role": "system",
+                    "content": "Use exactly one available tool.",
+                },
+                {
+                    "role": "user",
+                    "content": "Report that no interpretation input was provided.",
+                },
+            ],
+        )
+    except InterpreterTransportError as error:
+        return _EndpointCheck(
+            duration_ms=round((monotonic() - started) * 1000),
+            transport_failure=error.reason,
+        )
+    return _EndpointCheck(
+        duration_ms=round((monotonic() - started) * 1000),
+        transport_failure=None,
+    )
+
+
 async def _run(config_dir: Path, repeats: int) -> int:
     molecules = _load_fixture()
-    failures = 0
+    behavior_failures = 0
+    endpoint_check_failures = 0
+    endpoint_checks = 0
     observations = 0
-    async with httpx.AsyncClient() as client:
+    next_request_start = 0.0
+
+    async def pace_request(_request: httpx.Request) -> None:
+        nonlocal next_request_start
+        delay = next_request_start - monotonic()
+        if delay > 0:
+            await asyncio.sleep(delay)
+        next_request_start = monotonic() + _MIN_REQUEST_START_INTERVAL_SECONDS
+
+    async with httpx.AsyncClient(
+        event_hooks={"request": [pace_request]},
+    ) as client:
         endpoints = load_openai_chat_endpoints(
             config_dir,
             http_client=client,
             http_io_timeout_seconds=_HTTP_IO_TIMEOUT_SECONDS,
         )
         for endpoint in endpoints:
+            endpoint_check = await _check_endpoint(endpoint)
+            endpoint_checks += 1
+            check_passed = endpoint_check.transport_failure is None
+            check_reason = (
+                "ok"
+                if check_passed
+                else f"transport_{endpoint_check.transport_failure}"
+            )
+            if not check_passed:
+                endpoint_check_failures += 1
+            print(
+                "PASS" if check_passed else "FAIL",
+                "class=endpoint_check",
+                f"configuration={endpoint.configuration_id}",
+                "model=" + json.dumps(endpoint.model),
+                f"duration_ms={endpoint_check.duration_ms}",
+                f"reason={check_reason}",
+                flush=True,
+            )
+            if not check_passed:
+                continue
             for repetition, molecule, case, forced_repair in _evaluation_runs(
                 molecules,
                 repeats,
@@ -387,7 +456,7 @@ async def _run(config_dir: Path, repeats: int) -> int:
                 )
                 observations += 1
                 if not observation.passed:
-                    failures += 1
+                    behavior_failures += 1
                 status = "PASS" if observation.passed else "FAIL"
                 mode = "forced_repair" if forced_repair else "normal"
                 print(
@@ -408,10 +477,12 @@ async def _run(config_dir: Path, repeats: int) -> int:
                 if observation.transport_failure is not None:
                     break
     print(
-        f"SUMMARY observations={observations} failures={failures}",
+        f"SUMMARY endpoint_checks={endpoint_checks} "
+        f"endpoint_check_failures={endpoint_check_failures} "
+        f"observations={observations} behavior_failures={behavior_failures}",
         flush=True,
     )
-    return 1 if failures else 0
+    return 1 if endpoint_check_failures or behavior_failures else 0
 
 
 def main() -> int:
