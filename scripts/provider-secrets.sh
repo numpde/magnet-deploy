@@ -18,12 +18,32 @@ fail() {
 }
 
 observed_acl() {
-    getfacl --absolute-names --omit-header --numeric -- "$1"
+    getfacl --physical --absolute-names --omit-header --numeric -- "$1"
 }
 
 has_acl() {
     local expected="${2//,/$'\n'}"
     [[ "$(observed_acl "$1")" == "$expected" ]]
+}
+
+root_protected_directory() {
+    local facts permissions
+    [[ -d "$1" && ! -L "$1" ]] || return 1
+    facts="$(stat -c '%u:%g %A' -- "$1")" || return 1
+    [[ "${facts%% *}" == 0:0 ]] || return 1
+    permissions="${facts#* }"
+    # The POSIX ACL mask is reflected in group mode bits, so these two
+    # positions cover effective named-user, group, and other write access.
+    [[ "${permissions:5:1}" != w && "${permissions:8:1}" != w ]]
+}
+
+checkout_ancestors_are_root_protected() {
+    local path="$repo_root"
+    while true; do
+        root_protected_directory "$path" || return 1
+        [[ "$path" == / ]] && return 0
+        path="$(dirname -- "$path")"
+    done
 }
 
 [[ -d "$secrets_root" && ! -L "$secrets_root" ]] ||
@@ -32,6 +52,9 @@ has_acl() {
     fail "secrets directory escapes the repository: $secrets_root"
 [[ -d "$interpreter_secrets" && ! -L "$interpreter_secrets" ]] ||
     fail "expected the interpreter secret directory: $interpreter_secrets"
+if [[ "$operator_uid" == 0 ]] && ! checkout_ancestors_are_root_protected; then
+    fail 'root preparation requires a root-owned checkout path with no non-owner write access'
+fi
 command -v getfacl >/dev/null || fail 'getfacl is required; install the acl package'
 command -v setfacl >/dev/null || fail 'setfacl is required; install the acl package'
 
@@ -60,6 +83,15 @@ if [[ "$operator_uid" != 0 ]]; then
         [[ "$(stat -Lc '%u' -- "$path")" == "$operator_uid" ]] ||
             fail "non-root operator does not own provider secret path: $path"
     done
+else
+    for path in "$secrets_root" "$interpreter_secrets"; do
+        root_protected_directory "$path" ||
+            fail "root operator requires a protected root:root-owned directory: $path"
+    done
+    for path in "${secret_files[@]}"; do
+        [[ "$(stat -c '%u:%g' -- "$path")" == 0:0 ]] ||
+            fail "root operator requires a root:root-owned provider secret path: $path"
+    done
 fi
 
 changes_needed=0
@@ -67,15 +99,7 @@ has_acl "$secrets_root" "$root_acl" || changes_needed=1
 has_acl "$interpreter_secrets" "$directory_acl" || changes_needed=1
 for path in "${secret_files[@]}"; do
     has_acl "$path" "$file_acl" || changes_needed=1
-    if [[ "$operator_uid" == 0 ]]; then
-        [[ "$(stat -Lc '%u:%g' -- "$path")" == 0:0 ]] || changes_needed=1
-    fi
 done
-if [[ "$operator_uid" == 0 ]]; then
-    for path in "$secrets_root" "$interpreter_secrets"; do
-        [[ "$(stat -Lc '%u:%g' -- "$path")" == 0:0 ]] || changes_needed=1
-    done
-fi
 
 if (( ! changes_needed )); then
     printf '%s\n' 'Provider secrets already grant exactly the required access.'
@@ -92,9 +116,7 @@ printf '%s\n' \
     "  Provider UID: $provider_uid (receives read/traverse access only)" \
     '  Unix group and other users: no access' \
     ''
-if [[ "$operator_uid" == 0 ]]; then
-    printf '%s\n' 'Root will also make these provider paths root:root owned.' ''
-else
+if [[ "$operator_uid" != 0 ]]; then
     printf '%s\n' \
         "Owner UID $operator_uid keeps ownership and read/write access." \
         ''
@@ -109,21 +131,17 @@ printf 'Type prepare to replace the access-control lists: '
 IFS= read -r confirmation || confirmation=''
 [[ "$confirmation" == prepare ]] || fail 'provider secret preparation cancelled'
 
-if [[ "$operator_uid" == 0 ]]; then
-    chown 0:0 -- "$secrets_root" "$interpreter_secrets" "${secret_files[@]}"
-fi
-
 # Remove inherited or stale grants before installing the one deliberate
 # cross-UID permission. Mode bits alone cannot express this exact boundary.
-setfacl --remove-default -- "$secrets_root"
-setfacl --remove-all -- "$secrets_root"
-setfacl --modify "$root_acl" -- "$secrets_root"
-setfacl --remove-default -- "$interpreter_secrets"
-setfacl --remove-all -- "$interpreter_secrets"
-setfacl --modify "$directory_acl" -- "$interpreter_secrets"
+setfacl --physical --remove-default -- "$secrets_root"
+setfacl --physical --remove-all -- "$secrets_root"
+setfacl --physical --modify "$root_acl" -- "$secrets_root"
+setfacl --physical --remove-default -- "$interpreter_secrets"
+setfacl --physical --remove-all -- "$interpreter_secrets"
+setfacl --physical --modify "$directory_acl" -- "$interpreter_secrets"
 for path in "${secret_files[@]}"; do
-    setfacl --remove-all -- "$path"
-    setfacl --modify "$file_acl" -- "$path"
+    setfacl --physical --remove-all -- "$path"
+    setfacl --physical --modify "$file_acl" -- "$path"
 done
 
 # Verify final authority rather than treating successful mutation calls as

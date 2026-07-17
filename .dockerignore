@@ -46,6 +46,7 @@ containers/runner-lock/*
 scripts/*
 !scripts/dependency-lock.sh
 !scripts/list-runner-targets.sh
+!scripts/provider-secrets.sh
 !scripts/runner-lock.sh
 !scripts/runner-runtime.sh
 !models/

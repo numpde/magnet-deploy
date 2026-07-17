@@ -46,6 +46,7 @@ COPY --chown=65532:65532 containers/lock/Dockerfile.dockerignore /reviewed-root/
 COPY --chown=65532:65532 containers/runner-lock/seed-and-compile.sh /reviewed-root/containers/runner-lock/seed-and-compile.sh
 COPY --chown=65532:65532 scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh
 COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/list-runner-targets.sh
+COPY --chown=65532:65532 scripts/provider-secrets.sh /reviewed-root/scripts/provider-secrets.sh
 COPY --chown=65532:65532 scripts/runner-lock.sh /reviewed-root/scripts/runner-lock.sh
 COPY --chown=65532:65532 scripts/runner-runtime.sh /reviewed-root/scripts/runner-runtime.sh
 COPY --chown=65532:65532 models /reviewed-root/models

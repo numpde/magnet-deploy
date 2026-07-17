@@ -3,6 +3,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 
@@ -56,6 +59,41 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_root_secret_preparation_requires_a_root_owned_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "checkout"
+            scripts = root / "scripts"
+            secrets = root / "secrets/openai-chat-completions.d"
+            scripts.mkdir(parents=True)
+            secrets.mkdir(parents=True)
+            shutil.copy2(
+                REVIEWED_ROOT / "scripts/provider-secrets.sh",
+                scripts / "provider-secrets.sh",
+            )
+            (secrets / "10-live.toml").write_text("live\n", encoding="ascii")
+
+            completed = subprocess.run(
+                [
+                    "/bin/bash",
+                    "-c",
+                    "id() { if [[ $1 == -u ]]; then printf '0\\n'; "
+                    "else command /usr/bin/id \"$@\"; fi; }; "
+                    "export -f id; exec /bin/bash \"$1\"",
+                    "provider-secrets-test",
+                    scripts / "provider-secrets.sh",
+                ],
+                cwd=root,
+                env={"PATH": "/usr/bin:/bin"},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("root-owned checkout path", completed.stderr)
+        self.assertNotIn("Type prepare", completed.stdout)
+
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
         self.assertEqual(lines[0], "*")

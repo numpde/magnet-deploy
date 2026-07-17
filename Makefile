@@ -64,7 +64,8 @@ help:
 		'Provider runtime secrets (local host operation):' \
 		'  make provider/secrets/prepare' \
 		'                                Explain and confirm exact provider-UID ACLs under secrets/.' \
-		'                                Works for a root or owning non-root operator; requires the host acl package.' \
+		'                                Non-root operates only on owned paths; root requires a root-protected checkout.' \
+		'                                Requires the host acl package.' \
 		'                                Run again after adding or replacing a live secret file.' \
 		'                                Repeat runs make no changes and do not prompt.' \
 		'' \

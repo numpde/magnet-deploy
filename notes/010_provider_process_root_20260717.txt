@@ -302,9 +302,11 @@ symlinks and non-files, keeps `secrets/` owner-only, removes prior ACLs on the
 two mounted paths, and grants exactly UID 65532 read/traverse access to the
 interpreter directory and its live files and, when present, read access to the
 signing file. Tracked `.example` files receive no provider grant. Groups and
-other users receive no access. Root also establishes root:root ownership on the
-managed paths; a non-root operator may prepare only its own paths. A repeat run
-with the exact ownership and ACL makes no changes and does not prompt.
+other users receive no access. Root may operate only from an entirely
+root-owned checkout ancestry with no effective non-owner write access and
+requires every managed secret path to be root:root owned already. A non-root
+operator may prepare only its own paths. A repeat run with the exact ownership
+and ACL makes no changes and does not prompt.
 Grants are deliberately per-file rather than inherited: the operator reruns the
 target after creating or atomically replacing a live secret, while unrelated
 future files never acquire provider access merely by appearing in the tree.
