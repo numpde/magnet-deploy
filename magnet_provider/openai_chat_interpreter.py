@@ -25,7 +25,13 @@ from magnet_provider.interpreter import (
 
 
 _CONFIGURATION_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}", re.ASCII)
+_MAX_HTTP_ATTEMPTS = 2
 _MAX_RESPONSE_BYTES = 256 * 1024
+_RETRY_DELAY_SECONDS = 1.0
+# OpenAI documents 401 as permanent. This deployment has also observed it
+# intermittently among successful calls, so one retry is cheaper and more
+# robust than depending on undocumented error-body distinctions.
+_RETRYABLE_HTTP_STATUSES = frozenset({401, 408, 409, 429, 500, 502, 503, 504})
 _REQUIRED_CONFIG_FIELDS = {"id", "base_url", "api_key", "model"}
 _OPTIONAL_CONFIG_FIELDS = {"reasoning_effort"}
 _REASONING_EFFORTS = {
@@ -101,7 +107,7 @@ class _OpenAIChatCall:
         self._url = config.base_url + "/chat/completions"
 
     async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
-        body: dict[str, object] = {
+        request_body: dict[str, object] = {
             "model": self._model,
             "messages": prompt,
             "tools": _TOOLS,
@@ -109,41 +115,69 @@ class _OpenAIChatCall:
             "stream": False,
         }
         if self._reasoning_effort is not None:
-            body["reasoning_effort"] = self._reasoning_effort
+            request_body["reasoning_effort"] = self._reasoning_effort
+        try:
+            async with asyncio.timeout(self._request_timeout):
+                for attempt in range(_MAX_HTTP_ATTEMPTS):
+                    final_attempt = attempt + 1 == _MAX_HTTP_ATTEMPTS
+                    try:
+                        status, response_body = await self._post_once(request_body)
+                    except httpx.TransportError:
+                        if final_attempt:
+                            raise
+                    else:
+                        if status == 200:
+                            if response_body is None:
+                                raise InterpreterTransportError(
+                                    "response_too_large"
+                                )
+                            break
+                        if final_attempt or status not in _RETRYABLE_HTTP_STATUSES:
+                            raise InterpreterTransportError(f"http_{status}")
+
+                    # Retrying here, rather than in generic interpretation,
+                    # keeps endpoint fallback and protocol repair independent
+                    # of OpenAI-specific operational failures. The sleep and
+                    # both attempts remain inside the one advertised deadline.
+                    await asyncio.sleep(_RETRY_DELAY_SECONDS)
+        except (httpx.TransportError, TimeoutError):
+            raise InterpreterTransportError("endpoint_unavailable") from None
+
+        try:
+            return _parse_completion(response_body)
+        except (UnicodeError, ValueError, TypeError, RecursionError):
+            raise InterpreterTransportError("invalid_response_envelope") from None
+
+    async def _post_once(
+        self,
+        body: dict[str, object],
+    ) -> tuple[int, bytes | None]:
         request = self._http_client.build_request(
             "POST",
             self._url,
             headers={"Authorization": f"Bearer {self._api_key}"},
             json=body,
-            # This call already has one aggregate deadline below. Inheriting
-            # the client's per-phase defaults would add a hidden, usually
-            # shorter timeout and make the composition-supplied bound a lie.
+            # __call__ owns one aggregate deadline across retry and backoff.
+            # Client per-phase defaults would add a hidden, shorter timeout.
             timeout=None,
         )
+        response = await self._http_client.send(request, stream=True)
         try:
-            async with asyncio.timeout(self._request_timeout):
-                response = await self._http_client.send(request, stream=True)
-                try:
-                    if response.status_code != 200:
-                        raise InterpreterTransportError(
-                            f"http_{response.status_code}"
-                        )
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        body.extend(chunk)
-                        if len(body) > _MAX_RESPONSE_BYTES:
-                            raise InterpreterTransportError("response_too_large")
-                finally:
-                    await response.aclose()
-        except InterpreterTransportError:
-            raise
-        except (httpx.TransportError, TimeoutError):
-            raise InterpreterTransportError("endpoint_unavailable") from None
+            status = response.status_code
+            if status != 200:
+                return status, b""
+            return status, await _read_bounded_response(response)
+        finally:
+            await response.aclose()
 
-        try:
-            return _parse_completion(bytes(body))
-        except (UnicodeError, ValueError, TypeError, RecursionError):
-            raise InterpreterTransportError("invalid_response_envelope") from None
+
+async def _read_bounded_response(response: httpx.Response) -> bytes | None:
+    body = bytearray()
+    async for chunk in response.aiter_bytes():
+        body.extend(chunk)
+        if len(body) > _MAX_RESPONSE_BYTES:
+            return None
+    return bytes(body)
 
 
 def load_openai_chat_endpoints(

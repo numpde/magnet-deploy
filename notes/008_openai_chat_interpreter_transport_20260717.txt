@@ -106,10 +106,29 @@ A valid submission or reported input problem is terminal. Transport failure,
 an assistant message that cannot be continued faithfully, or three exhausted
 turns advances to the next configured endpoint. Every fallback endpoint starts
 from a fresh base prompt; it never inherits another model's failed conversation.
-The maximum call count is four endpoints times three turns. Every HTTP turn also
-has a composition-supplied aggregate timeout and a 256-KiB response ceiling.
+The maximum interpretation-turn count is four endpoints times three turns.
+Every HTTP turn also has a composition-supplied aggregate timeout and a 256-KiB
+response ceiling.
 The request does not inherit the shared HTTP client's per-phase defaults;
 otherwise a hidden shorter timeout could pre-empt that explicit bound.
+
+Each HTTP turn permits one transport-owned retry after a one-second delay. The
+retry applies to connection failures and HTTP 408, 409, 429, 500, 502, 503, and
+504 responses. It also applies to 401 because this deployment observed
+intermittent 401s among successful requests with unchanged credentials. This
+exception is deliberately local evidence rather than general HTTP policy:
+official OpenAI guidance treats 401 as an authentication failure and recommends
+retrying server failures after a brief wait
+(https://developers.openai.com/api/docs/guides/error-codes#api-errors).
+
+Both attempts and the delay share the existing per-turn deadline; retry does
+not multiply the configured timeout. Exhaustion remains one content-free
+transport failure and advances to the next endpoint without consuming a
+protocol-repair turn. Thus the interpretation limit remains twelve model turns,
+while the absolute HTTP-request ceiling is twenty-four. A permanent 401 spends
+one unnecessary retry, but the transport neither reads its body nor
+converts or hides the terminal status. Depending on undocumented error-envelope
+fields would be a more fragile distinction than this small bounded cost.
 
 
 Provenance and failure

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -125,28 +126,97 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turn.tool_call_ids, ("broken-call",))
         self.assertEqual(turn.assistant_message, message)
 
-    async def test_non_success_response_is_transport_failure(self) -> None:
-        async def handle(_request: httpx.Request) -> httpx.Response:
-            return httpx.Response(503, json={"error": {"message": "private"}})
+    async def test_retries_operational_failures_at_most_once(self) -> None:
+        ambiguous_401 = {
+            "error": {
+                "type": "invalid_request_error",
+                "code": None,
+                "param": None,
+                "message": "private",
+            }
+        }
+        cases = (
+            (
+                "intermittent 401 recovers",
+                (
+                    (401, ambiguous_401),
+                    (200, _completion("submit_interpretation", {"value": 7})),
+                ),
+                None,
+            ),
+            (
+                "connection failure recovers",
+                (None, (200, _completion("submit_interpretation", {"value": 7}))),
+                None,
+            ),
+            (
+                "persistent 401 is bounded",
+                ((401, ambiguous_401),) * 2,
+                "http_401",
+            ),
+            (
+                "repeated server failure is bounded",
+                ((503, {"error": {"message": "private"}}),) * 2,
+                "http_503",
+            ),
+            (
+                "bad request fails immediately",
+                ((400, {"error": {"message": "private"}}),),
+                "http_400",
+            ),
+        )
 
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            directory = Path(temporary_directory)
-            _write_config(directory / "10-only.toml")
-            async with httpx.AsyncClient(
-                transport=httpx.MockTransport(handle)
-            ) as client:
-                endpoint = load_openai_chat_endpoints(
-                    directory,
-                    http_client=client,
-                    http_io_timeout_seconds=10,
-                )[0]
-                with self.assertRaises(InterpreterTransportError) as raised:
-                    await endpoint.call(
-                        [{"role": "system", "content": "generic"}]
-                    )
+        for name, responses, expected_reason in cases:
+            with self.subTest(name):
+                requests = 0
 
-        self.assertNotIn("private", str(raised.exception))
-        self.assertEqual(raised.exception.reason, "http_503")
+                async def handle(_request: httpx.Request) -> httpx.Response:
+                    nonlocal requests
+                    response = responses[requests]
+                    requests += 1
+                    if response is None:
+                        raise httpx.ConnectError("private", request=_request)
+                    status, document = response
+                    return httpx.Response(status, json=document)
+
+                with tempfile.TemporaryDirectory() as temporary_directory:
+                    directory = Path(temporary_directory)
+                    _write_config(directory / "10-only.toml")
+                    async with httpx.AsyncClient(
+                        transport=httpx.MockTransport(handle)
+                    ) as client:
+                        endpoint = load_openai_chat_endpoints(
+                            directory,
+                            http_client=client,
+                            http_io_timeout_seconds=10,
+                        )[0]
+                        with patch(
+                            "magnet_provider.openai_chat_interpreter.asyncio.sleep",
+                            new=AsyncMock(),
+                        ) as sleep:
+                            if expected_reason is None:
+                                turn = await endpoint.call(
+                                    [{"role": "system", "content": "generic"}]
+                                )
+                                self.assertEqual(
+                                    turn.invocation.arguments,
+                                    {"value": 7},
+                                )
+                            else:
+                                with self.assertRaises(
+                                    InterpreterTransportError
+                                ) as raised:
+                                    await endpoint.call(
+                                        [{"role": "system", "content": "generic"}]
+                                    )
+                                self.assertEqual(
+                                    raised.exception.reason,
+                                    expected_reason,
+                                )
+                                self.assertNotIn("private", str(raised.exception))
+
+                self.assertEqual(requests, len(responses))
+                self.assertEqual(sleep.await_count, len(responses) - 1)
 
     async def test_rejects_unknown_reasoning_effort(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
