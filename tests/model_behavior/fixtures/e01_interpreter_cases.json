@@ -13,6 +13,14 @@
       "solvent": "Use the parenthesized E01 vocabulary label from the source."
     }
   },
+  "input_forms": {
+    "mnova": {
+      "manual_url": "https://mestrelab.com/wp-content/uploads/2021/09/mnova-2024-05-24-mnova-3.pdf",
+      "retrieved_on": "2026-07-17",
+      "projection": "Representative tab-separated clipboard text using the documented Peaks and Multiplets table columns; exact visible columns are user-configurable.",
+      "picked_peak_values": "Intensity, Width, and Area are synthetic non-semantic display values used only to prove that the interpreter does not treat peak-picking output as proton integration evidence."
+    }
+  },
   "molecules": [
     {
       "id": "acetone",
@@ -56,6 +64,12 @@
           "expect": {"action": "submit_interpretation", "max_turns": 3}
         },
         {
+          "id": "mnova_multiplets_table",
+          "class": "normative",
+          "source_text": "Molecular formula: C3H6O\n1H NMR (300.1 MHz, CDCl3)\n\nName\tShift\tRange\tH's\tIntegral\tClass\tJ's\n1\t2.170\t2.170 .. 2.170\t6\t6.00\t\t",
+          "expect": {"action": "submit_interpretation", "max_turns": 3}
+        },
+        {
           "id": "missing_frequency",
           "class": "insufficient",
           "source_text": "A sample with molecular formula C3H6O was measured in CDCl3. One unassigned 1H peak appears at 2.17 ppm and integrates to 6 H; multiplicity and couplings were not reported.",
@@ -63,6 +77,16 @@
             "action": "report_input_problem",
             "max_turns": 3,
             "message_must_mention_any": ["frequency", "MHz"]
+          }
+        },
+        {
+          "id": "mnova_picked_peaks_table",
+          "class": "insufficient",
+          "source_text": "Molecular formula: C3H6O\n1H NMR (300.1 MHz, CDCl3)\n\nppm\tIntensity\tWidth\tArea\tType\tFlags\n2.170\t100.0\t1.00\t100.0\tCompound\tNone",
+          "expect": {
+            "action": "report_input_problem",
+            "max_turns": 3,
+            "message_must_mention_any": ["integral", "integration"]
           }
         },
         {
