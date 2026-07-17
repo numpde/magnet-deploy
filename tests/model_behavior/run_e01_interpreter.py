@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from collections.abc import Iterator
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -16,6 +17,7 @@ from magnet_provider.interpreter import (
     InterpretationCapability,
     InterpreterEndpoint,
     InterpreterProtocolError,
+    InterpreterTransportError,
     InterpreterTurn,
     InterpreterUnavailable,
     ReportedInputProblem,
@@ -35,6 +37,7 @@ class _Observation:
     duration_ms: int
     passed: bool
     reason: str
+    transport_failure: str | None
     turns: int
 
 
@@ -67,11 +70,16 @@ class _ObservedCall:
         self._forbidden = forbidden
         self.forbidden_seen = False
         self.ordinary_content_seen = False
+        self.transport_failure: str | None = None
         self.turns = 0
 
     async def __call__(self, prompt: list[dict[str, object]]) -> InterpreterTurn:
         self.turns += 1
-        turn = await self._call(prompt)
+        try:
+            turn = await self._call(prompt)
+        except InterpreterTransportError as error:
+            self.transport_failure = error.reason
+            raise
         content = turn.assistant_message.get("content")
         if content not in (None, ""):
             self.ordinary_content_seen = True
@@ -263,6 +271,7 @@ async def _observe(
             duration_ms=round((monotonic() - started) * 1000),
             passed=False,
             reason=f"unexpected_{type(error).__name__}",
+            transport_failure=None,
             turns=observed_call.turns,
         )
     duration_ms = round((monotonic() - started) * 1000)
@@ -281,6 +290,7 @@ async def _observe(
         duration_ms=duration_ms,
         passed=reason is None,
         reason=reason or "ok",
+        transport_failure=observed_call.transport_failure,
         turns=observed_call.turns,
     )
 
@@ -295,6 +305,8 @@ def _failure_reason(
     observed_call: _ObservedCall,
     forced_repair: _RejectFirstValid | None,
 ) -> str | None:
+    if observed_call.transport_failure is not None:
+        return f"transport_{observed_call.transport_failure}"
     if action != case.action:
         return "wrong_terminal_action"
     if observed_call.ordinary_content_seen:
@@ -340,6 +352,18 @@ def _safe_id(value: object) -> str:
     return value
 
 
+def _evaluation_runs(
+    molecules: tuple[_Molecule, ...],
+    repeats: int,
+) -> Iterator[tuple[int, _Molecule, _Case, bool]]:
+    for repetition in range(1, repeats + 1):
+        for molecule in molecules:
+            for case in molecule.cases:
+                yield repetition, molecule, case, False
+                if case.forced_repair:
+                    yield repetition, molecule, case, True
+
+
 async def _run(config_dir: Path, repeats: int) -> int:
     molecules = _load_fixture()
     failures = 0
@@ -351,38 +375,38 @@ async def _run(config_dir: Path, repeats: int) -> int:
             http_io_timeout_seconds=_HTTP_IO_TIMEOUT_SECONDS,
         )
         for endpoint in endpoints:
-            for repetition in range(1, repeats + 1):
-                for molecule in molecules:
-                    for case in molecule.cases:
-                        modes = ["normal"]
-                        if case.forced_repair:
-                            modes.append("forced_repair")
-                        for mode in modes:
-                            observation = await _observe(
-                                endpoint=endpoint,
-                                molecule=molecule,
-                                case=case,
-                                forced_repair=mode == "forced_repair",
-                            )
-                            observations += 1
-                            if not observation.passed:
-                                failures += 1
-                            status = "PASS" if observation.passed else "FAIL"
-                            print(
-                                status,
-                                f"configuration={endpoint.configuration_id}",
-                                "model=" + json.dumps(endpoint.model),
-                                f"repetition={repetition}",
-                                f"molecule={molecule.identifier}",
-                                f"case={case.identifier}",
-                                f"class={case.category}",
-                                f"mode={mode}",
-                                f"action={observation.action}",
-                                f"turns={observation.turns}",
-                                f"duration_ms={observation.duration_ms}",
-                                f"reason={observation.reason}",
-                                flush=True,
-                            )
+            for repetition, molecule, case, forced_repair in _evaluation_runs(
+                molecules,
+                repeats,
+            ):
+                observation = await _observe(
+                    endpoint=endpoint,
+                    molecule=molecule,
+                    case=case,
+                    forced_repair=forced_repair,
+                )
+                observations += 1
+                if not observation.passed:
+                    failures += 1
+                status = "PASS" if observation.passed else "FAIL"
+                mode = "forced_repair" if forced_repair else "normal"
+                print(
+                    status,
+                    f"configuration={endpoint.configuration_id}",
+                    "model=" + json.dumps(endpoint.model),
+                    f"repetition={repetition}",
+                    f"molecule={molecule.identifier}",
+                    f"case={case.identifier}",
+                    f"class={case.category}",
+                    f"mode={mode}",
+                    f"action={observation.action}",
+                    f"turns={observation.turns}",
+                    f"duration_ms={observation.duration_ms}",
+                    f"reason={observation.reason}",
+                    flush=True,
+                )
+                if observation.transport_failure is not None:
+                    break
     print(
         f"SUMMARY observations={observations} failures={failures}",
         flush=True,

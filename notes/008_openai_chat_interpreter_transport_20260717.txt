@@ -39,9 +39,14 @@ filename order is fallback order:
       10-remote.toml
       20-local.toml
 
-Each file has exactly these fields:
+Each file has exactly these required fields:
 
     id, base_url, api_key, model
+
+An endpoint may additionally set `reasoning_effort` to an OpenAI-compatible
+effort name. The transport omits it when absent, so a setting required by one
+model cannot break a different fallback server. For example, GPT-5.6 function
+tools over Chat Completions require `reasoning_effort = "none"`.
 
 The checked-in, deliberately non-deployable example is
 `~/repos/magnet-deploy/examples/openai-chat.d/10-remote.toml.example`. Copy it
@@ -50,10 +55,11 @@ and replace every value. Its empty API key makes an unchanged copy fail
 composition locally.
 
 The combination mirrors the normal OpenAI client inputs: base URL, API key,
-and request model. `id` is the stable non-secret reporting identity. There are
-no numbered environment variables, per-field overrides, implicit defaults, or
-credential fallbacks. Endpoint files are runtime secrets and are never
-committed. At most four files are admitted.
+request model, and an optional model-specific reasoning effort. `id` is the
+stable non-secret reporting identity. There are no numbered environment
+variables, per-field overrides, implicit defaults, or credential fallbacks.
+Endpoint files are runtime secrets and are never committed. At most four files
+are admitted.
 
 
 Hot-loaded prompts
@@ -101,7 +107,9 @@ an assistant message that cannot be continued faithfully, or three exhausted
 turns advances to the next configured endpoint. Every fallback endpoint starts
 from a fresh base prompt; it never inherits another model's failed conversation.
 The maximum call count is four endpoints times three turns. Every HTTP turn also
-has a composition-supplied timeout and a 256-KiB response ceiling.
+has a composition-supplied aggregate timeout and a 256-KiB response ceiling.
+The request does not inherit the shared HTTP client's per-phase defaults;
+otherwise a hidden shorter timeout could pre-empt that explicit bound.
 
 
 Provenance and failure

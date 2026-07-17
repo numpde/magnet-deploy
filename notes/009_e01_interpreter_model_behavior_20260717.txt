@@ -70,8 +70,10 @@ The operator surface is one explicit lane:
 
 Load configuration through the production endpoint loader, then evaluate each
 configured endpoint independently. Runtime fallback must not mask or
-misattribute a weak model. Cases run sequentially initially. `REPEATS=1` is a
-smoke observation; repeated qualification is selected explicitly.
+misattribute a weak model. Cases run sequentially initially. A transport
+failure ends that endpoint's evaluation because later cases cannot add model-
+behavior evidence. `REPEATS=1` is a smoke observation; repeated qualification
+is selected explicitly.
 
 Normal mode uses the production conversation unchanged. A separate forced-
 repair subset deliberately rejects one constructible first submission through

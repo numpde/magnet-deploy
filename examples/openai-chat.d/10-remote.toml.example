@@ -6,3 +6,5 @@ id = "remote-model"
 base_url = "https://models.example/v1"
 api_key = ""
 model = "provider/model-name"
+# Optional; omit this field for endpoints that do not accept it.
+# reasoning_effort = "none"

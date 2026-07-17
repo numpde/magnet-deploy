@@ -42,6 +42,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                 base_url="https://models.example/v1",
                 api_key="remote-secret",
                 model="remote-model",
+                reasoning_effort="none",
             )
             async with httpx.AsyncClient(
                 transport=httpx.MockTransport(handle)
@@ -57,6 +58,9 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         {"role": "user", "content": "runner"},
                         {"role": "user", "content": "source"},
                     ]
+                )
+                await endpoints[1].call(
+                    [{"role": "system", "content": "generic"}]
                 )
 
         self.assertEqual(
@@ -74,6 +78,10 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         )
         body = json.loads(requests[0].content)
         self.assertEqual(body["model"], "remote-model")
+        self.assertEqual(body["reasoning_effort"], "none")
+        self.assertTrue(
+            all(value is None for value in requests[0].extensions["timeout"].values())
+        )
         self.assertEqual(body["tool_choice"], "required")
         self.assertEqual(
             [tool["function"]["name"] for tool in body["tools"]],
@@ -83,6 +91,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             [message["role"] for message in body["messages"]],
             ["system", "user", "user"],
         )
+        self.assertNotIn("reasoning_effort", json.loads(requests[1].content))
         self.assertEqual(turn.invocation.name, "submit_interpretation")
         self.assertEqual(turn.invocation.arguments, {"value": {"answer": 1}})
         self.assertNotIn("remote-secret", repr(endpoints))
@@ -137,6 +146,25 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     )
 
         self.assertNotIn("private", str(raised.exception))
+        self.assertEqual(raised.exception.reason, "http_503")
+
+    async def test_rejects_unknown_reasoning_effort(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            _write_config(
+                directory / "10-only.toml",
+                reasoning_effort="turbo",
+            )
+            async with httpx.AsyncClient() as client:
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "invalid interpreter reasoning effort",
+                ):
+                    load_openai_chat_endpoints(
+                        directory,
+                        http_client=client,
+                        http_io_timeout_seconds=10,
+                    )
 
 
 def _write_config(
@@ -146,7 +174,13 @@ def _write_config(
     base_url: str = "http://127.0.0.1:8000/v1",
     api_key: str = "secret",
     model: str = "model",
+    reasoning_effort: str | None = None,
 ) -> None:
+    optional = (
+        ()
+        if reasoning_effort is None
+        else (f'reasoning_effort = "{reasoning_effort}"',)
+    )
     path.write_text(
         "\n".join(
             (
@@ -154,6 +188,7 @@ def _write_config(
                 f'base_url = "{base_url}"',
                 f'api_key = "{api_key}"',
                 f'model = "{model}"',
+                *optional,
                 "",
             )
         ),

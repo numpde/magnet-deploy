@@ -30,7 +30,24 @@ class InterpreterProtocolError(ValueError):
 
 
 class InterpreterTransportError(RuntimeError):
-    """One configured model endpoint could not return an assistant turn."""
+    """One endpoint failed with a content-free operational classification."""
+
+    def __init__(self, reason: str = "unclassified") -> None:
+        if (
+            type(reason) is not str
+            or not reason
+            or len(reason) > 64
+            or any(
+                character not in "abcdefghijklmnopqrstuvwxyz0123456789_"
+                for character in reason
+            )
+        ):
+            raise TypeError("reason must be a bounded safe identifier")
+        self.reason = reason
+        # Keep the classification out of incidental tracebacks. Deliberate
+        # operator surfaces may project ``reason`` without risking response
+        # bodies, prompts, or credentials.
+        super().__init__("interpreter_transport_error")
 
 
 class InterpreterUnavailable(RuntimeError):

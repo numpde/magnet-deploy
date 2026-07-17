@@ -26,7 +26,17 @@ from magnet_provider.interpreter import (
 
 _CONFIGURATION_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}", re.ASCII)
 _MAX_RESPONSE_BYTES = 256 * 1024
-_CONFIG_FIELDS = {"id", "base_url", "api_key", "model"}
+_REQUIRED_CONFIG_FIELDS = {"id", "base_url", "api_key", "model"}
+_OPTIONAL_CONFIG_FIELDS = {"reasoning_effort"}
+_REASONING_EFFORTS = {
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+}
 _TOOLS = [
     {
         "type": "function",
@@ -63,6 +73,7 @@ class _EndpointConfig:
     base_url: str
     api_key: str = field(repr=False)
     model: str
+    reasoning_effort: str | None
 
 
 class _OpenAIChatCall:
@@ -70,6 +81,7 @@ class _OpenAIChatCall:
         "_api_key",
         "_http_client",
         "_model",
+        "_reasoning_effort",
         "_request_timeout",
         "_url",
     )
@@ -84,28 +96,38 @@ class _OpenAIChatCall:
         self._api_key = config.api_key
         self._http_client = http_client
         self._model = config.model
+        self._reasoning_effort = config.reasoning_effort
         self._request_timeout = request_timeout
         self._url = config.base_url + "/chat/completions"
 
     async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
+        body: dict[str, object] = {
+            "model": self._model,
+            "messages": prompt,
+            "tools": _TOOLS,
+            "tool_choice": "required",
+            "stream": False,
+        }
+        if self._reasoning_effort is not None:
+            body["reasoning_effort"] = self._reasoning_effort
         request = self._http_client.build_request(
             "POST",
             self._url,
             headers={"Authorization": f"Bearer {self._api_key}"},
-            json={
-                "model": self._model,
-                "messages": prompt,
-                "tools": _TOOLS,
-                "tool_choice": "required",
-                "stream": False,
-            },
+            json=body,
+            # This call already has one aggregate deadline below. Inheriting
+            # the client's per-phase defaults would add a hidden, usually
+            # shorter timeout and make the composition-supplied bound a lie.
+            timeout=None,
         )
         try:
             async with asyncio.timeout(self._request_timeout):
                 response = await self._http_client.send(request, stream=True)
                 try:
                     if response.status_code != 200:
-                        raise InterpreterTransportError("endpoint_status")
+                        raise InterpreterTransportError(
+                            f"http_{response.status_code}"
+                        )
                     body = bytearray()
                     async for chunk in response.aiter_bytes():
                         body.extend(chunk)
@@ -176,12 +198,17 @@ def _read_config(path: Path) -> _EndpointConfig:
             document = tomllib.load(config_file)
     except (OSError, tomllib.TOMLDecodeError):
         raise ValueError("invalid interpreter endpoint configuration") from None
-    if set(document) != _CONFIG_FIELDS:
+    fields = set(document)
+    if (
+        not _REQUIRED_CONFIG_FIELDS.issubset(fields)
+        or not fields.issubset(_REQUIRED_CONFIG_FIELDS | _OPTIONAL_CONFIG_FIELDS)
+    ):
         raise ValueError("invalid interpreter endpoint configuration fields")
 
     configuration_id = document["id"]
     model = document["model"]
     api_key = document["api_key"]
+    reasoning_effort = document.get("reasoning_effort")
     if (
         type(configuration_id) is not str
         or _CONFIGURATION_ID.fullmatch(configuration_id) is None
@@ -191,11 +218,20 @@ def _read_config(path: Path) -> _EndpointConfig:
         raise ValueError("invalid interpreter model")
     if type(api_key) is not str or not api_key:
         raise ValueError("invalid interpreter API key")
+    if (
+        reasoning_effort is not None
+        and (
+            type(reasoning_effort) is not str
+            or reasoning_effort not in _REASONING_EFFORTS
+        )
+    ):
+        raise ValueError("invalid interpreter reasoning effort")
     return _EndpointConfig(
         configuration_id=configuration_id,
         base_url=_canonical_base_url(document["base_url"]),
         api_key=api_key,
         model=model,
+        reasoning_effort=reasoning_effort,
     )
 
 
