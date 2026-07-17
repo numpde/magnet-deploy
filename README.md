@@ -29,6 +29,10 @@ the container. Host Python is not a supported verification lane. Dependency
 resolution and runner-image construction are explicit networked operations
 documented by `make help`.
 
+`examples/openai-chat.d/10-remote.toml` is the safe, non-secret template for
+one interpreter endpoint file. Runtime copies belong outside the checkout in
+the deployment-owned secrets directory.
+
 ## Design map
 
 - `notes/000_analysis_lifecycle.html` teaches the current and target process,

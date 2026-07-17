@@ -41,10 +41,12 @@ filename order is fallback order:
 
 Each file has exactly these fields:
 
-    id = "proart-gpt-oss-20b"
-    base_url = "https://models.example/v1"
-    api_key = "..."
-    model = "openai/gpt-oss-20b"
+    id, base_url, api_key, model
+
+The checked-in, deliberately non-deployable example is
+`~/repos/magnet-deploy/examples/openai-chat.d/10-remote.toml`. Copy it to the
+runtime directory under the intended fallback-order filename and replace every
+value. Its empty API key makes an unchanged copy fail composition locally.
 
 The combination mirrors the normal OpenAI client inputs: base URL, API key,
 and request model. `id` is the stable non-secret reporting identity. There are
