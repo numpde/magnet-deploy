@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+import socket
+import tempfile
+import threading
+import unittest
+
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+
+from magnet_provider.canonical_json import JsonValue
+from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
+from magnet_provider.e01.runner_session import (
+    GENERATE_FAILED_SCHEMA_ID,
+    GENERATE_REJECTED_SCHEMA_ID,
+    GENERATE_RESPONSE_SCHEMA_ID,
+    READY_SCHEMA_ID,
+    receive_document,
+    send_document,
+    validate_generate_request,
+)
+from magnet_provider.runner_session import (
+    RunnerRequestIndeterminate,
+    RunnerSessionClosed,
+    RunnerTerminalOutcome,
+)
+
+
+class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
+    def test_rejects_invalid_composition_timeouts(self) -> None:
+        for value in (True, 0, float("inf"), 10**1000):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "finite and positive"):
+                    E01RunnerBootOwner(
+                        socket_path="/tmp/runner.sock",
+                        startup_timeout=value,  # type: ignore[arg-type]
+                        request_timeout=1,
+                    )
+
+    async def test_reuses_one_boot_and_replaces_it_only_for_later_work(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "runner.sock")
+            server = _ScriptedBootServer(
+                socket_path,
+                (
+                    (
+                        RunnerTerminalOutcome.SUCCEEDED,
+                        RunnerTerminalOutcome.REQUEST_REJECTED,
+                        RunnerTerminalOutcome.EXECUTION_FAILED,
+                    ),
+                    (RunnerTerminalOutcome.SUCCEEDED,),
+                ),
+            )
+            server.start()
+            self.assertTrue(await asyncio.to_thread(server.published.wait, 1))
+            owner = E01RunnerBootOwner(
+                socket_path=socket_path,
+                startup_timeout=2,
+                request_timeout=1,
+            )
+            try:
+                await owner.ensure_ready()
+                await owner.ensure_ready()
+                for expected in (
+                    RunnerTerminalOutcome.SUCCEEDED,
+                    RunnerTerminalOutcome.REQUEST_REJECTED,
+                    RunnerTerminalOutcome.EXECUTION_FAILED,
+                ):
+                    outcome, _ = await owner.generate(
+                        client_input=_client_input(),
+                        provider_attempt_key="boot-owner-test",
+                    )
+                    self.assertIs(outcome, expected)
+
+                with self.assertRaisesRegex(RuntimeError, "not ready"):
+                    await owner.generate(
+                        client_input=_client_input(),
+                        provider_attempt_key="boot-owner-test",
+                    )
+                await owner.ensure_ready()
+                outcome, _ = await owner.generate(
+                    client_input=_client_input(),
+                    provider_attempt_key="boot-owner-test",
+                )
+                self.assertIs(outcome, RunnerTerminalOutcome.SUCCEEDED)
+            finally:
+                await owner.aclose()
+                server.join()
+
+            self.assertEqual(server.accepted_boots, 2)
+            self.assertEqual(server.failures, [])
+
+    async def test_refuses_hidden_queueing_during_generation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "runner.sock")
+            listener = _private_listener(socket_path)
+            request_started = threading.Event()
+            release = threading.Event()
+            failures: list[BaseException] = []
+
+            def serve() -> None:
+                try:
+                    with listener:
+                        connection, _ = listener.accept()
+                        with connection:
+                            send_document(
+                                connection,
+                                {"schema_id": READY_SCHEMA_ID},
+                            )
+                            request = validate_generate_request(
+                                receive_document(connection)
+                            )
+                            request_started.set()
+                            if not release.wait(timeout=2):
+                                raise AssertionError("request was not released")
+                            send_document(connection, _success_response(request))
+                            try:
+                                receive_document(connection)
+                            except RunnerSessionClosed:
+                                pass
+                except BaseException as error:
+                    failures.append(error)
+
+            peer = threading.Thread(target=serve, daemon=True)
+            peer.start()
+            owner = E01RunnerBootOwner(
+                socket_path=socket_path,
+                startup_timeout=1,
+                request_timeout=1,
+            )
+            try:
+                with self.assertRaisesRegex(RuntimeError, "not ready"):
+                    await owner.generate(
+                        client_input=_client_input(),
+                        provider_attempt_key="boot-owner-test",
+                    )
+                await owner.ensure_ready()
+                generation = asyncio.create_task(
+                    owner.generate(
+                        client_input=_client_input(),
+                        provider_attempt_key="boot-owner-test",
+                    )
+                )
+                self.assertTrue(
+                    await asyncio.to_thread(request_started.wait, 1)
+                )
+                with self.assertRaisesRegex(RuntimeError, "already active"):
+                    await owner.generate(
+                        client_input=_client_input(),
+                        provider_attempt_key="boot-owner-test",
+                    )
+                with self.assertRaisesRegex(RuntimeError, "generation is active"):
+                    await owner.ensure_ready()
+                release.set()
+                await generation
+            finally:
+                release.set()
+                await owner.aclose()
+                peer.join(timeout=1)
+                listener.close()
+            self.assertFalse(peer.is_alive())
+            self.assertEqual(failures, [])
+
+    async def test_cancellation_interrupts_startup_and_close_is_idempotent(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            owner = E01RunnerBootOwner(
+                socket_path=os.path.join(directory, "missing.sock"),
+                startup_timeout=30,
+                request_timeout=1,
+            )
+            opening = asyncio.create_task(owner.ensure_ready())
+            await asyncio.sleep(0.02)
+            opening.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(opening, timeout=1)
+            await owner.aclose()
+            await owner.aclose()
+
+        self.assertFalse(
+            any(
+                thread.name.startswith("e01-runner-startup")
+                for thread in threading.enumerate()
+            )
+        )
+
+    async def test_close_interrupts_startup_owned_by_another_task(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            owner = E01RunnerBootOwner(
+                socket_path=os.path.join(directory, "missing.sock"),
+                startup_timeout=30,
+                request_timeout=1,
+            )
+            opening = asyncio.create_task(owner.ensure_ready())
+            await asyncio.sleep(0.02)
+            await asyncio.wait_for(owner.aclose(), timeout=1)
+            with self.assertRaisesRegex(RuntimeError, "owner is closed"):
+                await opening
+            await owner.aclose()
+
+    async def test_close_interrupts_an_active_request_and_joins_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "runner.sock")
+            listener = _private_listener(socket_path)
+            request_started = threading.Event()
+            peer_stopped = threading.Event()
+
+            def serve_without_response() -> None:
+                try:
+                    with listener:
+                        connection, _ = listener.accept()
+                        with connection:
+                            send_document(
+                                connection,
+                                {"schema_id": READY_SCHEMA_ID},
+                            )
+                            receive_document(connection)
+                            request_started.set()
+                            connection.recv(1)
+                finally:
+                    peer_stopped.set()
+
+            peer = threading.Thread(target=serve_without_response, daemon=True)
+            peer.start()
+            owner = E01RunnerBootOwner(
+                socket_path=socket_path,
+                startup_timeout=1,
+                request_timeout=30,
+            )
+            await owner.ensure_ready()
+            generation = asyncio.create_task(
+                owner.generate(
+                    client_input=_client_input(),
+                    provider_attempt_key="boot-owner-test",
+                )
+            )
+            self.assertTrue(await asyncio.to_thread(request_started.wait, 1))
+            await owner.aclose()
+            with self.assertRaises(RunnerRequestIndeterminate):
+                await generation
+            peer.join(timeout=1)
+            listener.close()
+            self.assertFalse(peer.is_alive())
+            self.assertTrue(peer_stopped.is_set())
+
+
+class _ScriptedBootServer:
+    def __init__(
+        self,
+        socket_path: str,
+        boots: tuple[tuple[RunnerTerminalOutcome, ...], ...],
+    ) -> None:
+        self._socket_path = socket_path
+        self._boots = boots
+        self.published = threading.Event()
+        self.accepted_boots = 0
+        self.failures: list[BaseException] = []
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def join(self) -> None:
+        self._thread.join(timeout=2)
+        if self._thread.is_alive():
+            raise AssertionError("scripted runner server did not stop")
+
+    def _serve(self) -> None:
+        try:
+            for outcomes in self._boots:
+                Path(self._socket_path).unlink(missing_ok=True)
+                listener = _private_listener(self._socket_path)
+                self.published.set()
+                with listener:
+                    connection, _ = listener.accept()
+                    self.accepted_boots += 1
+                    with connection:
+                        send_document(
+                            connection,
+                            {"schema_id": READY_SCHEMA_ID},
+                        )
+                        for outcome in outcomes:
+                            request = validate_generate_request(
+                                receive_document(connection)
+                            )
+                            send_document(
+                                connection,
+                                _response(request, outcome),
+                            )
+                        try:
+                            receive_document(connection)
+                        except RunnerSessionClosed:
+                            pass
+        except BaseException as error:
+            self.failures.append(error)
+        finally:
+            Path(self._socket_path).unlink(missing_ok=True)
+
+
+def _response(
+    request: dict[str, JsonValue],
+    outcome: RunnerTerminalOutcome,
+) -> dict[str, JsonValue]:
+    if outcome is RunnerTerminalOutcome.SUCCEEDED:
+        return _success_response(request)
+    schema_id = (
+        GENERATE_REJECTED_SCHEMA_ID
+        if outcome is RunnerTerminalOutcome.REQUEST_REJECTED
+        else GENERATE_FAILED_SCHEMA_ID
+    )
+    return {
+        "request_id": request["request_id"],
+        "schema_id": schema_id,
+    }
+
+
+def _success_response(request: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    decode = request["decode"]
+    assert type(decode) is dict
+    candidate_count = decode["num_return_sequences"]
+    assert type(candidate_count) is int
+    return {
+        "branch": "nmr",
+        "candidates": [
+            {"text": "C", "token_ids": [1], "tokens": ["C"]}
+            for _ in range(candidate_count)
+        ],
+        "decode": decode,
+        "model_input": request["model_input"],
+        "request_id": request["request_id"],
+        "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
+        "seed": request["seed"],
+    }
+
+
+def _client_input() -> Client1HNmrInput:
+    return Client1HNmrInput.from_json_dict(
+        {
+            "atom_counts": {"C": 2, "H": 6, "O": 1},
+            "nmr": {
+                "mhz": 400.0,
+                "peaks": [
+                    {
+                        "integral": 3.0,
+                        "j_vals": [7.0],
+                        "multiplicity": "d",
+                        "shift_hi": 1.1,
+                        "shift_lo": 1.0,
+                    }
+                ],
+                "solvent": "CDCl3",
+            },
+        }
+    )
+
+
+def _private_listener(socket_path: str) -> socket.socket:
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(socket_path)
+    os.chmod(socket_path, 0o600)
+    listener.listen(1)
+    listener.settimeout(2)
+    return listener
+
+
+if __name__ == "__main__":
+    unittest.main()

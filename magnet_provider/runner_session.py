@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 import math
 import os
+import select
 import socket
 import stat
 import struct
@@ -250,6 +251,7 @@ def receive_runner_document(
         connection,
         maximum_frame_bytes=maximum_frame_bytes,
         deadline=None,
+        interrupt_fd=None,
     )
 
 
@@ -258,6 +260,7 @@ def _receive_runner_document(
     *,
     maximum_frame_bytes: int,
     deadline: float | None,
+    interrupt_fd: int | None,
 ) -> JsonValue:
     _require_maximum_frame_bytes(maximum_frame_bytes)
     original_timeout = connection.gettimeout()
@@ -267,6 +270,7 @@ def _receive_runner_document(
             _HEADER.size,
             between_frames=True,
             deadline=deadline,
+            interrupt_fd=interrupt_fd,
         )
         (body_size,) = _HEADER.unpack(header)
         if body_size == 0:
@@ -278,6 +282,7 @@ def _receive_runner_document(
             body_size,
             between_frames=False,
             deadline=deadline,
+            interrupt_fd=interrupt_fd,
         )
         try:
             document = parse_canonical_json_bytes(body)
@@ -310,15 +315,20 @@ def open_ready_runner_session(
     startup_deadline: float,
     maximum_frame_bytes: int,
     validate_ready: Callable[[JsonValue], None],
+    interrupt_fd: int | None = None,
 ) -> socket.socket:
     """Attach to one private runner and require its complete readiness fact.
 
     The caller supplies the runner-specific readiness validator and frame cap;
     this layer owns only endpoint trust, the aggregate deadline, and cleanup.
+    When supplied, ``interrupt_fd`` remains caller-owned and its readability
+    interrupts endpoint waiting or readiness receipt without shortening the
+    startup deadline.
     """
 
     _validate_deadline(startup_deadline)
     _require_maximum_frame_bytes(maximum_frame_bytes)
+    _require_interrupt_fd(interrupt_fd)
     _remaining_seconds(startup_deadline)
     parent_fd, socket_name = open_owner_session_directory(socket_path)
     try:
@@ -331,7 +341,7 @@ def open_ready_runner_session(
                     follow_symlinks=False,
                 )
             except FileNotFoundError:
-                _wait_for_startup_retry(startup_deadline)
+                _wait_for_startup_retry(startup_deadline, interrupt_fd)
                 continue
             if not stat.S_ISSOCK(endpoint.st_mode):
                 raise RuntimeError("runner endpoint is not a Unix socket")
@@ -350,13 +360,14 @@ def open_ready_runner_session(
                     # Only the bind/listen publication race is retryable. Once
                     # connected, any readiness failure ends this attachment.
                     connection.close()
-                    _wait_for_startup_retry(startup_deadline)
+                    _wait_for_startup_retry(startup_deadline, interrupt_fd)
                     continue
                 validate_ready(
                     _receive_runner_document(
                         connection,
                         maximum_frame_bytes=maximum_frame_bytes,
                         deadline=startup_deadline,
+                        interrupt_fd=interrupt_fd,
                     )
                 )
                 _remaining_seconds(startup_deadline)
@@ -416,6 +427,7 @@ def _exchange_prepared_runner_request(
             connection,
             maximum_frame_bytes=maximum_frame_bytes,
             deadline=None,
+            interrupt_fd=None,
         )
     except (RunnerSessionClosed, _RunnerSessionTruncated, OSError):
         connection.close()
@@ -472,10 +484,22 @@ def _receive_exact(
     *,
     between_frames: bool,
     deadline: float | None,
+    interrupt_fd: int | None,
 ) -> bytes:
     received = bytearray()
     while len(received) < size:
         if deadline is not None:
+            if interrupt_fd is not None:
+                readable, _, _ = select.select(
+                    [connection, interrupt_fd],
+                    [],
+                    [],
+                    _remaining_seconds(deadline),
+                )
+                if interrupt_fd in readable:
+                    raise InterruptedError("runner session opening interrupted")
+                if not readable:
+                    raise TimeoutError("timed out")
             connection.settimeout(_remaining_seconds(deadline))
         chunk = connection.recv(size - len(received))
         if not chunk:
@@ -500,6 +524,15 @@ def _validate_deadline(deadline: object) -> None:
         raise ValueError("runner startup deadline must be finite")
 
 
+def _require_interrupt_fd(interrupt_fd: object) -> None:
+    if interrupt_fd is not None and (
+        type(interrupt_fd) is not int or interrupt_fd < 0
+    ):
+        raise ValueError(
+            "runner startup interrupt fd must be a non-negative integer"
+        )
+
+
 def _remaining_seconds(deadline: float) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -507,5 +540,11 @@ def _remaining_seconds(deadline: float) -> float:
     return remaining
 
 
-def _wait_for_startup_retry(deadline: float) -> None:
-    time.sleep(min(_STARTUP_RETRY_SECONDS, _remaining_seconds(deadline)))
+def _wait_for_startup_retry(deadline: float, interrupt_fd: int | None) -> None:
+    delay = min(_STARTUP_RETRY_SECONDS, _remaining_seconds(deadline))
+    if interrupt_fd is None:
+        time.sleep(delay)
+        return
+    readable, _, _ = select.select([interrupt_fd], [], [], delay)
+    if readable:
+        raise InterruptedError("runner session opening interrupted")

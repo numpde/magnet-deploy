@@ -317,6 +317,7 @@ def open_ready_runner_session(
     socket_path: str,
     *,
     startup_deadline: float,
+    interrupt_fd: int | None = None,
 ) -> socket.socket:
     """Connect to one private E01 runner and require loaded-worker readiness.
 
@@ -331,6 +332,7 @@ def open_ready_runner_session(
         startup_deadline=startup_deadline,
         maximum_frame_bytes=MAX_FRAME_BYTES,
         validate_ready=validate_ready_document,
+        interrupt_fd=interrupt_fd,
     )
 
 
