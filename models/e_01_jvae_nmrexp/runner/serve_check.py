@@ -15,14 +15,20 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
 )
 from magnet_provider.e01.processor import E01AnalysisProcessor
+from magnet_provider.e01.provider_input import PROVIDER_INPUT_CONTRACT_REF
 from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
 from magnet_provider.interpreter import InterpreterToolInvocation
-from magnet_provider.job_input import VerifiedCanonicalJobInput
+from magnet_provider.job_input import (
+    JOB_INPUT_SCHEMA_ID,
+    VerifiedCanonicalJobInput,
+)
 from magnet_provider.runner_session import RunnerTerminalOutcome
 
 
 _INPUT_PATH = Path(__file__).with_name("serve-check-input.json")
 _SOCKET_PATH = "/run/magnet/runner.sock"
+_SYSTEM_PROMPT = "E01 composition check prompt"
+_SOURCE_TEXT = "E01 composition check input"
 
 
 async def _check() -> None:
@@ -58,8 +64,8 @@ async def _check() -> None:
             repair: bool,
         ) -> InterpreterToolInvocation:
             if (system_prompt, source_text, repair) != (
-                "E01 composition check prompt",
-                "E01 composition check input",
+                _SYSTEM_PROMPT,
+                _SOURCE_TEXT,
                 False,
             ):
                 raise AssertionError("processor passed unexpected interpreter facts")
@@ -69,7 +75,7 @@ async def _check() -> None:
             )
 
         processor = E01AnalysisProcessor(
-            system_prompt="E01 composition check prompt",
+            system_prompt=_SYSTEM_PROMPT,
             interpreter_call=interpreter_call,
             generator=owner,
         )
@@ -85,10 +91,10 @@ async def _check() -> None:
 def _analysis_request() -> AnalysisRequest:
     canonical_input = canonical_json_bytes(
         {
-            "schema_id": "nmr.job.specification.v1",
+            "schema_id": JOB_INPUT_SCHEMA_ID,
             "specification": {
-                "contract_ref": "magnet.e01.freeform.v1",
-                "text": "E01 composition check input",
+                "contract_ref": PROVIDER_INPUT_CONTRACT_REF,
+                "text": _SOURCE_TEXT,
             },
         }
     )

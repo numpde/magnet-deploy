@@ -59,105 +59,37 @@ class ReviewedSourcePostureTests(unittest.TestCase):
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
         self.assertEqual(lines[0], "*")
-        # Static context admission is deliberately review-locked. Only the
-        # now-consumed top-level runner sources join the generic declaration
-        # and lock convention. Provider packaging admits only its one consumed
-        # dependency-light model leaf; that admission is not a future wildcard.
+        admissions = [line for line in lines if line.startswith("!")]
+        allowed_roots = {
+            ".dockerignore",
+            "Makefile",
+            "compose",
+            "containers",
+            "contracts",
+            "magnet_provider",
+            "models",
+            "pyproject.toml",
+            "repository_checks",
+            "requirements.lock",
+            "scripts",
+            "tests",
+        }
+        for admission in admissions:
+            with self.subTest(admission=admission):
+                self.assertIn(admission[1:].split("/", 1)[0], allowed_roots)
+
+        # Recursive admission is exceptional. Exact leaves may evolve with a
+        # real Dockerfile consumer without creating a third inventory here.
         self.assertEqual(
+            {line for line in admissions if "**" in line},
             {
-                line
-                for line in lines
-                if line.startswith("!") and not line.startswith("!models")
-            },
-            {
-                "!.dockerignore",
-                "!Makefile",
-                "!pyproject.toml",
-                "!requirements.lock",
-                "!magnet_provider/",
-                "!magnet_provider/**",
-                "!contracts/",
-                "!contracts/vectors/",
-                "!contracts/vectors/attempt_keys.v1.json",
-                "!contracts/vectors/run_generations.v1.json",
-                "!contracts/upstream/",
-                "!contracts/upstream/nmr_api_v1/",
                 "!contracts/upstream/nmr_api_v1/**/*.json",
-                "!tests/",
-                "!tests/**",
-                "!compose/",
-                "!compose/test.yml",
-                "!compose/lock.yml",
-                "!compose/runner-lock.yml",
-                "!containers/",
-                "!containers/test/",
-                "!containers/test/Dockerfile",
-                "!containers/test/Dockerfile.base",
-                "!containers/lock/",
-                "!containers/lock/Dockerfile",
-                "!containers/lock/Dockerfile.dockerignore",
-                "!containers/runner-lock/",
-                "!containers/runner-lock/seed-and-compile.sh",
-                "!repository_checks/",
+                "!magnet_provider/**",
                 "!repository_checks/**",
-                "!scripts/",
-                "!scripts/dependency-lock.sh",
-                "!scripts/list-runner-targets.sh",
-                "!scripts/runner-lock.sh",
-                "!scripts/runner-runtime.sh",
+                "!tests/**",
             },
         )
-        self.assertEqual(
-            {line for line in lines if line.startswith("!models")},
-            {
-                "!models/",
-                "!models/*/",
-                "!models/*/runner/",
-                "!models/*/runner/*.py",
-                "!models/*/runner/*-input.json",
-                "!models/*/runner/*.sha256",
-                "!models/*/runner/*-entrypoint.sh",
-                "!models/*/runner/pyproject.toml",
-                "!models/*/runner/serve-check.compose.yml",
-                "!models/*/runner/serve.compose.yml",
-                "!models/*/runner/serve.sh",
-                "!models/*/runner/targets/",
-                "!models/*/runner/targets/*/",
-                "!models/*/runner/targets/*/Dockerfile.lock",
-                "!models/*/runner/targets/*/Dockerfile.lock.dockerignore",
-                "!models/*/runner/targets/*/Dockerfile.runner",
-                "!models/*/runner/targets/*/Dockerfile.runner.dockerignore",
-                "!models/*/runner/targets/*/requirements.lock",
-                "!models/*/runner/targets/*/serve.compose.yml",
-                "!models/e_01_jvae_nmrexp/magnet/",
-                "!models/e_01_jvae_nmrexp/magnet/stairway/",
-                "!models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/",
-                "!models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/",
-                "!models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py",
-            },
-        )
-        for required in (
-            "models/*/*",
-            "models/*/runner/*",
-            "!models/*/runner/*.py",
-            "!models/*/runner/*-input.json",
-            "!models/*/runner/*.sha256",
-            "!models/*/runner/*-entrypoint.sh",
-            "!models/*/runner/serve-check.compose.yml",
-            "!models/*/runner/serve.compose.yml",
-            "!models/*/runner/serve.sh",
-            "models/*/runner/targets/*/*",
-            "!models/*/runner/pyproject.toml",
-            "!models/*/runner/targets/*/Dockerfile.lock",
-            "!models/*/runner/targets/*/Dockerfile.lock.dockerignore",
-            "!models/*/runner/targets/*/Dockerfile.runner",
-            "!models/*/runner/targets/*/Dockerfile.runner.dockerignore",
-            "!models/*/runner/targets/*/requirements.lock",
-            "!models/*/runner/targets/*/serve.compose.yml",
-        ):
-            with self.subTest(required=required):
-                self.assertIn(required, lines)
-        self.assertNotIn("!models/**", lines)
+        self.assertNotIn("!models/**", admissions)
         for required_exclusion in (
             "contracts/*",
             "contracts/vectors/*",
@@ -168,6 +100,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "containers/lock/*",
             "containers/runner-lock/*",
             "scripts/*",
+            "models/*/*",
+            "models/*/runner/*",
+            "models/*/runner/targets/*/*",
         ):
             self.assertIn(required_exclusion, lines)
 

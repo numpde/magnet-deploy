@@ -2,7 +2,6 @@
 FROM ghcr.io/astral-sh/uv@sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d AS uv
 FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
 
-COPY --from=uv /uv /usr/local/bin/uv
 RUN groupadd --gid 65532 magnet \
     && useradd --uid 65532 --gid 65532 --home-dir /nonexistent \
         --shell /usr/sbin/nologin --no-create-home magnet
@@ -14,7 +13,8 @@ COPY models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/requirements.lock /tmp/re
 # Limit package download parallelism on weak builder links.
 # Keep completed downloads in disposable BuildKit state across transactions;
 # exact hashes remain authoritative while daemon GC owns disk reclamation.
-RUN --mount=type=cache,id=magnet-deploy-e01-cpu-x86_64-uv,target=/root/.cache/uv,sharing=locked \
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
+    --mount=type=cache,id=magnet-deploy-e01-cpu-x86_64-uv,target=/root/.cache/uv,sharing=locked \
     export UV_CONCURRENT_DOWNLOADS=2 UV_LINK_MODE=copy; \
     uv pip install \
         --system \
@@ -58,8 +58,6 @@ ENV HOME=/tmp \
     PYTHONPATH=/opt/e01 \
     PYTHONUNBUFFERED=1 \
     TOKENIZERS_PARALLELISM=false \
-    UV_NO_CACHE=1 \
-    UV_NO_PYTHON_DOWNLOADS=1 \
     XDG_CACHE_HOME=/tmp/cache
 
 # Torch calls getpwuid() while deriving its cache path. The named deployment

@@ -5,6 +5,8 @@ export LC_ALL=C
 readonly action="${1:-}"
 readonly runner="${RUNNER_INPUT:-}"
 readonly target="${TARGET_INPUT:-}"
+readonly operator_uid="$(id -u)"
+readonly operator_gid="$(id -g)"
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -25,7 +27,7 @@ if [[ "$action" != status ]]; then
     [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
         fail 'TARGET must match ^[a-z0-9][a-z0-9_-]*$'
 fi
-[[ "$(id -u)" =~ ^[1-9][0-9]*$ && "$(id -g)" =~ ^[1-9][0-9]*$ ]] ||
+[[ "$operator_uid" =~ ^[1-9][0-9]*$ && "$operator_gid" =~ ^[1-9][0-9]*$ ]] ||
     fail 'refusing runner runtime operation as root'
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
@@ -76,13 +78,15 @@ if [[ "$action" != status ]]; then
     target_root="$runner_root/targets/$target"
     target_compose="$target_root/serve.compose.yml"
     dockerfile="$target_root/Dockerfile.runner"
+    image_repository="magnet-deploy/runner/$runner/$target"
+    image_ref="$image_repository:git-$revision"
+fi
+if [[ "$action" == build || "$action" == check || "$action" == config || "$action" == up ]]; then
     require_directory "$runner_root/targets"
     require_directory "$target_root"
     require_file "$target_compose"
     require_file "$dockerfile"
     require_file "$dockerfile.dockerignore"
-    image_repository="magnet-deploy/runner/$runner/$target"
-    image_ref="$image_repository:git-$revision"
 fi
 readonly target_root target_compose dockerfile image_repository image_ref
 
@@ -97,10 +101,28 @@ if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
     export GPU_DEVICE="${GPU_DEVICE_INPUT}"
 fi
 
-# The runner directory is stable across generated-file replacement and guards
-# daemon-global project/image actions from concurrent checkout commands.
-exec 9<"$runner_root"
-flock -x -w 60 9 || fail "runner runtime operation is busy: $runner_root"
+acquire_runtime_lock() {
+    local runtime_directory="/run/user/$operator_uid"
+    local lock_path="$runtime_directory/magnet-deploy-runner-$runner.lock"
+    [[ -d "$runtime_directory" && ! -L "$runtime_directory" ]] ||
+        fail "expected the private operator runtime directory: $runtime_directory"
+    [[ "$(stat -Lc '%u %a' -- "$runtime_directory")" == "$operator_uid 700" ]] ||
+        fail "operator runtime directory must be same-UID mode 0700: $runtime_directory"
+
+    # The production project is host-global, so its lock must survive checkout
+    # replacement and serialize same-UID operators across all local checkouts.
+    (umask 077; : >> "$lock_path")
+    [[ -f "$lock_path" && ! -L "$lock_path" ]] ||
+        fail "expected a regular non-symlink runtime lock: $lock_path"
+    [[ "$(stat -Lc '%u %a' -- "$lock_path")" == "$operator_uid 600" ]] ||
+        fail "runtime lock must be same-UID mode 0600: $lock_path"
+    exec 9>>"$lock_path"
+    flock -x -w 60 9 || fail "runner runtime operation is busy: $runner"
+}
+
+case "$action" in
+    build|check|up|down) acquire_runtime_lock ;;
+esac
 
 run_bounded() {
     local deadline="$1"
@@ -135,16 +157,25 @@ compose_check() {
         -f "$shared_check_compose" "$@"
 }
 
-live_image() {
+runner_containers() {
+    local format="$1"
     run_bounded 60s docker ps -a \
         --filter "label=com.docker.compose.project=$project" \
         --filter 'label=com.docker.compose.service=runner' \
-        --format '{{.Image}}'
+        --format "$format"
 }
 
-require_selected_live_target() {
+configured_runner_image() {
+    runner_containers '{{.Image}}'
+}
+
+runner_status() {
+    runner_containers '{{.Image}}\t{{.State}}\t{{.Status}}'
+}
+
+require_selected_runner_target() {
     local observed
-    observed="$(live_image)"
+    observed="$(configured_runner_image)"
     [[ "$observed" != *$'\n'* ]] ||
         fail "multiple runner service containers exist for project $project"
     if [[ -n "$observed" && "$observed" != "$image_repository:"* ]]; then
@@ -184,19 +215,28 @@ case "$action" in
         require_current_image
         # The check project is checkout/runner/target scoped and always torn
         # down. It cannot replace or share the stable production project.
-        cleanup_check() {
+        cleanup_failed_check() {
+            local status=$?
+            trap - EXIT
             compose_check 2m down --volumes --remove-orphans >/dev/null 2>&1 || true
+            exit "$status"
         }
-        trap cleanup_check EXIT
-        cleanup_check
+        trap cleanup_failed_check EXIT
+        # A prior interrupted check must be removed successfully before its
+        # project name or volume can be reused with new committed inputs.
+        compose_check 2m down --volumes --remove-orphans
         compose_check 3m up -d --no-build --pull never runner
         runner_container="$(compose_check 60s ps -q runner)"
         [[ -n "$runner_container" && "$runner_container" != *$'\n'* ]] ||
             fail 'check project did not create exactly one runner container'
         compose_check 10m run --rm --no-deps --no-TTY provider-check
-        runner_status="$(run_bounded 30s docker wait "$runner_container")"
-        [[ "$runner_status" == 72 ]] ||
-            fail "runner did not classify provider owner loss: status $runner_status"
+        runner_exit_status="$(run_bounded 30s docker wait "$runner_container")"
+        [[ "$runner_exit_status" == 72 ]] ||
+            fail "runner did not classify provider owner loss: status $runner_exit_status"
+        # Success includes bounded teardown. The EXIT trap is only a
+        # best-effort fallback that preserves an earlier failure.
+        compose_check 2m down --volumes --remove-orphans
+        trap - EXIT
         printf 'checked %s\n' "$image_ref"
         ;;
     config)
@@ -205,14 +245,14 @@ case "$action" in
     up)
         require_clean_checkout
         require_current_image
-        require_selected_live_target
+        require_selected_runner_target
         compose_target 5m up -d --no-build --pull never --remove-orphans
         ;;
     status)
-        live_image
+        runner_status
         ;;
     down)
-        require_selected_live_target
+        require_selected_runner_target
         compose_shared 2m down --volumes --remove-orphans
         ;;
 esac

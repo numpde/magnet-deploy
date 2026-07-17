@@ -87,7 +87,9 @@ Current facts
   surface.
 - `~/repos/magnet-deploy/scripts/runner-runtime.sh` owns literal selector
   validation, clean-commit image/revision binding, stable production and
-  isolated check project names, bounded Docker calls, and volume cleanup.
+  isolated check project names, same-UID host serialization, bounded Docker
+  calls, and volume cleanup. Check success includes successful teardown; its
+  fallback cleanup preserves the primary failure instead of claiming success.
 - At clean commit `0f255e39f0062be76ec32b4145d8cc7b2b8a048a`, the local CPU
   lane built image
   `sha256:d34cd460856198cb2ec07a45ac08bff71f36c72a173c43c5112360faa3f315f0`
@@ -566,16 +568,22 @@ the checked target Dockerfile from the clean committed checkout. `config`,
 destructive boundary for the disposable UDS volume, not for model artifacts or
 other durable data.
 
-Status is runner-scoped and reports the live image reference without rendering
-a target overlay. Every mutating or configuration-rendering operation requires
-`TARGET`. Before up or down, compare any existing service's configured
+Status is runner-scoped and reports the configured image plus Docker state
+without rendering a target overlay. Every mutating or configuration-rendering
+operation requires `TARGET`. Before up or down, compare any existing service's configured
 target-qualified image repository with the repository derived for the selected
 target. Refuse a target mismatch; the operator can discover the active target
 with status. A different commit tag in the same repository is an ordinary
 configuration-aware `up` replacement after the desired image passes the exact
 revision guard. Down renders only the shared file, so a CUDA deployment does
-not require `GPU_DEVICE` merely to stop. The image reference is already the
-target authority, so do not add a marker file or a second target label.
+not require `GPU_DEVICE`, the target overlay, or its Dockerfile merely to stop.
+The image reference is already the target authority, so do not add a marker
+file or a second target label.
+
+Build, check, up, and down take a same-UID lock below `/run/user/<uid>`. The
+stable Compose project is host-global, so a checkout-local inode cannot provide
+the required serialization across two local clones. Read-only config and status
+remain available while a long image build or model check holds that lock.
 
 Do not add a generic runtime plug-in API merely because Make accepts a runner
 and target selector. The selector locates checked-in composition; it does not
@@ -585,97 +593,6 @@ refuses an already-live conflicting target rather than creating or silently
 replacing parallel target-specific projects. Do not add a `restart` target:
 `up` is the configuration-aware reconciliation operation, while Docker restart
 does not apply changed Compose configuration.
-
-
-Implementation checklist
-------------------------
-
-Each group is one coherent audit and commit boundary. Start with focused tests,
-implement only the behavior they establish, run the maintained offline checks
-at the boundary, and use the expensive model lane only where it proves real
-composition.
-
-1. Add provider-side boot ownership
-
-[x] Add focused tests for absent boot, one successful attachment, idempotent
-    readiness, success/rejection reuse, execution-failure retirement,
-    indeterminate retirement, concurrent-generation refusal, cancellation,
-    and idempotent close.
-[x] Add the generic readiness connector's explicit interruption path to its
-    existing owning module and tests; do not duplicate framing in async code.
-[x] Add `E01RunnerBootOwner` without changing `E01Runner`, the processor port,
-    or the E01 wire values.
-[x] Prove cancellation interrupts readiness promptly, joins its blocking owner,
-    and cannot abandon a late socket or thread.
-[x] Prove `generate()` cannot start or replace a boot.
-
-2. Make supervisor replacement safe
-
-[x] Add the exclusive same-directory supervisor lock.
-[x] Under that lock, remove only an admissible stale socket before bind.
-[x] Refuse a live competing supervisor and suspicious filesystem objects.
-[x] Preserve accept, immediate socket unlink, owner-hangup termination, signal
-    termination, escalation, and exact worker reaping.
-
-3. Add production runner Compose
-
-[x] Rename the general image verifier and artifact manifest away from
-    check-specific vocabulary; update their deterministic writer/check lanes,
-    image contexts, and both Dockerfiles in the same commit.
-[x] Derive the production image from the strict runtime closure; exclude the
-    serving check harness, CUDA check launcher, copied Magnet tests, and
-    provider-only modules.
-[x] Keep the copied sibling closure runtime-only; package the independent local
-    composition vector only through the reviewed provider check context.
-[x] Add one shared service definition and narrow CPU/CUDA overlays.
-[x] Give both CPU and CUDA runner images the named `magnet` 65532:65532
-    identity. Run the runner and reviewed provider probe under that shared
-    numeric identity on the private runtime volume.
-[x] Use one project identity and one runner service across target overlays;
-    refuse a concurrent conflicting target.
-[x] Add the clean-commit image build and exact revision label/guard; production
-    Compose has no build section and `up` uses `--no-build --pull never`.
-[x] Make restart and stop budgets explicit and internally consistent.
-[x] Keep runtime networkless, read-only, non-root, resource/log bounded, and
-    free of secrets and scientific payload logging.
-[x] Expose the smallest useful Make operator lane with clear RUNNER/TARGET
-    examples, stable project/file selection, bounded Docker calls, and
-    disposable-volume cleanup; do not widen the default offline check.
-
-4. Prove the composition boundary
-
-[x] Unit-prove replacement semantics with controlled fake UDS peers; do not add
-    a production fault-injection hook.
-[x] Evolve the existing explicit checkpoint-inference lane to reuse the
-    production Compose files and run its owner probe in the second container.
-    It consumes the exact locally built image without pulling or rebuilding;
-    do not add a second heavy model-loading lane.
-[x] Run that proof in an isolated checkout/runner/target-scoped project with
-    production restart disabled and bounded project/volume cleanup; never
-    inspect or mutate the stable serving project.
-[x] Keep the local input vector and fault proof outside the production image;
-    real selected-device inference supplies the CUDA execution proof.
-[x] In that one lane, prove typed boot attachment, real worker readiness,
-    processor execution with an injected deterministic interpreter, existing
-    success/rejection/reuse facts, terminal response validation, and owner-close
-    worker shutdown.
-[x] Run CPU locally against the exact committed production image.
-[ ] Run CUDA on ProArt with one explicit GPU UUID; retain one shared lifecycle
-    and use real successful inference as the device proof.
-[ ] Prove the selected shared-volume mechanism on both deployment Docker hosts
-    before changing its status from proposed to established.
-
-5. Close documentation and audit
-
-[ ] Update `notes/000_analysis_lifecycle.html` only with implementation facts
-    that now differ from its current/target account.
-[ ] Audit for same-request retry, hidden background tasks, leaked blocking
-    operations, duplicated target service definitions, parallel target
-    projects, false health markers, unbounded logs, and accidental
-    prompt/input/output logging.
-[ ] Keep unrelated OpenAI transport, public failure-read, scientific policy,
-    and recurring provider-loop work open rather than pulling them into this
-    slice.
 
 
 Acceptance criteria

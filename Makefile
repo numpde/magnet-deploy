@@ -82,7 +82,7 @@ help:
 		'  make runner/serve/check RUNNER=<runner> TARGET=<target>' \
 		'                                Exercise the prebuilt image through its production process boundary.' \
 		'  make runner/serve/status RUNNER=<runner>' \
-		'                                Show the image of the runner-scoped service, if present.' \
+		'                                Show the image and Docker state of the runner-scoped service.' \
 		'  make runner/serve/down RUNNER=<runner> TARGET=<target>' \
 		'                                Stop the matching target and remove its disposable UDS volume.' \
 		'' \
