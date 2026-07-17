@@ -1,0 +1,447 @@
+Provider process vertical slice
+===============================
+
+Status: authoritative implementation design; not yet implemented
+Date: 2026-07-17
+Lifecycle overview: notes/000_analysis_lifecycle.html
+Supersedes: notes/010_provider_process_root_20260717.txt
+
+This note is the authority for the first production provider process, its
+serial admission loop, deployment composition, status, and shutdown. Note 010
+is now only a redirect for historical links; the preceding design remains in
+repository history. Maintain this note and the lifecycle overview only.
+
+
+Decision in one paragraph
+-------------------------
+
+Add one provider process beside the existing runner owner/worker processes.
+The process root constructs the existing Server A client, interpreter adapter,
+E01 processor, and runner boot owner, then runs one private serial admission
+loop. That loop retains one feed traversal at a time and delegates one selected
+Job to the existing controller. The process root also owns pacing, status,
+signals, and teardown because they are one lifetime policy. Do not introduce a
+standalone polling module, runtime facade, task registry, or status service for
+this first consumer. Extract a boundary later only when a second real consumer
+or independently substantial invariant makes the ownership clearer.
+
+
+Current facts and target facts
+------------------------------
+
+Current, implemented boundaries:
+
+- `~/repos/magnet-deploy/magnet_provider/provider_http.py` owns signed Server A
+  HTTP and projects its transport outcomes into the provider ports.
+- `~/repos/magnet-deploy/magnet_provider/job_feed.py` owns query rendering,
+  page validation, cursor progression, cross-page ordering, generation-window
+  filtering, and bounded traversal.
+- `~/repos/magnet-deploy/magnet_provider/controller.py` owns one selected Job
+  from authoritative input read through attempt start and exactly one terminal
+  delivery or reconciliation outcome.
+- `~/repos/magnet-deploy/magnet_provider/interpreter.py` owns the generic
+  tool-call conversation and bounded protocol repair.
+- `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
+  OpenAI-compatible transport and ordered endpoint configuration.
+- `~/repos/magnet-deploy/magnet_provider/e01/processor.py` owns E01 input
+  interpretation, runner outcome projection, failure vocabulary, and result
+  construction.
+- `~/repos/magnet-deploy/magnet_provider/e01/runner_boot_owner.py` owns E01
+  runner boot attachment and replacement.
+
+Still absent:
+
+- a production provider entrypoint and strict configuration parser;
+- recurring admission and process-level outcome classification;
+- process status, signal handling, and bounded teardown;
+- a provider image and provider/runner Compose composition; and
+- a production-shaped, networkless end-to-end lane.
+
+The target adds only those missing facts. It does not add a database, durable
+cursor, local queue, worker pool, generic runner registry, service framework,
+or fourth local interpreter process.
+
+
+Processes and trust boundaries
+------------------------------
+
+Steady state has three application processes in two same-host containers:
+
+    provider container                         runner container
+
+    provider process                           owner-session supervisor
+      Server A HTTPS client         private       E01 serving worker
+      interpreter HTTP client        UDS
+      serial admission/controller  <------->
+
+The provider process alone receives the Server A signing credential,
+interpreter credentials, and outbound network access. The runner container
+alone receives the model closure and selected CPU/GPU device. The small runner
+supervisor remains separate from the heavy worker so owner loss can fence and
+reap a wedged, crashed, or GPU-bound worker. The private UDS is an internal
+same-host boundary; it does not gain Server A signing.
+
+The interpreter is an external endpoint selected from ordered configuration.
+It is not another process introduced by this deployment.
+
+
+Ownership map
+-------------
+
+Feed traversal
+    `traverse_job_feed(...)` remains the only cursor and ordering owner. The
+    process consumes its yielded candidates and terminal traversal fact. It
+    must not rescan pages, copy page validation, or restart at cursor `None`
+    after every candidate.
+
+One-Job lifecycle
+    `run_one(...)` remains the only attempt-admission and Server A mutation
+    owner. In particular, its processor readiness check stays immediately
+    before the start mutation. The outer loop classifies the returned fact; it
+    does not reproduce lifecycle phases.
+
+Analysis semantics
+    The generic controller sees `ProviderAnalysisProcessor`. E01 remains behind
+    that port and owns its interpretation prompt, constructor, runner request,
+    result shape, and caller-safe failure messages.
+
+Runtime lifetime
+    The new `magnet_provider/provider_process.py` owns concrete construction,
+    one serial admission task, pacing, lifecycle status, stop requests, exit
+    status, and cleanup order. Polling is initially a private function in this
+    module because all of its decisions immediately change process state or
+    lifetime. A separate `polling.py` would split one policy and require
+    callbacks or a facade solely to reconnect it.
+
+Deployment lifetime
+    The provider service extends the existing stable runner Compose project.
+    Make remains the host entrypoint. It selects one runner and target, renders
+    the complete composition, and stops the provider before the runner during
+    normal teardown.
+
+
+One serial loop
+---------------
+
+At most one Job is active. One stop waiter may coexist with the admission task;
+there is no pool, scheduler, per-Job task registry, or speculative prefetch.
+The shape is deliberately direct:
+
+    load and validate startup inputs
+    construct clients, runner owner, processor, authority, and policy
+    publish ready
+    until stop or a terminal process state:
+        create one bounded feed traversal
+        for each yielded fact:
+            selected Job -> run_one(...), then classify its outcome
+            traversal terminal -> classify it and end this traversal
+        pace interruptibly before the next traversal when allowed
+    stop admission
+    drain or cancel the one active operation within the shutdown budget
+    close and join owned resources
+
+The loop consumes the same traversal after a completed, failed, stale, or
+unadmitted candidate. This is required because Server A retains terminal Jobs;
+restarting at the first page after each terminal replay could starve older
+submitted work. Feed exhaustion ends only the current traversal. No-work is a
+healthy state, so the process remains `ready` while it waits to traverse again.
+
+Pacing is one interruptible wait owned by the process root. It is used after
+transient unavailability and between exhausted traversals. It is not a retry
+framework and never wraps mutation delivery. The first production delivery
+policy remains one input read, one start, and one terminal submission; any
+future mutation retry needs controller-owned delay, deadline, and commit-
+ambiguity semantics.
+
+
+Closed decision table
+---------------------
+
+The existing typed facts decide the outer action once:
+
+    fact                                      process action
+
+    complete/fail receipt, ExistingTerminal, continue the same traversal
+    StaleSelection, SelectionNotAdmitted
+
+    InputReadUnavailable, StartNotDelivered  publish unready:server_a,
+                                              pace, publish ready, then
+                                              continue the same traversal
+
+    AnalysisProcessorUnavailable             publish unready:runner, pace,
+                                              publish ready, then retry the
+                                              same selected Job
+
+    JobFeedUnavailable                       publish unready:server_a, end the
+                                              traversal, pace, publish ready,
+                                              then start a fresh traversal
+
+    JobFeedExhausted                         remain ready, pace, then start a
+                                              fresh traversal
+
+    JobFeedPageBudgetReached                 publish unready:feed_capacity and
+                                              stop admission until shutdown;
+                                              do not restart at the first page
+
+    ExistingInProgress                       publish held:attempt_in_progress,
+                                              emit safe evidence once, and stop
+                                              admission until shutdown
+
+    StartConflict                            publish held:attempt_conflict,
+                                              emit safe evidence once, and stop
+                                              admission until shutdown
+
+    start/complete/fail/analysis             publish held:reconciliation,
+    reconciliation outcomes                 emit safe evidence once, and stop
+                                              admission until shutdown
+
+    ProviderProtocolFailure from feed,       publish unready:fatal and exit
+    JobFeedError, FatalRunError, or an        nonzero after bounded cleanup
+    unexpected internal exception
+
+    stop requested                           publish stopping, cease admission,
+                                              and begin bounded shutdown
+
+`AnalysisProcessorUnavailable` retries the same candidate because no attempt
+has started and the selected input facts remain the current traversal fact.
+Input-read or start non-delivery instead continues traversal after pacing: the
+controller already made its bounded attempt and Server A remains the authority
+on a later traversal. A commit-possible start never enters that transient path;
+it is reconciliation and therefore held.
+
+The status vocabulary is exactly:
+
+    ready
+    stopping
+    unready:server_a
+    unready:runner
+    unready:feed_capacity
+    unready:fatal
+    held:attempt_in_progress
+    held:attempt_conflict
+    held:reconciliation
+
+Status carries no Job or attempt identifiers. Safe reconciliation evidence is
+emitted once to the operator log, not copied into a second state representation.
+Only `ready` is healthy. A held process remains running so its evidence is
+inspectable; a fatal process exits nonzero.
+If a status transition itself cannot be published, exit nonzero without trying
+to repair or overwrite it through a second status path.
+
+
+Error audiences
+---------------
+
+Caller / Server A attempt
+    Only an existing processor-owned `AnalysisFailed(failure_code,
+    failure_message)` becomes a terminal failed attempt. The interpreter's
+    freeform message is caller-visible only when returned by the deliberate
+    `report_input_problem` tool. Arbitrary exception text never becomes a
+    caller message.
+
+Reconciliation operator
+    In-progress replay, conflict, commit ambiguity, protocol drift after a
+    possible mutation, and `AnalysisIndeterminate` are not proof of analysis
+    failure. Preserve the controller's bounded reconciliation values, emit only
+    their safe stable evidence, and stop admission.
+
+Deployment operator
+    Startup rejection, transient dependency loss, capacity exhaustion, fatal
+    drift, and incomplete cleanup use the closed lifecycle state plus a stable
+    event code. Do not log configuration documents, URLs, credentials, prompts,
+    input, assistant messages, canonical bodies, candidates, or arbitrary
+    exception text.
+
+An all-endpoint interpreter outage remains the E01 caller-terminal
+`interpretation_unavailable` result. It does not make the whole provider
+process unready: the processor already owns that bounded product decision and
+reports only content-free endpoint-selection provenance.
+
+
+Configuration and credential authority
+--------------------------------------
+
+The executable accepts one argument: the path to a strict provider TOML file.
+The tracked example appears only when the process first consumes it. Live
+configuration and secrets mount at fixed paths:
+
+    /run/config/magnet-provider/provider.toml
+    /run/secrets/magnet-provider/provider.signing.private.json
+    /run/secrets/magnet-provider/openai-chat-completions.d/*.toml
+    /run/magnet/runner.sock
+
+TOML owns operator policy only:
+
+- Server A origin and HTTP-I/O timeout;
+- run generation id and creation window;
+- feed page size, page budget, and polling pace;
+- runner startup and request deadlines;
+- interpreter HTTP-I/O deadline; and
+- application shutdown budget.
+
+Parse once into the existing frozen values. Required values have no ambient
+environment fallback or guessed default. E01 kind, prompt paths, result policy,
+UDS path, model artifacts, device, and protocol limits remain code or
+deployment facts at their existing owners. CPU/CUDA target and GPU UUID remain
+host deployment selectors. The process root combines the configured generation
+id/window with the credential's provider ref and E01's analysis-kind ref; TOML
+does not get a second copy of either identity.
+
+The provider mounts one private signing artifact. Its envelope, identity
+bindings, public key, and private key are one authority; TOML must not repeat
+provider or credential identity and the deployment must not extract a second
+PEM file. `magnet-deploy` validates the artifact locally and derives the
+`Ed25519PrivateKey` used by `ProviderHttpClient`.
+
+There is a prerequisite compatibility correction. The sibling revision pinned
+in `~/repos/magnet-deploy/Makefile` predates the credential contract cited by
+note 010. Before process composition, select a reviewed clean Git object that
+contains the contract, regenerate the complete projection, and reconcile
+route/schema drift in one change. Export that exact object with `git archive`;
+do not project uncommitted sibling worktree files. The Makefile pin and rendered
+manifest remain the revision authorities; this note must not mirror a tentative
+replacement hash.
+
+The relevant sibling authorities are:
+
+- `~/repos/nmr-api-v1/nmr_api/provider/private_signing_v1.py` for the provider
+  credential identity bindings;
+- `~/repos/nmr-api-v1/nmr_api/security/private_signing_credential.py` for the
+  closed envelope and private/public key coherence;
+- `~/repos/nmr-api-v1/nmr_api/provider/schema_contracts.py` for published
+  provider schema identity; and
+- `~/repos/nmr-api-v1/nmr_api/provider/credential_bootstrap.py` and
+  `~/repos/nmr-api-v1/secrets/README.md` for artifact production and handoff.
+
+The projection—not a hand-copied field list—must make the supported envelope
+testable in this repository. Production never imports a sibling checkout.
+The existing idempotent `make provider/secrets/prepare` remains the host-side
+permission handoff for these ignored files; process configuration does not
+replace or duplicate that filesystem authority.
+
+
+Shutdown and resource ownership
+-------------------------------
+
+Signal handlers only set a stop event. The process root then:
+
+1. stops admission and publishes `stopping`;
+2. lets the one active operation drain until a code-owned cleanup reserve;
+3. at the cutoff, cancels and joins that operation without claiming an external
+   mutation did not commit;
+4. closes its two injected HTTP clients to interrupt outstanding I/O;
+5. closes the runner boot owner; and
+6. joins the Server A adapter's already-owned response-cleanup tasks.
+
+Add only the smallest join seam to `ProviderHttpClient`; it still must not close
+its injected client. Clean signal-driven shutdown exits zero. Startup failure,
+fatal operation, or cleanup overrun exits nonzero.
+
+Python validation or runner cleanup may not be cooperatively preemptible. The
+provider service's `stop_grace_period` is therefore an outer measured fence
+longer than the application budget. Normal teardown stops and waits for the
+provider before stopping the runner. This reduces, but cannot erase, the
+possibility of an indeterminate external mutation.
+
+The first provider service has no automatic restart. Fatal configuration,
+protocol, or cleanup failure must remain visibly exited until operator action.
+
+The process atomically replaces one bounded, single-line status record on
+private container tmpfs. Failure to publish is fatal; continuing behind stale
+`ready` would be dishonest. This record is ephemeral observation, not a
+heartbeat, durable state, or completion authority. A Docker health check reads
+the same closed codec, bounds reads by the longest allowed record plus newline,
+and accepts only `ready`. Keep that codec private in the process module until
+Docker health becomes its second production consumer; if extraction is then
+useful, move the codec as one complete concern.
+
+Operator `status` reports container existence, running state, and exit code
+first, then the lifecycle record only for a running provider. A retained health
+result must never disguise an exited process.
+
+
+First implementation shape
+--------------------------
+
+Add files only with these consumers:
+
+    magnet_provider/provider_process.py       process root and private loop
+    tests/integration/test_provider_process.py real root with controlled ports
+    config/provider.toml.example              consumed startup example
+    containers/provider/Dockerfile            provider process image
+    compose/provider.yml                      provider + existing runner project
+
+Extend the existing Makefile and `scripts/runner-runtime.sh` only where the
+provider joins the same stable project. Do not add a second runtime script
+unless actual duplicated mechanics appear. Operator actions should remain the
+clear `config`, `up`, `status`, `check`, and `down` family, with concrete
+`RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64` and CUDA examples in `make help`.
+
+Do not add `polling.py`, `ProviderRuntime`, settings package, status service,
+generic process manager, port registry, or test-only production interface.
+
+
+Proof plan
+----------
+
+The primary proof is the real process root with controlled production-port
+adapters, not a callback-only `test_polling.py`. Keep strict startup and status
+cases in that owning test module initially; add a unit module only if a later
+substantial parser or codec boundary warrants it. A narrow controlled pacing
+operation is supplied at root composition so tests do not sleep; production
+uses the same seam with interruptible time. It needs no class or public
+framework.
+
+Prove:
+
+- terminal, stale, and unadmitted candidates continue one retained traversal;
+- processor unavailability paces and retries the same candidate;
+- feed and Server A transients publish unready, pace, and recover to ready;
+- exhausted traversal remains healthy and starts another traversal;
+- page-budget exhaustion stops admission without restarting at page one;
+- every hold publishes the right closed state and emits bounded evidence once;
+- protocol drift and `FatalRunError` publish fatal and exit nonzero;
+- stop interrupts pacing, prevents new admission, drains/cancels the active
+  operation, and closes resources in order;
+- status replacement is atomic, bounded, exact, and fatal on write failure;
+- malformed config and credential input fail before clients or runner start;
+  and
+- the provider image, fake Server A, fake OpenAI-compatible endpoint, and CPU
+  runner UDS complete one Job without network, real credentials, GPU, or a
+  Docker socket inside the reviewed container.
+
+Fakes implement the existing production ports; they do not introduce a fake-
+only polling protocol or duplicate Server A schemas. Keep default checks
+networkless. Real Server A, hosted interpreter, and GPU exercises remain
+explicit credentialed lanes added with their deployment consumers.
+
+
+Implementation order
+--------------------
+
+1. Advance and regenerate the pinned `nmr-api-v1` compatibility projection,
+   including the private credential contract; audit all resulting drift.
+2. Land the process root, private serial loop, strict config/credential parsing,
+   status, cleanup join, and process-root tests together. Polling must not land
+   as an orphan abstraction.
+3. Add the provider image and same-project Compose/Make composition, then prove
+   the networkless CPU vertical slice through the real process entrypoint.
+
+These may be separate reviewed commits, but each commit must leave one coherent
+fact owned and tested. Do not commit a standalone loop, status codec, config
+type, or deployment file without its first real consumer.
+
+
+Decisions still required before production
+------------------------------------------
+
+- Select and audit a clean `nmr-api-v1` pin that contains the credential
+  contract and remains compatible with every projected provider route/schema.
+- Choose exact polling pace, runner/interpreter deadlines, shutdown budget,
+  cleanup reserve, and outer stop-grace fence from measured deployment needs.
+- Choose E01's product result-size ceiling. The generic controller's Server A
+  transport capacity is not a substitute for that product decision.
+- Define the actual same-host route and trust rule before admitting a plain-HTTP
+  local interpreter fallback. Remote credentialed endpoints remain HTTPS.
+
+No scientific acceptance policy is decided here.
