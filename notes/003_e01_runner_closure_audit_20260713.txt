@@ -116,21 +116,20 @@ use. The audited checkpoint bytes have SHA-256:
 
 The checkpoint, resolved config, tokenizer inventory, multiplicity/solvent
 vocabularies, and numeric-normalization artifact are one explicit six-file
-projection of the copied `test_inference_explicit.py` path. The renderer reads
-every leaf from one pinned research commit, installs them in one candidate-tree
-cutover, and binds their exact digests in
-`runner/checkpoint-inference-inputs.sha256`. Repository review of that explicit
+runtime bundle. The renderer reads every leaf from one pinned research commit,
+installs them in one candidate-tree cutover, and binds their exact digests in
+`runner/checkpoint-artifacts.sha256`. Repository review of that explicit
 projection is the authority for using the bundle in development and mechanical
 runner work; a second model-component manifest would restate the same trust
 decision without adding an authority.
 
 The checked-in checksum of the exact
-`runner/checkpoint-inference-inputs.sha256` bytes is:
+`runner/checkpoint-artifacts.sha256` bytes is:
 
     sha256:c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
 
 The pairing is not discovered dynamically from `config.yaml`. The checkpoint
-and resolved config are fixed by the copied test; that config selects the
+and resolved config are fixed by the checked-in artifact manifest; that config selects the
 tokenizer inventory and normalization artifact. Its `nmr_vocab.path` names
 `nuc_vocab.json`, but the test discards the filename and passes only its parent
 directory. The facade opens `mult_vocab.json` and `solvent_vocab.json` there and
@@ -169,15 +168,19 @@ This repository has separate exact Python dependency locks for the E01
 have model-local image consumers whose exact Docker contexts and source-hash
 manifest derive from the 49-leaf projection. Startup rejects symlinks and
 special files and verifies the complete source projection plus the reviewed
-six-file bundle. The refreshed 49-file closure passed the maintained CPU
-checkpoint-inference lane on 2026-07-16. The CUDA check has not been rerun for
-these exact refreshed source bytes. On 2026-07-14 ProArt local time (UTC+02:00),
-the earlier 48-file closure at clean commit
-`5bcdcc066d5471b4138227d59f019701265449cb` ran the maintained command
-(host GPU UUID elided):
+six-file bundle. The refreshed 49-file closure passed the then-maintained CPU
+checkpoint-inference lane on 2026-07-16. That single-container lane has since
+been replaced by the production-shaped composition in note 007. Its current
+operator sequence is:
 
-    make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check \
-        GPU_DEVICE=GPU-<uuid>
+    make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=<target>
+    make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=<target> \
+        [GPU_DEVICE=GPU-<uuid>]
+
+The CUDA composition has not been rerun for the current source bytes. On
+2026-07-14 ProArt local time (UTC+02:00), the earlier 48-file closure at clean
+commit `5bcdcc066d5471b4138227d59f019701265449cb` passed the retired CUDA lane
+(host GPU UUID elided).
 
 The command produced image
 `sha256:7c192043e6edf7e0d4a914d50b0167c4b1f13b0a1c3c1c2f1c5b2a55b24c10ea`

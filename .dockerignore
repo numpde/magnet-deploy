@@ -47,6 +47,7 @@ scripts/*
 !scripts/dependency-lock.sh
 !scripts/list-runner-targets.sh
 !scripts/runner-lock.sh
+!scripts/runner-runtime.sh
 !models/
 models/*
 !models/*/
@@ -55,15 +56,22 @@ models/*/*
 models/*/runner/*
 !models/*/runner/pyproject.toml
 !models/*/runner/*.py
+!models/*/runner/*-input.json
 !models/*/runner/*.sha256
 !models/*/runner/*-entrypoint.sh
+!models/*/runner/serve-check.compose.yml
+!models/*/runner/serve.sh
+!models/*/runner/serve.compose.yml
 !models/*/runner/targets/
 models/*/runner/targets/*
 !models/*/runner/targets/*/
 models/*/runner/targets/*/*
 !models/*/runner/targets/*/Dockerfile.lock
 !models/*/runner/targets/*/Dockerfile.lock.dockerignore
+!models/*/runner/targets/*/Dockerfile.runner
+!models/*/runner/targets/*/Dockerfile.runner.dockerignore
 !models/*/runner/targets/*/requirements.lock
+!models/*/runner/targets/*/serve.compose.yml
 # Provider tests receive only the generated dependency-light semantic leaf,
 # never the rest of a model closure.
 !models/e_01_jvae_nmrexp/magnet/

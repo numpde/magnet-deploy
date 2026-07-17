@@ -1,0 +1,14 @@
+services:
+  runner:
+    environment:
+      E01_DEVICE: cuda:0
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids:
+                - "${GPU_DEVICE:?set GPU_DEVICE to one NVIDIA GPU UUID}"
+              capabilities:
+                - gpu

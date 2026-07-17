@@ -37,10 +37,10 @@ Current facts
   owns the dependency-light typed input and its explicit `ClientInputError`
   JSON-construction boundary. The provider wheel packages exactly this leaf,
   not the heavy E01 inference package.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/serving_session_check.py`
-  constructs its already-typed fixture directly. The former runner-local
-  freeform parser has been deleted, so the runner has no second interpretation
-  authority.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/serve_check.py`
+  now exercises the generic interpreter dispatch and E01 processor from a
+  separate provider-side check container. The runner still has no second
+  interpretation authority.
 - `~/repos/magnet-deploy/magnet_provider/e01/provider_input.py` owns the
   currently admitted freeform provider input; its text is the interpreter's
   source, not a substitute typed NMR value.

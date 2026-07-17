@@ -1,7 +1,7 @@
 Runner declarations and target dependency locks
 ===============================================
 
-Status: generic locks plus E01 CPU/CUDA checkpoint-backed serving checks implemented
+Status: generic locks plus E01 CPU/CUDA production runner composition implemented
 Date: 2026-07-16
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 First declaration audit: notes/003_e01_runner_closure_audit_20260713.txt
@@ -40,19 +40,22 @@ The first runtime consumer adds only its model/target-owned facts:
     models/e_01_jvae_nmrexp/runner/
       build-requirements.lock
       check-inputs.sh
-      checkpoint-inference-check.sh
-      checkpoint-inference-entrypoint.sh
-      checkpoint-inference-inputs.sha256
+      checkpoint-artifacts.sha256
       magnet-closure.sha256
+      runner-entrypoint.sh
+      serve.compose.yml
+      serve-check.compose.yml
+      serve-check-input.json
+      serve.sh
+      serve_check.py
       targets/cpu-x86_64/
         Dockerfile.runner
         Dockerfile.runner.dockerignore
-        checkpoint-inference-check.compose.yml
+        serve.compose.yml
       targets/cuda13-x86_64/
         Dockerfile.runner
         Dockerfile.runner.dockerignore
-        checkpoint-inference-check.compose.yml
-        checkpoint-inference-check.py
+        serve.compose.yml
 
 `RUNNER` names a checked-in executable-runner kind, not a runtime `runner_id`
 or model-release fingerprint. `TARGET` is an opaque, closed profile key.
@@ -79,8 +82,12 @@ The host Makefile is the public entrypoint:
     make runner/lock/write RUNNER=<runner> TARGET=<target>
     make runner/lock/check RUNNER=<runner> TARGET=<target>
     make runner/lock/upgrade RUNNER=<runner> TARGET=<target>
-    make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check
-    make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>
+    make runner/image/build RUNNER=<runner> TARGET=<target>
+    make runner/serve/config RUNNER=<runner> TARGET=<target>
+    make runner/serve/up RUNNER=<runner> TARGET=<target>
+    make runner/serve/check RUNNER=<runner> TARGET=<target>
+    make runner/serve/status RUNNER=<runner>
+    make runner/serve/down RUNNER=<runner> TARGET=<target>
 
 `runner/list` validates and prints the selector pairs represented by the current
 filesystem declaration tree. This is operator enumeration only: it does not

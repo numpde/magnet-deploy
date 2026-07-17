@@ -5,9 +5,9 @@ export LC_ALL=C
 readonly runner_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")")"
 readonly model_root="$(realpath -e -- "$runner_root/..")"
 readonly source_manifest="$runner_root/magnet-closure.sha256"
-readonly inference_inputs="$runner_root/checkpoint-inference-inputs.sha256"
+readonly artifacts="$runner_root/checkpoint-artifacts.sha256"
 readonly build_lock="$runner_root/build-requirements.lock"
-readonly expected_inference_inputs_sha256=c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
+readonly expected_artifacts_sha256=c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -33,34 +33,37 @@ for path in \
     "$model_root/magnet_closure.paths" \
     "$model_root/render_magnet_closure.sh" \
     "$build_lock" \
-    "$runner_root/checkpoint-inference-check.sh" \
-    "$runner_root/checkpoint-inference-entrypoint.sh" \
+    "$runner_root/runner-entrypoint.sh" \
+    "$runner_root/serve-check-input.json" \
+    "$runner_root/serve-check.compose.yml" \
+    "$runner_root/serve.compose.yml" \
+    "$runner_root/serve.sh" \
+    "$runner_root/serve_check.py" \
     "$source_manifest" \
-    "$inference_inputs"; do
+    "$artifacts"; do
     require_file "$path"
 done
 
 for target in cpu-x86_64 cuda13-x86_64; do
     target_root="$runner_root/targets/$target"
     for name in Dockerfile.runner Dockerfile.runner.dockerignore \
-        checkpoint-inference-check.compose.yml requirements.lock; do
+        requirements.lock serve.compose.yml; do
         require_file "$target_root/$name"
     done
 done
-require_file "$runner_root/targets/cuda13-x86_64/checkpoint-inference-check.py"
 cpu_context="$runner_root/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 cuda13_context="$runner_root/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
-for path in "$source_manifest" "$inference_inputs" \
+for path in "$source_manifest" "$artifacts" \
     "$cpu_context" "$cuda13_context"; do
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
         fail "generated input must be non-executable: $path"
 done
-[[ "$(sha256sum "$inference_inputs")" == "$expected_inference_inputs_sha256  $inference_inputs" ]] ||
-    fail 'checkpoint inference check manifest differs from its reviewed identity'
+[[ "$(sha256sum "$artifacts")" == "$expected_artifacts_sha256  $artifacts" ]] ||
+    fail 'checkpoint artifact manifest differs from its reviewed identity'
 
 cd "$model_root"
 sha256sum --check --strict --quiet "$source_manifest"
-sha256sum --check --strict --quiet "$inference_inputs"
+sha256sum --check --strict --quiet "$artifacts"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -68,11 +71,12 @@ sed 's#^#magnet/#' magnet_closure.paths > "$tmp/expected-source-paths"
 sed -E 's/^[0-9a-f]{64}  //' "$source_manifest" > "$tmp/source-paths"
 cmp "$tmp/expected-source-paths" "$tmp/source-paths"
 
-sed -E 's/^[0-9a-f]{64}  //' "$inference_inputs" > "$tmp/inference-input-paths"
-[[ "$(wc -l < "$tmp/inference-input-paths")" == 6 ]] || fail 'checkpoint inference check must bind six artifacts'
-sort -o "$tmp/inference-input-paths" "$tmp/inference-input-paths"
-[[ -z "$(comm -23 "$tmp/inference-input-paths" "$tmp/source-paths")" ]] ||
-    fail 'checkpoint inference check artifact is outside the source closure'
+sed -E 's/^[0-9a-f]{64}  //' "$artifacts" > "$tmp/artifact-paths"
+[[ "$(wc -l < "$tmp/artifact-paths")" == 6 ]] ||
+    fail 'checkpoint manifest must bind six artifacts'
+sort -o "$tmp/artifact-paths" "$tmp/artifact-paths"
+[[ -z "$(comm -23 "$tmp/artifact-paths" "$tmp/source-paths")" ]] ||
+    fail 'checkpoint artifact is outside the source closure'
 
 # This local-only mode shares the writer's exact path projection. Default
 # checks therefore catch any admitted provider/runner leaf, not only Magnet.
@@ -92,10 +96,16 @@ for target in cpu-x86_64 cuda13-x86_64; do
         fail "runner image bases must be digest-pinned: $dockerfile"
 done
 
-docker compose \
-    -f "$runner_root/targets/cpu-x86_64/checkpoint-inference-check.compose.yml" \
-    config --quiet
+RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local \
+    docker compose \
+        -f "$runner_root/serve.compose.yml" \
+        -f "$runner_root/targets/cpu-x86_64/serve.compose.yml" \
+        -f "$runner_root/serve-check.compose.yml" \
+        config --quiet
+RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local \
 GPU_DEVICE=GPU-00000000-0000-0000-0000-000000000000 \
     docker compose \
-        -f "$runner_root/targets/cuda13-x86_64/checkpoint-inference-check.compose.yml" \
+        -f "$runner_root/serve.compose.yml" \
+        -f "$runner_root/targets/cuda13-x86_64/serve.compose.yml" \
+        -f "$runner_root/serve-check.compose.yml" \
         config --quiet

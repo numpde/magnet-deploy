@@ -4,11 +4,8 @@
 !magnet_provider/canonical_json.py
 !magnet_provider/e01/
 !magnet_provider/e01/__init__.py
-!magnet_provider/e01/provider_input.py
 !magnet_provider/e01/runner_session.py
-!magnet_provider/job_input.py
 !magnet_provider/owner_session_endpoint.py
-!magnet_provider/resource_ref.py
 !magnet_provider/runner_session.py
 !models/
 !models/e_01_jvae_nmrexp/
@@ -75,8 +72,6 @@
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/checkpoints/
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt
 !models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/runs/proart/e01_probeG2_10a_surv_sig10_nmr5_from04a-20260705-164240/config.yaml
-!models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/tests/
-!models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/tests/test_inference_explicit.py
 !models/e_01_jvae_nmrexp/magnet/tokenizers/
 !models/e_01_jvae_nmrexp/magnet/tokenizers/from_inventory.py
 !models/e_01_jvae_nmrexp/magnet/tokenizers/output_token_contract.py
@@ -97,13 +92,12 @@
 !models/e_01_jvae_nmrexp/magnet/utils/torch.py
 !models/e_01_jvae_nmrexp/runner/
 !models/e_01_jvae_nmrexp/runner/build-requirements.lock
-!models/e_01_jvae_nmrexp/runner/checkpoint-inference-entrypoint.sh
-!models/e_01_jvae_nmrexp/runner/checkpoint-inference-inputs.sha256
+!models/e_01_jvae_nmrexp/runner/checkpoint-artifacts.sha256
 !models/e_01_jvae_nmrexp/runner/magnet-closure.sha256
 !models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
-!models/e_01_jvae_nmrexp/runner/serving_session_check.py
+!models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh
+!models/e_01_jvae_nmrexp/runner/serve.sh
 !models/e_01_jvae_nmrexp/runner/serving_worker.py
 !models/e_01_jvae_nmrexp/runner/targets/
 !models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/
-!models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/checkpoint-inference-check.py
 !models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/requirements.lock

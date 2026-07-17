@@ -1,0 +1,33 @@
+{
+  "atom_counts": {
+    "C": 13,
+    "N": 2
+  },
+  "nmr": {
+    "mhz": 400.0,
+    "peaks": [
+      {
+        "integral": 5.0,
+        "j_vals": [],
+        "multiplicity": "m",
+        "shift_hi": 7.44922,
+        "shift_lo": 7.28906
+      },
+      {
+        "integral": 1.0,
+        "j_vals": [],
+        "multiplicity": "m",
+        "shift_hi": 3.23047,
+        "shift_lo": 3.16016
+      },
+      {
+        "integral": 4.0,
+        "j_vals": [],
+        "multiplicity": "m",
+        "shift_hi": 2.99023,
+        "shift_lo": 2.93945
+      }
+    ],
+    "solvent": "CDCl3"
+  }
+}

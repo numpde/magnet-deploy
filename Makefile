@@ -12,7 +12,7 @@ override NMR_API_V1_REVISION := 22affd6b0887ec4148791848c4d53421b5b0343a
 export TEST_BASE_IMAGE
 
 # Command-line selectors are untrusted Make syntax. Capture their literal values
-# once; the runner-lock boundary validates them before using them as path keys.
+# once; runner scripts validate them before using them as path or device keys.
 override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
@@ -28,7 +28,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEV
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/check runner/serve/down upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -43,8 +43,12 @@ help:
 		'  make test-image/base/build' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
-		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check' \
-		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>' \
+		'  make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make runner/serve/up RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make runner/serve/status RUNNER=e_01_jvae_nmrexp' \
+		'  make runner/serve/down RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'' \
@@ -68,13 +72,26 @@ help:
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
-		'E01 checkpoint-backed serving compatibility (networked build, networkless runtime):' \
-		'  make runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check' \
-		'                                Run the framed serving session on CPU with the six bound artifacts.' \
-		'                                Proves readiness, rejection/reuse, idle return, and owner-close shutdown.' \
-		'  make runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check GPU_DEVICE=GPU-<uuid>' \
-		'                                Run the same framed serving session on one selected NVIDIA GPU.' \
-		'                                Also proves exact GPU visibility and quiescence before success responses.' \
+		'Runner service (networked image build, local runtime):' \
+		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
+		'                                Build and label the clean committed target image.' \
+		'  make runner/serve/config RUNNER=<runner> TARGET=<target>' \
+		'                                Render the exact shared plus target Compose configuration.' \
+		'  make runner/serve/up RUNNER=<runner> TARGET=<target>' \
+		'                                Start or update one target without building or pulling.' \
+		'  make runner/serve/check RUNNER=<runner> TARGET=<target>' \
+		'                                Exercise the prebuilt image through its production process boundary.' \
+		'  make runner/serve/status RUNNER=<runner>' \
+		'                                Show the image of the runner-scoped service, if present.' \
+		'  make runner/serve/down RUNNER=<runner> TARGET=<target>' \
+		'                                Stop the matching target and remove its disposable UDS volume.' \
+		'' \
+		'E01 checkpoint-backed serving compatibility (prebuilt image, networkless runtime):' \
+		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'                                Run provider and runner as separate production-shaped containers.' \
+		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
+		'                                Run the same proof on one explicitly selected NVIDIA GPU.' \
+		'                                Proves readiness, processor success, rejection/reuse, and owner-close shutdown.' \
 		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
 		'' \
 		'Provider/test dependency lock (networked):' \
@@ -135,18 +152,19 @@ runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
 runner/lock/write runner/lock/check runner/lock/upgrade:
 	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
 
-# Runtime composition stays model-specific. E01's closed dispatcher admits its
-# two real hardware targets without pretending they define a generic protocol.
-runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check \
-runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check: check/e01-runner-inputs
+runner/image/build: override RUNNER_RUNTIME_ACTION := build
+runner/serve/check: override RUNNER_RUNTIME_ACTION := check
+runner/serve/config: override RUNNER_RUNTIME_ACTION := config
+runner/serve/up: override RUNNER_RUNTIME_ACTION := up
+runner/serve/status: override RUNNER_RUNTIME_ACTION := status
+runner/serve/down: override RUNNER_RUNTIME_ACTION := down
+runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/down:
+	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
 
-runner/e_01_jvae_nmrexp/cpu-x86_64/checkpoint-inference/check:
-	@$(NON_ROOT_GUARD); \
-	models/e_01_jvae_nmrexp/runner/checkpoint-inference-check.sh cpu-x86_64
-
-runner/e_01_jvae_nmrexp/cuda13-x86_64/checkpoint-inference/check:
-	@$(NON_ROOT_GUARD); \
-	models/e_01_jvae_nmrexp/runner/checkpoint-inference-check.sh cuda13-x86_64
+# The composition proof consumes the current reviewed provider image and one
+# exact prebuilt runner image; it neither resolves, rebuilds, nor pulls either.
+runner/serve/check: check/e01-runner-inputs check/test-image
+	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the
 # default lane makes a dirty copied source or artifact fail before Docker.

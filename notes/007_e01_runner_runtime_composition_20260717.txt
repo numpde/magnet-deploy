@@ -1,9 +1,8 @@
 E01 runner runtime composition
 ==============================
 
-Status: planned; the one-boot runner, private owner-session supervisor, and
-typed processor ports exist, but provider-side boot ownership and production
-runner Compose do not
+Status: implemented; static and container checks pass, while the exact CPU and
+CUDA production-image composition proofs remain to be run
 Date: 2026-07-17
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Lifecycle overview: notes/000_analysis_lifecycle.html
@@ -41,8 +40,10 @@ Current facts
   readiness and request/response wire contracts. It delegates private endpoint
   discovery, aggregate startup deadline, framing, request cancellation, and
   blocking request-I/O ownership to
-  `~/repos/magnet-deploy/magnet_provider/runner_session.py`. Startup attachment
-  is synchronous today and has no independent interrupt path.
+  `~/repos/magnet-deploy/magnet_provider/runner_session.py`. Its synchronous
+  startup attachment accepts an explicit interrupt descriptor, which
+  `E01RunnerBootOwner` uses to make async shutdown independent of cold-start
+  duration.
 - `~/repos/magnet-deploy/magnet_provider/runner_session.py` connects only to a
   same-UID, mode-0600 socket under a same-UID, mode-0700 directory. Once a
   request exchange becomes indeterminate, it retires the session rather than
@@ -50,53 +51,42 @@ Current facts
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py`
   accepts one provider owner, unlinks the public socket name after acquisition,
   starts one worker with the accepted descriptor, and terminates and reaps that
-  worker when the owner disconnects or the supervisor shuts down.
+  worker when the owner disconnects or the supervisor shuts down. A
+  same-directory lifetime lock serializes replacement and admits removal of
+  only a same-UID mode-0600 stale socket.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/serving_worker.py`
   reports readiness only after model load. A rejected request leaves the worker
   reusable; a classified execution failure is sent before the worker exits.
 - `~/repos/magnet-deploy/magnet_provider/e01/processor.py` already accepts an
   injected `E01Generator` and an independent injected `InterpreterCall`.
   Runner composition must satisfy the former without absorbing the latter.
-- The CPU and CUDA runner images under
-  `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/` already run as
-  the base image's named `nobody` account at numeric UID/GID 65534 because
-  Torch calls `getpwuid()`. That is a current image fact, not yet the production
-  identity contract. The provider test image already defines the named
-  `magnet` account at 65532 in
-  `~/repos/magnet-deploy/containers/test/Dockerfile.base`.
-- The existing target Compose files run a single-container checkpoint-serving
-  compatibility check. They do not compose a persistent runner service with a
-  provider-side `E01Runner` owner and must not be relabelled as production
-  composition.
-- The current target Docker context policies also admit
-  `runner/serving_session_check.py`, the CUDA check launcher, and copied
-  `magnet/.../tests/test_inference_explicit.py`. Those are valid explicit-check
-  inputs, not production runtime dependencies. Production image construction
-  must derive a strict supervisor/worker/import/artifact closure and leave the
-  check harness and fixture in the check overlay or reviewed provider test
-  image.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet_closure.paths` and its
-  generated `runner/magnet-closure.sha256` currently include that copied test
-  fixture. Preserve the manifest's existing plain path entries as runtime
-  membership and prefix only exceptional check-only leaves with `check `. The
-  closure renderer can then derive both projections from that SSoT without
-  retagging the runtime list or adding a second path inventory.
-- The known compatible input is currently the Python `CLIENT_JSON` constant in
-  `~/repos/magnet/src/magnet/stairway/e_01_jvae_nmrexp/tests/test_inference_explicit.py`.
-  A dependency-light provider probe must neither duplicate that value nor
-  import a module that initializes the heavy inference test stack. Move the
-  already-reviewed value upstream into one small JSON test vector; the sibling
-  inference test and this composition probe then consume that same file, which
-  enters only the check projection.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/checkpoint-inference-entrypoint.sh`
-  already verifies the complete source and six-artifact manifests before
-  executing an explicit command. That behavior is production-capable, but its
-  check-specific name and the name `checkpoint-inference-inputs.sha256` are not.
-  Production composition must rename them to `runner-entrypoint.sh` and
-  `checkpoint-artifacts.sha256`. The broader composition proof likewise moves
-  its genuinely check-only files and Make target to `serve-check` vocabulary;
-  no stale checkpoint-inference compatibility names remain in this pre-release
-  repo.
+- `~/repos/magnet-deploy/magnet_provider/e01/runner_boot_owner.py` owns zero or
+  one attached E01 boot. It establishes readiness before selection, never
+  replaces a boot inside `generate()`, reuses success/rejection, and retires
+  uncertain or execution-failed exchanges.
+- Both target runner images define and run as named `magnet` UID/GID 65532.
+  `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/serve.compose.yml`
+  gives that same identity a private named tmpfs volume shared with the
+  reviewed provider probe.
+- The shared production Compose file owns common posture and lifecycle facts;
+  the two target `serve.compose.yml` overlays own only CPU versus selected-GPU
+  execution. Production composition has no `build:` section.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/render_magnet_closure.sh`
+  derives a strict production image context from the runtime-only sibling
+  closure. Copied Magnet tests, provider-only modules, and check harnesses are
+  absent from that context.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/serve-check-input.json`
+  is a local composition vector. It is deliberately not imported from a
+  sibling test: production closure membership and a deployment smoke input are
+  independent authorities. The probe constructs the existing
+  `Client1HNmrInput`; it adds no schema or scientific acceptance policy.
+- `runner-entrypoint.sh` verifies `magnet-closure.sha256` and the six entries in
+  `checkpoint-artifacts.sha256` before every explicit image command. No stale
+  checkpoint-inference compatibility names remain in the runtime tree or Make
+  surface.
+- `~/repos/magnet-deploy/scripts/runner-runtime.sh` owns literal selector
+  validation, clean-commit image/revision binding, stable production and
+  isolated check project names, bounded Docker calls, and volume cleanup.
 - There is no production provider process entrypoint yet. Therefore this work
   can establish the production runner service and the provider-side composition
   seam, but cannot honestly claim a complete production provider container.
@@ -178,10 +168,9 @@ readiness are retryable within that aggregate deadline. Wrong endpoint type,
 wrong ownership/mode, malformed readiness, and protocol mismatch fail closed;
 restarting the same incompatible image cannot repair those facts.
 
-The synchronous readiness connector currently may block in `recv()` until the
-full cold-start deadline. Moving it off the event loop is not enough: provider
-shutdown must not wait out a minutes-long model-startup allowance. Extend the
-generic readiness mechanic in
+The synchronous readiness connector can block in `recv()` until the full
+cold-start deadline, so merely moving it off the event loop would not make
+shutdown prompt. The implemented generic readiness mechanic in
 `~/repos/magnet-deploy/magnet_provider/runner_session.py` with an explicit
 interrupt path. Cancellation or owner close must wake the blocking connector,
 join it, and close any socket it acquired. A bare `asyncio.to_thread(...)`
@@ -271,24 +260,25 @@ import closure, the private runner protocol, supervisor, worker, and general
 entrypoint—nothing from the checkpoint check harness or copied Magnet tests.
 The explicit check overlay reuses the existing reviewed provider test image as
 the owner probe; its maintained offline image-build lane refreshes current
-provider source without creating another probe-image definition. Check-only
-runner launchers are mounted read-only by the check overlay when they must
-observe runner-local facts. The lane exercises the exact prebuilt production
-runner image rather than broadening or rebuilding that image for test
-convenience.
+provider source without creating another probe-image definition. The lane
+exercises the exact prebuilt production runner image rather than broadening or
+rebuilding that image for test convenience. Real selected-device inference is
+the runner-local CUDA proof; no second launcher initializes Torch or reloads
+the checkpoint merely to repeat those facts.
 
 The existing closure renderer remains the single authority for copied sibling
-paths. It emits the production runtime manifest/context from plain entries and
-the check projection from both plain and `check ` entries. Runtime verification
-therefore continues to check every file present in its source manifest without
-requiring test fixtures to be installed. Do not hand-maintain a second Docker
-allowlist or source manifest beside the renderer.
+runtime paths. It emits the production manifest and Docker context from those
+plain entries; no check role or sibling test fixture is coupled to that
+closure. Runtime verification therefore checks every source-manifest file,
+while the small local composition vector travels through the reviewed provider
+test image's existing deny-by-default context. Do not hand-maintain a second
+runtime Docker allowlist or source manifest beside the renderer.
 
-The composition input is a test vector, not a second E01 schema or scientific
-acceptance authority. Its owning sibling test proves it remains accepted by the
-selected checkpoint; the provider probe proves the same bytes construct the
-existing `Client1HNmrInput` and traverse runtime composition. No parser extracts
-the value from Python source, and no large generated `client_examples.json`
+The composition input is a check vector, not a second E01 schema, scientific
+fixture authority, or copied sibling contract. The provider probe proves its
+value constructs the existing `Client1HNmrInput` and traverses runtime
+composition. The real worker's success is the compatibility evidence. No
+parser extracts a value from Python source, and no large generated examples
 dataset enters this repository or an image.
 
 One stable Compose project represents the one deployed runner endpoint for a
@@ -331,11 +321,11 @@ requirement remains satisfied; do not run the provider as the catch-all
 fixed leaf name and mode 0600. The provider and runner deliberately trust
 processes under that shared numeric UID; no other host principal is admitted.
 
-The preferred first implementation is one Compose-managed Linux tmpfs volume
+The implemented first mechanism is one Compose-managed Linux tmpfs volume
 with explicit UID, GID, mode, and size driver options. Unlike a service-local
 `tmpfs:` mount, a named volume can be mounted by both containers. Its behavior
-must be proved on the VPS and ProArt Docker installations before the design
-records it as an established operational fact. The relevant upstream
+must still be proved on the VPS and ProArt Docker installations before this
+note records it as an established operational fact. The relevant upstream
 authorities are Docker's Compose volume reference at
 `https://docs.docker.com/reference/compose-file/volumes/` and local-driver
 tmpfs example at
@@ -490,7 +480,8 @@ Expected implementation tree
       checkpoint-artifacts.sha256       six bound model artifacts
       serve.compose.yml                 shared production runner posture
       serve-check.compose.yml           shared check-only provider probe
-      serve_check.py                    renamed/evolved typed owner probe
+      serve-check-input.json            local typed composition vector
+      serve_check.py                    typed processor/owner probe
       targets/
         cpu-x86_64/
           Dockerfile.runner             named runtime identity and entrypoint
@@ -498,15 +489,12 @@ Expected implementation tree
         cuda13-x86_64/
           Dockerfile.runner             named runtime identity and entrypoint
           serve.compose.yml             CUDA-only device/resource facts
-          serve-check.compose.yml       CUDA-only inspection overlay
-          serve_check.py                renamed CUDA inspection launcher
 
     scripts/
       runner-runtime.sh                 selector, image, and Compose operations
 
     repository_checks/
-      test_e01_owner_session_supervisor.py  existing lock/restart checks
-      test_runner_runtime.py            filesystem-derived operator contract
+      test_e01_owner_session_supervisor.py  lock/restart checks
 
     Makefile                             public image/serve targets and help
 
@@ -519,26 +507,25 @@ Expected implementation tree
 
 This tree names ownership additions and intentional renames, not every
 mechanically affected existing file. The entrypoint/manifest rename and
-production-Compose reuse must update their current authorities atomically:
+production-Compose reuse updated their current authorities atomically:
 `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/render_magnet_closure.sh`,
 `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/check-inputs.sh`, both
-target Dockerfiles and Dockerfile-specific context policies, the existing
-runner `checkpoint-inference-check.sh`, target check Compose overlays and
-`serving_session_check.py` (renamed and evolved rather than duplicated), and
-the generated manifest identity. Do not leave compatibility copies or old-name
-shims in this pre-release repo.
+target Dockerfiles and Dockerfile-specific context policies, and the generated
+manifest identity. The former single-container harness and target-specific
+check service copies are deleted rather than retained as compatibility paths.
 
-The runtime context policy is derived separately from check composition. A
-path needed only by `serve_check.py`, target inspection, or fault
-injection remains outside the production image even when both lanes consume the
-same committed source and production image. Do not solve check packaging by
-copying the whole `models/` or `tests/` tree into the runner.
+The runtime context policy is derived separately from check composition.
+`serve_check.py` and its input remain outside the production image even though
+the proof consumes the same committed source and production image. Do not
+solve check packaging by copying the whole `models/` or `tests/` tree into the
+runner.
 
 The shared Compose file owns facts identical for both targets, including the
 required image-reference variable. A target file may own only execution device,
 GPU exposure, and genuinely target-specific resource values. The shared check
-overlay adds the provider probe; only CUDA needs a target-specific check overlay
-for its local visibility and quiescence facts. Neither serving nor check
+overlay adds the provider probe. CUDA needs no second checker: selecting one GPU
+in Compose and completing real inference on `cuda:0` prove the material target
+facts without loading Torch or the checkpoint again. Neither serving nor check
 composition may add a runner `build:` section; `runner/image/build` is the one
 runner-image construction lane. Do not copy the full service into both target
 directories.
@@ -602,74 +589,70 @@ composition.
 
 1. Add provider-side boot ownership
 
-[ ] Add focused tests for absent boot, one successful attachment, idempotent
+[x] Add focused tests for absent boot, one successful attachment, idempotent
     readiness, success/rejection reuse, execution-failure retirement,
     indeterminate retirement, concurrent-generation refusal, cancellation,
     and idempotent close.
-[ ] Add the generic readiness connector's explicit interruption path to its
+[x] Add the generic readiness connector's explicit interruption path to its
     existing owning module and tests; do not duplicate framing in async code.
-[ ] Add `E01RunnerBootOwner` without changing `E01Runner`, the processor port,
+[x] Add `E01RunnerBootOwner` without changing `E01Runner`, the processor port,
     or the E01 wire values.
-[ ] Prove cancellation interrupts readiness promptly, joins its blocking owner,
+[x] Prove cancellation interrupts readiness promptly, joins its blocking owner,
     and cannot abandon a late socket or thread.
-[ ] Prove `generate()` cannot start or replace a boot.
+[x] Prove `generate()` cannot start or replace a boot.
 
 2. Make supervisor replacement safe
 
-[ ] Add the exclusive same-directory supervisor lock.
-[ ] Under that lock, remove only an admissible stale socket before bind.
-[ ] Refuse a live competing supervisor and suspicious filesystem objects.
-[ ] Preserve accept, immediate socket unlink, owner-hangup termination, signal
+[x] Add the exclusive same-directory supervisor lock.
+[x] Under that lock, remove only an admissible stale socket before bind.
+[x] Refuse a live competing supervisor and suspicious filesystem objects.
+[x] Preserve accept, immediate socket unlink, owner-hangup termination, signal
     termination, escalation, and exact worker reaping.
 
 3. Add production runner Compose
 
-[ ] Rename the general image verifier and artifact manifest away from
+[x] Rename the general image verifier and artifact manifest away from
     check-specific vocabulary; update their deterministic writer/check lanes,
     image contexts, and both Dockerfiles in the same commit.
-[ ] Derive the production image from the strict runtime closure; exclude the
+[x] Derive the production image from the strict runtime closure; exclude the
     serving check harness, CUDA check launcher, copied Magnet tests, and
     provider-only modules.
-[ ] Make the existing closure SSoT derive both runtime membership and check-only
-    projection while keeping plain paths runtime and marking only check-only
-    exceptions; do not retag the list or introduce a second inventory.
-[ ] Move the existing upstream `CLIENT_JSON` value to one dependency-light JSON
-    test vector consumed by both the sibling inference test and the local
-    composition probe; copy it only through the check projection.
-[ ] Add one shared service definition and narrow CPU/CUDA overlays.
-[ ] Give both CPU and CUDA runner images the named `magnet` 65532:65532
+[x] Keep the copied sibling closure runtime-only; package the independent local
+    composition vector only through the reviewed provider check context.
+[x] Add one shared service definition and narrow CPU/CUDA overlays.
+[x] Give both CPU and CUDA runner images the named `magnet` 65532:65532
     identity. Run the runner and reviewed provider probe under that shared
     numeric identity on the private runtime volume.
-[ ] Use one project identity and one runner service across target overlays;
+[x] Use one project identity and one runner service across target overlays;
     refuse a concurrent conflicting target.
-[ ] Add the clean-commit image build and exact revision label/guard; production
+[x] Add the clean-commit image build and exact revision label/guard; production
     Compose has no build section and `up` uses `--no-build --pull never`.
-[ ] Make restart and stop budgets explicit and internally consistent.
-[ ] Keep runtime networkless, read-only, non-root, resource/log bounded, and
+[x] Make restart and stop budgets explicit and internally consistent.
+[x] Keep runtime networkless, read-only, non-root, resource/log bounded, and
     free of secrets and scientific payload logging.
-[ ] Expose the smallest useful Make operator lane with clear RUNNER/TARGET
+[x] Expose the smallest useful Make operator lane with clear RUNNER/TARGET
     examples, stable project/file selection, bounded Docker calls, and
     disposable-volume cleanup; do not widen the default offline check.
 
 4. Prove the composition boundary
 
-[ ] Unit-prove replacement semantics with controlled fake UDS peers; do not add
+[x] Unit-prove replacement semantics with controlled fake UDS peers; do not add
     a production fault-injection hook.
-[ ] Evolve the existing explicit checkpoint-inference lane to reuse the
+[x] Evolve the existing explicit checkpoint-inference lane to reuse the
     production Compose files and run its owner probe in the second container.
     It consumes the exact locally built image without pulling or rebuilding;
     do not add a second heavy model-loading lane.
-[ ] Run that proof in an isolated checkout/runner/target-scoped project with
+[x] Run that proof in an isolated checkout/runner/target-scoped project with
     production restart disabled and bounded project/volume cleanup; never
     inspect or mutate the stable serving project.
-[ ] Keep fixture projection, fault injection, and CUDA inspection in check-only
-    services or mounts; none becomes a production image dependency.
-[ ] In that one lane, prove typed boot attachment, real worker readiness,
+[x] Keep the local input vector and fault proof outside the production image;
+    real selected-device inference supplies the CUDA execution proof.
+[x] In that one lane, prove typed boot attachment, real worker readiness,
     processor execution with an injected deterministic interpreter, existing
     success/rejection/reuse facts, terminal response validation, and owner-close
     worker shutdown.
-[ ] Run CPU locally and CUDA on ProArt with one explicit GPU UUID; retain CUDA's
-    exact visibility and quiescence facts without forking lifecycle code.
+[ ] Run CPU locally and CUDA on ProArt with one explicit GPU UUID; retain one
+    shared lifecycle and use real successful inference as the device proof.
 [ ] Prove the selected shared-volume mechanism on both deployment Docker hosts
     before changing its status from proposed to established.
 

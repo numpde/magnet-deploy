@@ -466,12 +466,13 @@
         <div>
           <h2>The essential truth</h2>
           <p class="section-copy">
-            The repository implements and unit-proves both sides of the
-            in-process join, but no composition root constructs them together
-            yet. “Implemented” below never means “deployed end to end.”
+            The repository now implements the production runner composition
+            and a separate provider-side proof root. The recurring production
+            provider process and concrete interpreter transport remain absent;
+            “implemented” below still does not mean deployed.
           </p>
         </div>
-        <span class="tag gap">not production-composed</span>
+        <span class="tag current">runner composition implemented</span>
       </div>
       <div class="grid three">
         <article class="card">
@@ -493,17 +494,17 @@
             <span class="tag current">current</span>
           </div>
           <p>
-            A <a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">check harness</a>,
+            A <a href="../models/e_01_jvae_nmrexp/runner/serve_check.py">provider-side composition probe</a>,
             a <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">small owner-session supervisor</a>,
             and a <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">heavy model worker</a>
-            exercise the private Unix-socket session against the real copied
-            E01 component on CPU or CUDA.
+            are composed through the production <a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml">runner service</a>
+            and private Unix-socket volume on CPU or CUDA.
           </p>
         </article>
         <article class="card">
           <div class="card-title">
             <h3>E01 processor policy exists</h3>
-            <span class="tag current">implemented, not composed</span>
+            <span class="tag current">implemented and proof-composed</span>
           </div>
           <p>
             The <a href="../magnet_provider/e01/processor.py">E01 processor</a> turns
@@ -600,10 +601,12 @@
     <section>
       <div class="section-head">
         <div>
-          <h2>Current shape: two separate executable lanes</h2>
+          <h2>Current shape: two connected proof lanes</h2>
           <p class="section-copy">
-            Both lanes are real and tested. They meet only through test doubles
-            and a proof harness, not through a production entrypoint.
+            The generic Server A lifecycle and production-shaped runner
+            composition are both implemented. The composition probe connects
+            the processor to the real runner; no production process root yet
+            connects recurring Server A work and a concrete interpreter to it.
           </p>
         </div>
         <span class="tag current">repository today</span>
@@ -631,33 +634,31 @@
         <article class="card">
           <div class="card-title">
             <h3>Lane B — checkpoint-backed E01 serving</h3>
-            <span class="tag current">proof harness</span>
+            <span class="tag current">production-shaped proof</span>
           </div>
           <ol class="flow">
-            <li><strong>Construct fixture input.</strong> The harness constructs the existing <a href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py"><code>Client1HNmrInput</code></a> fixture directly and builds the runner request itself; it does not duplicate freeform interpretation.</li>
-            <li><strong>Start the fence.</strong> The harness launches the <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">supervisor</a> and connects to its owner-only Unix socket.</li>
+            <li><strong>Construct typed input.</strong> The probe routes its local vector through the existing <a href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py"><code>Client1HNmrInput</code></a> constructor.</li>
+            <li><strong>Start the fence.</strong> Compose starts the production <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">supervisor</a>; the separate provider probe attaches through <a href="../magnet_provider/e01/runner_boot_owner.py"><code>E01RunnerBootOwner</code></a>.</li>
             <li><strong>Start and load worker.</strong> After accepting that one owner, the supervisor spawns the heavy worker on the inherited connected descriptor.</li>
             <li><strong>Require readiness.</strong> The worker loads the verified model and sends one bounded ready frame before requests are admitted.</li>
-            <li><strong>Exchange serial requests.</strong> The <a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">proof</a> covers success, reusable input rejection, execution failure, correlation, and response capacity.</li>
+            <li><strong>Exchange serial requests.</strong> The <a href="../models/e_01_jvae_nmrexp/runner/serve_check.py">proof</a> covers loaded-vocabulary rejection, boot reuse, deterministic interpretation, and processor success; focused unit tests own synthetic execution-failure and capacity cases.</li>
             <li><strong>Close the lifetime fence.</strong> Owner-session loss makes the supervisor terminate and reap the worker.</li>
           </ol>
           <div class="sources">
-            <a class="source" href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">serving_session_check.py</a>
+            <a class="source" href="../models/e_01_jvae_nmrexp/runner/serve_check.py">serve_check.py</a>
             <a class="source" href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py">client_input/__init__.py</a>
           </div>
         </article>
       </div>
 
       <div class="callout">
-        <h3>What the current proof deliberately bypasses</h3>
+        <h3>What the current proof deliberately substitutes</h3>
         <p>
-          The harness is not the provider. It starts from a copied typed fixture,
-          so it does not exercise the canonical upstream envelope parser in
-          <a href="../magnet_provider/e01/provider_input.py"><code>provider_input.py</code></a>
-          or the generic interpretation path. It also owns a
-          test-only projection into the runner request and never constructs the
-          generic analysis outcome consumed by
-          <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>.
+          The probe is not the recurring provider process. It exercises the
+          canonical E01 envelope parser, generic interpretation dispatch,
+          <a href="../magnet_provider/e01/processor.py">processor</a>, boot owner,
+          and real worker, but injects a deterministic interpreter callable and
+          does not contact Server A or execute <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>.
         </p>
       </div>
     </section>
@@ -785,18 +786,18 @@
       <div class="process-map" aria-label="Current serving proof process topology">
         <article class="process current">
           <div class="process-title">
-            <h3><a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py">1. Check harness</a></h3>
+            <h3><a href="../models/e_01_jvae_nmrexp/runner/serve_check.py">1. Provider check</a></h3>
             <span class="tag current">temporary owner</span>
           </div>
           <p>
-            Starts the supervisor, discovers the private endpoint, waits for
-            model readiness, sends requests one at a time, validates outcomes,
-            and closes the owner session.
+            Attaches to the Compose-started supervisor, waits for model
+            readiness, invokes the E01 processor with a deterministic
+            interpreter, validates outcomes, and closes the owner session.
           </p>
           <div class="inside">
-            <div>Authoritative typed fixture construction</div>
-            <div>Shared runner projection</div>
-            <div>Session client and proof assertions</div>
+            <div>Existing typed constructor and provider envelope</div>
+            <div>E01 processor and runner boot owner</div>
+            <div>Check-only deterministic interpreter</div>
           </div>
         </article>
         <div class="connector">connects UDS</div>
@@ -1301,10 +1302,12 @@
             <li><a href="../magnet_provider/runner_session.py"><code>magnet_provider/runner_session.py</code></a> — generic attachment, framing, async ownership, terminal outcomes, and uncertainty</li>
             <li><a href="../magnet_provider/owner_session_endpoint.py"><code>magnet_provider/owner_session_endpoint.py</code></a> — private filesystem endpoint trust</li>
             <li><a href="../magnet_provider/e01/runner.py"><code>magnet_provider/e01/runner.py</code></a> — typed projection, correlation, settings, and boot-reuse policy</li>
+            <li><a href="../magnet_provider/e01/runner_boot_owner.py"><code>magnet_provider/e01/runner_boot_owner.py</code></a> — current ready-boot attachment and replacement boundary</li>
             <li><a href="../magnet_provider/e01/runner_session.py"><code>magnet_provider/e01/runner_session.py</code></a> — shared E01 schemas, limits, and payload validators</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"><code>owner_session_supervisor.py</code></a> — process lifetime fence</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py"><code>serving_worker.py</code></a> — heavy model service</li>
-            <li><a href="../models/e_01_jvae_nmrexp/runner/serving_session_check.py"><code>serving_session_check.py</code></a> — current proof harness</li>
+            <li><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml"><code>serve.compose.yml</code></a> — shared production runner composition</li>
+            <li><a href="../models/e_01_jvae_nmrexp/runner/serve_check.py"><code>serve_check.py</code></a> — provider-side composition proof</li>
           </ul>
         </article>
       </div>
@@ -1317,7 +1320,9 @@
           <a href="002_run_one_controller_work_package_20260713.txt"><code>note 002</code></a>
           for the deliberately bounded generic-controller work package and
           <a href="003_e01_runner_closure_audit_20260713.txt"><code>note 003</code></a>
-          for copied-component identity and closure evidence.
+          for copied-component identity and closure evidence. Use
+          <a href="007_e01_runner_runtime_composition_20260717.txt"><code>note 007</code></a>
+          for the runner process, replacement, Compose, and operator boundaries.
         </p>
       </div>
       <p class="quiet top-gap">

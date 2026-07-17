@@ -3,9 +3,9 @@ set -euo pipefail
 export LC_ALL=C
 
 readonly REVISION="dd16d0288619c765e806ef14a52663cd236bc7cb"
-readonly EXPECTED_CLOSURE_SHA256="4e7d5a81409a591e206c302e2fe308bf7d17a702a9de9f01dfc116815c87561b"
-readonly EXPECTED_SOURCE_MANIFEST_SHA256="b65f8f0eded5db5de9b554f2afa13f9d2dd444bd7539531ba09a0e2e4c4534bf"
-readonly EXPECTED_INFERENCE_INPUTS_SHA256="c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996"
+readonly EXPECTED_CLOSURE_SHA256="5e14385015f876df81bdceecbd177db2a8bf0612d0172d4b66801c589a14d63a"
+readonly EXPECTED_SOURCE_MANIFEST_SHA256="770e8253537dbd225c74a3520b94b62608d3af141ed17ad20df648bf60a273e1"
+readonly EXPECTED_ARTIFACTS_SHA256="c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996"
 readonly SOURCE_PREFIX="src/magnet"
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -13,23 +13,20 @@ readonly PATHS_FILE="$SCRIPT_DIR/magnet_closure.paths"
 readonly DESTINATION="$SCRIPT_DIR/magnet"
 readonly OLD="$DESTINATION.old"
 readonly SOURCE_MANIFEST="$SCRIPT_DIR/runner/magnet-closure.sha256"
-readonly INFERENCE_INPUTS="$SCRIPT_DIR/runner/checkpoint-inference-inputs.sha256"
+readonly ARTIFACTS="$SCRIPT_DIR/runner/checkpoint-artifacts.sha256"
 readonly CPU_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
 readonly CUDA13_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
 readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly MODEL_CONTEXT_PREFIX="models/e_01_jvae_nmrexp/"
-readonly -a SERVING_INPUTS=(
+readonly -a RUNTIME_INPUTS=(
     magnet_provider/__init__.py
     magnet_provider/canonical_json.py
     magnet_provider/owner_session_endpoint.py
     magnet_provider/runner_session.py
     magnet_provider/e01/__init__.py
-    magnet_provider/e01/provider_input.py
     magnet_provider/e01/runner_session.py
-    magnet_provider/job_input.py
-    magnet_provider/resource_ref.py
     models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
-    models/e_01_jvae_nmrexp/runner/serving_session_check.py
+    models/e_01_jvae_nmrexp/runner/serve.sh
     models/e_01_jvae_nmrexp/runner/serving_worker.py
 )
 
@@ -176,8 +173,8 @@ render_runner_context_ignore() {
         "$unsorted" "${MODEL_CONTEXT_PREFIX}runner/magnet-closure.sha256"
     for path in \
         "${MODEL_CONTEXT_PREFIX}runner/build-requirements.lock" \
-        "${MODEL_CONTEXT_PREFIX}runner/checkpoint-inference-entrypoint.sh" \
-        "${MODEL_CONTEXT_PREFIX}runner/checkpoint-inference-inputs.sha256" \
+        "${MODEL_CONTEXT_PREFIX}runner/checkpoint-artifacts.sha256" \
+        "${MODEL_CONTEXT_PREFIX}runner/runner-entrypoint.sh" \
         "${MODEL_CONTEXT_PREFIX}runner/targets/$target/requirements.lock" \
         "$@"; do
         append_context_input "$unsorted" "$path"
@@ -202,12 +199,11 @@ render_context_policies() {
     render_runner_context_ignore \
         "$parent/cpu.Dockerfile.runner.dockerignore" \
         cpu-x86_64 \
-        "${SERVING_INPUTS[@]}"
+        "${RUNTIME_INPUTS[@]}"
     render_runner_context_ignore \
         "$parent/cuda13.Dockerfile.runner.dockerignore" \
         cuda13-x86_64 \
-        "${SERVING_INPUTS[@]}" \
-        models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/checkpoint-inference-check.py
+        "${RUNTIME_INPUTS[@]}"
 }
 
 check_context_policies() {
@@ -244,11 +240,11 @@ readonly MAGNET_DIR
 [[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
 git -C "$MAGNET_DIR" rev-parse --git-dir >/dev/null 2>&1 ||
     die "not a Git checkout: $MAGNET_DIR"
-[[ -f "$INFERENCE_INPUTS" && ! -L "$INFERENCE_INPUTS" ]] ||
-    die "not a regular checkpoint inference check manifest: $INFERENCE_INPUTS"
-inference_inputs_digest=$(sha256sum "$INFERENCE_INPUTS")
-[[ ${inference_inputs_digest%% *} == "$EXPECTED_INFERENCE_INPUTS_SHA256" ]] ||
-    die "checkpoint inference check manifest differs from its reviewed identity"
+[[ -f "$ARTIFACTS" && ! -L "$ARTIFACTS" ]] ||
+    die "not a regular checkpoint artifact manifest: $ARTIFACTS"
+artifacts_digest=$(sha256sum "$ARTIFACTS")
+[[ ${artifacts_digest%% *} == "$EXPECTED_ARTIFACTS_SHA256" ]] ||
+    die "checkpoint artifact manifest differs from its reviewed identity"
 git_object cat-file -e "$REVISION^{commit}"
 
 render_source_manifest() {
