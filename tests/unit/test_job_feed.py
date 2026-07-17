@@ -13,10 +13,11 @@ from magnet_provider.job_feed import (
     JobFeedExhausted,
     JobFeedPage,
     JobFeedPageBudgetReached,
+    JobFeedTraversalOutcome,
     JobFeedUnavailable,
     parse_job_feed_page,
     render_job_feed_query,
-    scan_job_feed_once,
+    traverse_job_feed,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
@@ -290,8 +291,32 @@ class JobFeedPageTests(unittest.TestCase):
         self.assertEqual(len(parsed.jobs), MAX_JOB_FEED_PAGE_ITEMS)
 
 
-class JobFeedScanTests(unittest.IsolatedAsyncioTestCase):
-    async def test_selects_first_in_window_across_serial_pages(self) -> None:
+class JobFeedTraversalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_suspends_before_fetching_beyond_yielded_candidate(self) -> None:
+        first = _parsed_page(
+            [_job("job:first", "2026-07-15T11:45:00Z")],
+            next_cursor="page_two",
+        )
+        second = _parsed_page(
+            [_job("job:second", "2026-07-15T11:30:00Z")],
+        )
+        client = _FeedScript((first, second))
+        traversal = traverse_job_feed(
+            _generation(),
+            page_limit=1,
+            maximum_pages=2,
+            provider_client=client,
+        )
+
+        self.assertEqual(await anext(traversal), first.jobs[0])
+        self.assertEqual(client.calls, [(ANALYSIS_KIND_REF, 1, None)])
+        self.assertEqual(await anext(traversal), second.jobs[0])
+        self.assertEqual(client.calls[-1], (ANALYSIS_KIND_REF, 1, "page_two"))
+        self.assertIs(type(await anext(traversal)), JobFeedExhausted)
+        with self.assertRaises(StopAsyncIteration):
+            await anext(traversal)
+
+    async def test_yields_every_in_window_job_across_serial_pages(self) -> None:
         first = _parsed_page(
             [_job("job:newer", "2026-07-15T13:00:00Z")],
             next_cursor="page_two",
@@ -304,14 +329,10 @@ class JobFeedScanTests(unittest.IsolatedAsyncioTestCase):
         )
         client = _FeedScript((first, selected_page))
 
-        outcome = await scan_job_feed_once(
-            _generation(),
-            page_limit=2,
-            maximum_pages=2,
-            provider_client=client,
-        )
+        outcomes = await _traverse(client)
 
-        self.assertEqual(outcome, selected_page.jobs[0])
+        self.assertEqual(outcomes[:-1], list(selected_page.jobs))
+        self.assertIs(type(outcomes[-1]), JobFeedExhausted)
         self.assertEqual(
             client.calls,
             [
@@ -334,33 +355,26 @@ class JobFeedScanTests(unittest.IsolatedAsyncioTestCase):
         for page, expected_calls in cases:
             with self.subTest(jobs=len(page.jobs)):
                 client = _FeedScript((page, JobFeedUnavailable()))
-                outcome = await scan_job_feed_once(
-                    _generation(),
-                    page_limit=2,
-                    maximum_pages=2,
-                    provider_client=client,
-                )
-                self.assertIs(type(outcome), JobFeedExhausted)
+                outcomes = await _traverse(client)
+                self.assertEqual(len(outcomes), 1)
+                self.assertIs(type(outcomes[0]), JobFeedExhausted)
                 self.assertEqual(len(client.calls), expected_calls)
 
     async def test_distinguishes_page_budget_from_exhaustion(self) -> None:
-        client = _FeedScript(
-            (
-                _parsed_page(
-                    [_job("job:newer", "2026-07-15T13:00:00Z")],
-                    next_cursor="morejobs",
-                ),
-            )
+        page = _parsed_page(
+            [_job("job:selected", "2026-07-15T11:30:00Z")],
+            next_cursor="morejobs",
         )
+        client = _FeedScript((page,))
 
-        outcome = await scan_job_feed_once(
-            _generation(),
+        outcomes = await _traverse(
+            client,
             page_limit=1,
             maximum_pages=1,
-            provider_client=client,
         )
 
-        self.assertIs(type(outcome), JobFeedPageBudgetReached)
+        self.assertEqual(outcomes[:-1], list(page.jobs))
+        self.assertIs(type(outcomes[1]), JobFeedPageBudgetReached)
 
     async def test_rejects_cross_page_order_before_selection(self) -> None:
         first = _parsed_page(
@@ -372,11 +386,10 @@ class JobFeedScanTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with self.assertRaises(JobFeedError) as caught:
-            await scan_job_feed_once(
-                _generation(),
+            await _traverse(
+                _FeedScript((first, second)),
                 page_limit=1,
                 maximum_pages=2,
-                provider_client=_FeedScript((first, second)),
             )
         self.assertEqual(caught.exception.reason, "invalid_job_order")
 
@@ -389,25 +402,42 @@ class JobFeedScanTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(reason=reason):
                 client = _FeedScript((JobFeedUnavailable(),))
                 with self.assertRaises(JobFeedError) as caught:
-                    await scan_job_feed_once(
-                        _generation(),
+                    await _traverse(
+                        client,
                         page_limit=page_limit,
                         maximum_pages=maximum_pages,
-                        provider_client=client,
                     )
                 self.assertEqual(caught.exception.reason, reason)
                 self.assertEqual(client.calls, [])
 
         client = _FeedScript((JobFeedUnavailable(),))
         with self.assertRaises(JobFeedError) as caught:
-            await scan_job_feed_once(
-                _generation(analysis_kind_ref="é" * 512),
+            await _traverse(
+                client,
+                generation=_generation(analysis_kind_ref="é" * 512),
                 page_limit=1,
                 maximum_pages=1,
-                provider_client=client,
             )
         self.assertEqual(caught.exception.reason, "query_too_large")
         self.assertEqual(client.calls, [])
+
+
+async def _traverse(
+    client: _FeedScript,
+    *,
+    generation: RunGenerationIdentity | None = None,
+    page_limit: int = 2,
+    maximum_pages: int = 2,
+) -> list[JobFeedTraversalOutcome]:
+    return [
+        outcome
+        async for outcome in traverse_job_feed(
+            _generation() if generation is None else generation,
+            page_limit=page_limit,
+            maximum_pages=maximum_pages,
+            provider_client=client,
+        )
+    ]
 
 
 def _parsed_page(

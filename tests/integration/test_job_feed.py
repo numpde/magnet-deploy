@@ -9,7 +9,11 @@ import httpx
 
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import SelectedJob
-from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID, scan_job_feed_once
+from magnet_provider.job_feed import (
+    JOBS_LIST_RESPONSE_SCHEMA_ID,
+    JobFeedExhausted,
+    traverse_job_feed,
+)
 from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
@@ -19,7 +23,7 @@ ANALYSIS_KIND_REF = "mol_from_1h_peaks"
 
 
 class JobFeedHttpIntegrationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_two_signed_pages_select_one_existing_job_value(self) -> None:
+    async def test_two_signed_pages_preserve_candidates_and_cursor(self) -> None:
         requests: list[httpx.Request] = []
         responses = iter(
             (
@@ -58,26 +62,36 @@ class JobFeedHttpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 clock=lambda: 1_700_000_000,
                 nonce_source=lambda: b"0123456789abcdef",
             )
-            outcome = await scan_job_feed_once(
-                _generation(),
-                page_limit=2,
-                maximum_pages=2,
-                provider_client=provider,
-            )
+            outcomes = [
+                outcome
+                async for outcome in traverse_job_feed(
+                    _generation(),
+                    page_limit=2,
+                    maximum_pages=2,
+                    provider_client=provider,
+                )
+            ]
 
         self.assertEqual(
-            outcome,
-            SelectedJob(
-                input_facts=AdmittedFeedInputFacts(
-                    job_ref="job:selected",
-                    input_schema_id="nmr.job.specification.v1",
-                    input_fingerprint="sha256:" + "a" * 64,
-                    input_byte_length=123,
-                ),
-                analysis_kind_ref=ANALYSIS_KIND_REF,
-                created_at=datetime(2026, 7, 15, 11, 30, tzinfo=UTC),
-            ),
+            outcomes[:-1],
+            [
+                SelectedJob(
+                    input_facts=AdmittedFeedInputFacts(
+                        job_ref=job_ref,
+                        input_schema_id="nmr.job.specification.v1",
+                        input_fingerprint="sha256:" + "a" * 64,
+                        input_byte_length=123,
+                    ),
+                    analysis_kind_ref=ANALYSIS_KIND_REF,
+                    created_at=created_at,
+                )
+                for job_ref, created_at in (
+                    ("job:selected", datetime(2026, 7, 15, 11, 30, tzinfo=UTC)),
+                    ("job:older", datetime(2026, 7, 15, 10, 30, tzinfo=UTC)),
+                )
+            ],
         )
+        self.assertIs(type(outcomes[-1]), JobFeedExhausted)
         self.assertEqual(
             [request.url.raw_path for request in requests],
             [

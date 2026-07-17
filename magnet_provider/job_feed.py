@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import re
-from typing import Protocol
+from typing import Protocol, TypeAlias
 from urllib.parse import quote
 
 from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
@@ -104,20 +105,28 @@ class ProviderJobFeedClient(Protocol):
     ) -> JobFeedPage | JobFeedUnavailable | ProviderProtocolFailure: ...
 
 
-async def scan_job_feed_once(
-    generation: RunGenerationIdentity,
-    *,
-    page_limit: int,
-    maximum_pages: int,
-    provider_client: ProviderJobFeedClient,
-) -> (
+JobFeedTraversalOutcome: TypeAlias = (
     SelectedJob
     | JobFeedExhausted
     | JobFeedPageBudgetReached
     | JobFeedUnavailable
     | ProviderProtocolFailure
-):
-    """Select at most one Job from one explicit, serial feed traversal."""
+)
+
+
+async def traverse_job_feed(
+    generation: RunGenerationIdentity,
+    *,
+    page_limit: int,
+    maximum_pages: int,
+    provider_client: ProviderJobFeedClient,
+) -> AsyncIterator[JobFeedTraversalOutcome]:
+    """Yield ordered candidates, then one terminal bounded-traversal fact.
+
+    Suspending after a candidate retains the cursor, cross-page ordering
+    evidence, and page budget. A caller may therefore process each candidate
+    before asking for the next without restarting at the newest feed page.
+    """
 
     if type(generation) is not RunGenerationIdentity:
         raise TypeError("generation must be an exact RunGenerationIdentity")
@@ -140,7 +149,8 @@ async def scan_job_feed_once(
             cursor=cursor,
         )
         if type(outcome) in {JobFeedUnavailable, ProviderProtocolFailure}:
-            return outcome
+            yield outcome
+            return
         if type(outcome) is not JobFeedPage:
             raise JobFeedError("invalid_page_outcome")
         _validate_page_for_scan(
@@ -155,18 +165,21 @@ async def scan_job_feed_once(
             if not_after is not None and job.created_at >= not_after:
                 continue
             if run_generation_admits(generation, created_at=job.created_at):
-                return job
+                yield job
+                continue
             # The feed is strictly descending, so every later Job is older too.
-            return JobFeedExhausted()
+            yield JobFeedExhausted()
+            return
 
         if outcome.next_cursor is None:
-            return JobFeedExhausted()
+            yield JobFeedExhausted()
+            return
         cursor = outcome.next_cursor
         previous_last_key = _job_feed_order_key(outcome.jobs[-1])
 
     # Every terminal page returned above, so consuming the loop necessarily
     # leaves an undiscovered continuation rather than proving an empty feed.
-    return JobFeedPageBudgetReached()
+    yield JobFeedPageBudgetReached()
 
 
 def render_job_feed_query(

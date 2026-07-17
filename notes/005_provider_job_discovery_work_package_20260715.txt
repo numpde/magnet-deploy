@@ -1,8 +1,10 @@
 Bounded provider Job discovery work package
 ============================================
 
-Status: implemented and verified
+Status: historical one-shot slice; superseded by the continuation-bearing
+traversal in notes/010_provider_process_root_20260717.txt
 Date: 2026-07-15
+Authoritative process design: notes/010_provider_process_root_20260717.txt
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Predecessor: notes/002_run_one_controller_work_package_20260713.txt
 

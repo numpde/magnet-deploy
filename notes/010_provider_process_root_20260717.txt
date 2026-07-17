@@ -1,7 +1,7 @@
 Provider process root and serial polling
 ========================================
 
-Status: authoritative target design; not implemented
+Status: authoritative target design; partially implemented
 Date: 2026-07-17
 Lifecycle overview: notes/000_analysis_lifecycle.html
 
@@ -23,7 +23,7 @@ The following component boundaries already exist:
 
 - signed Server A delivery:
   `~/repos/magnet-deploy/magnet_provider/provider_http.py`;
-- feed parsing and the current one-shot traversal:
+- feed parsing and continuation-bearing bounded traversal:
   `~/repos/magnet-deploy/magnet_provider/job_feed.py`;
 - one selected Job through terminal delivery:
   `~/repos/magnet-deploy/magnet_provider/controller.py`;
@@ -74,10 +74,9 @@ arrive; the list is not a file-count quota.
 `magnet_provider/job_feed.py`
     Remains the sole owner of Job-feed traversal: cursor progression, page and
     cross-page ordering, generation-window filtering, and page-budget evidence.
-    Evolve or replace `scan_job_feed_once(...)` with one continuation-bearing
-    bounded traversal that retains its own state while yielding candidates. Do
-    not add a second scanner in polling or expose private page-validation helpers
-    to it.
+    The implemented `traverse_job_feed(...)` retains that state while yielding
+    candidates and then one explicit terminal traversal fact. Do not add a
+    second scanner in polling or expose private page-validation helpers to it.
 
 `magnet_provider/polling.py`
     Consumes candidates from the feed traversal one at a time. Owns runner
@@ -126,11 +125,11 @@ not a deployment knob or a duplicated process-root literal.
 Recurring traversal and polling
 -------------------------------
 
-Production polling cannot loop around the current
-`scan_job_feed_once(...)`. That function starts at cursor `None`, returns the
-first admitted Job, and discards continuation. Server A retains terminal Jobs,
-so the newest terminal replay could otherwise be selected forever while older
-submitted work starves.
+Production polling must consume one `traverse_job_feed(...)` instance across
+candidate outcomes rather than construct a fresh traversal after each Job.
+Server A retains terminal Jobs, so restarting at cursor `None` after every
+candidate could select the newest terminal replay forever while older submitted
+work starves.
 
 One bounded traversal retains its cursor and ordering evidence while polling
 processes each yielded candidate. The owning layers classify outcomes as
@@ -362,9 +361,9 @@ until operator action. The runner retains its independent replacement policy.
 Implementation gates
 --------------------
 
-1. Feed traversal: replace the one-shot scanner with one continuation-bearing
-   bounded traversal and prove ordered candidates, ordered exhaustion, and
-   page-budget capacity exhaustion without controller semantics.
+1. Feed traversal (implemented): one continuation-bearing bounded traversal
+   yields ordered candidates, ordered exhaustion, and page-budget capacity
+   exhaustion without controller semantics.
 2. Polling policy: consume that traversal with fake boundaries and prove
    continuation past terminal replay, replacement readiness, paced restart,
    concrete hold, unready, fatal, and stop behavior.
