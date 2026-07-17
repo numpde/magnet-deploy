@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
-import re
 import socket
 from typing import cast
 
@@ -15,7 +13,7 @@ import torch
 from magnet import PATHS
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
-    Client1HNmrPeak,
+    ClientInputError,
 )
 from magnet.stairway.e_01_jvae_nmrexp.inference import (
     DecodeConfig,
@@ -32,6 +30,7 @@ from magnet_provider.e01.runner_session import (
     GENERATE_RESPONSE_SCHEMA_ID,
     MAX_FRAME_BYTES,
     READY_SCHEMA_ID,
+    decode_model_input,
     receive_document,
     send_document,
     validate_generate_request,
@@ -52,14 +51,9 @@ _CHECKPOINT_PATH = _RUN_ROOT / (
     "checkpoints/last-epoch=0001-val_loss_avg=0.337886.pt"
 )
 _RUN_CONFIG_PATH = _RUN_ROOT / "config.yaml"
-_DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?")
 _MAX_ELEMENTS = 32
 _MAX_PEAKS = 256
 _MAX_J_VALUES = 8
-
-
-class _ModelInputError(ValueError):
-    """The canonical model input is invalid for this E01 runner."""
 
 
 class ServingExecutionError(RuntimeError):
@@ -83,7 +77,9 @@ def _serve_loaded(
 ) -> int:
     """Serve one owner after the model-load readiness prerequisite succeeds."""
 
-    atom_slots = int(inference.resources.cfg.model.atom_prototypes.slot_count)
+    atom_slots = inference.resources.cfg.model.atom_prototypes.slot_count
+    if type(atom_slots) is not int or atom_slots < 1:
+        raise RuntimeError("loaded model has invalid atom-slot capacity")
     maximum_token_id, maximum_visible_token_bytes = _loaded_response_token_bounds(
         inference
     )
@@ -203,8 +199,8 @@ def _parse_generate_command(
         num_beams=cast(int, decode_json["num_beams"]),
         do_sample=cast(bool, decode_json["do_sample"]),
         top_k=cast(int | None, decode_json["top_k"]),
-        top_p=float(Decimal(cast(str, decode_json["top_p"]))),
-        temperature=float(Decimal(cast(str, decode_json["temperature"]))),
+        top_p=float(cast(str, decode_json["top_p"])),
+        temperature=float(cast(str, decode_json["temperature"])),
         use_cache=cast(bool, decode_json["use_cache"]),
     )
     return request_json, request_id, seed, decode_config
@@ -219,9 +215,10 @@ def _accepted_model_input(
     """Classify only expected facade and loaded-vocabulary rejections."""
 
     try:
-        nmr_input = _parse_model_input(model_input_value, atom_slots=atom_slots)
-    except (TypeError, ValueError):
+        nmr_input = decode_model_input(model_input_value)
+    except ClientInputError:
         raise GenerationRejected from None
+    _require_model_capacity(nmr_input, atom_slots=atom_slots)
     try:
         _require_loaded_labels(nmr_input, inference=inference)
     except KeyError:
@@ -240,6 +237,22 @@ def _require_loaded_labels(
     codec.solvent_vocabulary.id_for(nmr_input.solvent)
     for peak in nmr_input.peaks:
         codec.multiplicity_vocabulary.id_for(peak.multiplicity)
+
+
+def _require_model_capacity(
+    nmr_input: Client1HNmrInput,
+    *,
+    atom_slots: int,
+) -> None:
+    """Fence loaded execution capacity without inventing scientific policy."""
+
+    if (
+        len(nmr_input.atom_counts) > _MAX_ELEMENTS
+        or sum(nmr_input.atom_counts.values()) > atom_slots
+        or len(nmr_input.peaks) > _MAX_PEAKS
+        or any(len(peak.j_vals) > _MAX_J_VALUES for peak in nmr_input.peaks)
+    ):
+        raise GenerationRejected
 
 
 def _execute_generation(
@@ -275,64 +288,6 @@ def _execute_generation(
         tokenizer=inference.resources.tokenizer,
         token_contract=inference.resources.token_contract,
         maximum_visible_token_bytes=maximum_visible_token_bytes,
-    )
-
-
-def _parse_model_input(model_input_value: JsonValue, *, atom_slots: int) -> Client1HNmrInput:
-    """Construct the facade input from the exact runner JSON."""
-
-    model_input_json = _require_exact_object(
-        model_input_value, {"atom_counts", "nmr"}, "model_input"
-    )
-    atom_counts_json = model_input_json["atom_counts"]
-    if type(atom_counts_json) is not dict or not 1 <= len(atom_counts_json) <= _MAX_ELEMENTS:
-        raise _ModelInputError("atom_counts must contain 1 to 32 elements")
-    atom_counts: dict[str, int] = {}
-    for element, count in atom_counts_json.items():
-        if type(element) is not str:
-            raise _ModelInputError("atom_counts keys must be strings")
-        atom_counts[element] = _require_bounded_int(count, 1, atom_slots, "atom count")
-    # This is an execution-capacity fence derived from the loaded model, not a
-    # scientific acceptance ceiling. Provider policy may be stricter.
-    if sum(atom_counts.values()) > atom_slots:
-        raise _ModelInputError("atom counts exceed loaded model capacity")
-
-    nmr_json = _require_exact_object(
-        model_input_json["nmr"], {"mhz", "peaks", "solvent"}, "nmr"
-    )
-    peak_values = nmr_json["peaks"]
-    if type(peak_values) is not list or not 1 <= len(peak_values) <= _MAX_PEAKS:
-        raise _ModelInputError("peaks must contain 1 to 256 rows")
-    peaks: list[Client1HNmrPeak] = []
-    for peak_value in peak_values:
-        peak_json = _require_exact_object(
-            peak_value,
-            {"integral", "j_vals", "multiplicity", "shift_hi", "shift_lo"},
-            "peak",
-        )
-        j_values = peak_json["j_vals"]
-        if type(j_values) is not list or len(j_values) > _MAX_J_VALUES:
-            raise _ModelInputError("j_vals must contain at most 8 values")
-        multiplicity = peak_json["multiplicity"]
-        if multiplicity is not None and type(multiplicity) is not str:
-            raise _ModelInputError("multiplicity must be text or null")
-        peaks.append(
-            Client1HNmrPeak(
-                shift_lo=_parse_decimal_float(peak_json["shift_lo"], "shift_lo"),
-                shift_hi=_parse_decimal_float(peak_json["shift_hi"], "shift_hi"),
-                integral=_parse_decimal_float(peak_json["integral"], "integral"),
-                j_vals=[_parse_decimal_float(item, "j value") for item in j_values],
-                multiplicity=multiplicity,
-            )
-        )
-    solvent = nmr_json["solvent"]
-    if type(solvent) is not str:
-        raise _ModelInputError("solvent must be text")
-    return Client1HNmrInput(
-        peaks=peaks,
-        atom_counts=atom_counts,
-        solvent=solvent,
-        mhz=_parse_decimal_float(nmr_json["mhz"], "mhz"),
     )
 
 
@@ -516,33 +471,6 @@ def _json_string_content_bytes(value: str) -> int:
     encoded = canonical_json_bytes(value)
     # Canonical strings have exactly one opening and one closing quote.
     return len(encoded) - 2
-
-
-def _require_exact_object(
-    value: JsonValue, expected_fields: set[str], field_name: str
-) -> dict[str, JsonValue]:
-    if type(value) is not dict or set(value) != expected_fields:
-        raise _ModelInputError(f"{field_name} has the wrong fields")
-    return value
-
-
-def _require_bounded_int(
-    value: JsonValue, lower: int, upper: int, field_name: str
-) -> int:
-    if type(value) is not int or not lower <= value <= upper:
-        raise _ModelInputError(f"{field_name} is out of bounds")
-    return value
-
-
-def _parse_decimal_float(value: JsonValue, field_name: str) -> float:
-    if type(value) is not str or _DECIMAL.fullmatch(value) is None or value == "-0":
-        raise _ModelInputError(
-            f"{field_name} must be a canonical decimal string"
-        )
-    try:
-        return float(Decimal(value))
-    except (InvalidOperation, OverflowError):
-        raise _ModelInputError(f"{field_name} cannot be represented") from None
 
 
 def main() -> int:

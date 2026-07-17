@@ -7,6 +7,11 @@ import re
 import socket
 from typing import cast
 
+from magnet.stairway.e_01_jvae_nmrexp.client_input import (
+    Client1HNmrInput,
+    ClientInputError,
+)
+
 from magnet_provider.canonical_json import (
     CanonicalJsonTypeError,
     CanonicalJsonValueError,
@@ -16,7 +21,6 @@ from magnet_provider.canonical_json import (
 from magnet_provider.runner_session import (
     RunnerSessionError,
     RunnerTerminalOutcome,
-    exchange_runner_request,
     open_ready_runner_session as _open_ready_runner_session,
     receive_runner_document,
     send_runner_document,
@@ -42,7 +46,72 @@ MAX_FRAME_BYTES = 262_144
 _DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?")
 
 
-def project_model_input(value: object) -> JsonValue:
+def encode_model_input(value: Client1HNmrInput) -> dict[str, JsonValue]:
+    """Encode the authoritative typed input for the float-free E01 wire."""
+
+    if type(value) is not Client1HNmrInput:
+        raise TypeError("value must be a Client1HNmrInput")
+    if value.smiles is not None:
+        raise RunnerSessionError("unsupported_model_input_smiles")
+    return cast(dict[str, JsonValue], _encode_json_numbers(value.as_json_dict()))
+
+
+def decode_model_input(value: JsonValue) -> Client1HNmrInput:
+    """Decode one E01 wire value through the authoritative typed constructor."""
+
+    try:
+        model_input = _require_exact_object(value, {"atom_counts", "nmr"})
+        nmr = _require_exact_object(
+            model_input["nmr"],
+            {"mhz", "peaks", "solvent"},
+        )
+        peaks = nmr["peaks"]
+        if type(peaks) is not list:
+            raise ValueError
+        decoded_peaks: list[dict[str, object]] = []
+        for value in peaks:
+            peak = _require_exact_object(
+                value,
+                {"integral", "j_vals", "multiplicity", "shift_hi", "shift_lo"},
+            )
+            j_values = peak["j_vals"]
+            if type(j_values) is not list:
+                raise ValueError
+            decoded_peaks.append(
+                {
+                    "integral": _require_decimal_float(
+                        peak["integral"], reason="invalid_model_input"
+                    ),
+                    "j_vals": [
+                        _require_decimal_float(item, reason="invalid_model_input")
+                        for item in j_values
+                    ],
+                    "multiplicity": peak["multiplicity"],
+                    "shift_hi": _require_decimal_float(
+                        peak["shift_hi"], reason="invalid_model_input"
+                    ),
+                    "shift_lo": _require_decimal_float(
+                        peak["shift_lo"], reason="invalid_model_input"
+                    ),
+                }
+            )
+        return Client1HNmrInput.from_json_dict(
+            {
+                "atom_counts": model_input["atom_counts"],
+                "nmr": {
+                    "mhz": _require_decimal_float(
+                        nmr["mhz"], reason="invalid_model_input"
+                    ),
+                    "peaks": decoded_peaks,
+                    "solvent": nmr["solvent"],
+                },
+            }
+        )
+    except (TypeError, ValueError):
+        raise ClientInputError("invalid_json_value") from None
+
+
+def _encode_json_numbers(value: object) -> JsonValue:
     """Project facade JSON into the E01 wire's float-free JSON domain."""
 
     if type(value) is float:
@@ -57,11 +126,11 @@ def project_model_input(value: object) -> JsonValue:
             rendered = rendered.rstrip("0").rstrip(".")
         return "0" if rendered == "-0" else rendered
     if type(value) is list:
-        return [project_model_input(item) for item in value]
+        return [_encode_json_numbers(item) for item in value]
     if type(value) is dict:
         if any(type(key) is not str for key in value):
             raise RunnerSessionError("invalid_model_input_projection")
-        return {key: project_model_input(item) for key, item in value.items()}
+        return {key: _encode_json_numbers(item) for key, item in value.items()}
     if value is None or type(value) in (bool, int, str):
         return value
     raise RunnerSessionError("invalid_model_input_projection")
@@ -102,7 +171,7 @@ def validate_generate_response(
 def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
     """Validate the dependency-light E01 command envelope and decode policy.
 
-    Model-input conversion and loaded-vocabulary checks remain in the heavy
+    Model-input decoding and loaded-vocabulary checks execute only in the heavy
     runner; this function owns only facts both E01 peers must agree on.
     """
 
@@ -175,8 +244,12 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
         type(top_k) is not int or not 0 <= top_k <= 2**31 - 1
     ):
         raise RunnerSessionError("invalid_generate_decode")
-    top_p = _require_decimal_float(decode["top_p"])
-    temperature = _require_decimal_float(decode["temperature"])
+    top_p = _require_decimal_float(
+        decode["top_p"], reason="invalid_generate_decode"
+    )
+    temperature = _require_decimal_float(
+        decode["temperature"], reason="invalid_generate_decode"
+    )
     if not 0.0 < top_p <= 1.0 or temperature <= 0.0:
         raise RunnerSessionError("invalid_generate_decode")
     return value
@@ -194,17 +267,26 @@ def _require_bounded_int(
     return value
 
 
-def _require_decimal_float(value: JsonValue) -> float:
+def _require_decimal_float(value: JsonValue, *, reason: str) -> float:
     if type(value) is not str or _DECIMAL.fullmatch(value) is None or value == "-0":
-        raise RunnerSessionError("invalid_generate_decode")
+        raise RunnerSessionError(reason)
     try:
         parsed = Decimal(value)
         converted = float(parsed)
     except (InvalidOperation, OverflowError):
-        raise RunnerSessionError("invalid_generate_decode") from None
+        raise RunnerSessionError(reason) from None
     if converted == float("inf") or converted == float("-inf"):
-        raise RunnerSessionError("invalid_generate_decode")
+        raise RunnerSessionError(reason)
     return converted
+
+
+def _require_exact_object(
+    value: JsonValue,
+    expected_fields: set[str],
+) -> dict[str, JsonValue]:
+    if type(value) is not dict or set(value) != expected_fields:
+        raise ValueError
+    return value
 
 
 def _validate_generation_success(
@@ -334,26 +416,3 @@ def open_ready_runner_session(
         validate_ready=validate_ready_document,
         interrupt_fd=interrupt_fd,
     )
-
-
-def exchange_generate_request(
-    connection: socket.socket,
-    request: JsonValue,
-) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
-    """Send one valid command and require its exact correlated final response.
-
-    Request validation and framing complete before the first write. Once a
-    write is attempted, transport loss or a truncated response cannot prove
-    whether the runner acquired the command, so this function closes the owner
-    session before reporting an indeterminate request. A complete malformed or
-    drifting response is instead fatal protocol drift.
-    """
-
-    request_json = validate_generate_request(request)
-    outcome, response = exchange_runner_request(
-        connection,
-        request_json,
-        maximum_frame_bytes=MAX_FRAME_BYTES,
-        validate_response=validate_generate_response,
-    )
-    return outcome, cast(dict[str, JsonValue], response)

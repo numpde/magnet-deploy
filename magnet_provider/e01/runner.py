@@ -15,7 +15,7 @@ from magnet_provider.e01.runner_session import (
     MAX_FRAME_BYTES,
     MAX_REQUEST_ID,
     MAX_SEED,
-    project_model_input,
+    encode_model_input,
     validate_generate_request,
     validate_generate_response,
 )
@@ -58,10 +58,7 @@ class E01Runner:
         request = validate_generate_request(
             {
                 "decode": _decode_policy(),
-                "model_input": cast(
-                    dict[str, JsonValue],
-                    project_model_input(client_input.as_json_dict()),
-                ),
+                "model_input": encode_model_input(client_input),
                 "request_id": self._next_request_id,
                 "schema_id": GENERATE_REQUEST_SCHEMA_ID,
                 "seed": _seed_for(provider_attempt_key),

@@ -2,9 +2,9 @@ Generic interpreter tool wiring and caller-visible failures
 ===========================================================
 
 Status: generic dispatch, E01 processor mapping, and generic failure-code
-authorization are implemented; the concrete LLM transport, production runner
-startup/readiness composition, run-one composition, and public failure-read
-route remain open
+authorization are implemented; runner composition is implemented separately in
+note 007, while the concrete LLM transport, production provider composition,
+and public failure-read route remain open
 Date: 2026-07-16
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Lifecycle overview: notes/000_analysis_lifecycle.html
@@ -61,7 +61,9 @@ Current facts
   port. `~/repos/magnet-deploy/magnet_provider/e01/runner.py` implements that
   port and owns projection, fixed decode settings, deterministic seed, request
   correlation, and boot reuse over the generic session owner. Production
-  startup/readiness composition is not implemented yet.
+  runner startup/readiness composition is implemented by the supervisor,
+  target images, and Compose boundary specified in note 007; the production
+  provider process that will own this component remains absent.
 - `~/repos/nmr-api-v1/nmr_api/operations/models.py` already stores
   `failure_code` and `failure_message` on each `ExecutionAttempt`, and
   `~/repos/nmr-api-v1/nmr_api/operations/execution_attempt_outcome.py` commits

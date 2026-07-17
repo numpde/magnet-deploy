@@ -16,7 +16,6 @@ from magnet_provider.runner_session import (
     RunnerSessionClosed,
     RunnerSessionError,
     RunnerTerminalOutcome,
-    exchange_runner_request,
     open_ready_runner_session,
     receive_runner_document,
     send_runner_document,
@@ -131,72 +130,49 @@ class RunnerSessionMechanicsTests(unittest.TestCase):
                     maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
                 )
 
-    def test_rejects_non_terminal_validator_result_and_closes_session(self) -> None:
-        owner, runner = socket.socketpair()
-        with owner, runner:
-            send_runner_document(
-                runner,
-                {"response": 1},
-                maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
-            )
-
-            def invalid_validator(response: object, request: object) -> str:
-                return "succeeded"
-
-            with self.assertRaisesRegex(TypeError, "invalid outcome"):
-                exchange_runner_request(
-                    owner,
-                    {"request_id": 1},
-                    maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
-                    validate_response=invalid_validator,  # type: ignore[arg-type]
-                )
-            self.assertEqual(owner.fileno(), -1)
-            self.assertEqual(
-                receive_runner_document(
-                    runner,
-                    maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
-                ),
-                {"request_id": 1},
-            )
-
-    def test_rejects_invalid_validator_before_write(self) -> None:
-        owner, runner = socket.socketpair()
-        with owner, runner:
-            with self.assertRaisesRegex(TypeError, "must be callable"):
-                exchange_runner_request(
-                    owner,
-                    {"request_id": 1},
-                    maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
-                    validate_response=None,  # type: ignore[arg-type]
-                )
-            self.assertNotEqual(owner.fileno(), -1)
-            runner.settimeout(0.01)
-            with self.assertRaises(TimeoutError):
-                runner.recv(1)
-
-    def test_preserves_validator_os_error_after_complete_response(self) -> None:
-        owner, runner = socket.socketpair()
-        with owner, runner:
-            send_runner_document(
-                runner,
-                {"response": 1},
-                maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
-            )
-
-            def failed_validator(response: object, request: object) -> object:
-                raise OSError("validator failed")
-
-            with self.assertRaisesRegex(OSError, "validator failed"):
-                exchange_runner_request(
-                    owner,
-                    {"request_id": 1},
-                    maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
-                    validate_response=failed_validator,  # type: ignore[arg-type]
-                )
-            self.assertEqual(owner.fileno(), -1)
-
-
 class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_non_terminal_validator_result_retires_the_session(self) -> None:
+        owner, runner = socket.socketpair()
+        failures: list[BaseException] = []
+
+        def serve_response() -> None:
+            try:
+                with runner:
+                    request = receive_runner_document(
+                        runner,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+                    send_runner_document(
+                        runner,
+                        request,
+                        maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+                    )
+            except BaseException as error:
+                failures.append(error)
+
+        peer = threading.Thread(target=serve_response, daemon=True)
+        peer.start()
+
+        def invalid_validator(response: JsonValue, request: JsonValue) -> str:
+            return "succeeded"
+
+        session = RunnerSession(
+            owner,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=invalid_validator,  # type: ignore[arg-type]
+            request_timeout=1,
+        )
+        try:
+            with self.assertRaisesRegex(TypeError, "invalid outcome"):
+                await session.exchange({"request_id": 1})
+            self.assertEqual(owner.fileno(), -1)
+        finally:
+            await session.aclose()
+            runner.close()
+            peer.join(timeout=1)
+        self.assertFalse(peer.is_alive())
+        self.assertEqual(failures, [])
+
     async def test_prewrite_rejection_is_reusable_and_binds_sent_snapshot(
         self,
     ) -> None:

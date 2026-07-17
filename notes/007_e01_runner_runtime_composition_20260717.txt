@@ -38,9 +38,11 @@ Current facts
   and retires the session after a classified model execution failure. It does
   not discover or replace a boot.
 - `~/repos/magnet-deploy/magnet_provider/e01/runner_session.py` owns the E01
-  readiness and request/response wire contracts. It delegates private endpoint
-  discovery, aggregate startup deadline, framing, request cancellation, and
-  blocking request-I/O ownership to
+  readiness and request/response wire contracts. Its float-free model-input
+  adapter decodes through the existing `Client1HNmrInput` constructor rather
+  than maintaining a second semantic parser or value. It delegates private
+  endpoint discovery, aggregate startup deadline, framing, request cancellation,
+  and blocking request-I/O ownership to
   `~/repos/magnet-deploy/magnet_provider/runner_session.py`. Its synchronous
   startup attachment accepts an explicit interrupt descriptor, which
   `E01RunnerBootOwner` uses to make async shutdown independent of cold-start

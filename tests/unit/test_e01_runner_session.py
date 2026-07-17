@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import os
 import socket
-import struct
 import tempfile
 import threading
 import time
 import unittest
 
-from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+from magnet.stairway.e_01_jvae_nmrexp.client_input import (
+    Client1HNmrInput,
+    ClientInputError,
+)
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.e01.runner import E01Runner
 from magnet_provider.e01.runner_session import (
@@ -17,9 +19,9 @@ from magnet_provider.e01.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
     READY_SCHEMA_ID,
-    exchange_generate_request,
+    decode_model_input,
+    encode_model_input,
     open_ready_runner_session,
-    project_model_input,
     receive_document,
     send_document,
     validate_generate_request,
@@ -27,18 +29,36 @@ from magnet_provider.e01.runner_session import (
     validate_ready_document,
 )
 from magnet_provider.runner_session import (
-    RunnerRequestIndeterminate,
     RunnerSessionError,
     RunnerTerminalOutcome,
 )
 
 
 class E01RunnerWireTests(unittest.TestCase):
-    def test_model_input_projection_uses_plain_canonical_decimals(self) -> None:
-        self.assertEqual(
-            project_model_input([400.0, 1.1, 1e-10, 1e20]),
-            ["400", "1.1", "0.0000000001", "100000000000000000000"],
-        )
+    def test_model_input_wire_round_trip_uses_the_typed_constructor(self) -> None:
+        client_input = _client_input()
+        encoded = encode_model_input(client_input)
+        nmr = encoded["nmr"]
+        assert type(nmr) is dict
+
+        self.assertEqual(nmr["mhz"], "400")
+        self.assertEqual(decode_model_input(encoded), client_input)
+
+    def test_model_input_wire_rejects_smiles_and_non_typed_counts(self) -> None:
+        with self.assertRaisesRegex(
+            RunnerSessionError,
+            "unsupported_model_input_smiles",
+        ):
+            encode_model_input(
+                Client1HNmrInput.from_json_dict(
+                    _client_input().as_json_dict() | {"smiles": "CCO"}
+                )
+            )
+
+        encoded = encode_model_input(_client_input())
+        encoded["atom_counts"] = {"C": True}
+        with self.assertRaises(ClientInputError):
+            decode_model_input(encoded)
 
     def test_opens_one_private_ready_runner_session(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -283,75 +303,6 @@ class E01RunnerWireTests(unittest.TestCase):
                         response | {"message": "private diagnostic"},
                         request,
                     )
-
-    def test_exchanges_one_exact_correlated_generation(self) -> None:
-        request = _generate_request()
-        response = _generation_response(request)
-        owner, runner = socket.socketpair()
-        with owner, runner:
-            send_document(runner, response)
-            self.assertEqual(
-                exchange_generate_request(owner, request),
-                (RunnerTerminalOutcome.SUCCEEDED, response),
-            )
-            self.assertEqual(receive_document(runner), request)
-
-    def test_rejects_request_json_before_write_and_preserves_session(self) -> None:
-        request = _generate_request()
-        invalid_request = request | {"model_input": {"invalid": object()}}
-        owner, runner = socket.socketpair()
-        with owner, runner:
-            with self.assertRaisesRegex(
-                RunnerSessionError,
-                "invalid_request_json",
-            ):
-                exchange_generate_request(owner, invalid_request)  # type: ignore[arg-type]
-
-            runner.settimeout(0.01)
-            with self.assertRaises(TimeoutError):
-                runner.recv(1)
-            runner.settimeout(None)
-
-            response = _generation_response(request)
-            send_document(runner, response)
-            self.assertEqual(
-                exchange_generate_request(owner, request),
-                (RunnerTerminalOutcome.SUCCEEDED, response),
-            )
-
-    def test_closes_uncertain_or_drifted_exchange(self) -> None:
-        request = _generate_request()
-
-        owner, runner = socket.socketpair()
-        runner.close()
-        with owner:
-            with self.assertRaises(RunnerRequestIndeterminate):
-                exchange_generate_request(owner, request)
-            self.assertEqual(owner.fileno(), -1)
-
-        owner, runner = socket.socketpair()
-        with owner, runner:
-            runner.sendall(struct.pack(">I", 2) + b"{")
-            runner.shutdown(socket.SHUT_WR)
-            with self.assertRaises(RunnerRequestIndeterminate):
-                exchange_generate_request(owner, request)
-            self.assertEqual(owner.fileno(), -1)
-
-        owner, runner = socket.socketpair()
-        with owner, runner:
-            send_document(
-                runner,
-                {
-                    "request_id": 8,
-                    "schema_id": GENERATE_REJECTED_SCHEMA_ID,
-                },
-            )
-            with self.assertRaisesRegex(
-                RunnerSessionError,
-                "generate_request_id_mismatch",
-            ):
-                exchange_generate_request(owner, request)
-            self.assertEqual(owner.fileno(), -1)
 
     def test_rejects_boolean_alias_for_failure_request_id(self) -> None:
         request = _generate_request() | {"request_id": 1}

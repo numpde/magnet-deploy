@@ -87,7 +87,7 @@ The host Makefile is the public entrypoint:
     make runner/serve/up RUNNER=<runner> TARGET=<target>
     make runner/serve/check RUNNER=<runner> TARGET=<target>
     make runner/serve/status RUNNER=<runner>
-    make runner/serve/down RUNNER=<runner> TARGET=<target>
+    make runner/serve/down RUNNER=<runner>
 
 `runner/list` validates and prints the selector pairs represented by the current
 filesystem declaration tree. This is operator enumeration only: it does not

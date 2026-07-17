@@ -1074,7 +1074,7 @@
               <td><strong>Concrete E01 processor</strong></td>
               <td>Provider-input classification, interpretation acceptance, runner-outcome mapping, attributable result bytes</td>
               <td>Server A command delivery, process supervision, model execution</td>
-              <td>Policy and outcome mapping implemented; production composition with the typed runner is missing</td>
+              <td>Implemented and proof-composed with the typed runner; no production provider entrypoint</td>
             </tr>
             <tr>
               <td><strong>Interpreter</strong></td>
@@ -1086,7 +1086,7 @@
               <td><strong><a href="../magnet_provider/runner_session.py">Generic session</a> + <a href="../magnet_provider/e01/runner.py">typed E01 runner</a> + <a href="../magnet_provider/e01/runner_session.py">E01 wire</a></strong></td>
               <td>Session: private attachment, bounded framing, serialized async ownership, terminal categories, transport ambiguity. Typed runner: projection, request construction, correlation, and boot reuse. Wire: E01 schemas, limits, and payload evidence.</td>
               <td>Scientific policy, runtime startup and replacement, worker lifetime</td>
-              <td>Implemented and unit-proven together; production startup, replacement, and shutdown composition missing</td>
+              <td>Implemented, unit-proven, and exercised through the production runner composition</td>
             </tr>
             <tr>
               <td><strong><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">Supervisor</a></strong></td>
@@ -1104,7 +1104,7 @@
               <td><strong>Runtime composition</strong></td>
               <td>Process startup, private shared path, selected target/device, deadlines, replacement and shutdown</td>
               <td>Scientific or protocol semantics</td>
-              <td>Target; production Compose/entrypoint missing</td>
+              <td>Runner Compose and entrypoint implemented; production provider entrypoint missing</td>
             </tr>
           </tbody>
         </table>
@@ -1162,7 +1162,7 @@
               <td>Provider process → model worker</td>
               <td><a href="../magnet_provider/e01/runner_session.py"><code>magnet.e01.runner.generate.request.v1</code></a></td>
               <td>Minimal model input plus seed, decode settings, request id, and schema id</td>
-              <td><span class="tag current">contract, projection, and async owner unit-proven; production composition missing</span></td>
+              <td><span class="tag current">contract and async owner exercised through runner composition; production provider process absent</span></td>
             </tr>
             <tr>
               <td>Model worker → provider process</td>
@@ -1262,8 +1262,7 @@
       <ol class="plain-list">
         <li>Implement the concrete two-tool LLM transport that returns one closed invocation to the generic interpreter.</li>
         <li>Supply the production configuration owner for the existing E01 connection settings and LLM transport; exact scientific acceptance rules remain an explicit product/science decision.</li>
-        <li>Compose the provider process, <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">owner-session supervisor</a>, and selected <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">CPU/CUDA worker</a> on one host with the private shared Unix-socket directory.</li>
-        <li>Add the real provider entrypoint/configuration and prove one live Server A Job through start, E01 execution, and terminal submission.</li>
+        <li>Compose the real provider entrypoint against the existing runner service and prove one live Server A Job through start, E01 execution, and terminal submission.</li>
       </ol>
       <div class="callout target">
         <h3>Deliberately not implied</h3>

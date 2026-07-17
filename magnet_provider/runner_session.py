@@ -380,38 +380,6 @@ def open_ready_runner_session(
         os.close(parent_fd)
 
 
-def exchange_runner_request(
-    connection: socket.socket,
-    validated_request: JsonValue,
-    *,
-    maximum_frame_bytes: int,
-    validate_response: Callable[[JsonValue, JsonValue], RunnerTerminalOutcome],
-) -> tuple[RunnerTerminalOutcome, JsonValue]:
-    """Send one valid request and return its runner-specific validated result.
-
-    Runner-specific request validation is the caller's precondition; complete
-    framing still finishes before the first write. After a write, transport
-    loss or truncation cannot prove whether the runner acquired the request, so
-    the session is closed and the request is indeterminate. A complete but
-    invalid response is protocol drift: the session is still closed, while the
-    validator's precise error is preserved.
-    """
-
-    if not callable(validate_response):
-        raise TypeError("validate_response must be callable")
-    frame, request_snapshot = _prepare_runner_request(
-        validated_request,
-        maximum_frame_bytes=maximum_frame_bytes,
-    )
-    return _exchange_prepared_runner_request(
-        connection,
-        frame,
-        request_snapshot,
-        maximum_frame_bytes=maximum_frame_bytes,
-        validate_response=validate_response,
-    )
-
-
 def _exchange_prepared_runner_request(
     connection: socket.socket,
     frame: bytes,
