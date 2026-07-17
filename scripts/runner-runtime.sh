@@ -13,15 +13,18 @@ fail() {
     exit 2
 }
 
+requires_target=0
 case "$action" in
-    build|check|config|up|status|down) ;;
+    build|check|config|up) requires_target=1 ;;
+    status|down) ;;
     *) fail 'runner runtime action must be build, check, config, up, status, or down' ;;
 esac
+readonly requires_target
 [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]] ||
     fail 'RUNNER must be set on the make command line'
 [[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] ||
     fail 'RUNNER must match ^[a-z0-9][a-z0-9_]*$'
-if [[ "$action" != status ]]; then
+if (( requires_target )); then
     [[ "${TARGET_INPUT_ORIGIN:-}" == 'command line' ]] ||
         fail 'TARGET must be set on the make command line'
     [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
@@ -65,8 +68,11 @@ if [[ "$action" == check ]]; then
     require_file "$shared_check_compose"
 fi
 
-revision="$(git -C "$repo_root" rev-parse --verify HEAD)"
-[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail 'Git HEAD is not one full commit id'
+revision=''
+if (( requires_target )); then
+    revision="$(git -C "$repo_root" rev-parse --verify HEAD)"
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail 'Git HEAD is not one full commit id'
+fi
 readonly revision
 
 target_root=''
@@ -74,14 +80,14 @@ target_compose=''
 dockerfile=''
 image_repository=''
 image_ref=''
-if [[ "$action" != status ]]; then
+if (( requires_target )); then
     target_root="$runner_root/targets/$target"
     target_compose="$target_root/serve.compose.yml"
     dockerfile="$target_root/Dockerfile.runner"
     image_repository="magnet-deploy/runner/$runner/$target"
     image_ref="$image_repository:git-$revision"
 fi
-if [[ "$action" == build || "$action" == check || "$action" == config || "$action" == up ]]; then
+if (( requires_target )); then
     require_directory "$runner_root/targets"
     require_directory "$target_root"
     require_file "$target_compose"
@@ -139,12 +145,13 @@ compose_target() {
         -f "$shared_compose" -f "$target_compose" "$@"
 }
 
-compose_shared() {
-    local deadline="$1"
-    shift
-    export RUNNER_IMAGE_REF="$image_ref"
-    run_bounded "$deadline" \
-        docker compose -p "$project" -f "$shared_compose" "$@"
+compose_down() {
+    # Down still parses the shared service definition, but it neither selects
+    # nor consumes an image. Supply a valid interpolation value without
+    # manufacturing target state that teardown does not need.
+    export RUNNER_IMAGE_REF="${image_ref:-magnet-deploy/runner/$runner:teardown-only}"
+    run_bounded 2m docker compose -p "$project" -f "$shared_compose" \
+        down --volumes --remove-orphans
 }
 
 compose_check() {
@@ -165,8 +172,12 @@ runner_containers() {
         --format "$format"
 }
 
-configured_runner_image() {
-    runner_containers '{{.Image}}'
+single_runner_image() {
+    local observed
+    observed="$(runner_containers '{{.Image}}')"
+    [[ "$observed" != *$'\n'* ]] ||
+        fail "multiple runner service containers exist for project $project"
+    printf '%s' "$observed"
 }
 
 runner_status() {
@@ -175,11 +186,17 @@ runner_status() {
 
 require_selected_runner_target() {
     local observed
-    observed="$(configured_runner_image)"
-    [[ "$observed" != *$'\n'* ]] ||
-        fail "multiple runner service containers exist for project $project"
+    observed="$(single_runner_image)"
     if [[ -n "$observed" && "$observed" != "$image_repository:"* ]]; then
         fail "runner project uses another target image: $observed"
+    fi
+}
+
+require_owned_runner_project() {
+    local observed
+    observed="$(single_runner_image)"
+    if [[ -n "$observed" && "$observed" != "magnet-deploy/runner/$runner/"* ]]; then
+        fail "runner project has an unexpected image: $observed"
     fi
 }
 
@@ -252,7 +269,7 @@ case "$action" in
         runner_status
         ;;
     down)
-        require_selected_runner_target
-        compose_shared 2m down --volumes --remove-orphans
+        require_owned_runner_project
+        compose_down
         ;;
 esac

@@ -47,7 +47,7 @@ help:
 		'  make runner/serve/up RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/serve/status RUNNER=e_01_jvae_nmrexp' \
-		'  make runner/serve/down RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make runner/serve/down RUNNER=e_01_jvae_nmrexp' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
@@ -83,8 +83,8 @@ help:
 		'                                Exercise the prebuilt image through its production process boundary.' \
 		'  make runner/serve/status RUNNER=<runner>' \
 		'                                Show the image and Docker state of the runner-scoped service.' \
-		'  make runner/serve/down RUNNER=<runner> TARGET=<target>' \
-		'                                Stop the matching target and remove its disposable UDS volume.' \
+		'  make runner/serve/down RUNNER=<runner>' \
+		'                                Stop that runner project and remove its disposable UDS volume.' \
 		'' \
 		'E01 checkpoint-backed serving compatibility (prebuilt image, networkless runtime):' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \

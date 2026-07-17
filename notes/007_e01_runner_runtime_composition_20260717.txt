@@ -559,7 +559,7 @@ only the first real operations:
         RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 \
         GPU_DEVICE=GPU-<uuid>
     make runner/serve/down \
-        RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
+        RUNNER=e_01_jvae_nmrexp
 
 `runner/image/build` is the only networked operation in that list. It derives a
 target-qualified local image repository and a `git-<commit>` tag, then builds
@@ -568,12 +568,13 @@ the checked target Dockerfile from the clean committed checkout. `config`,
 destructive boundary for the disposable UDS volume, not for model artifacts or
 other durable data.
 
-Status is runner-scoped and reports the configured image plus Docker state
-without rendering a target overlay. Every mutating or configuration-rendering
-operation requires `TARGET`. Before up or down, compare any existing service's configured
-target-qualified image repository with the repository derived for the selected
-target. Refuse a target mismatch; the operator can discover the active target
-with status. A different commit tag in the same repository is an ordinary
+Status and down are runner-scoped and do not render a target overlay. Build,
+check, config, and up require `TARGET`. Before up, compare any existing
+service's configured target-qualified image repository with the repository
+derived for the selected target. Refuse a target mismatch; the operator can
+discover the active target with status. Before down, verify that any existing
+service image belongs to the selected runner's image namespace. A different
+commit tag in the same repository is an ordinary
 configuration-aware `up` replacement after the desired image passes the exact
 revision guard. Down renders only the shared file, so a CUDA deployment does
 not require `GPU_DEVICE`, the target overlay, or its Dockerfile merely to stop.
