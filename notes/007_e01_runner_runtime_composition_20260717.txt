@@ -1,0 +1,482 @@
+E01 runner runtime composition
+==============================
+
+Status: planned; the one-boot runner, private owner-session supervisor, and
+typed processor ports exist, but provider-side boot ownership and production
+runner Compose do not
+Date: 2026-07-17
+Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
+Lifecycle overview: notes/000_analysis_lifecycle.html
+Interpreter work package: notes/006_generic_interpreter_tool_wiring_20260716.txt
+
+
+Purpose
+-------
+
+Compose one E01 model worker on the same host as the provider through a private
+Unix-domain socket. Give each layer one lifetime to own:
+
+- Compose replaces the runner service process;
+- the supervisor fences one worker subprocess to one accepted provider owner;
+- a provider-side E01 owner attaches to one loaded worker boot at a time; and
+- `E01Runner` performs requests within that one boot.
+
+The interpreter remains an injected callable supplied to the existing E01
+processor. This work does not select an LLM transport, add an interpreter
+process, or put prompts or credentials into runner composition.
+
+Replacement restores capacity for a later analysis. It never retries the
+current analysis on another model boot.
+
+
+Current facts
+-------------
+
+- `~/repos/magnet-deploy/magnet_provider/e01/runner.py` owns one already-ready
+  E01 boot. It projects the existing typed `Client1HNmrInput`, derives the
+  deterministic seed, applies the fixed E01 decode policy, correlates requests,
+  and retires the session after a classified model execution failure. It does
+  not discover or replace a boot.
+- `~/repos/magnet-deploy/magnet_provider/e01/runner_session.py` owns the E01
+  readiness and request/response wire contracts. It delegates private endpoint
+  discovery, aggregate startup deadline, framing, cancellation, and blocking
+  I/O ownership to `~/repos/magnet-deploy/magnet_provider/runner_session.py`.
+- `~/repos/magnet-deploy/magnet_provider/runner_session.py` connects only to a
+  same-UID, mode-0600 socket under a same-UID, mode-0700 directory. Once a
+  request exchange becomes indeterminate, it retires the session rather than
+  retrying.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py`
+  accepts one provider owner, unlinks the public socket name after acquisition,
+  starts one worker with the accepted descriptor, and terminates and reaps that
+  worker when the owner disconnects or the supervisor shuts down.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/serving_worker.py`
+  reports readiness only after model load. A rejected request leaves the worker
+  reusable; a classified execution failure is sent before the worker exits.
+- `~/repos/magnet-deploy/magnet_provider/e01/processor.py` already accepts an
+  injected `E01Generator` and an independent injected `InterpreterCall`.
+  Runner composition must satisfy the former without absorbing the latter.
+- The CPU and CUDA runner images under
+  `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/targets/` already run as
+  numeric UID/GID 65534, use the same serving protocol and supervisor, and
+  differ only where their locked runtime and device execution differ.
+- The existing target Compose files run a single-container checkpoint-serving
+  compatibility check. They do not compose a persistent runner service with a
+  provider-side `E01Runner` owner and must not be relabelled as production
+  composition.
+- There is no production provider process entrypoint yet. Therefore this work
+  can establish the production runner service and the provider-side composition
+  seam, but cannot honestly claim a complete production provider container.
+
+
+Target process and container shape
+----------------------------------
+
+Steady state contains three processes in two containers:
+
+    provider container                         runner container
+
+    provider process                           owner-session supervisor
+      injected InterpreterCall     private       serving worker subprocess
+      E01AnalysisProcessor          UDS
+      E01RunnerOwner              <------->
+      E01Runner for current boot
+
+The provider and runner containers run on one Linux host. The runner has no
+network. The provider reaches Server A and the later interpreter transport, but
+those network boundaries are independent of the runner UDS.
+
+Do not collapse the supervisor into the worker. The supervisor must remain
+dependency-light and responsive while heavy model code loads or executes. Do
+not move the worker into the provider process: model dependencies, GPU
+resources, fatal execution, and process replacement are runner concerns.
+
+Do not add a third container for the interpreter. Injection is a Python port,
+not a deployment claim. A later concrete transport may make an external HTTPS
+call without changing this runner shape.
+
+
+Ownership boundaries
+--------------------
+
+`E01Runner`
+~~~~~~~~~~~
+
+`E01Runner` continues to mean one loaded E01 boot. It owns request-local E01
+wire semantics and nothing across boots. It must not acquire socket paths,
+Compose policy, retry loops, environment parsing, or process control.
+
+`E01RunnerOwner`
+~~~~~~~~~~~~~~~~
+
+Add `magnet_provider/e01/runner_owner.py` with one concrete
+`E01RunnerOwner`. It is E01-scoped because E01 is the only current consumer and
+because it constructs `E01Runner`; do not introduce a generic lifecycle base
+class, runner registry, factory, or plug-in framework.
+
+The owner holds zero or one `E01Runner` and structurally satisfies the existing
+`E01Generator` protocol. Its public surface is deliberately small:
+
+    await owner.ensure_ready()
+    await owner.generate(client_input=..., provider_attempt_key=...)
+    await owner.aclose()
+
+`ensure_ready()` establishes readiness before Job selection or attempt start.
+It is idempotent for an attached boot and permits only one in-flight attachment.
+It uses one absolute monotonic startup deadline across endpoint discovery,
+connect, readiness, and any safe pre-request replacement attempt.
+
+Only absence/refusal during endpoint publication and premature peer loss before
+readiness are retryable within that aggregate deadline. Wrong endpoint type,
+wrong ownership/mode, malformed readiness, and protocol mismatch fail closed;
+restarting the same incompatible image cannot repair those facts.
+
+The synchronous readiness connector runs off the event loop. The owner must
+retain ownership of that blocking operation: cancellation waits for its bounded
+completion and closes any socket returned after cancellation. A bare
+`asyncio.to_thread(...)` whose late result can be abandoned is not sufficient.
+
+`generate()` requires an attached ready boot. It never performs lazy startup
+or replacement because the processor invokes it only after Server A has
+started the execution attempt. Concurrent generation is rejected rather than
+queued behind an implicit local scheduler.
+
+`aclose()` is idempotent. It prevents new startup or generation, retires the
+current session, and joins an active blocking exchange. Shutdown may interrupt
+an active analysis; it must never leave a worker thread or socket unowned.
+
+Supervisor
+~~~~~~~~~~
+
+The supervisor owns one listener, one accepted provider owner, and one worker
+process. It does not parse E01 messages, load the model, reconnect the provider,
+or decide whether an analysis may be retried.
+
+Production restart introduces one gap not exercised by the current
+single-container check: SIGKILL before `accept()` may leave a socket inode in a
+shared volume. On startup the supervisor must hold an exclusive advisory lock
+in the private directory. Only after acquiring that lock may it remove an
+existing same-UID, mode-0600 socket before binding. A non-socket, wrong-owner,
+wrong-mode, or concurrently owned path is fatal.
+
+Do not probe the old socket by connecting. A connection could consume the sole
+owner session of a live supervisor. The lock supplies process exclusivity; the
+existing directory and inode checks supply filesystem integrity.
+
+Compose
+~~~~~~~
+
+Compose owns the supervisor process lifetime, not an individual worker boot.
+The runner service command starts the supervisor, which starts the worker only
+after the provider connects. Configure `restart: unless-stopped` so a worker
+exit, supervisor failure, or classified model execution failure publishes a
+fresh listener for later attachment.
+
+The service retains the existing hardened posture: numeric non-root user,
+read-only root filesystem, `init: true`, all capabilities dropped,
+`no-new-privileges`, explicit CPU/memory/PID bounds, a bounded writable `/tmp`,
+and `network_mode: none`.
+
+Do not add a socket-path healthcheck. The supervisor deliberately unlinks the
+listener name as soon as the provider acquires it, so path presence is healthy
+before attachment and healthy path absence is expected afterward. Docker
+process state and the provider's loaded-worker readiness handshake are the two
+honest authorities. A marker file or consuming connection probe would create a
+second, weaker lifecycle authority.
+
+Compose shutdown sends the supervisor SIGTERM. Its `stop_grace_period` must be
+strictly longer than the supervisor's worker terminate grace plus kill wait and
+a small orchestration margin. The exact reviewed durations remain target
+deployment facts to measure, not values to guess into this note.
+
+
+Private UDS storage
+-------------------
+
+Both containers mount one private runtime directory at the same stable path,
+with UID/GID 65534 and mode 0700. The socket has one fixed leaf name and mode
+0600. The provider and runner deliberately trust processes under that shared
+numeric UID; no other host principal is admitted.
+
+The preferred first implementation is one Compose-managed Linux tmpfs volume
+with explicit UID, GID, mode, and size driver options. Unlike a service-local
+`tmpfs:` mount, a named volume can be mounted by both containers. Its behavior
+must be proved on the VPS and ProArt Docker installations before the design
+records it as an established operational fact.
+
+If that proof fails, use the established sibling pattern: one named volume and
+one bounded preparer that establishes exact ownership and mode before either
+long-running service starts. Do not implement both paths, silently fall back,
+or make the supervisor repair a root-owned runtime directory.
+
+The socket path is deployment wiring supplied to `E01RunnerOwner`; it is not
+an environment lookup inside `E01Runner` or the processor. Secrets, prompts,
+responses, model input, and model output never enter the shared directory.
+
+
+Startup, request, replacement, and shutdown
+-------------------------------------------
+
+Normal startup
+~~~~~~~~~~~~~~
+
+1. Compose mounts the private directory and starts the runner service.
+2. The supervisor acquires the directory lock, removes only an admissible stale
+   socket, and binds the owner-only listener.
+3. Before polling or selecting a Job, the provider calls
+   `E01RunnerOwner.ensure_ready()`.
+4. The accepted connection causes the supervisor to start the selected E01
+   worker and pass it the session descriptor.
+5. The worker loads its model and sends the validated readiness document.
+6. The owner constructs one `E01Runner`; only then may the provider discover
+   and start an analysis attempt.
+
+Normal request
+~~~~~~~~~~~~~~
+
+1. `run_one(...)` establishes the Server A attempt and calls the already
+   composed `E01AnalysisProcessor`.
+2. The processor invokes its separately injected interpreter.
+3. A typed interpretation reaches `E01RunnerOwner.generate(...)`, which
+   delegates to the current `E01Runner` without another readiness handshake.
+4. Success or request rejection returns through the processor and leaves the
+   boot available for the next analysis.
+
+Replacement
+~~~~~~~~~~~
+
+A classified model execution failure is first returned through the current
+analysis. The owner then discards the retired boot. The worker exits, the
+supervisor exits with it, and Compose starts a new supervisor. Before selecting
+a later Job, the process root calls `ensure_ready()` and attaches the new boot.
+
+Timeout, cancellation, EOF, truncation, or other uncertainty after request
+exchange begins retires the boot and never replays that request. The current
+analysis remains indeterminate or fatal according to the existing session and
+controller contracts. Replacement is allowed only for later work.
+
+Protocol drift and endpoint trust failures are not availability loops. Surface
+them as operational faults and stop safe progress until deployment is fixed.
+
+An idle peer can die after its last observed readiness and before the next
+write. No local readiness check can eliminate that race. If the next exchange
+cannot prove a terminal response, it remains indeterminate; do not add a
+heartbeat protocol merely to create an illusion of atomic liveness.
+
+Shutdown
+~~~~~~~~
+
+The provider stops admitting work and closes `E01RunnerOwner`. Closing its UDS
+causes the supervisor to terminate and reap the worker. Compose may also stop
+the runner service; the supervisor uses the same bounded termination path.
+When a real provider service is added, its shutdown ordering should close the
+owner before Compose's runner stop deadline expires.
+
+
+Outcome table
+-------------
+
+    observed outcome             current analysis       current boot
+
+    success                      succeeded              reusable
+    request rejection            failed                 reusable
+    model execution failure      failed                 retired
+    uncertain request exchange   indeterminate          retired
+    malformed runner response    operational failure    retired
+    endpoint trust violation     no analysis admitted   no attachment
+    startup timeout              no analysis admitted   no attachment
+    provider shutdown            no new work            closed and reaped
+
+The first three rows are validated runner outcomes. Protocol or transport
+failures are never rewritten as evidence that the caller supplied bad input.
+
+
+Production composition seam
+---------------------------
+
+The eventual provider process root owns construction order and shutdown:
+
+    runner = E01RunnerOwner(
+        socket_path=socket_path,
+        startup_timeout=startup_timeout,
+        request_timeout=request_timeout,
+    )
+
+    try:
+        processor = E01AnalysisProcessor(
+            system_prompt=system_prompt,
+            interpreter_call=interpreter_call,
+            generator=runner,
+        )
+
+        while running:
+            await runner.ensure_ready()
+            selected_job = ...  # the separately owned discovery policy
+            await run_one(
+                selected_job=selected_job,
+                ...,
+                analysis_processor=processor,
+            )
+    finally:
+        await runner.aclose()
+
+This is explanatory pseudocode, not authority for an unimplemented polling
+loop. The essential ordering is authoritative: readiness precedes selection,
+the interpreter and runner are independent injected ports, and owner shutdown
+is unconditional.
+
+Do not add an `E01ProviderRuntime` object merely to hold the processor and
+runner together. The process root is already the natural composition owner.
+Likewise, do not add startup methods to `E01AnalysisProcessor`; processing one
+already-started analysis and maintaining deployment capacity are different
+lifecycles.
+
+
+Expected implementation tree
+----------------------------
+
+    magnet_provider/e01/
+      runner.py                         existing one-boot request adapter
+      runner_owner.py                   attachment and replacement owner
+
+    models/e_01_jvae_nmrexp/runner/
+      owner_session_supervisor.py       existing process fence, hardened restart
+      serve.compose.yml                 shared production runner posture
+      targets/
+        cpu-x86_64/
+          serve.compose.yml             CPU-only image/device/resource facts
+        cuda13-x86_64/
+          serve.compose.yml             CUDA-only image/device/resource facts
+
+    tests/unit/
+      test_e01_runner_owner.py          provider-side lifecycle contract
+
+    notes/
+      007_e01_runner_runtime_composition_20260717.txt
+
+The shared Compose file owns facts identical for both targets. A target file
+may own only the image/build selection, execution device, GPU exposure, and
+genuinely target-specific resource values. Do not copy the full service into
+both target directories.
+
+If an operator script is required, Make remains the public entrypoint and the
+selected runner owns its Compose files. Prefer selector-shaped commands such
+as:
+
+    make runner/serve/up \
+        RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64
+
+Do not add a generic runtime plug-in API merely because Make accepts a runner
+and target selector. The selector locates checked-in composition; it does not
+claim every model has the E01 protocol or lifecycle.
+
+
+Implementation checklist
+------------------------
+
+Each group is one coherent audit and commit boundary. Start with focused tests,
+implement only the behavior they establish, run the maintained offline checks
+at the boundary, and use the expensive model lane only where it proves real
+composition.
+
+1. Add provider-side boot ownership
+
+[ ] Add focused tests for absent boot, one successful attachment, idempotent
+    readiness, success/rejection reuse, execution-failure retirement,
+    indeterminate retirement, concurrent-generation refusal, cancellation,
+    and idempotent close.
+[ ] Add `E01RunnerOwner` without changing `E01Runner`, the processor port, or
+    the E01 wire values.
+[ ] Prove a cancelled startup cannot abandon a late socket or blocking thread.
+[ ] Prove `generate()` cannot start or replace a boot.
+
+2. Make supervisor replacement safe
+
+[ ] Add the exclusive same-directory supervisor lock.
+[ ] Under that lock, remove only an admissible stale socket before bind.
+[ ] Refuse a live competing supervisor and suspicious filesystem objects.
+[ ] Preserve accept, immediate socket unlink, owner-hangup termination, signal
+    termination, escalation, and exact worker reaping.
+
+3. Add production runner Compose
+
+[ ] Add one shared service definition and narrow CPU/CUDA overlays.
+[ ] Use the same numeric UID/GID and private runtime volume on both sides.
+[ ] Make restart and stop budgets explicit and internally consistent.
+[ ] Keep runtime networkless, read-only, non-root, bounded, and free of secrets.
+[ ] Expose the smallest useful Make operator lane with clear RUNNER/TARGET
+    examples; do not widen the default offline check.
+
+4. Prove the composition boundary
+
+[ ] Unit-prove replacement semantics with controlled fake UDS peers; do not add
+    a production fault-injection hook.
+[ ] Cross-container prove provider-side typed attachment, real worker readiness,
+    one processor request with an injected deterministic interpreter, terminal
+    response validation, and owner-close worker shutdown.
+[ ] Run the existing CPU checkpoint-serving compatibility lane rather than
+    duplicating its model/artifact assertions.
+[ ] Run CUDA through the same composition on ProArt with one explicit GPU UUID;
+    target differences must remain configuration, not lifecycle code.
+[ ] Prove the selected shared-volume mechanism on both deployment Docker hosts
+    before changing its status from proposed to established.
+
+5. Close documentation and audit
+
+[ ] Update `notes/000_analysis_lifecycle.html` only with implementation facts
+    that now differ from its current/target account.
+[ ] Audit for same-request retry, hidden background tasks, leaked blocking
+    operations, duplicated target service definitions, false health markers,
+    and accidental prompt/input/output logging.
+[ ] Keep unrelated OpenAI transport, public failure-read, scientific policy,
+    and recurring provider-loop work open rather than pulling them into this
+    slice.
+
+
+Acceptance criteria
+-------------------
+
+This work package is complete only when all of the following are true:
+
+- `E01Runner` still represents exactly one loaded boot;
+- one E01-scoped owner is the only provider-side authority that replaces that
+  boot;
+- readiness is established before Job selection or attempt start;
+- no current analysis is retried on a replacement boot;
+- success and request rejection reuse a boot, while execution failure and
+  indeterminate exchange retire it;
+- cancellation and shutdown leave no socket, worker thread, worker process, or
+  late startup result unowned;
+- the supervisor recovers from its own stale pre-accept socket without risking
+  a connection to a live peer;
+- Compose, not provider code, replaces the supervisor process;
+- CPU and CUDA share one lifecycle and differ only in checked target facts;
+- the UDS directory and endpoint retain exact same-UID owner-only access;
+- the interpreter remains injected independently of the runner owner; and
+- default checks remain offline and require neither Docker socket access from a
+  container, credentials, an LLM, nor a GPU.
+
+
+Open deployment facts
+---------------------
+
+- Confirm that a Compose-managed local tmpfs volume with explicit UID/GID/mode
+  is supported and behaves identically on the VPS and ProArt Docker versions.
+- Measure and record CPU and CUDA model startup deadlines, request deadline,
+  worker terminate grace, kill wait, and outer Compose stop grace. Until then,
+  the required ordering between those bounds is decided but their numeric
+  values are not.
+- Decide the real provider process entrypoint and recurring discovery policy in
+  its own work package. That process will consume `E01RunnerOwner` and inject
+  the concrete interpreter transport; neither decision belongs in runner
+  composition.
+
+
+Non-goals
+---------
+
+This work does not add a runner pool, multiple model workers, batching, a
+queue, a scheduler, TCP runner transport, dynamic hardware detection, a generic
+runner lifecycle hierarchy, automatic model fallback, same-request retry,
+scientific acceptance policy, model-release selection, an OpenAI-compatible
+client, prompt storage, recurring Job polling, or a production provider
+container without a real entrypoint.
