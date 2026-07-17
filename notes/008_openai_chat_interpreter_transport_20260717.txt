@@ -1,8 +1,8 @@
 OpenAI-compatible interpreter transport and fallback
 =====================================================
 
-Status: implemented except for the still-absent production provider process
-root that will read deployment configuration and construct the clients
+Status: historical work package; production composition is implemented and
+owned by notes/011_provider_process_vertical_slice_20260717.txt
 Date: 2026-07-17
 Generic tool contract: notes/006_generic_interpreter_tool_wiring_20260716.txt
 Runner composition: notes/007_e01_runner_runtime_composition_20260717.txt
