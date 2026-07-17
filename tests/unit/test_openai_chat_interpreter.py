@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -256,6 +257,36 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                                 http_client=client,
                                 http_io_timeout_seconds=10,
                             )
+
+    async def test_rejects_non_regular_and_oversized_endpoint_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            path = directory / "10-only.toml"
+            async with httpx.AsyncClient() as client:
+                def assert_rejected() -> None:
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        "invalid interpreter endpoint configuration",
+                    ):
+                        load_openai_chat_endpoints(
+                            directory,
+                            http_client=client,
+                            http_io_timeout_seconds=10,
+                        )
+
+                os.mkfifo(path)
+                assert_rejected()
+                path.unlink()
+
+                target = directory / "config-target"
+                _write_config(target)
+                path.symlink_to(target)
+                assert_rejected()
+                path.unlink()
+                target.unlink()
+
+                path.write_bytes(b"#" * (1024 * 1024))
+                assert_rejected()
 
 
 def _write_config(

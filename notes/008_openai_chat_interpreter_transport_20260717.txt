@@ -67,7 +67,10 @@ request model, and an optional model-specific reasoning effort. `id` is the
 stable non-secret reporting identity. There are no numbered environment
 variables, per-field overrides, implicit defaults, or credential fallbacks.
 Endpoint files are runtime secrets and are never committed. At most four files
-are admitted.
+are admitted. The loader accepts only non-symlink regular files, reads at most
+64 KiB plus one sentinel byte from each, and rejects a symlinked configuration
+directory. Special files therefore cannot block startup and malformed operator
+material cannot create an unbounded TOML buffer.
 
 
 Hot-loaded prompts

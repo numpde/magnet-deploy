@@ -6,7 +6,9 @@ import asyncio
 from dataclasses import dataclass, field
 import json
 import math
+import os
 from pathlib import Path
+import stat
 import tomllib
 from urllib.parse import urlsplit, urlunsplit
 
@@ -24,6 +26,7 @@ from magnet_provider.interpreter import (
 
 
 _MAX_HTTP_ATTEMPTS = 2
+_MAX_CONFIG_BYTES = 64 * 1024
 _MAX_RESPONSE_BYTES = 256 * 1024
 _RETRY_DELAY_SECONDS = 1.0
 # OpenAI documents 401 as permanent. This deployment has also observed it
@@ -203,8 +206,11 @@ def load_openai_chat_endpoints(
     timeout = _require_timeout(http_io_timeout_seconds)
     config_directory = Path(directory)
     try:
+        directory_status = config_directory.stat(follow_symlinks=False)
+        if not stat.S_ISDIR(directory_status.st_mode):
+            raise ValueError
         paths = sorted(config_directory.glob("*.toml"))
-    except OSError:
+    except (OSError, ValueError):
         raise ValueError("interpreter configuration directory is unreadable") from None
     if not paths:
         raise ValueError("interpreter configuration directory has no TOML files")
@@ -240,10 +246,27 @@ def load_openai_chat_endpoints(
 
 
 def _read_config(path: Path) -> _EndpointConfig:
+    descriptor = -1
     try:
-        with path.open("rb") as config_file:
-            document = tomllib.load(config_file)
-    except (OSError, tomllib.TOMLDecodeError):
+        descriptor = os.open(
+            path,
+            os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError
+        with os.fdopen(descriptor, "rb") as config_file:
+            descriptor = -1
+            raw = config_file.read(_MAX_CONFIG_BYTES + 1)
+    except (OSError, ValueError):
+        raise ValueError("invalid interpreter endpoint configuration") from None
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if len(raw) > _MAX_CONFIG_BYTES:
+        raise ValueError("invalid interpreter endpoint configuration")
+    try:
+        document = tomllib.loads(raw.decode("utf-8", errors="strict"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
         raise ValueError("invalid interpreter endpoint configuration") from None
     fields = set(document)
     if (
