@@ -156,7 +156,12 @@ _RECONCILIATION_OPERATOR_CLASSIFICATION = {
     InvalidFailResponseEvidence: ("fail", "invalid_response"),
     DriftingFailResponseEvidence: ("fail", "drifting_response"),
 }
-_HoldOutcome: TypeAlias = ExistingInProgress | StartConflict | ReconciliationEvidence
+_HoldOutcome: TypeAlias = (
+    JobFeedPageBudgetReached
+    | ExistingInProgress
+    | StartConflict
+    | ReconciliationEvidence
+)
 _CONFIG_MAX_BYTES = 64 * 1024
 _CREDENTIAL_MAX_BYTES = 16 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
@@ -419,12 +424,7 @@ async def _admit_serially(
                             return 0
                         break
                     case JobFeedPageBudgetReached():
-                        return await _hold(
-                            status_path,
-                            "unready:feed_capacity",
-                            "feed_capacity_reached",
-                            stop_event,
-                        )
+                        return await _hold(status_path, feed_outcome, stop_event)
                     case JobFeedUnavailable():
                         if not await _transient(
                             status_path,
@@ -568,6 +568,10 @@ async def _hold(
     stop_event: asyncio.Event,
 ) -> int:
     match outcome:
+        case JobFeedPageBudgetReached():
+            status = "unready:feed_capacity"
+            event_code = "feed_capacity_reached"
+            facts = {}
         case ExistingInProgress(
             provider_attempt_key=attempt_key,
             execution_attempt_ref=execution_attempt_ref,

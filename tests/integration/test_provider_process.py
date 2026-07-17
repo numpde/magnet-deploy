@@ -293,6 +293,51 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.reads, 1)
         self.assertEqual(scripted_run.await_count, 2)
 
+    async def test_page_budget_holds_capacity_without_restarting(self) -> None:
+        selection = _selection("job:first")
+        provider = _FeedClient((JobFeedPage((selection,), "page_two"),))
+        stop = asyncio.Event()
+        statuses: list[str] = []
+
+        def publish(_path: Path, value: str) -> None:
+            statuses.append(value)
+            if value == "unready:feed_capacity":
+                stop.set()
+
+        arguments = _admission_arguments(
+            provider,
+            stop,
+            Path("/unused"),
+            AsyncMock(),
+        )
+        arguments["maximum_pages"] = 1
+        with (
+            self.assertLogs(
+                "magnet_provider.provider_process",
+                level="INFO",
+            ) as logs,
+            patch(
+                "magnet_provider.provider_process.run_one",
+                AsyncMock(
+                    return_value=SelectionNotAdmitted("analysis_kind_mismatch")
+                ),
+            ) as run_one,
+            patch(
+                "magnet_provider.provider_process._publish_status",
+                side_effect=publish,
+            ),
+        ):
+            exit_code = await _admit_serially(**arguments)  # type: ignore[arg-type]
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(provider.reads, 1)
+        run_one.assert_awaited_once()
+        self.assertEqual(statuses, ["ready", "unready:feed_capacity"])
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            ["provider_event=feed_capacity_reached"],
+        )
+
     async def test_closed_hold_outcomes_publish_once_and_stop_admission(self) -> None:
         cases = (
             (
