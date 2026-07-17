@@ -417,6 +417,11 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
         e01_runner = E01Runner(owner, request_timeout=1)
         client_input = _client_input()
         try:
+            with self.assertRaisesRegex(ValueError, "attempt-key contract"):
+                await e01_runner.generate(
+                    client_input=client_input,
+                    provider_attempt_key="private value",
+                )
             for expected_outcome in (
                 RunnerTerminalOutcome.SUCCEEDED,
                 RunnerTerminalOutcome.REQUEST_REJECTED,

@@ -12,6 +12,7 @@ from magnet_provider.resource_ref import MAX_RESOURCE_REF_BYTES, is_bounded_reso
 # Server A deliberately treats resource kinds as an extensible namespace. Keep
 # its envelope here without freezing today's kinds into provider identity.
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
+_PROVIDER_ATTEMPT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,128}", re.ASCII)
 _DOMAIN = b"magnet.provider_attempt.v1\0"
 _KEY_PREFIX = "magnet-provider.v1:"
 
@@ -19,6 +20,12 @@ _KEY_PREFIX = "magnet-provider.v1:"
 # bounds identity work and retained state without borrowing a transport-body
 # limit whose ownership and accounting differ.
 MAX_IDENTITY_RESOURCE_REF_BYTES = MAX_RESOURCE_REF_BYTES
+
+
+def is_bounded_provider_attempt_key(value: object) -> bool:
+    """Return whether an exact string fits Server A's attempt-key contract."""
+
+    return type(value) is str and _PROVIDER_ATTEMPT_KEY.fullmatch(value) is not None
 
 
 def provider_attempt_key(

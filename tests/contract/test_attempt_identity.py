@@ -7,6 +7,7 @@ import unittest
 
 from magnet_provider.attempt_identity import (
     MAX_IDENTITY_RESOURCE_REF_BYTES,
+    is_bounded_provider_attempt_key,
     provider_attempt_key,
 )
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
@@ -94,6 +95,18 @@ class AttemptIdentityValidationTests(unittest.TestCase):
         "job_ref": "job:example_001",
         "input_fingerprint": "sha256:" + "22" * 32,
     }
+
+    def test_provider_attempt_key_grammar_and_bound(self) -> None:
+        class Text(str):
+            pass
+
+        for accepted in ("a", "a" * 128, "A0._:-"):
+            with self.subTest(accepted=accepted[:12]):
+                self.assertTrue(is_bounded_provider_attempt_key(accepted))
+        rejected_values = (None, Text("a"), "", "a" * 129, "private value", "é")
+        for rejected in rejected_values:
+            with self.subTest(rejected_type=type(rejected).__name__):
+                self.assertFalse(is_bounded_provider_attempt_key(rejected))
 
     def test_rejects_non_exact_strings_without_echoing_values(self) -> None:
         class Text(str):

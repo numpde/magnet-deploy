@@ -11,7 +11,10 @@ import re
 from typing import Protocol, TypeVar
 
 from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
-from magnet_provider.attempt_identity import provider_attempt_key
+from magnet_provider.attempt_identity import (
+    is_bounded_provider_attempt_key,
+    provider_attempt_key,
+)
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
@@ -53,7 +56,6 @@ from magnet_provider.run_generation import (
 )
 
 
-_ATTEMPT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,128}", re.ASCII)
 _EXECUTION_ATTEMPT_REF = re.compile(
     r"execution_attempt:sha256:[0-9a-f]{64}",
     re.ASCII,
@@ -1133,7 +1135,7 @@ def _validate_terminal_evidence_fields(value: object) -> None:
 
 
 def _require_attempt_key(value: object) -> None:
-    if type(value) is not str or _ATTEMPT_KEY.fullmatch(value) is None:
+    if not is_bounded_provider_attempt_key(value):
         raise ControllerValueError("provider_attempt_key")
 
 

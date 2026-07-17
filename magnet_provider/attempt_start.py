@@ -8,6 +8,7 @@ from enum import Enum
 import re
 
 from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
+from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     canonical_json_bytes,
@@ -25,7 +26,6 @@ MAX_ATTEMPT_START_BODY_BYTES = 4_096
 # allowing every analysis-kind byte to require one additional JSON escape byte.
 MAX_ATTEMPT_START_RESPONSE_BYTES = 4_412
 
-_ATTEMPT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,128}", re.ASCII)
 _EXECUTION_ATTEMPT_REF = re.compile(
     r"execution_attempt:sha256:[0-9a-f]{64}",
     re.ASCII,
@@ -256,7 +256,7 @@ def _require_resource_ref(name: str, value: object) -> None:
 
 
 def _require_attempt_key(value: object) -> None:
-    if type(value) is not str or _ATTEMPT_KEY.fullmatch(value) is None:
+    if not is_bounded_provider_attempt_key(value):
         raise AttemptStartError("invalid_provider_attempt_key")
 
 
