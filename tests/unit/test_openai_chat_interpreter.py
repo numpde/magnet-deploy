@@ -236,6 +236,27 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         http_io_timeout_seconds=10,
                     )
 
+    async def test_rejects_invalid_generic_endpoint_identity(self) -> None:
+        for configuration_id, model in (("UPPER", "model"), ("only", " ")):
+            with self.subTest(configuration_id=configuration_id, model=model):
+                with tempfile.TemporaryDirectory() as temporary_directory:
+                    directory = Path(temporary_directory)
+                    _write_config(
+                        directory / "10-only.toml",
+                        configuration_id=configuration_id,
+                        model=model,
+                    )
+                    async with httpx.AsyncClient() as client:
+                        with self.assertRaisesRegex(
+                            ValueError,
+                            "invalid interpreter endpoint identity",
+                        ):
+                            load_openai_chat_endpoints(
+                                directory,
+                                http_client=client,
+                                http_io_timeout_seconds=10,
+                            )
+
 
 def _write_config(
     path: Path,

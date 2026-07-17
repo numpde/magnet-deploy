@@ -128,6 +128,12 @@ complete `AnalysisOutputExpectation` only after an E01 result-size policy is
 chosen. Until then, the exact product ceiling is a blocking product decision,
 not a deployment knob or a duplicated process-root literal.
 
+Interpreter endpoint configuration IDs and model IDs are now bounded once by
+`~/repos/magnet-deploy/magnet_provider/interpreter.py`; the OpenAI adapter no
+longer maintains a second configuration-ID grammar. E01 may therefore include
+that provenance without making its result size unbounded. The overall E01
+result ceiling remains the only unresolved output-capacity fact.
+
 
 Recurring traversal and polling
 -------------------------------

@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 import json
 import math
 from pathlib import Path
-import re
 import tomllib
 from urllib.parse import urlsplit, urlunsplit
 
@@ -24,7 +23,6 @@ from magnet_provider.interpreter import (
 )
 
 
-_CONFIGURATION_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}", re.ASCII)
 _MAX_HTTP_ATTEMPTS = 2
 _MAX_RESPONSE_BYTES = 256 * 1024
 _RETRY_DELAY_SECONDS = 1.0
@@ -216,21 +214,27 @@ def load_openai_chat_endpoints(
         )
 
     configs = tuple(_read_config(path) for path in paths)
-    configuration_ids = [config.configuration_id for config in configs]
+    try:
+        endpoints = tuple(
+            InterpreterEndpoint(
+                config.configuration_id,
+                config.model,
+                _OpenAIChatCall(
+                    config,
+                    http_client=http_client,
+                    request_timeout=timeout,
+                ),
+            )
+            for config in configs
+        )
+    except TypeError:
+        # Endpoint provenance is generic result evidence. Keep its one contract
+        # in InterpreterEndpoint while projecting config rejection locally.
+        raise ValueError("invalid interpreter endpoint identity") from None
+    configuration_ids = [endpoint.configuration_id for endpoint in endpoints]
     if len(set(configuration_ids)) != len(configuration_ids):
         raise ValueError("interpreter configuration IDs must be unique")
-    return tuple(
-        InterpreterEndpoint(
-            config.configuration_id,
-            config.model,
-            _OpenAIChatCall(
-                config,
-                http_client=http_client,
-                request_timeout=timeout,
-            ),
-        )
-        for config in configs
-    )
+    return endpoints
 
 
 def _read_config(path: Path) -> _EndpointConfig:
@@ -250,13 +254,6 @@ def _read_config(path: Path) -> _EndpointConfig:
     model = document["model"]
     api_key = document["api_key"]
     reasoning_effort = document.get("reasoning_effort")
-    if (
-        type(configuration_id) is not str
-        or _CONFIGURATION_ID.fullmatch(configuration_id) is None
-    ):
-        raise ValueError("invalid interpreter configuration ID")
-    if type(model) is not str or not model.strip():
-        raise ValueError("invalid interpreter model")
     if type(api_key) is not str or not api_key:
         raise ValueError("invalid interpreter API key")
     if (

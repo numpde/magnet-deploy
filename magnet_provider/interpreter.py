@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
 from pathlib import Path
+import re
 from typing import Generic, Protocol, TypeVar
 
 from magnet_provider.controller import AnalysisFailed, ControllerValueError
@@ -17,7 +18,13 @@ T = TypeVar("T")
 REPORTED_INPUT_PROBLEM_CODE = "interpretation_rejected"
 MAX_TURNS_PER_ENDPOINT = 3
 MAX_INTERPRETER_ENDPOINTS = 4
+MAX_INTERPRETER_CONFIGURATION_ID_BYTES = 128
+MAX_INTERPRETER_MODEL_BYTES = 256
 _MAX_PROMPT_BYTES = 64 * 1024
+_CONFIGURATION_ID = re.compile(
+    rf"[a-z0-9][a-z0-9._-]{{0,{MAX_INTERPRETER_CONFIGURATION_ID_BYTES - 1}}}",
+    re.ASCII,
+)
 _PROMPT_DIRECTORY = Path(__file__).with_name("prompts")
 _SYSTEM_PROMPT_PATH = _PROMPT_DIRECTORY / "interpreter.md"
 _CORRECTION_PROMPT_PATH = _PROMPT_DIRECTORY / "protocol_correction.md"
@@ -136,10 +143,19 @@ class InterpreterEndpoint:
     call: InterpreterCall
 
     def __post_init__(self) -> None:
-        if type(self.configuration_id) is not str or not self.configuration_id:
-            raise TypeError("configuration_id must be non-empty text")
-        if type(self.model) is not str or not self.model:
-            raise TypeError("model must be non-empty text")
+        if (
+            type(self.configuration_id) is not str
+            or _CONFIGURATION_ID.fullmatch(self.configuration_id) is None
+        ):
+            raise TypeError("configuration_id must be a bounded safe identifier")
+        if type(self.model) is not str:
+            raise TypeError("model must be bounded non-blank UTF-8 text")
+        try:
+            model_bytes = self.model.encode("utf-8")
+        except UnicodeEncodeError:
+            raise TypeError("model must be bounded non-blank UTF-8 text") from None
+        if not self.model.strip() or len(model_bytes) > MAX_INTERPRETER_MODEL_BYTES:
+            raise TypeError("model must be bounded non-blank UTF-8 text")
         if not callable(self.call):
             raise TypeError("call must be callable")
 

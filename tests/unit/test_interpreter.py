@@ -28,6 +28,8 @@ from magnet_provider.e01.processor import (
 )
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
+    MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
+    MAX_INTERPRETER_MODEL_BYTES,
     InterpreterToolInvocation,
     InterpreterTransportError,
     InterpreterTurn,
@@ -149,6 +151,27 @@ class _RecordingGenerator:
         else:
             response = {}
         return self.outcome, response
+
+
+class InterpreterEndpointTests(unittest.TestCase):
+    def test_provenance_identifiers_are_bounded_and_canonicalizable(self) -> None:
+        call = _ScriptedEndpointCall()
+        endpoint = InterpreterEndpoint(
+            "a" * MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
+            "é" * (MAX_INTERPRETER_MODEL_BYTES // 2),
+            call,
+        )
+        self.assertIs(endpoint.call, call)
+
+        for configuration_id, model in (
+            ("A", "model"),
+            ("a" * (MAX_INTERPRETER_CONFIGURATION_ID_BYTES + 1), "model"),
+            ("only", " \t"),
+            ("only", "é" * (MAX_INTERPRETER_MODEL_BYTES // 2 + 1)),
+        ):
+            with self.subTest(configuration_id=configuration_id, model=model[:16]):
+                with self.assertRaises(TypeError):
+                    InterpreterEndpoint(configuration_id, model, call)
 
 
 class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
