@@ -331,10 +331,10 @@ microseconds are zero, and six fractional digits otherwise. Open-ended scope
 retains an explicit JSON null. Exact vectors live in
 `contracts/vectors/run_generations.v1.json`.
 
-Run authority verifies its supplied fingerprint against the complete identity
-once at construction. Admission then evaluates the frozen identity's created-at
-window synchronously. Before later await boundaries, the controller retains
-only the primitive authority facts it needs.
+The fingerprint is derived from the frozen generation at its attempt-identity
+consumer; it is not a second configuration or authority field. Admission
+evaluates the generation's created-at window synchronously. Before later await
+boundaries, the controller retains only the primitive authority facts it needs.
 
 Job/input facts, attempt keys, feed/polling tuning, retry/deadline policy,
 process/host/runner facts, credentials, URLs, key ids, nonces, clocks, and random
@@ -1456,8 +1456,8 @@ exclusive: skip entries with `created_at >= not_after`. Feed order is the pinned
 Server A order, `created_at DESC, job_ref ASC`. A page may contain entries on
 both sides of a boundary: skip too-new entries, admit in-scope entries, and stop
 following `next_cursor` after the first entry older than `not_before`. A new
-backfill always uses a new generation_id and run-generation fingerprint; v1
-does not mutate a running generation's window.
+backfill always uses a new generation_id, which necessarily derives a new
+run-generation fingerprint; v1 does not mutate a running generation's window.
 
 The first runtime contains one singular E01 runner, not a runner registry. The
 admitted-context limit is one and the protocol owns its hard frame cap; neither

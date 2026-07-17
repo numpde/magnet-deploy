@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from hashlib import sha256
-from hmac import compare_digest
 import re
 from typing import Protocol, TypeVar
 
@@ -125,17 +124,10 @@ class AnalysisOutputExpectation:
 @dataclass(frozen=True, slots=True)
 class RunAuthority:
     generation: RunGenerationIdentity
-    generation_fingerprint: str
     output_expectation: AnalysisOutputExpectation
 
     def __post_init__(self) -> None:
         _validate_authority(self)
-        try:
-            measured = run_generation_fingerprint(self.generation)
-        except (TypeError, ValueError):
-            raise ControllerValueError("invalid_run_generation") from None
-        if not compare_digest(measured, self.generation_fingerprint):
-            raise ControllerValueError("run_generation_fingerprint_mismatch")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -608,7 +600,10 @@ async def run_one(
     generation = authority.generation
     provider_ref = generation.provider_ref
     analysis_kind_ref = generation.analysis_kind_ref
-    generation_fingerprint = authority.generation_fingerprint
+    # This hash compresses the frozen generation for attempt identity; it is
+    # not an independently configurable authority fact. Deriving it at the sole
+    # consumer prevents composition from supplying two versions of one truth.
+    generation_fingerprint = run_generation_fingerprint(generation)
     result_schema_id = authority.output_expectation.result_schema_id
     maximum_result_bytes = authority.output_expectation.maximum_result_bytes
     allowed_failure_codes = authority.output_expectation.allowed_failure_codes
@@ -1049,11 +1044,6 @@ def _validate_authority(value: object) -> None:
         raise ControllerValueError("authority_type")
     if type(value.generation) is not RunGenerationIdentity:
         raise ControllerValueError("run_generation_type")
-    if (
-        type(value.generation_fingerprint) is not str
-        or _FINGERPRINT.fullmatch(value.generation_fingerprint) is None
-    ):
-        raise ControllerValueError("generation_fingerprint")
     if type(value.output_expectation) is not AnalysisOutputExpectation:
         raise ControllerValueError("output_expectation_type")
 

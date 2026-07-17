@@ -201,7 +201,6 @@ def _authority(
     generation = _generation()
     return RunAuthority(
         generation=generation,
-        generation_fingerprint=run_generation_fingerprint(generation),
         output_expectation=AnalysisOutputExpectation(
             result_schema_id=RESULT_SCHEMA_ID,
             maximum_result_bytes=maximum_result_bytes,
@@ -779,7 +778,9 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             result.provider_attempt_key,
             provider_attempt_key(
                 provider_ref=PROVIDER_REF,
-                run_generation_fingerprint=authority.generation_fingerprint,
+                run_generation_fingerprint=run_generation_fingerprint(
+                    authority.generation
+                ),
                 job_ref=JOB_REF,
                 input_fingerprint=INPUT_FINGERPRINT,
             ),
@@ -1078,19 +1079,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    def test_run_authority_rejects_generation_fingerprint_mismatch(self) -> None:
-        generation = _generation()
-        with self.assertRaises(ControllerValueError) as caught:
-            RunAuthority(
-                generation=generation,
-                generation_fingerprint="sha256:" + "0" * 64,
-                output_expectation=_authority().output_expectation,
-            )
-        self.assertEqual(
-            caught.exception.reason,
-            "run_generation_fingerprint_mismatch",
-        )
-
     def test_output_expectation_respects_terminal_envelope(self) -> None:
         transport_maximum = maximum_complete_result_bytes(
             result_schema_id=RESULT_SCHEMA_ID
@@ -1123,7 +1111,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         authority = _authority()
-        generation_fingerprint = authority.generation_fingerprint
+        generation_fingerprint = run_generation_fingerprint(authority.generation)
         calls: list[str] = []
         processor_outcome = AnalysisFailed(
             FAILURE_CODE,
@@ -1201,7 +1189,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fresh_attempt_submits_one_exact_authorized_success(self) -> None:
         authority = _authority()
-        generation_fingerprint = authority.generation_fingerprint
+        generation_fingerprint = run_generation_fingerprint(authority.generation)
         calls: list[str] = []
         client = _ProtocolScript(calls)
         # Policy and processor output are independent values; the controller
