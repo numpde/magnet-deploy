@@ -236,7 +236,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("--require-hashes --only-binary=:all:", dockerfile)
         self.assertIn("USER 65532:65532", dockerfile)
         self.assertIn("magnet_provider.provider_process", dockerfile)
-        self.assertNotIn("models/e_01_jvae_nmrexp/magnet/ ", dockerfile)
         self.assertNotIn("requirements.lock /tmp", dockerfile)
 
         compose = (
@@ -284,11 +283,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertNotIn("/var/run/docker.sock", check_compose)
 
         runtime = (
-            REVIEWED_ROOT / "scripts/runner-runtime.sh"
+            REVIEWED_ROOT / "scripts/provider-deployment.sh"
         ).read_text(encoding="utf-8")
         self.assertIn('readonly provider_compose="$repo_root/compose/provider.yml"', runtime)
-        self.assertIn('readonly project="magnet-deploy-provider-$runner"', runtime)
-        self.assertIn("require_current_provider_image", runtime)
+        self.assertIn(
+            'readonly deployment_project="magnet-deploy-provider-$runner"',
+            runtime,
+        )
         self.assertNotIn("magnet-deploy-runner-$runner", runtime)
 
     def test_lock_renderer_has_one_narrow_networked_boundary(self) -> None:

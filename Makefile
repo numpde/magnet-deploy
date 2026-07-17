@@ -199,26 +199,26 @@ runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
 runner/lock/write runner/lock/check runner/lock/upgrade:
 	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
 
-runner/image/build: override RUNNER_RUNTIME_ACTION := build
-runner/serve/check: override RUNNER_RUNTIME_ACTION := check
-provider/serve/config: override RUNNER_RUNTIME_ACTION := config
-provider/serve/up: override RUNNER_RUNTIME_ACTION := up
-provider/serve/status: override RUNNER_RUNTIME_ACTION := status
-provider/serve/check: override RUNNER_RUNTIME_ACTION := provider-check
-provider/serve/down: override RUNNER_RUNTIME_ACTION := down
+runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build
+runner/serve/check: override PROVIDER_DEPLOYMENT_ACTION := runner-check
+provider/serve/config: override PROVIDER_DEPLOYMENT_ACTION := config
+provider/serve/up: override PROVIDER_DEPLOYMENT_ACTION := up
+provider/serve/status: override PROVIDER_DEPLOYMENT_ACTION := status
+provider/serve/check: override PROVIDER_DEPLOYMENT_ACTION := check
+provider/serve/down: override PROVIDER_DEPLOYMENT_ACTION := down
 runner/image/build provider/serve/config provider/serve/up provider/serve/status provider/serve/down:
-	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
+	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # The composition proof consumes the selected runner's own input check, the
 # current reviewed provider image, and one exact prebuilt runner image. It
 # neither resolves, rebuilds, nor pulls either image.
 runner/serve/check: check/test-image
-	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
+	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is the aggregate boundary proof: the production provider process talks
 # HTTPS to a run-local peer and UDS to the selected production runner image.
 provider/serve/check: check/test-image
-	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
+	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the
 # default lane makes a dirty copied source or artifact fail before Docker.

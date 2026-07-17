@@ -25,4 +25,6 @@ http_io_timeout_seconds = 60
 
 [shutdown]
 # This exceeds one runner request so normal shutdown can preserve its outcome.
+# Keep it below compose/provider.yml's stop_grace_period so Docker does not
+# preempt the provider's bounded drain and resource-owner cleanup.
 drain_timeout_seconds = 330

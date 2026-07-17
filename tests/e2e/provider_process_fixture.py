@@ -1,4 +1,9 @@
-"""Ephemeral TLS peer for the production provider-process composition proof."""
+"""Own the external peers and ephemeral trust for the provider composition proof.
+
+The fixture reuses production request constructors and response identifiers;
+it does not add a test-only port to the provider process or persist generated
+keys in the checkout.
+"""
 
 from __future__ import annotations
 
@@ -447,7 +452,7 @@ def _serve(directory: Path) -> int:
     if not server.completed:
         print("provider-e2e fixture stopped before completion", flush=True)
         return 1
-    print("provider process completed one signed E01 Job", flush=True)
+    print("provider process completed one E01 Job through its HTTP client", flush=True)
     return 0
 
 

@@ -2,6 +2,10 @@
 set -euo pipefail
 export LC_ALL=C
 
+# Own one same-host provider deployment and its selected runner component.
+# Make remains the public operator surface; this script owns literal selector
+# validation, daemon-global serialization, and bounded Docker effects.
+
 readonly action="${1:-}"
 readonly runner="${RUNNER_INPUT:-}"
 readonly target="${TARGET_INPUT:-}"
@@ -15,9 +19,9 @@ fail() {
 
 requires_target=0
 case "$action" in
-    build|check|provider-check|config|up) requires_target=1 ;;
+    runner-build|runner-check|check|config|up) requires_target=1 ;;
     status|down) ;;
-    *) fail 'runtime action must be build, check, provider-check, config, up, status, or down' ;;
+    *) fail 'deployment action must be runner-build, runner-check, check, config, up, status, or down' ;;
 esac
 readonly requires_target
 [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]] ||
@@ -31,7 +35,7 @@ if (( requires_target )); then
         fail 'TARGET must match ^[a-z0-9][a-z0-9_-]*$'
 fi
 [[ "$operator_uid" =~ ^[1-9][0-9]*$ && "$operator_gid" =~ ^[1-9][0-9]*$ ]] ||
-    fail 'refusing runtime operation as root'
+    fail 'refusing deployment operation as root'
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly models_root="$repo_root/models"
@@ -45,7 +49,7 @@ readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_config="$repo_root/config/provider.toml"
 readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
 readonly interpreter_config="$repo_root/secrets/openai-chat-completions.d"
-readonly project="magnet-deploy-provider-$runner"
+readonly deployment_project="magnet-deploy-provider-$runner"
 
 require_directory() {
     local path="$1"
@@ -70,18 +74,18 @@ require_file() {
 require_directory "$model_root"
 require_directory "$runner_root"
 require_file "$shared_compose"
-if [[ "$action" == check ]]; then
+if [[ "$action" == runner-check ]]; then
     require_file "$shared_check_compose"
 fi
-if [[ "$action" =~ ^(check|provider-check)$ ]]; then
+if [[ "$action" =~ ^(runner-check|check)$ ]]; then
     require_file "$runner_input_check"
     [[ -x "$runner_input_check" ]] ||
         fail "runner input check must be executable: $runner_input_check"
 fi
-if [[ "$action" == provider-check ]]; then
+if [[ "$action" == check ]]; then
     require_file "$provider_check_compose"
 fi
-if [[ "$action" =~ ^(provider-check|config|up|status|down)$ ]]; then
+if [[ "$action" =~ ^(check|config|up|status|down)$ ]]; then
     require_file "$provider_compose"
 fi
 
@@ -94,24 +98,24 @@ readonly revision
 
 target_root=''
 target_compose=''
-dockerfile=''
-image_repository=''
-image_ref=''
+runner_dockerfile=''
+runner_image_repository=''
+runner_image_ref=''
 if (( requires_target )); then
     target_root="$runner_root/targets/$target"
     target_compose="$target_root/serve.compose.yml"
-    dockerfile="$target_root/Dockerfile.runner"
-    image_repository="magnet-deploy/runner/$runner/$target"
-    image_ref="$image_repository:git-$revision"
+    runner_dockerfile="$target_root/Dockerfile.runner"
+    runner_image_repository="magnet-deploy/runner/$runner/$target"
+    runner_image_ref="$runner_image_repository:git-$revision"
 fi
 if (( requires_target )); then
     require_directory "$runner_root/targets"
     require_directory "$target_root"
     require_file "$target_compose"
-    require_file "$dockerfile"
-    require_file "$dockerfile.dockerignore"
+    require_file "$runner_dockerfile"
+    require_file "$runner_dockerfile.dockerignore"
 fi
-readonly target_root target_compose dockerfile image_repository image_ref
+readonly target_root target_compose runner_dockerfile runner_image_repository runner_image_ref
 
 readonly provider_image_repository="magnet-deploy/provider"
 readonly provider_image_ref="${revision:+$provider_image_repository:git-$revision}"
@@ -128,7 +132,7 @@ fi
 readonly checkout_key="$(
     printf '%s' "$repo_root" | sha256sum | cut -c1-12
 )"
-readonly check_project="magnet-deploy-$checkout_key-runner-$runner-$target-check"
+readonly runner_check_project="magnet-deploy-$checkout_key-runner-$runner-$target-check"
 readonly provider_check_project="magnet-deploy-$checkout_key-provider-$runner-$target-check"
 
 if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
@@ -145,8 +149,9 @@ acquire_runtime_lock() {
     [[ "$(stat -Lc '%u %a' -- "$runtime_directory")" == "$operator_uid 700" ]] ||
         fail "operator runtime directory must be same-UID mode 0700: $runtime_directory"
 
-    # The production project is host-global, so its lock must survive checkout
-    # replacement and serialize same-UID operators across all local checkouts.
+    # The production project and selected runner capacity are host-global, so
+    # their lock must survive checkout replacement. Revision-tagged image
+    # builds do not share either mutable resource and remain parallelizable.
     (umask 077; : >> "$lock_path")
     [[ -f "$lock_path" && ! -L "$lock_path" ]] ||
         fail "expected a regular non-symlink runtime lock: $lock_path"
@@ -157,7 +162,7 @@ acquire_runtime_lock() {
 }
 
 case "$action" in
-    build|check|provider-check|up|down) acquire_runtime_lock ;;
+    runner-check|check|up|down) acquire_runtime_lock ;;
 esac
 
 run_bounded() {
@@ -166,16 +171,16 @@ run_bounded() {
     timeout --foreground --kill-after=30s "$deadline" "$@"
 }
 
-compose_target() {
+compose_deployment() {
     local deadline="$1"
     shift
-    export RUNNER_IMAGE_REF="$image_ref"
+    export RUNNER_IMAGE_REF="$runner_image_ref"
     export PROVIDER_IMAGE_REF="$provider_image_ref"
     export PROVIDER_CONFIG_PATH="$provider_config"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
     export INTERPRETER_CONFIG_PATH="$interpreter_config"
     run_bounded "$deadline" \
-        docker compose -p "$project" \
+        docker compose -p "$deployment_project" \
         -f "$shared_compose" -f "$target_compose" -f "$provider_compose" "$@"
 }
 
@@ -183,22 +188,22 @@ compose_down() {
     # Down still parses the shared service definition, but it neither selects
     # nor consumes an image. Supply a valid interpolation value without
     # manufacturing target state that teardown does not need.
-    export RUNNER_IMAGE_REF="${image_ref:-magnet-deploy/runner/$runner:teardown-only}"
+    export RUNNER_IMAGE_REF="${runner_image_ref:-magnet-deploy/runner/$runner:teardown-only}"
     export PROVIDER_IMAGE_REF="$provider_image_repository:teardown-only"
     export PROVIDER_CONFIG_PATH=/dev/null
     export PROVIDER_SIGNING_CREDENTIAL_PATH=/dev/null
     export INTERPRETER_CONFIG_PATH=/tmp
-    run_bounded 11m docker compose -p "$project" -f "$shared_compose" \
+    run_bounded 11m docker compose -p "$deployment_project" -f "$shared_compose" \
         -f "$provider_compose" \
         down --volumes --remove-orphans
 }
 
-compose_check() {
+compose_runner_check() {
     local deadline="$1"
     shift
-    export RUNNER_IMAGE_REF="$image_ref"
+    export RUNNER_IMAGE_REF="$runner_image_ref"
     run_bounded "$deadline" \
-        docker compose -p "$check_project" \
+        docker compose -p "$runner_check_project" \
         -f "$shared_compose" -f "$target_compose" \
         -f "$shared_check_compose" "$@"
 }
@@ -206,7 +211,7 @@ compose_check() {
 compose_provider_check() {
     local deadline="$1"
     shift
-    export RUNNER_IMAGE_REF="$image_ref"
+    export RUNNER_IMAGE_REF="$runner_image_ref"
     export PROVIDER_IMAGE_REF="$provider_image_ref"
     run_bounded "$deadline" \
         docker compose -p "$provider_check_project" \
@@ -217,7 +222,7 @@ compose_provider_check() {
 runner_containers() {
     local format="$1"
     run_bounded 60s docker ps -a \
-        --filter "label=com.docker.compose.project=$project" \
+        --filter "label=com.docker.compose.project=$deployment_project" \
         --filter 'label=com.docker.compose.service=runner' \
         --format "$format"
 }
@@ -226,18 +231,18 @@ single_runner_image() {
     local observed
     observed="$(runner_containers '{{.Image}}')"
     [[ "$observed" != *$'\n'* ]] ||
-        fail "multiple runner service containers exist for project $project"
+        fail "multiple runner service containers exist for project $deployment_project"
     printf '%s' "$observed"
 }
 
 deployment_status() {
     run_bounded 60s docker ps -a \
-        --filter "label=com.docker.compose.project=$project" \
+        --filter "label=com.docker.compose.project=$deployment_project" \
         --format '{{.Label "com.docker.compose.service"}}\t{{.Image}}\t{{.State}}\t{{.Status}}'
     local provider_container
     provider_container="$(
         run_bounded 60s docker ps \
-            --filter "label=com.docker.compose.project=$project" \
+            --filter "label=com.docker.compose.project=$deployment_project" \
             --filter 'label=com.docker.compose.service=provider' \
             --format '{{.ID}}'
     )"
@@ -252,7 +257,7 @@ deployment_status() {
 require_selected_runner_target() {
     local observed
     observed="$(single_runner_image)"
-    if [[ -n "$observed" && "$observed" != "$image_repository:"* ]]; then
+    if [[ -n "$observed" && "$observed" != "$runner_image_repository:"* ]]; then
         fail "runner project uses another target image: $observed"
     fi
 }
@@ -269,26 +274,26 @@ require_owned_provider_project() {
     local observed
     observed="$(
         run_bounded 60s docker ps -a \
-            --filter "label=com.docker.compose.project=$project" \
+            --filter "label=com.docker.compose.project=$deployment_project" \
             --filter 'label=com.docker.compose.service=provider' \
             --format '{{.Image}}'
     )"
     [[ "$observed" != *$'\n'* ]] ||
-        fail "multiple provider service containers exist for project $project"
+        fail "multiple provider service containers exist for project $deployment_project"
     if [[ -n "$observed" && "$observed" != "$provider_image_repository:"* ]]; then
         fail "provider project has an unexpected image: $observed"
     fi
 }
 
-require_current_image() {
+require_current_runner_image() {
     local observed_revision
     observed_revision="$(
         run_bounded 60s docker image inspect \
             --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
-            "$image_ref"
-    )" || fail "missing local runner image: $image_ref"
+            "$runner_image_ref"
+    )" || fail "missing local runner image: $runner_image_ref"
     [[ "$observed_revision" == "$revision" ]] ||
-        fail "runner image revision label does not match Git HEAD: $image_ref"
+        fail "runner image revision label does not match Git HEAD: $runner_image_ref"
 }
 
 require_current_provider_image() {
@@ -308,52 +313,52 @@ require_clean_checkout() {
 }
 
 case "$action" in
-    build)
+    runner-build)
         require_clean_checkout
         run_bounded 6h docker build --pull \
             --build-arg "SOURCE_REVISION=$revision" \
-            --file "$dockerfile" \
-            --tag "$image_ref" \
+            --file "$runner_dockerfile" \
+            --tag "$runner_image_ref" \
             "$repo_root"
-        require_current_image
-        printf 'built %s\n' "$image_ref"
+        require_current_runner_image
+        printf 'built %s\n' "$runner_image_ref"
         ;;
-    check)
+    runner-check)
         require_clean_checkout
         # Model/source/artifact authority belongs to the selected runner. The
         # generic runtime only requires and invokes that local proof boundary.
         "$runner_input_check"
-        require_current_image
+        require_current_runner_image
         # The check project is checkout/runner/target scoped and always torn
         # down. It cannot replace or share the stable production project.
         cleanup_failed_check() {
             local status=$?
             trap - EXIT
-            compose_check 2m down --volumes --remove-orphans >/dev/null 2>&1 || true
+            compose_runner_check 2m down --volumes --remove-orphans >/dev/null 2>&1 || true
             exit "$status"
         }
         trap cleanup_failed_check EXIT
         # A prior interrupted check must be removed successfully before its
         # project name or volume can be reused with new committed inputs.
-        compose_check 2m down --volumes --remove-orphans
-        compose_check 3m up -d --no-build --pull never runner
-        runner_container="$(compose_check 60s ps -q runner)"
+        compose_runner_check 2m down --volumes --remove-orphans
+        compose_runner_check 3m up -d --no-build --pull never runner
+        runner_container="$(compose_runner_check 60s ps -q runner)"
         [[ -n "$runner_container" && "$runner_container" != *$'\n'* ]] ||
             fail 'check project did not create exactly one runner container'
-        compose_check 10m run --rm --no-deps --no-TTY provider-check
+        compose_runner_check 10m run --rm --no-deps --no-TTY provider-check
         runner_exit_status="$(run_bounded 30s docker wait "$runner_container")"
         [[ "$runner_exit_status" == 72 ]] ||
             fail "runner did not classify provider owner loss: status $runner_exit_status"
         # Success includes bounded teardown. The EXIT trap is only a
         # best-effort fallback that preserves an earlier failure.
-        compose_check 2m down --volumes --remove-orphans
+        compose_runner_check 2m down --volumes --remove-orphans
         trap - EXIT
-        printf 'checked %s\n' "$image_ref"
+        printf 'checked %s\n' "$runner_image_ref"
         ;;
-    provider-check)
+    check)
         require_clean_checkout
         "$runner_input_check"
-        require_current_image
+        require_current_runner_image
         require_current_provider_image
 
         fixture_directory="$(mktemp -d)"
@@ -362,12 +367,12 @@ case "$action" in
             local status=$?
             trap - EXIT
             if (( status != 0 && provider_check_configured )); then
-                # These services deliberately emit only bounded operator facts.
-                # Preserve useful failure evidence before teardown without
-                # exposing prompts, request bodies, keys, or endpoint config.
+                # Only the fixture and provider are governed by this lane's
+                # content-free logging contract. Preserve their bounded facts
+                # before teardown; copied model code is deliberately excluded.
                 compose_provider_check 60s ps >&2 || true
                 compose_provider_check 60s logs --no-color --tail 80 \
-                    fixture provider runner >&2 || true
+                    fixture provider >&2 || true
             fi
             compose_provider_check 11m down --volumes --remove-orphans \
                 >/dev/null 2>&1 || true
@@ -443,17 +448,17 @@ case "$action" in
         compose_provider_check 11m down --volumes --remove-orphans
         rm -rf -- "$fixture_directory"
         trap - EXIT
-        printf 'checked %s with %s\n' "$provider_image_ref" "$image_ref"
+        printf 'checked %s with %s\n' "$provider_image_ref" "$runner_image_ref"
         ;;
     config)
-        compose_target 60s config
+        compose_deployment 60s config
         ;;
     up)
         require_clean_checkout
-        require_current_image
+        require_current_runner_image
         require_current_provider_image
         require_selected_runner_target
-        compose_target 5m up -d --no-build --pull never --remove-orphans
+        compose_deployment 5m up -d --no-build --pull never --remove-orphans
         ;;
     status)
         deployment_status

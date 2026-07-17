@@ -399,7 +399,7 @@ Add files only with these consumers:
     containers/provider/Dockerfile            provider process image
     compose/provider.yml                      provider + existing runner project
 
-Extend the existing Makefile and `scripts/runner-runtime.sh` only where the
+Extend the existing Makefile and `scripts/provider-deployment.sh` only where the
 provider joins the same stable project. Do not add a second runtime script
 unless actual duplicated mechanics appear. Operator actions should remain the
 clear `config`, `up`, `status`, `check`, and `down` family, with concrete
@@ -464,8 +464,12 @@ type, or deployment file without its first real consumer.
 Decisions still required before production
 ------------------------------------------
 
-- Measure and choose the runner request deadline and interpreter HTTP deadline.
-- Choose the active-operation drain timeout and longer Compose stop-grace fence.
+- Measure and choose the production runner request and interpreter HTTP
+  deadlines. The example's 300- and 60-second values are operational starting
+  points, not measured acceptance limits.
+- Confirm the example's 330-second active-operation drain against those
+  measurements. It deliberately remains below the deployment's 10-minute hard
+  stop fence so provider-owned cleanup gets time to finish.
 - A smaller E01 product result-size ceiling remains unapproved. Until that
   policy exists, E01 admits the exact complete-envelope capacity rather than
   misusing the smaller runner-frame cap; the E01-owned constant is the future

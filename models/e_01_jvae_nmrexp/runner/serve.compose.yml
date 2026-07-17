@@ -2,7 +2,6 @@ services:
   runner:
     image: "${RUNNER_IMAGE_REF:?set RUNNER_IMAGE_REF through make}"
     pull_policy: never
-    platform: linux/amd64
     restart: unless-stopped
     stop_grace_period: 20s
     user: "65532:65532"

@@ -1,5 +1,6 @@
 services:
   runner:
+    platform: linux/amd64
     environment:
       E01_DEVICE: cuda:0
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
