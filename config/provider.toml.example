@@ -1,0 +1,28 @@
+schema_id = "magnet.provider.process.config.v1"
+
+[server_a]
+origin = "https://api.example.test"
+http_io_timeout_seconds = 30
+
+[run_generation]
+# Changing this value deliberately creates a new provider attempt-key domain.
+id = "replace-with-release-generation"
+not_before = 2026-07-17T00:00:00Z
+# Omit not_after only for a deliberately open-ended generation.
+# not_after = 2026-08-17T00:00:00Z
+
+[feed]
+page_size = 50
+maximum_pages = 20
+poll_interval_seconds = 5
+
+[runner]
+startup_timeout_seconds = 45
+request_timeout_seconds = 300
+
+[interpreter]
+http_io_timeout_seconds = 60
+
+[shutdown]
+# This exceeds one runner request so normal shutdown can preserve its outcome.
+drain_timeout_seconds = 330

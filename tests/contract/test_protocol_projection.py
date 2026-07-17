@@ -34,6 +34,7 @@ from magnet_provider.job_input import (
     MAX_JOB_INPUT_READ_RESPONSE_BYTES,
 )
 from magnet_provider import provider_http
+from magnet_provider import provider_process
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
@@ -348,6 +349,23 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(
             fail["x-nmr-max-failure-json-payload-bytes"],
             MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
+        )
+
+    def test_signing_credential_parser_matches_projected_envelope(self) -> None:
+        schema = _projected_schema("provider_private_signing.v1.schema.json")
+        self.assertEqual(set(schema["required"]), provider_process._CREDENTIAL_FIELDS)
+        bindings = {
+            (
+                choice["properties"]["profile"]["const"],
+                choice["properties"]["principal_ref"]["const"],
+                choice["properties"]["credential_ref"]["const"],
+            )
+            for choice in schema["oneOf"]
+        }
+        self.assertEqual(bindings, provider_process._CREDENTIAL_BINDINGS)
+        self.assertEqual(
+            schema["properties"]["schema_id"]["const"],
+            provider_process._CREDENTIAL_SCHEMA_ID,
         )
 
     def test_job_feed_runtime_boundary_matches_projected_schema(self) -> None:

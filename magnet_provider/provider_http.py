@@ -522,6 +522,17 @@ class ProviderHttpClient:
             await response.aclose()
         return response.status_code, response.headers, body
 
+    async def join_response_cleanup(self) -> None:
+        """Join response releases created when a caller was interrupted.
+
+        The composition root closes the injected HTTP client. This narrower
+        seam only proves that every cleanup task retained by this adapter has
+        reached a terminal state before the process exits.
+        """
+
+        while self._response_cleanup_tasks:
+            await asyncio.gather(*tuple(self._response_cleanup_tasks))
+
 
 async def _best_effort_close_response(
     response: httpx.Response,

@@ -1,0 +1,585 @@
+from __future__ import annotations
+
+import asyncio
+from base64 import b64encode
+from datetime import UTC, datetime
+from pathlib import Path
+import stat
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
+
+from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.controller import (
+    AnalysisOutputExpectation,
+    AnalysisProcessorUnavailable,
+    ExecutionAttemptCommitCertainty,
+    ExistingInProgress,
+    InputReadUnavailable,
+    ProviderProtocolFailure,
+    ProviderProtocolFailureReason,
+    RunAuthority,
+    RunOneDeliveryPolicy,
+    SelectedJob,
+    SelectionNotAdmitted,
+    StartConflict,
+    StartReconciliationNeeded,
+)
+from magnet_provider.e01.processor import (
+    E01_ANALYSIS_KIND_REF,
+    FAILURE_CODES,
+    MAX_RESULT_BYTES,
+    RESULT_SCHEMA_ID,
+)
+from magnet_provider.job_feed import JobFeedPage
+from magnet_provider.job_input import AdmittedFeedInputFacts
+from magnet_provider.provider_process import (
+    _CREDENTIAL_SCHEMA_ID,
+    _ProcessConfig,
+    _StatusPublishError,
+    _admit_serially,
+    _load_config,
+    _load_signing_credential,
+    _publish_status,
+    _read_status,
+    _run_selected_job,
+    _serve,
+)
+from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
+
+
+class ProviderStartupInputTests(unittest.TestCase):
+    def test_loads_exact_config_and_optional_upper_window(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            path.write_text(_CONFIG, encoding="utf-8")
+            config = _load_config(path)
+            self.assertEqual(config.server_a_origin, "https://api.example.test")
+            self.assertEqual(config.feed_page_size, 50)
+            self.assertEqual(config.runner_startup_timeout, 45.0)
+            self.assertIsNone(config.not_after)
+
+            path.write_text(
+                _CONFIG.replace(
+                    "not_before = 2026-07-17T00:00:00Z",
+                    "not_before = 2026-07-17T00:00:00Z\n"
+                    "not_after = 2026-07-18T00:00:00Z",
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                _load_config(path).not_after,
+                datetime(2026, 7, 18, tzinfo=UTC),
+            )
+
+    def test_rejects_unknown_fields_boolean_numbers_and_symlinks(self) -> None:
+        changes = (
+            _CONFIG + "\nunknown = true\n",
+            _CONFIG.replace("page_size = 50", "page_size = true"),
+            _CONFIG.replace("poll_interval_seconds = 5", "poll_interval_seconds = 0"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "provider.toml"
+            for content in changes:
+                path.write_text(content, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    _load_config(path)
+            target = root / "target.toml"
+            target.write_text(_CONFIG, encoding="utf-8")
+            path.unlink()
+            path.symlink_to(target)
+            with self.assertRaises(ValueError):
+                _load_config(path)
+
+    def test_signing_credential_proves_identity_key_type_and_pairing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.signing.private.json"
+            first_key = Ed25519PrivateKey.generate()
+            path.write_bytes(_credential(first_key))
+            parsed = _load_signing_credential(path)
+            self.assertEqual(parsed.provider_ref, "provider:nmr-core")
+            self.assertEqual(
+                parsed.credential_ref,
+                "credential:run-nmr-core-ed25519",
+            )
+            self.assertEqual(
+                parsed.private_key.public_key().public_bytes(
+                    Encoding.Raw,
+                    PublicFormat.Raw,
+                ),
+                first_key.public_key().public_bytes(
+                    Encoding.Raw,
+                    PublicFormat.Raw,
+                ),
+            )
+
+            path.write_bytes(
+                _credential(first_key, public_key=Ed25519PrivateKey.generate())
+            )
+            with self.assertRaisesRegex(ValueError, "do not match"):
+                _load_signing_credential(path)
+
+    def test_status_replace_is_exact_private_and_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.status"
+            _publish_status(path, "ready")
+            self.assertEqual(path.read_bytes(), b"ready\n")
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            _publish_status(path, "unready:runner")
+            self.assertEqual(path.read_bytes(), b"unready:runner\n")
+            self.assertEqual(_read_status(path), "unready:runner")
+            self.assertEqual(list(path.parent.glob(".provider.status.*")), [])
+            with self.assertRaises(ValueError):
+                _publish_status(path, "private-job-state")
+            path.write_bytes(b"ready\ntrailing")
+            with self.assertRaises(ValueError):
+                _read_status(path)
+
+
+class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_waits_for_runner_before_publishing_ready(self) -> None:
+        stop = asyncio.Event()
+        processor = _ReadyProcessor((False, True))
+        statuses: list[str] = []
+
+        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+            return False
+
+        def publish(_path: Path, value: str) -> None:
+            statuses.append(value)
+            if value == "ready":
+                stop.set()
+
+        with patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=publish,
+        ):
+            exit_code = await _admit_serially(
+                **_admission_arguments(
+                    _FeedClient(()),
+                    stop,
+                    Path("/unused"),
+                    pace,
+                    analysis_processor=processor,
+                )
+            )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(processor.readiness_checks, 2)
+        self.assertEqual(statuses, ["unready:runner", "ready"])
+
+    async def test_retains_one_traversal_across_terminal_candidates(self) -> None:
+        first, second = _selection("job:first"), _selection("job:second")
+        provider = _FeedClient((JobFeedPage((first, second), None),))
+        stop = asyncio.Event()
+        pace_calls: list[float] = []
+
+        async def pace(_stop: asyncio.Event, interval: float) -> bool:
+            pace_calls.append(interval)
+            stop.set()
+            return True
+
+        with tempfile.TemporaryDirectory() as directory:
+            status = Path(directory) / "status"
+            scripted_run = AsyncMock(
+                side_effect=(
+                    SelectionNotAdmitted("analysis_kind_mismatch"),
+                    SelectionNotAdmitted("analysis_kind_mismatch"),
+                )
+            )
+            with patch(
+                "magnet_provider.provider_process.run_one",
+                scripted_run,
+            ):
+                exit_code = await _admit_serially(
+                    **_admission_arguments(provider, stop, status, pace)
+                )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(provider.reads, 1)
+        self.assertEqual(scripted_run.await_count, 2)
+        self.assertEqual(pace_calls, [5.0])
+
+    async def test_runner_unavailability_retries_the_same_candidate(self) -> None:
+        selection = _selection("job:first")
+        provider = _FeedClient((JobFeedPage((selection,), None),))
+        stop = asyncio.Event()
+        pace_count = 0
+
+        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+            nonlocal pace_count
+            pace_count += 1
+            if pace_count == 2:
+                stop.set()
+                return True
+            return False
+
+        statuses: list[str] = []
+        with tempfile.TemporaryDirectory() as directory:
+            status_path = Path(directory) / "status"
+
+            def publish(path: Path, value: str) -> None:
+                statuses.append(value)
+                _publish_status(path, value)
+
+            with (
+                patch(
+                    "magnet_provider.provider_process.run_one",
+                    AsyncMock(
+                        side_effect=(
+                            AnalysisProcessorUnavailable("attempt"),
+                            SelectionNotAdmitted("analysis_kind_mismatch"),
+                        )
+                    ),
+                ) as scripted_run,
+                patch(
+                    "magnet_provider.provider_process._publish_status",
+                    side_effect=publish,
+                ),
+            ):
+                exit_code = await _admit_serially(
+                    **_admission_arguments(provider, stop, status_path, pace)
+                )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(scripted_run.await_count, 2)
+        self.assertEqual(
+            statuses[:3],
+            ["ready", "unready:runner", "ready"],
+        )
+
+    async def test_server_transient_continues_the_retained_traversal(self) -> None:
+        first, second = _selection("job:first"), _selection("job:second")
+        provider = _FeedClient((JobFeedPage((first, second), None),))
+        stop = asyncio.Event()
+        pace_count = 0
+
+        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+            nonlocal pace_count
+            pace_count += 1
+            if pace_count == 2:
+                stop.set()
+                return True
+            return False
+
+        scripted_run = AsyncMock(
+            side_effect=(
+                InputReadUnavailable("attempt"),
+                SelectionNotAdmitted("analysis_kind_mismatch"),
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with patch(
+                "magnet_provider.provider_process.run_one",
+                scripted_run,
+            ):
+                exit_code = await _admit_serially(
+                    **_admission_arguments(
+                        provider,
+                        stop,
+                        Path(directory) / "status",
+                        pace,
+                    )
+                )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(provider.reads, 1)
+        self.assertEqual(scripted_run.await_count, 2)
+
+    async def test_closed_hold_outcomes_publish_once_and_stop_admission(self) -> None:
+        cases = (
+            (
+                ExistingInProgress(
+                    "attempt",
+                    "execution_attempt:sha256:" + "0" * 64,
+                ),
+                "held:attempt_in_progress",
+            ),
+            (StartConflict("attempt"), "held:attempt_conflict"),
+            (StartReconciliationNeeded("attempt"), "held:reconciliation"),
+        )
+        for outcome, expected_status in cases:
+            with self.subTest(status=expected_status):
+                stop = asyncio.Event()
+                statuses: list[str] = []
+
+                def publish(_path: Path, value: str) -> None:
+                    statuses.append(value)
+                    stop.set()
+
+                with (
+                    patch(
+                        "magnet_provider.provider_process.run_one",
+                        AsyncMock(return_value=outcome),
+                    ),
+                    patch(
+                        "magnet_provider.provider_process._publish_status",
+                        side_effect=publish,
+                    ),
+                ):
+                    result = await _run_selected_job(
+                        _selection("job:first"),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(),
+                        provider_client=object(),  # type: ignore[arg-type]
+                        analysis_processor=object(),  # type: ignore[arg-type]
+                        status_path=Path("/unused"),
+                        stop_event=stop,
+                        poll_interval=5,
+                        pace=AsyncMock(),
+                    )
+                self.assertEqual(result, 1)
+                self.assertEqual(statuses, [expected_status])
+
+    async def test_feed_protocol_failure_is_fatal_without_pacing(self) -> None:
+        failure = ProviderProtocolFailure(
+            ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+        )
+        provider = _FeedClient((failure,))
+        pace = AsyncMock()
+        with tempfile.TemporaryDirectory() as directory:
+            status = Path(directory) / "status"
+            exit_code = await _admit_serially(
+                **_admission_arguments(
+                    provider,  # type: ignore[arg-type]
+                    asyncio.Event(),
+                    status,
+                    pace,
+                )
+            )
+            self.assertEqual(status.read_bytes(), b"unready:fatal\n")
+        self.assertEqual(exit_code, 1)
+        pace.assert_not_awaited()
+
+    async def test_status_failure_does_not_attempt_a_repair_write(self) -> None:
+        with patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=_StatusPublishError(),
+        ) as publisher:
+            exit_code = await _admit_serially(
+                **_admission_arguments(
+                    _FeedClient(()),
+                    asyncio.Event(),
+                    Path("/unused"),
+                    AsyncMock(),
+                )
+            )
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(publisher.call_count, 1)
+
+
+class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cutoff_closes_owners_then_joins_admission(self) -> None:
+        interrupted = asyncio.Event()
+
+        async def admission(**_kwargs: object) -> int:
+            await interrupted.wait()
+            return 1
+
+        runner = _CloseOwner(interrupted)
+        server_http = _CloseOwner()
+        interpreter_http = _CloseOwner()
+        stop = asyncio.Event()
+        stop.set()
+        with tempfile.TemporaryDirectory() as directory:
+            with patch(
+                "magnet_provider.provider_process._admit_serially",
+                admission,
+            ):
+                exit_code = await _serve(
+                    authority=_authority(),
+                    delivery_policy=_delivery_policy(),
+                    provider_client=object(),  # type: ignore[arg-type]
+                    analysis_processor=object(),  # type: ignore[arg-type]
+                    runner_owner=runner,  # type: ignore[arg-type]
+                    server_http=server_http,  # type: ignore[arg-type]
+                    interpreter_http=interpreter_http,  # type: ignore[arg-type]
+                    config=_process_config(drain_timeout=0.001),
+                    status_path=Path(directory) / "status",
+                    stop_event=stop,
+                    pace=AsyncMock(),
+                )
+        self.assertEqual(exit_code, 1)
+        self.assertTrue(runner.closed)
+        self.assertTrue(server_http.closed)
+        self.assertTrue(interpreter_http.closed)
+
+
+class _FeedClient:
+    def __init__(self, pages: tuple[object, ...]) -> None:
+        self._pages = iter(pages)
+        self.reads = 0
+
+    async def read_job_feed_page(self, **_kwargs: object) -> object:
+        self.reads += 1
+        return next(self._pages)
+
+
+class _CloseOwner:
+    def __init__(self, closed_event: asyncio.Event | None = None) -> None:
+        self._closed_event = closed_event
+        self.closed = False
+
+    async def aclose(self) -> None:
+        self.closed = True
+        if self._closed_event is not None:
+            self._closed_event.set()
+
+
+class _ReadyProcessor:
+    def __init__(self, readiness: tuple[bool, ...] = (True,)) -> None:
+        self._readiness = iter(readiness)
+        self.readiness_checks = 0
+
+    async def ensure_ready(self) -> bool:
+        self.readiness_checks += 1
+        return next(self._readiness)
+
+
+def _generation() -> RunGenerationIdentity:
+    return RunGenerationIdentity(
+        provider_ref="provider:nmr-core",
+        analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+        generation_id="test-generation",
+        scope=CreatedAtWindow(datetime(2026, 7, 17, tzinfo=UTC)),
+    )
+
+
+def _authority() -> RunAuthority:
+    return RunAuthority(
+        _generation(),
+        AnalysisOutputExpectation(
+            RESULT_SCHEMA_ID,
+            MAX_RESULT_BYTES,
+            FAILURE_CODES,
+        ),
+    )
+
+
+def _delivery_policy() -> RunOneDeliveryPolicy:
+    return RunOneDeliveryPolicy(
+        maximum_input_read_deliveries=1,
+        maximum_start_deliveries=1,
+        maximum_terminal_deliveries=1,
+    )
+
+
+def _selection(job_ref: str) -> SelectedJob:
+    return SelectedJob(
+        input_facts=AdmittedFeedInputFacts(
+            job_ref=job_ref,
+            input_schema_id="nmr.job.specification.v1",
+            input_fingerprint="sha256:" + "a" * 64,
+            input_byte_length=10,
+        ),
+        analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+        created_at=datetime(2026, 7, 17, 1, tzinfo=UTC),
+    )
+
+
+def _admission_arguments(
+    provider: _FeedClient,
+    stop: asyncio.Event,
+    status: Path,
+    pace: object,
+    *,
+    analysis_processor: object | None = None,
+) -> dict[str, object]:
+    return {
+        "authority": _authority(),
+        "delivery_policy": _delivery_policy(),
+        "provider_client": provider,
+        "analysis_processor": (
+            _ReadyProcessor()
+            if analysis_processor is None
+            else analysis_processor
+        ),
+        "page_size": 50,
+        "maximum_pages": 2,
+        "poll_interval": 5.0,
+        "status_path": status,
+        "stop_event": stop,
+        "pace": pace,
+    }
+
+
+def _process_config(*, drain_timeout: float) -> _ProcessConfig:
+    return _ProcessConfig(
+        server_a_origin="https://api.example.test",
+        server_a_http_timeout=30,
+        generation_id="test-generation",
+        not_before=datetime(2026, 7, 17, tzinfo=UTC),
+        not_after=None,
+        feed_page_size=50,
+        feed_maximum_pages=2,
+        poll_interval=5,
+        runner_startup_timeout=45,
+        runner_request_timeout=300,
+        interpreter_http_timeout=60,
+        shutdown_drain_timeout=drain_timeout,
+    )
+
+
+def _credential(
+    private_key: Ed25519PrivateKey,
+    *,
+    public_key: Ed25519PrivateKey | None = None,
+) -> bytes:
+    public_source = private_key if public_key is None else public_key
+    document = {
+        "algorithm": "ed25519",
+        "credential_ref": "credential:run-nmr-core-ed25519",
+        "principal_ref": "provider:nmr-core",
+        "private_key_pkcs8_pem": private_key.private_bytes(
+            Encoding.PEM,
+            PrivateFormat.PKCS8,
+            NoEncryption(),
+        ).decode("ascii"),
+        "profile": "run",
+        "public_key_spki_der_b64": b64encode(
+            public_source.public_key().public_bytes(
+                Encoding.DER,
+                PublicFormat.SubjectPublicKeyInfo,
+            )
+        ).decode("ascii"),
+        "schema_id": _CREDENTIAL_SCHEMA_ID,
+    }
+    return canonical_json_bytes(document) + b"\n"
+
+
+_CONFIG = """\
+schema_id = "magnet.provider.process.config.v1"
+
+[server_a]
+origin = "https://api.example.test"
+http_io_timeout_seconds = 30
+
+[run_generation]
+id = "test-generation"
+not_before = 2026-07-17T00:00:00Z
+
+[feed]
+page_size = 50
+maximum_pages = 2
+poll_interval_seconds = 5
+
+[runner]
+startup_timeout_seconds = 45
+request_timeout_seconds = 300
+
+[interpreter]
+http_io_timeout_seconds = 60
+
+[shutdown]
+drain_timeout_seconds = 330
+"""
+
+
+if __name__ == "__main__":
+    unittest.main()

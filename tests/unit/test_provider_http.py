@@ -578,7 +578,8 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     "delivery waited for response cleanup before cancelling",
                 )
                 await asyncio.wait_for(stream.second_close_started.wait(), timeout=0.2)
-                await asyncio.wait_for(stream.second_close_finished.wait(), timeout=0.2)
+                await asyncio.wait_for(client.join_response_cleanup(), timeout=0.2)
+                self.assertTrue(stream.second_close_finished.is_set())
                 self.assertEqual(stream.close_calls, 2)
             finally:
                 if not delivery.done():

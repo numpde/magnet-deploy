@@ -1,0 +1,869 @@
+"""Compose and own the first production provider process.
+
+This module alone joins startup files, external clients, the E01 runner owner,
+serial Job admission, observable status, signals, and bounded drain policy.
+Domain parsing and one-Job lifecycle decisions remain at their existing owners.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from base64 import b64decode, b64encode
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+import logging
+import math
+import os
+from pathlib import Path
+import random
+import signal
+import stat
+import sys
+import tempfile
+import time
+import tomllib
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    PublicFormat,
+    load_der_public_key,
+    load_pem_private_key,
+)
+import httpx
+
+from magnet_provider.attempt_outcome import (
+    AttemptCompleteReceipt,
+    AttemptFailReceipt,
+)
+from magnet_provider.canonical_json import (
+    CanonicalJsonDecodeError,
+    parse_canonical_json_bytes,
+)
+from magnet_provider.controller import (
+    AnalysisOutputExpectation,
+    AnalysisProcessorUnavailable,
+    AnalysisReconciliationNeeded,
+    CompleteReconciliationNeeded,
+    DriftingCompleteResponseEvidence,
+    DriftingFailResponseEvidence,
+    DriftingStartResponseEvidence,
+    ExistingInProgress,
+    ExistingTerminal,
+    FailReconciliationNeeded,
+    FatalRunError,
+    InputReadUnavailable,
+    InvalidCompleteResponseEvidence,
+    InvalidFailResponseEvidence,
+    InvalidStartResponseEvidence,
+    ProviderAnalysisProcessor,
+    ProviderProtocolFailure,
+    RunAuthority,
+    RunOneDeliveryPolicy,
+    SelectionNotAdmitted,
+    SelectedJob,
+    StaleSelection,
+    StartConflict,
+    StartNotDelivered,
+    StartReconciliationNeeded,
+    run_one,
+)
+from magnet_provider.e01.processor import (
+    E01_ANALYSIS_KIND_REF,
+    FAILURE_CODES,
+    MAX_RESULT_BYTES,
+    RESULT_SCHEMA_ID,
+    E01AnalysisProcessor,
+)
+from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
+from magnet_provider.job_feed import (
+    MAX_JOB_FEED_PAGE_ITEMS,
+    JobFeedError,
+    JobFeedExhausted,
+    JobFeedPageBudgetReached,
+    JobFeedUnavailable,
+    traverse_job_feed,
+)
+from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
+from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.run_generation import (
+    CreatedAtWindow,
+    RunGenerationIdentity,
+)
+
+
+_LOGGER = logging.getLogger(__name__)
+_CONFIG_SCHEMA_ID = "magnet.provider.process.config.v1"
+_CREDENTIAL_SCHEMA_ID = "nmr.provider.private_signing_credential.v1"
+_CREDENTIAL_BINDINGS = frozenset(
+    {
+        ("dev", "provider:nmr-core", "credential:dev-nmr-core-ed25519"),
+        ("dev", "provider:vendor-a", "credential:dev-vendor-a-ed25519"),
+        ("run", "provider:nmr-core", "credential:run-nmr-core-ed25519"),
+        ("run", "provider:vendor-a", "credential:run-vendor-a-ed25519"),
+    }
+)
+_CONFIG_FIELDS = {
+    "schema_id",
+    "server_a",
+    "run_generation",
+    "feed",
+    "runner",
+    "interpreter",
+    "shutdown",
+}
+_CREDENTIAL_FIELDS = frozenset(
+    {
+        "schema_id",
+        "profile",
+        "principal_ref",
+        "credential_ref",
+        "algorithm",
+        "public_key_spki_der_b64",
+        "private_key_pkcs8_pem",
+    }
+)
+_STATUS_VALUES = frozenset(
+    {
+        "ready",
+        "stopping",
+        "unready:server_a",
+        "unready:runner",
+        "unready:feed_capacity",
+        "unready:fatal",
+        "held:attempt_in_progress",
+        "held:attempt_conflict",
+        "held:reconciliation",
+    }
+)
+_STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
+_CONFIG_MAX_BYTES = 64 * 1024
+_CREDENTIAL_MAX_BYTES = 16 * 1024
+_SIGNING_CREDENTIAL_PATH = Path(
+    "/run/secrets/magnet-provider/provider.signing.private.json"
+)
+_INTERPRETER_CONFIG_DIRECTORY = Path(
+    "/run/secrets/magnet-provider/openai-chat-completions.d"
+)
+_RUNNER_SOCKET_PATH = "/run/magnet/runner.sock"
+_STATUS_PATH = Path("/run/magnet-provider/status")
+
+
+@dataclass(frozen=True, slots=True)
+class _ProcessConfig:
+    server_a_origin: str
+    server_a_http_timeout: float
+    generation_id: str
+    not_before: datetime
+    not_after: datetime | None
+    feed_page_size: int
+    feed_maximum_pages: int
+    poll_interval: float
+    runner_startup_timeout: float
+    runner_request_timeout: float
+    interpreter_http_timeout: float
+    shutdown_drain_timeout: float
+
+
+@dataclass(frozen=True, slots=True)
+class _SigningCredential:
+    provider_ref: str
+    credential_ref: str
+    private_key: Ed25519PrivateKey
+
+
+_Pace = Callable[[asyncio.Event, float], Awaitable[bool]]
+
+
+class _StatusPublishError(RuntimeError):
+    """The sole lifecycle record could not be replaced atomically."""
+
+
+async def _run_provider(config_path: Path) -> int:
+    """Compose production owners only after all startup files validate."""
+
+    config = _load_config(config_path)
+    credential = _load_signing_credential(_SIGNING_CREDENTIAL_PATH)
+    generation = RunGenerationIdentity(
+        provider_ref=credential.provider_ref,
+        analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+        generation_id=config.generation_id,
+        scope=CreatedAtWindow(config.not_before, config.not_after),
+    )
+    authority = RunAuthority(
+        generation,
+        AnalysisOutputExpectation(
+            RESULT_SCHEMA_ID,
+            MAX_RESULT_BYTES,
+            FAILURE_CODES,
+        ),
+    )
+    server_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    runner_owner: E01RunnerBootOwner | None = None
+    provider_client: ProviderHttpClient | None = None
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for handled_signal in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(handled_signal, stop_event.set)
+    try:
+        endpoints = load_openai_chat_endpoints(
+            _INTERPRETER_CONFIG_DIRECTORY,
+            http_client=interpreter_http,
+            http_io_timeout_seconds=config.interpreter_http_timeout,
+        )
+        provider_client = ProviderHttpClient(
+            http_client=server_http,
+            origin=config.server_a_origin,
+            credential_ref=credential.credential_ref,
+            private_key=credential.private_key,
+            http_io_timeout_seconds=config.server_a_http_timeout,
+            clock=lambda: int(time.time()),
+        )
+        runner_owner = E01RunnerBootOwner(
+            socket_path=_RUNNER_SOCKET_PATH,
+            startup_timeout=config.runner_startup_timeout,
+            request_timeout=config.runner_request_timeout,
+        )
+        processor = E01AnalysisProcessor(
+            interpreter_endpoints=endpoints,
+            generator=runner_owner,
+        )
+        exit_code = await _serve(
+            authority=authority,
+            delivery_policy=RunOneDeliveryPolicy(
+                maximum_input_read_deliveries=1,
+                maximum_start_deliveries=1,
+                maximum_terminal_deliveries=1,
+            ),
+            provider_client=provider_client,
+            analysis_processor=processor,
+            runner_owner=runner_owner,
+            server_http=server_http,
+            interpreter_http=interpreter_http,
+            config=config,
+            status_path=_STATUS_PATH,
+            stop_event=stop_event,
+            pace=_paced_wait,
+        )
+    finally:
+        for handled_signal in (signal.SIGINT, signal.SIGTERM):
+            loop.remove_signal_handler(handled_signal)
+        # Startup failures after client construction still close every owner.
+        cleanup_results = await asyncio.gather(
+            server_http.aclose(),
+            interpreter_http.aclose(),
+            *(() if runner_owner is None else (runner_owner.aclose(),)),
+            return_exceptions=True,
+        )
+        if provider_client is not None:
+            try:
+                await provider_client.join_response_cleanup()
+            except Exception:
+                cleanup_results.append(RuntimeError("response cleanup failed"))
+    if any(isinstance(result, BaseException) for result in cleanup_results):
+        _event("cleanup_failed")
+        return 1
+    return exit_code
+
+
+async def _serve(
+    *,
+    authority: RunAuthority,
+    delivery_policy: RunOneDeliveryPolicy,
+    provider_client: ProviderHttpClient,
+    analysis_processor: ProviderAnalysisProcessor,
+    runner_owner: E01RunnerBootOwner,
+    server_http: httpx.AsyncClient,
+    interpreter_http: httpx.AsyncClient,
+    config: _ProcessConfig,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    pace: _Pace,
+) -> int:
+    """Race admission with stop, then drain or interrupt through owners."""
+
+    admission = asyncio.create_task(
+        _admit_serially(
+            authority=authority,
+            delivery_policy=delivery_policy,
+            provider_client=provider_client,
+            analysis_processor=analysis_processor,
+            page_size=config.feed_page_size,
+            maximum_pages=config.feed_maximum_pages,
+            poll_interval=config.poll_interval,
+            status_path=status_path,
+            stop_event=stop_event,
+            pace=pace,
+        ),
+        name="provider-admission",
+    )
+    stop_waiter = asyncio.create_task(stop_event.wait(), name="provider-stop")
+    forced = False
+    try:
+        done, _ = await asyncio.wait(
+            (admission, stop_waiter),
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if stop_waiter in done:
+            try:
+                _publish_status(status_path, "stopping")
+            except _StatusPublishError:
+                _event("status_publish_failed")
+                return 1
+            try:
+                async with asyncio.timeout(config.shutdown_drain_timeout):
+                    await asyncio.shield(admission)
+            except TimeoutError:
+                forced = True
+                _event("shutdown_forced")
+                # Closing resource owners interrupts work at boundaries that
+                # can still return controller evidence. Raw task cancellation
+                # would bypass those typed reconciliation paths.
+                await asyncio.gather(
+                    server_http.aclose(),
+                    interpreter_http.aclose(),
+                    runner_owner.aclose(),
+                    return_exceptions=True,
+                )
+                await _join_task(admission)
+        else:
+            stop_waiter.cancel()
+            await _join_task(stop_waiter)
+        if admission.cancelled() or admission.exception() is not None:
+            _event("admission_task_failed")
+            return 1
+        return 1 if forced else admission.result()
+    finally:
+        stop_waiter.cancel()
+        await _join_task(stop_waiter)
+        if not admission.done():
+            stop_event.set()
+            await asyncio.gather(
+                server_http.aclose(),
+                interpreter_http.aclose(),
+                runner_owner.aclose(),
+                return_exceptions=True,
+            )
+            await _join_task(admission)
+
+
+async def _admit_serially(
+    *,
+    authority: RunAuthority,
+    delivery_policy: RunOneDeliveryPolicy,
+    provider_client: ProviderHttpClient,
+    analysis_processor: ProviderAnalysisProcessor,
+    page_size: int,
+    maximum_pages: int,
+    poll_interval: float,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    pace: _Pace,
+) -> int:
+    """Consume complete feed traversals while admitting at most one Job."""
+
+    try:
+        # Do not advertise a healthy provider until the heavy worker has
+        # actually published readiness. The controller repeats this reversible
+        # gate immediately before each attempt start, where it remains decisive.
+        while not stop_event.is_set():
+            try:
+                processor_ready = await analysis_processor.ensure_ready()
+            except Exception:
+                raise FatalRunError(
+                    "analysis_processor_readiness_exception"
+                ) from None
+            if type(processor_ready) is not bool:
+                raise FatalRunError("analysis_processor_readiness_result")
+            if processor_ready:
+                _publish_status(status_path, "ready")
+                break
+            _publish_status(status_path, "unready:runner")
+            _event("runner_unavailable")
+            if await pace(stop_event, poll_interval):
+                return 0
+        while not stop_event.is_set():
+            traversal = traverse_job_feed(
+                authority.generation,
+                page_limit=page_size,
+                maximum_pages=maximum_pages,
+                provider_client=provider_client,
+            )
+            async for feed_outcome in traversal:
+                if stop_event.is_set():
+                    return 0
+                match feed_outcome:
+                    case JobFeedExhausted():
+                        if await pace(stop_event, poll_interval):
+                            return 0
+                        break
+                    case JobFeedPageBudgetReached():
+                        return await _hold(
+                            status_path,
+                            "unready:feed_capacity",
+                            "feed_capacity_reached",
+                            stop_event,
+                        )
+                    case JobFeedUnavailable():
+                        if not await _transient(
+                            status_path,
+                            "unready:server_a",
+                            "job_feed_unavailable",
+                            stop_event,
+                            poll_interval,
+                            pace,
+                        ):
+                            return 0
+                        break
+                    case ProviderProtocolFailure():
+                        raise FatalRunError("provider_feed_protocol_failure")
+                    case SelectedJob():
+                        action = await _run_selected_job(
+                            feed_outcome,
+                            authority=authority,
+                            delivery_policy=delivery_policy,
+                            provider_client=provider_client,
+                            analysis_processor=analysis_processor,
+                            status_path=status_path,
+                            stop_event=stop_event,
+                            poll_interval=poll_interval,
+                            pace=pace,
+                        )
+                        if action is not None:
+                            return action
+                    case _:
+                        raise FatalRunError("unexpected_job_feed_outcome")
+            else:
+                raise FatalRunError("job_feed_missing_terminal_fact")
+        return 0
+    except _StatusPublishError:
+        # A second write would not repair the failed transition and could
+        # overwrite the last truthful record with a state never reached.
+        _event("status_publish_failed")
+        return 1
+    except (FatalRunError, JobFeedError) as exc:
+        _event(
+            "fatal_run" if isinstance(exc, FatalRunError) else "job_feed_invalid"
+        )
+    except Exception:
+        # Exception text and tracebacks may retain inputs or remote content.
+        # Publish only the stable operator event and closed lifecycle state.
+        _event("unexpected_internal_exception")
+    try:
+        _publish_status(status_path, "unready:fatal")
+    except _StatusPublishError:
+        _event("status_publish_failed")
+    return 1
+
+
+async def _run_selected_job(
+    selection: SelectedJob,
+    *,
+    authority: RunAuthority,
+    delivery_policy: RunOneDeliveryPolicy,
+    provider_client: ProviderHttpClient,
+    analysis_processor: ProviderAnalysisProcessor,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    poll_interval: float,
+    pace: _Pace,
+) -> int | None:
+    runner_unready = False
+    while not stop_event.is_set():
+        outcome = await run_one(
+            selection,
+            authority=authority,
+            delivery_policy=delivery_policy,
+            provider_client=provider_client,
+            analysis_processor=analysis_processor,
+        )
+        match outcome:
+            case AttemptCompleteReceipt() | AttemptFailReceipt():
+                if runner_unready:
+                    _publish_status(status_path, "ready")
+                return None
+            case ExistingTerminal() | StaleSelection() | SelectionNotAdmitted():
+                if runner_unready:
+                    _publish_status(status_path, "ready")
+                return None
+            case AnalysisProcessorUnavailable():
+                runner_unready = True
+                _publish_status(status_path, "unready:runner")
+                _event("runner_unavailable")
+                if await pace(stop_event, poll_interval):
+                    return 0
+            case InputReadUnavailable() | StartNotDelivered():
+                if not await _transient(
+                    status_path,
+                    "unready:server_a",
+                    "server_a_unavailable",
+                    stop_event,
+                    poll_interval,
+                    pace,
+                ):
+                    return 0
+                return None
+            case ExistingInProgress():
+                return await _hold(
+                    status_path,
+                    "held:attempt_in_progress",
+                    "attempt_in_progress",
+                    stop_event,
+                )
+            case StartConflict():
+                return await _hold(
+                    status_path,
+                    "held:attempt_conflict",
+                    "attempt_conflict",
+                    stop_event,
+                )
+            case (
+                StartReconciliationNeeded()
+                | CompleteReconciliationNeeded()
+                | FailReconciliationNeeded()
+                | AnalysisReconciliationNeeded()
+                | InvalidStartResponseEvidence()
+                | DriftingStartResponseEvidence()
+                | InvalidCompleteResponseEvidence()
+                | DriftingCompleteResponseEvidence()
+                | InvalidFailResponseEvidence()
+                | DriftingFailResponseEvidence()
+            ):
+                return await _hold(
+                    status_path,
+                    "held:reconciliation",
+                    "reconciliation_required",
+                    stop_event,
+                )
+            case _:
+                raise FatalRunError("unexpected_run_outcome")
+    return 0
+
+
+async def _transient(
+    status_path: Path,
+    status: str,
+    event_code: str,
+    stop_event: asyncio.Event,
+    poll_interval: float,
+    pace: _Pace,
+) -> bool:
+    _publish_status(status_path, status)
+    _event(event_code)
+    if await pace(stop_event, poll_interval):
+        return False
+    _publish_status(status_path, "ready")
+    return True
+
+
+async def _hold(
+    status_path: Path,
+    status: str,
+    event_code: str,
+    stop_event: asyncio.Event,
+) -> int:
+    _publish_status(status_path, status)
+    _event(event_code)
+    await stop_event.wait()
+    return 1
+
+
+async def _paced_wait(stop_event: asyncio.Event, interval: float) -> bool:
+    delay = random.uniform(interval * 0.8, interval * 1.2)
+    try:
+        async with asyncio.timeout(delay):
+            await stop_event.wait()
+    except TimeoutError:
+        return False
+    return True
+
+
+def _publish_status(path: Path, status_value: str) -> None:
+    if status_value not in _STATUS_VALUES:
+        raise ValueError("invalid provider status")
+    try:
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{path.name}.",
+            dir=path.parent,
+        )
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb", closefd=True) as status_file:
+                descriptor = -1
+                status_file.write(status_value.encode("ascii") + b"\n")
+                status_file.flush()
+            os.replace(temporary_name, path)
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+            try:
+                os.unlink(temporary_name)
+            except FileNotFoundError:
+                pass
+    except OSError:
+        raise _StatusPublishError() from None
+
+
+def _read_status(path: Path) -> str:
+    raw = _read_regular_file(path, maximum_bytes=_STATUS_MAX_BYTES)
+    try:
+        status_value = raw[:-1].decode("ascii")
+    except UnicodeError:
+        raise ValueError("provider status is invalid") from None
+    if not raw.endswith(b"\n") or status_value not in _STATUS_VALUES:
+        raise ValueError("provider status is invalid")
+    return status_value
+
+
+def _load_config(path: Path) -> _ProcessConfig:
+    """Load the closed operator-policy file without ambient defaults."""
+
+    document = _read_toml(path, maximum_bytes=_CONFIG_MAX_BYTES)
+    if set(document) != _CONFIG_FIELDS or document["schema_id"] != _CONFIG_SCHEMA_ID:
+        raise ValueError("provider configuration has an invalid top-level shape")
+    server_a = _table(document, "server_a", {"origin", "http_io_timeout_seconds"})
+    generation = _table(
+        document,
+        "run_generation",
+        {"id", "not_before"},
+        optional_fields=frozenset({"not_after"}),
+    )
+    feed = _table(
+        document,
+        "feed",
+        {"page_size", "maximum_pages", "poll_interval_seconds"},
+    )
+    runner = _table(
+        document,
+        "runner",
+        {"startup_timeout_seconds", "request_timeout_seconds"},
+    )
+    interpreter = _table(document, "interpreter", {"http_io_timeout_seconds"})
+    shutdown = _table(document, "shutdown", {"drain_timeout_seconds"})
+    not_before = _utc_datetime(generation["not_before"], "not_before")
+    not_after_value = generation.get("not_after")
+    not_after = (
+        None
+        if not_after_value is None
+        else _utc_datetime(not_after_value, "not_after")
+    )
+    page_size = _positive_int(feed["page_size"], "page_size")
+    if page_size > MAX_JOB_FEED_PAGE_ITEMS:
+        raise ValueError("page_size exceeds the provider feed contract")
+    return _ProcessConfig(
+        server_a_origin=_text(server_a["origin"], "origin"),
+        server_a_http_timeout=_timeout(
+            server_a["http_io_timeout_seconds"],
+            "server_a timeout",
+        ),
+        generation_id=_text(generation["id"], "generation id"),
+        not_before=not_before,
+        not_after=not_after,
+        feed_page_size=page_size,
+        feed_maximum_pages=_positive_int(feed["maximum_pages"], "maximum_pages"),
+        poll_interval=_timeout(feed["poll_interval_seconds"], "poll interval"),
+        runner_startup_timeout=_timeout(
+            runner["startup_timeout_seconds"],
+            "runner startup timeout",
+        ),
+        runner_request_timeout=_timeout(
+            runner["request_timeout_seconds"],
+            "runner request timeout",
+        ),
+        interpreter_http_timeout=_timeout(
+            interpreter["http_io_timeout_seconds"],
+            "interpreter timeout",
+        ),
+        shutdown_drain_timeout=_timeout(
+            shutdown["drain_timeout_seconds"],
+            "shutdown drain timeout",
+        ),
+    )
+
+
+def _load_signing_credential(path: Path) -> _SigningCredential:
+    """Return identity and private key only after cryptographic coherence."""
+
+    raw = _read_regular_file(path, maximum_bytes=_CREDENTIAL_MAX_BYTES)
+    if not raw.endswith(b"\n") or raw.endswith(b"\n\n"):
+        raise ValueError("signing credential must end with one newline")
+    try:
+        document = parse_canonical_json_bytes(raw[:-1])
+    except CanonicalJsonDecodeError:
+        raise ValueError("signing credential is not canonical JSON") from None
+    if type(document) is not dict or set(document) != _CREDENTIAL_FIELDS:
+        raise ValueError("signing credential has an invalid shape")
+    profile = document["profile"]
+    provider_ref = document["principal_ref"]
+    credential_ref = document["credential_ref"]
+    if any(
+        type(value) is not str
+        for value in (profile, provider_ref, credential_ref)
+    ):
+        raise ValueError("signing credential identity has an invalid type")
+    binding = (profile, provider_ref, credential_ref)
+    if (
+        document["schema_id"] != _CREDENTIAL_SCHEMA_ID
+        or document["algorithm"] != "ed25519"
+        or binding not in _CREDENTIAL_BINDINGS
+    ):
+        raise ValueError("signing credential identity is not supported")
+    encoded_public_key = document["public_key_spki_der_b64"]
+    private_key_text = document["private_key_pkcs8_pem"]
+    if type(encoded_public_key) is not str or type(private_key_text) is not str:
+        raise ValueError("signing credential key material has an invalid type")
+    try:
+        public_der = b64decode(encoded_public_key, validate=True)
+        if b64encode(public_der).decode("ascii") != encoded_public_key:
+            raise ValueError
+        public_key = load_der_public_key(public_der)
+        private_key = load_pem_private_key(
+            private_key_text.encode("ascii"),
+            password=None,
+        )
+    except (TypeError, UnicodeError, UnsupportedAlgorithm, ValueError):
+        raise ValueError("signing credential key material is invalid") from None
+    if not isinstance(public_key, Ed25519PublicKey) or not isinstance(
+        private_key,
+        Ed25519PrivateKey,
+    ):
+        raise ValueError("signing credential must contain Ed25519 keys")
+    if private_key.public_key().public_bytes(
+        Encoding.DER,
+        PublicFormat.SubjectPublicKeyInfo,
+    ) != public_der:
+        raise ValueError("signing credential keys do not match")
+    return _SigningCredential(
+        provider_ref=provider_ref,
+        credential_ref=credential_ref,
+        private_key=private_key,
+    )
+
+
+def _read_toml(path: Path, *, maximum_bytes: int) -> dict[str, object]:
+    raw = _read_regular_file(path, maximum_bytes=maximum_bytes)
+    try:
+        document = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeError, tomllib.TOMLDecodeError):
+        raise ValueError("provider configuration is not valid TOML") from None
+    if type(document) is not dict:
+        raise ValueError("provider configuration must be a table")
+    return document
+
+
+def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
+    descriptor = -1
+    try:
+        descriptor = os.open(
+            path,
+            os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError
+        with os.fdopen(descriptor, "rb") as file:
+            descriptor = -1
+            raw = file.read(maximum_bytes + 1)
+    except (OSError, ValueError):
+        raise ValueError("provider startup file is unreadable") from None
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if len(raw) > maximum_bytes:
+        raise ValueError("provider startup file is too large")
+    return raw
+
+
+def _table(
+    document: dict[str, object],
+    name: str,
+    fields: set[str],
+    *,
+    optional_fields: frozenset[str] = frozenset(),
+) -> dict[str, object]:
+    value = document[name]
+    actual_fields = set(value) if type(value) is dict else set()
+    if (
+        type(value) is not dict
+        or not fields.issubset(actual_fields)
+        or not actual_fields.issubset(fields | optional_fields)
+    ):
+        raise ValueError(f"provider configuration {name} has an invalid shape")
+    return value
+
+
+def _text(value: object, name: str) -> str:
+    if type(value) is not str or not value or value != value.strip():
+        raise ValueError(f"provider configuration {name} is invalid")
+    return value
+
+
+def _positive_int(value: object, name: str) -> int:
+    if type(value) is not int or value < 1:
+        raise ValueError(f"provider configuration {name} is invalid")
+    return value
+
+
+def _timeout(value: object, name: str) -> float:
+    if (
+        type(value) not in (int, float)
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"provider configuration {name} is invalid")
+    return float(value)
+
+
+def _utc_datetime(value: object, name: str) -> datetime:
+    if type(value) is not datetime or value.tzinfo is not UTC:
+        raise ValueError(f"provider configuration {name} must be UTC")
+    return value
+
+
+async def _join_task(task: asyncio.Task[object]) -> None:
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            continue
+        except Exception:
+            break
+
+
+def _event(code: str) -> None:
+    _LOGGER.info("provider_event=%s", code)
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments in (["healthcheck"], ["status"]):
+        try:
+            status_value = _read_status(_STATUS_PATH)
+        except ValueError:
+            return 1
+        if arguments == ["status"]:
+            print(status_value)
+            return 0
+        return 0 if status_value == "ready" else 1
+    if len(arguments) != 2 or arguments[0] != "run":
+        print(
+            "usage: python -m magnet_provider.provider_process "
+            "(run PROVIDER_TOML | healthcheck | status)",
+            file=sys.stderr,
+        )
+        return 2
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    try:
+        return asyncio.run(_run_provider(Path(arguments[1])))
+    except Exception:
+        _event("startup_rejected")
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

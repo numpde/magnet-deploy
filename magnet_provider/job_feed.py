@@ -27,8 +27,7 @@ JOBS_LIST_RESPONSE_SCHEMA_ID = "nmr.provider.jobs.list.response.v1"
 MAX_JOB_FEED_PAGE_ITEMS = 100
 # Bound to the generated jobs-list route fact by test_protocol_projection.py.
 MAX_JOB_FEED_QUERY_BYTES = 2_048
-# nmr-api-v1 does not publish a success-body limit. This local compatibility
-# ceiling bounds buffering while admitting the complete supported page shape.
+# Bound to the published route response budget by test_protocol_projection.py.
 MAX_JOB_FEED_RESPONSE_BYTES = 65_536
 
 _CURSOR = re.compile(

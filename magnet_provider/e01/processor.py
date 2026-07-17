@@ -30,6 +30,7 @@ from magnet_provider.interpreter import (
     ReportedInputProblem,
     interpret,
 )
+from magnet_provider.attempt_outcome import maximum_complete_result_bytes
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
@@ -43,6 +44,22 @@ MODEL_REQUEST_REJECTED = "model_request_rejected"
 MODEL_EXECUTION_FAILED = "model_execution_failed"
 E01_ANALYSIS_KIND_REF = "mol_from_1h_peaks"
 RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
+# No smaller E01 product ceiling has been approved. Admit the exact terminal
+# envelope capacity rather than borrowing the runner frame cap, because the
+# result adds bounded interpretation provenance around that runner response.
+# This E01-owned seam can narrow when product acceptance policy is decided.
+MAX_RESULT_BYTES = maximum_complete_result_bytes(
+    result_schema_id=RESULT_SCHEMA_ID
+)
+FAILURE_CODES = frozenset(
+    {
+        INTERPRETATION_UNAVAILABLE,
+        INVALID_PROVIDER_INPUT,
+        MODEL_REQUEST_REJECTED,
+        MODEL_EXECUTION_FAILED,
+        REPORTED_INPUT_PROBLEM_CODE,
+    }
+)
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
 _LOGGER = logging.getLogger(__name__)
 _INVALID_PROVIDER_INPUT_MESSAGE = (

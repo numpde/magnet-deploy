@@ -1,7 +1,7 @@
 Provider process vertical slice
 ===============================
 
-Status: authoritative implementation design; not yet implemented
+Status: authoritative design; process root implemented, deployment pending
 Date: 2026-07-17
 Lifecycle overview: notes/000_analysis_lifecycle.html
 Supersedes: notes/010_provider_process_root_20260717.txt
@@ -48,12 +48,12 @@ Current, implemented boundaries:
   construction.
 - `~/repos/magnet-deploy/magnet_provider/e01/runner_boot_owner.py` owns E01
   runner boot attachment and replacement.
+- `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns strict
+  startup input loading, initial runner readiness, serial admission, status,
+  signals, bounded drain, and cleanup order.
 
 Still absent:
 
-- a production provider entrypoint and strict configuration parser;
-- recurring admission and process-level outcome classification;
-- process status, signal handling, and bounded teardown;
 - a provider image and provider/runner Compose composition; and
 - a production-shaped, networkless end-to-end lane.
 
@@ -129,7 +129,7 @@ The shape is deliberately direct:
 
     load and validate startup inputs
     construct clients, runner owner, processor, authority, and policy
-    publish ready
+    attach to a loaded runner, then publish ready
     until stop or a terminal process state:
         create one bounded feed traversal
         for each yielded fact:
@@ -272,6 +272,7 @@ configuration and secrets mount at fixed paths:
     /run/secrets/magnet-provider/provider.signing.private.json
     /run/secrets/magnet-provider/openai-chat-completions.d/*.toml
     /run/magnet/runner.sock
+    /run/magnet-provider/status
 
 TOML owns operator policy only:
 
@@ -441,11 +442,11 @@ explicit credentialed lanes added with their deployment consumers.
 Implementation order
 --------------------
 
-1. Advance and regenerate the pinned `nmr-api-v1` compatibility projection,
-   including the private credential contract; audit all resulting drift.
-2. Land the process root, private serial loop, strict config/credential parsing,
-   status, cleanup join, and process-root tests together. Polling must not land
-   as an orphan abstraction.
+1. Implemented: advance and regenerate the pinned `nmr-api-v1` compatibility
+   projection, including the private credential contract.
+2. Implemented: land the process root, private serial loop, strict
+   config/credential parsing, status, cleanup join, and process-root tests
+   together. Polling did not land as an orphan abstraction.
 3. Add the provider image and same-project Compose/Make composition, then prove
    the networkless CPU vertical slice through the real process entrypoint.
 
@@ -459,7 +460,9 @@ Decisions still required before production
 
 - Measure and choose the runner request deadline and interpreter HTTP deadline.
 - Choose the active-operation drain timeout and longer Compose stop-grace fence.
-- Choose E01's product result-size ceiling. The generic controller's Server A
-  transport capacity is not a substitute for that product decision.
+- A smaller E01 product result-size ceiling remains unapproved. Until that
+  policy exists, E01 admits the exact complete-envelope capacity rather than
+  misusing the smaller runner-frame cap; the E01-owned constant is the future
+  narrowing seam.
 
 No scientific acceptance policy is decided here.
