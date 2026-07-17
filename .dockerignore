@@ -6,6 +6,9 @@
 !Makefile
 !pyproject.toml
 !requirements.lock
+!config/
+config/*
+!config/provider.toml.example
 !magnet_provider/
 !magnet_provider/**
 !contracts/
@@ -27,6 +30,8 @@ compose/*
 !compose/test.yml
 !compose/lock.yml
 !compose/runner-lock.yml
+!compose/provider.yml
+!compose/provider-check.yml
 !containers/
 containers/*
 !containers/test/
@@ -40,6 +45,9 @@ containers/lock/*
 !containers/runner-lock/
 containers/runner-lock/*
 !containers/runner-lock/seed-and-compile.sh
+!containers/provider/
+containers/provider/*
+!containers/provider/Dockerfile
 !repository_checks/
 !repository_checks/**
 !scripts/

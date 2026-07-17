@@ -448,8 +448,8 @@
       <h1>Magnet provider analysis lifecycle</h1>
       <p class="lede">
         A process-and-boundary map for one E01 analysis: what is implemented
-        today, what the serving proof actually proves, and how the pieces are
-        intended to become one same-host provider runtime.
+        today, what each serving proof actually proves, and how the pieces form
+        one same-host provider runtime.
       </p>
       <div class="legend" aria-label="Status legend">
         <span class="tag current">implemented now</span>
@@ -466,13 +466,15 @@
         <div>
           <h2>The essential truth</h2>
           <p class="section-copy">
-            The repository now implements the production runner composition
-            and a separate provider-side proof root. The recurring production
-            provider process remains absent. The concrete interpreter transport
-            now exists, but “implemented” below still does not mean deployed.
+            The repository now implements the recurring provider process, its
+            production image, and the same-host provider/runner composition.
+            A networkless aggregate lane completes one Job through the real
+            process entrypoint, TLS clients, interpreter transport, private UDS,
+            and checkpoint-backed CPU runner. Live Server A operation remains a
+            deployment fact rather than a default repository check.
           </p>
         </div>
-        <span class="tag current">runner composition implemented</span>
+        <span class="tag current">provider composition implemented</span>
       </div>
       <div class="grid three">
         <article class="card">
@@ -513,7 +515,7 @@
             <code>AnalysisSucceeded</code>, <code>AnalysisFailed</code>, or
             <code>AnalysisIndeterminate</code> value. The typed runner owner now
             owns projection and execution settings. The concrete interpreter
-            transport exists; the production entrypoint remains absent.
+            transport and production entrypoint now compose this boundary.
           </p>
         </article>
       </div>
@@ -562,7 +564,7 @@
             <a href="../magnet_provider/controller.py">controller</a>, E01
             processor, interpreter, result builder, and
             <a href="../magnet_provider/e01/runner.py">typed runner</a>
-            are components; in the target shape they all live in the
+            are components; in the production shape they all live in the
             same provider process. They are not five services.
           </p>
         </article>
@@ -601,12 +603,13 @@
     <section>
       <div class="section-head">
         <div>
-          <h2>Current shape: two connected proof lanes</h2>
+          <h2>Current shape: production runtime plus focused proofs</h2>
           <p class="section-copy">
             The generic Server A lifecycle and production-shaped runner
-            composition are both implemented. The composition probe connects
-            the processor to the real runner; no production process root yet
-            connects recurring Server A work and a concrete interpreter to it.
+            composition are both implemented. The narrow runner probe retains
+            focused model-boundary coverage; the aggregate provider check now
+            connects recurring Server A work and the concrete interpreter to
+            the same production runner composition.
           </p>
         </div>
         <span class="tag current">repository today</span>
@@ -652,13 +655,15 @@
       </div>
 
       <div class="callout">
-        <h3>What the current proof deliberately substitutes</h3>
+        <h3>Why the narrow runner proof remains</h3>
         <p>
-          The probe is not the recurring provider process. It exercises the
+          The runner probe is not the recurring provider process. It exercises the
           canonical E01 envelope parser, generic interpretation dispatch,
           <a href="../magnet_provider/e01/processor.py">processor</a>, boot owner,
           and real worker, but injects a deterministic interpreter callable and
           does not contact Server A or execute <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>.
+          The separate <a href="../tests/e2e/provider_process_fixture.py">aggregate provider check</a>
+          owns that production-entrypoint proof without replacing the narrower diagnostics.
         </p>
       </div>
     </section>
@@ -773,9 +778,9 @@
     <section>
       <div class="section-head">
         <div>
-          <h2>Current three-process serving proof</h2>
+          <h2>Current three-process provider runtime</h2>
           <p class="section-copy">
-            These are the three application roles visible during the E01 check.
+            These are the three application roles visible during provider operation.
             Shell and container-init processes are operational wrappers, not
             analysis responsibilities.
           </p>
@@ -783,21 +788,21 @@
         <span class="tag current">current process tree</span>
       </div>
 
-      <div class="process-map" aria-label="Current serving proof process topology">
+      <div class="process-map" aria-label="Current provider process topology">
         <article class="process current">
           <div class="process-title">
-            <h3><a href="../models/e_01_jvae_nmrexp/runner/serve_check.py">1. Provider check</a></h3>
-            <span class="tag current">temporary owner</span>
+            <h3><a href="../magnet_provider/provider_process.py">1. Provider process</a></h3>
+            <span class="tag current">lifecycle owner</span>
           </div>
           <p>
-            Attaches to the Compose-started supervisor, waits for model
-            readiness, invokes the E01 processor with a deterministic
-            interpreter, validates outcomes, and closes the owner session.
+            Polls Server A serially, waits for model readiness before attempt
+            admission, invokes the E01 processor through the configured
+            interpreter, delivers terminal outcomes, and owns bounded shutdown.
           </p>
           <div class="inside">
-            <div>Existing typed constructor and provider envelope</div>
-            <div>E01 processor and runner boot owner</div>
-            <div>Check-only deterministic interpreter</div>
+            <div>Signed Server A client and generic controller</div>
+            <div>E01 processor, interpreter, and runner boot owner</div>
+            <div>Closed lifecycle status and signal handling</div>
           </div>
         </article>
         <div class="connector">connects UDS</div>
@@ -849,23 +854,22 @@
     <section>
       <div class="section-head">
         <div>
-          <h2>Target shape: one deployment, three local processes</h2>
+          <h2>Production shape: one deployment, three local processes</h2>
           <p class="section-copy">
-            The first production shape keeps the proven fence and worker. The
-            real provider process replaces the harness and composes the existing
-            E01 analysis bridge. All three run on the same host. “Target” here means
-            the complete first production deployment, not a speculative
-            multi-runner fleet architecture.
+            The first production shape keeps the proven fence and worker and
+            composes the real provider process with the E01 analysis bridge.
+            All three run on the same host. This is the complete first
+            production deployment, not a speculative multi-runner fleet.
           </p>
         </div>
-        <span class="tag target">first production composition</span>
+        <span class="tag current">implemented production composition</span>
       </div>
 
       <div class="process-map" aria-label="Target provider process topology">
         <article class="process target">
           <div class="process-title">
             <h3>1. Provider process</h3>
-            <span class="tag target">lifecycle owner</span>
+            <span class="tag current">implemented lifecycle owner</span>
           </div>
           <p>
             Speaks signed HTTPS to Server A and owns each Job from selection to
@@ -945,7 +949,7 @@
     <section>
       <div class="section-head">
         <div>
-          <h2>Target lifecycle for one Job</h2>
+          <h2>Production lifecycle for one Job</h2>
           <p class="section-copy">
             The ordering is intentional. A later boundary never gets authority
             to reinterpret facts already fixed by an earlier owner.
@@ -958,14 +962,14 @@
         <li><strong>Runtime composition → supervisor.</strong> Start one supervisor with the reviewed socket path, worker command, device, and termination limits. The supervisor publishes the private endpoint.</li>
         <li><strong>Provider controller → Server A.</strong> Discover an admitted Job, verify its canonical input against feed facts, and derive the stable provider attempt key.</li>
         <li><strong>Controller → analysis processor.</strong> At the last reversible gate before attempt admission, require bounded processor readiness. For E01, the boot owner connects under one startup deadline; the supervisor accepts and removes the endpoint name, starts the worker, and the worker loads the component before emitting readiness. Timeout leaves the candidate unadmitted and retryable; readiness drift remains fatal.</li>
-        <li><strong>Provider controller → Server A.</strong> Only after readiness succeeds, start the execution attempt. This ordering is owned inside <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>, not by the future polling loop.</li>
+        <li><strong>Provider controller → Server A.</strong> Only after readiness succeeds, start the execution attempt. This ordering is owned inside <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>, not by the outer admission loop.</li>
         <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedCanonicalJobInput</code></a>. Generic code stops interpreting content here.</li>
         <li><strong>E01 processor: classify input.</strong> Extract bounded source text from the canonical upstream envelope through the <a href="../magnet_provider/e01/provider_input.py">E01 input parser</a>. Bad envelope or wrong contract becomes an exact analysis failure, not a runner call.</li>
         <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> uses the ordered <a href="../magnet_provider/openai_chat_interpreter.py">Chat Completions endpoints</a>, preserving rejected assistant turns for at most two conversational repairs per endpoint. The <a href="../magnet_provider/e01/processor.py">E01 capability</a> supplies its hot-loaded prompt, constructs the existing typed input, and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
         <li><strong>E01 runner: project request.</strong> The <a href="../magnet_provider/e01/runner.py">typed runner owner</a> combines the existing <code>Client1HNmrInput</code> with its derived seed, fixed decode policy, and serial request id. The shared <a href="../magnet_provider/e01/runner_session.py">wire validator</a> checks the resulting command.</li>
         <li><strong>Provider ↔ worker.</strong> The <a href="../magnet_provider/runner_session.py">generic session owner</a> sends one bounded canonical-JSON frame and requires the configured E01 validator to accept one exact correlated response. The supervisor remains off the data path.</li>
         <li><strong>Worker: execute.</strong> Recheck loaded vocabulary and capacity, run the model once, and return success, deterministic rejection, or classified execution failure. Requests within one boot are handled serially.</li>
-        <li><strong>E01 processor → generic controller.</strong> Consume the session's already-correlated runner observation and construct exactly one generic success, failure, or indeterminate outcome. The boot owner and production runner composition establish startup and later replacement; the production provider process root remains absent.</li>
+        <li><strong>E01 processor → generic controller.</strong> Consume the session's already-correlated runner observation and construct exactly one generic success, failure, or indeterminate outcome. The boot owner and production composition establish startup and later replacement.</li>
         <li><strong>Generic controller → Server A.</strong> Enforce run-authority result/failure bounds, deliver exact complete or fail bytes, or hold the attempt when execution or terminal commitment cannot be known safely.</li>
       </ol>
     </section>
@@ -1004,7 +1008,7 @@
               <td>Interpret → accept → project → execute → build result</td>
               <td>Strictly sequential per analysis</td>
               <td>Proposals have no execution authority until deterministic policy accepts them.</td>
-              <td><span class="tag current">interpreter and proof composition implemented; production process root absent</span></td>
+              <td><span class="tag current">production process and aggregate proof implemented</span></td>
             </tr>
             <tr>
               <td>Supervisor watchdog and worker request loop</td>
@@ -1063,7 +1067,7 @@
               <td><strong><a href="../magnet_provider/controller.py">Generic controller</a></strong></td>
               <td>Server A lifecycle, attempt identity, pre-start processor readiness ordering, bounded retries, commitment ambiguity, outer result/failure authority</td>
               <td>E01 JSON meaning, NMR policy, runner framing, model internals</td>
-              <td>Implemented as <code>run_one(...)</code>; no production entrypoint/composition</td>
+              <td>Implemented as <code>run_one(...)</code> and composed by the production process root</td>
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/provider_http.py">Signed provider client</a></strong></td>
@@ -1075,7 +1079,7 @@
               <td><strong>Concrete E01 processor</strong></td>
               <td>Bounded E01 boot readiness, provider-input classification, interpretation acceptance, runner-outcome mapping, attributable result bytes</td>
               <td>Server A command delivery, process supervision, model execution</td>
-              <td>Implemented and proof-composed with the typed runner; no production provider entrypoint</td>
+              <td>Implemented and composed with the typed runner in the production provider entrypoint</td>
             </tr>
             <tr>
               <td><strong>Interpreter</strong></td>
@@ -1105,7 +1109,7 @@
               <td><strong>Runtime composition</strong></td>
               <td>Process startup, private shared path, selected target/device, deadlines, replacement and shutdown</td>
               <td>Scientific or protocol semantics</td>
-              <td>Runner Compose and entrypoint implemented; production provider entrypoint missing</td>
+              <td>Provider image, runner image, private UDS, Compose, Make lifecycle, and aggregate check implemented</td>
             </tr>
           </tbody>
         </table>
@@ -1163,7 +1167,7 @@
               <td>Provider process → model worker</td>
               <td><a href="../magnet_provider/e01/runner_session.py"><code>magnet.e01.runner.generate.request.v1</code></a></td>
               <td>Minimal model input plus seed, decode settings, request id, and schema id</td>
-              <td><span class="tag current">contract and async owner exercised through runner composition; production provider process absent</span></td>
+              <td><span class="tag current">contract and async owner exercised through runner and provider composition</span></td>
             </tr>
             <tr>
               <td>Model worker → provider process</td>

@@ -1,0 +1,486 @@
+"""Ephemeral TLS peer for the production provider-process composition proof."""
+
+from __future__ import annotations
+
+import argparse
+from base64 import b64decode, b64encode
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
+import json
+from pathlib import Path
+import socket
+import ssl
+import threading
+from urllib.parse import unquote, urlsplit
+
+import certifi
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.x509.oid import NameOID
+
+from magnet_provider.attempt_outcome import (
+    ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
+    prepare_attempt_complete,
+)
+from magnet_provider.attempt_start import (
+    ATTEMPT_START_RESPONSE_SCHEMA_ID,
+    prepare_attempt_start,
+)
+from magnet_provider.canonical_json import (
+    JsonValue,
+    canonical_json_bytes,
+    parse_canonical_json_bytes,
+)
+from magnet_provider.e01.processor import E01_ANALYSIS_KIND_REF, RESULT_SCHEMA_ID
+from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
+from magnet_provider.job_input import (
+    JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+    JOB_INPUT_SCHEMA_ID,
+)
+
+
+_JOB_REF = "job:provider-e2e"
+_EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
+_SOURCE_PATH = Path("/test-suites/e2e/fixtures/mestrec_peak_table.txt")
+_SEMANTIC_INPUT_PATH = Path(
+    "/reviewed-root/models/e_01_jvae_nmrexp/runner/serve-check-input.json"
+)
+
+
+def _initialize(output: Path) -> None:
+    output.mkdir(mode=0o755, exist_ok=True)
+    if any(output.iterdir()):
+        raise ValueError("fixture output directory must be empty")
+    signing_key = ed25519.Ed25519PrivateKey.generate()
+    _write(
+        output / "provider.signing.private.json",
+        canonical_json_bytes(
+            {
+                "algorithm": "ed25519",
+                "credential_ref": "credential:run-nmr-core-ed25519",
+                "principal_ref": "provider:nmr-core",
+                "private_key_pkcs8_pem": signing_key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption(),
+                ).decode("ascii"),
+                "profile": "run",
+                "public_key_spki_der_b64": b64encode(
+                    signing_key.public_key().public_bytes(
+                        serialization.Encoding.DER,
+                        serialization.PublicFormat.SubjectPublicKeyInfo,
+                    )
+                ).decode("ascii"),
+                "schema_id": "nmr.provider.private_signing_credential.v1",
+            }
+        )
+        + b"\n",
+        mode=0o600,
+    )
+    interpreter = output / "openai-chat-completions.d"
+    interpreter.mkdir(mode=0o700)
+    _write(
+        interpreter / "10-fixture.toml",
+        b'id = "provider-e2e"\n'
+        b'base_url = "https://fixture:8443/v1"\n'
+        b'api_key = "fixture-only"\n'
+        b'model = "scripted-e2e"\n',
+        mode=0o600,
+    )
+    _write(
+        output / "provider.toml",
+        b'schema_id = "magnet.provider.process.config.v1"\n\n'
+        b"[server_a]\n"
+        b'origin = "https://fixture:8443"\n'
+        b"http_io_timeout_seconds = 30\n\n"
+        b"[run_generation]\n"
+        b'id = "provider-e2e"\n'
+        b"not_before = 2026-07-17T00:00:00Z\n"
+        b"not_after = 2026-07-18T00:00:00Z\n\n"
+        b"[feed]\n"
+        b"page_size = 10\n"
+        b"maximum_pages = 2\n"
+        b"poll_interval_seconds = 1\n\n"
+        b"[runner]\n"
+        b"startup_timeout_seconds = 45\n"
+        b"request_timeout_seconds = 300\n\n"
+        b"[interpreter]\n"
+        b"http_io_timeout_seconds = 30\n\n"
+        b"[shutdown]\n"
+        b"drain_timeout_seconds = 330\n",
+        mode=0o600,
+    )
+    _write_tls_material(output)
+
+
+def _write_tls_material(output: Path) -> None:
+    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    server_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "provider-e2e")])
+    now = datetime.now(UTC)
+    valid_from = now - timedelta(days=1)
+    valid_until = now + timedelta(days=1)
+    ca = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(valid_from)
+        .not_valid_after(valid_until)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .sign(ca_key, hashes.SHA256())
+    )
+    server_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "fixture")])
+    server = (
+        x509.CertificateBuilder()
+        .subject_name(server_name)
+        .issuer_name(name)
+        .public_key(server_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(valid_from)
+        .not_valid_after(valid_until)
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [x509.DNSName("fixture"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+            ),
+            critical=False,
+        )
+        .sign(ca_key, hashes.SHA256())
+    )
+    _write(output / "server.crt", server.public_bytes(serialization.Encoding.PEM))
+    _write(
+        output / "server.key",
+        server_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ),
+        mode=0o600,
+    )
+    # The check changes trust roots, not provider transport behavior. Preserve
+    # the pinned public bundle and append only this run's ephemeral CA.
+    _write(
+        output / "ca-bundle.pem",
+        Path(certifi.where()).read_bytes()
+        + b"\n"
+        + ca.public_bytes(serialization.Encoding.PEM),
+    )
+
+
+def _write(path: Path, content: bytes, *, mode: int = 0o644) -> None:
+    path.write_bytes(content)
+    path.chmod(mode)
+
+
+class _State:
+    def __init__(self) -> None:
+        source_text = _SOURCE_PATH.read_text(encoding="utf-8")
+        self.input = canonical_json_bytes(
+            {
+                "schema_id": JOB_INPUT_SCHEMA_ID,
+                "specification": {
+                    "contract_ref": "magnet.e01.freeform.v1",
+                    "text": source_text,
+                },
+            }
+        )
+        self.input_fingerprint = "sha256:" + sha256(self.input).hexdigest()
+        self.provider_attempt_key: str | None = None
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: "_FixtureServer"
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self) -> None:
+        try:
+            self._require_signature(body=False)
+            target = urlsplit(self.path)
+            if target.path == "/provider/v1/jobs":
+                self._send_json(self._feed())
+                return
+            if unquote(target.path) == f"/provider/v1/jobs/{_JOB_REF}/input":
+                self._send_json(self._input())
+                return
+            raise ValueError("unexpected_get_target")
+        except Exception:
+            # This peer is an assertion boundary, not an error echo. Collapse
+            # private request details into one stable failure for the host lane.
+            self.server.fail("invalid_server_a_get")
+            self._send_error()
+
+    def do_POST(self) -> None:
+        try:
+            target = urlsplit(self.path)
+            if target.path == "/v1/chat/completions":
+                if self.headers.get("Authorization") != "Bearer fixture-only":
+                    raise ValueError("invalid_fixture_authorization")
+                json.loads(self._read_body())
+                self._send_json(
+                    {
+                        "choices": [
+                            {
+                                "message": {
+                                    "content": None,
+                                    "role": "assistant",
+                                    "tool_calls": [
+                                        {
+                                            "function": {
+                                                "arguments": json.dumps(
+                                                    {
+                                                        "value": json.loads(
+                                                            _SEMANTIC_INPUT_PATH.read_bytes()
+                                                        )
+                                                    }
+                                                ),
+                                                "name": "submit_interpretation",
+                                            },
+                                            "id": "provider-e2e-call",
+                                            "type": "function",
+                                        }
+                                    ],
+                                }
+                            }
+                        ]
+                    }
+                )
+                return
+            self._require_signature(body=True)
+            body, document = self._read_json()
+            if target.path == "/provider/v1/execution-attempts/start":
+                self._start(body, document)
+                return
+            if target.path == "/provider/v1/execution-attempts/complete":
+                self._complete(body, document)
+                return
+            raise ValueError("unexpected_post_target")
+        except Exception:
+            # The fixture records only a bounded classification; signed bodies,
+            # interpreter prompts, and model input must not enter test logs.
+            self.server.fail("invalid_peer_post")
+            self._send_error()
+
+    def log_message(self, _format: str, *_arguments: object) -> None:
+        # BaseHTTPRequestHandler logs caller-controlled targets by default.
+        # Suppress them because this lane deliberately keeps private inputs out
+        # of both terminal output and retained Docker logs.
+        return
+
+    def _feed(self) -> dict[str, object]:
+        state = self.server.state
+        return {
+            "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
+            "jobs": [
+                {
+                    "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
+                    "created_at": "2026-07-17T01:00:00Z",
+                    "input_byte_length": len(state.input),
+                    "input_fingerprint": state.input_fingerprint,
+                    "input_schema_id": JOB_INPUT_SCHEMA_ID,
+                    "job_ref": _JOB_REF,
+                }
+            ],
+            "next_cursor": None,
+            "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
+        }
+
+    def _input(self) -> dict[str, object]:
+        state = self.server.state
+        return {
+            "canonical_input_base64": b64encode(state.input).decode("ascii"),
+            "input_byte_length": len(state.input),
+            "input_fingerprint": state.input_fingerprint,
+            "input_schema_id": JOB_INPUT_SCHEMA_ID,
+            "job_ref": _JOB_REF,
+            "schema_id": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+        }
+
+    def _start(self, body: bytes, document: object) -> None:
+        if type(document) is not dict:
+            raise ValueError
+        prepared = prepare_attempt_start(
+            job_ref=document.get("job_ref"),
+            provider_ref=document.get("provider_ref"),
+            provider_attempt_key=document.get("provider_attempt_key"),
+        )
+        if prepared.canonical_body != body or prepared.job_ref != _JOB_REF:
+            raise ValueError
+        self.server.state.provider_attempt_key = prepared.provider_attempt_key
+        self._send_json(
+            {
+                "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
+                "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+                "job_ref": _JOB_REF,
+                "provider_ref": "provider:nmr-core",
+                "replayed": False,
+                "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID,
+                "started_at": "2026-07-17T01:00:01Z",
+                "state": "in_progress",
+            }
+        )
+
+    def _complete(self, body: bytes, document: object) -> None:
+        if type(document) is not dict:
+            raise ValueError
+        canonical_result = b64decode(
+            document.get("canonical_result_base64"),
+            validate=True,
+        )
+        prepared = prepare_attempt_complete(
+            execution_attempt_ref=document.get("execution_attempt_ref"),
+            result_schema_id=document.get("result_schema_id"),
+            canonical_result=canonical_result,
+        )
+        result = parse_canonical_json_bytes(canonical_result)
+        if (
+            prepared.canonical_body != body
+            or prepared.execution_attempt_ref != _EXECUTION_ATTEMPT_REF
+            or prepared.result_schema_id != RESULT_SCHEMA_ID
+            or type(result) is not dict
+            or result.get("provider_attempt_key")
+            != self.server.state.provider_attempt_key
+        ):
+            raise ValueError
+        result_fingerprint = "sha256:" + sha256(canonical_result).hexdigest()
+        result_ref_material = canonical_json_bytes(
+            {
+                "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+                "result_fingerprint": result_fingerprint,
+                "result_schema_id": RESULT_SCHEMA_ID,
+            }
+        )
+        self._send_json(
+            {
+                "analysis_result_ref": (
+                    "analysis_result:sha256:"
+                    + sha256(result_ref_material).hexdigest()
+                ),
+                "committed_at": "2026-07-17T01:00:02Z",
+                "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+                "replayed": False,
+                "result_byte_length": len(canonical_result),
+                "result_fingerprint": result_fingerprint,
+                "result_schema_id": RESULT_SCHEMA_ID,
+                "schema_id": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
+            }
+        )
+        self.server.succeed()
+
+    def _require_signature(self, *, body: bool) -> None:
+        # Upstream-verifier contract tests own cryptographic RFC 9421 parity.
+        # This lane only proves that production composition sends the signed
+        # request class; duplicating the sibling verifier here would fork it.
+        required = {"Host", "Signature", "Signature-Input"}
+        if body:
+            required |= {"Content-Digest", "Content-Type"}
+        if any(not self.headers.get(name) for name in required):
+            raise ValueError
+
+    def _read_json(self) -> tuple[bytes, object]:
+        raw = self._read_body()
+        return raw, parse_canonical_json_bytes(raw)
+
+    def _read_body(self) -> bytes:
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            raise ValueError
+        length = int(raw_length)
+        if not 0 < length <= 2 * 1024 * 1024:
+            raise ValueError
+        return self.rfile.read(length)
+
+    def _send_json(self, value: JsonValue) -> None:
+        raw = canonical_json_bytes(value)
+        self.send_response(200)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_error(self) -> None:
+        raw = b"fixture rejected request\n"
+        self.send_response(500)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+class _FixtureServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int]) -> None:
+        super().__init__(address, _Handler)
+        self.state = _State()
+        self.failure: str | None = None
+        self.completed = False
+
+    def fail(self, reason: str) -> None:
+        if self.failure is None:
+            self.failure = reason
+        threading.Thread(target=self.shutdown, daemon=True).start()
+
+    def succeed(self) -> None:
+        self.completed = True
+        threading.Thread(target=self.shutdown, daemon=True).start()
+
+
+def _serve(directory: Path) -> int:
+    server = _FixtureServer(("0.0.0.0", 8443))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(directory / "server.crt", directory / "server.key")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+    if server.failure is not None:
+        print(f"provider-e2e fixture failed: {server.failure}", flush=True)
+        return 1
+    if not server.completed:
+        print("provider-e2e fixture stopped before completion", flush=True)
+        return 1
+    print("provider process completed one signed E01 Job", flush=True)
+    return 0
+
+
+def _healthcheck() -> int:
+    try:
+        # This only proves that the local fixture listener is ready. The
+        # provider's mounted CA bundle owns the real peer-authentication proof.
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        with (
+            socket.create_connection(("127.0.0.1", 8443), timeout=2) as connection,
+            context.wrap_socket(connection, server_hostname="fixture"),
+        ):
+            return 0
+    except OSError:
+        return 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("init", "serve", "healthcheck"))
+    parser.add_argument("directory", nargs="?", type=Path)
+    arguments = parser.parse_args()
+    if arguments.action == "healthcheck":
+        return _healthcheck()
+    if arguments.directory is None:
+        parser.error("directory is required for init and serve")
+    if arguments.action == "init":
+        _initialize(arguments.directory)
+        return 0
+    return _serve(arguments.directory)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

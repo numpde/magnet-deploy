@@ -1,0 +1,7 @@
+Molecular formula: C13N2
+1H NMR (400.0 MHz, CDCl3)
+
+Name	Shift	Range	H's	Integral	Class	J's
+1	7.369	7.28906 .. 7.44922	5	5.0	m
+2	3.195	3.16016 .. 3.23047	1	1.0	m
+3	2.965	2.93945 .. 2.99023	4	4.0	m

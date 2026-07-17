@@ -15,9 +15,9 @@ fail() {
 
 requires_target=0
 case "$action" in
-    build|check|config|up) requires_target=1 ;;
+    build|check|provider-check|config|up) requires_target=1 ;;
     status|down) ;;
-    *) fail 'runner runtime action must be build, check, config, up, status, or down' ;;
+    *) fail 'runtime action must be build, check, provider-check, config, up, status, or down' ;;
 esac
 readonly requires_target
 [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]] ||
@@ -31,7 +31,7 @@ if (( requires_target )); then
         fail 'TARGET must match ^[a-z0-9][a-z0-9_-]*$'
 fi
 [[ "$operator_uid" =~ ^[1-9][0-9]*$ && "$operator_gid" =~ ^[1-9][0-9]*$ ]] ||
-    fail 'refusing runner runtime operation as root'
+    fail 'refusing runtime operation as root'
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly models_root="$repo_root/models"
@@ -40,7 +40,12 @@ readonly runner_root="$model_root/runner"
 readonly shared_compose="$runner_root/serve.compose.yml"
 readonly shared_check_compose="$runner_root/serve-check.compose.yml"
 readonly runner_input_check="$runner_root/check-inputs.sh"
-readonly project="magnet-deploy-runner-$runner"
+readonly provider_compose="$repo_root/compose/provider.yml"
+readonly provider_check_compose="$repo_root/compose/provider-check.yml"
+readonly provider_config="$repo_root/config/provider.toml"
+readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
+readonly interpreter_config="$repo_root/secrets/openai-chat-completions.d"
+readonly project="magnet-deploy-provider-$runner"
 
 require_directory() {
     local path="$1"
@@ -67,9 +72,17 @@ require_directory "$runner_root"
 require_file "$shared_compose"
 if [[ "$action" == check ]]; then
     require_file "$shared_check_compose"
+fi
+if [[ "$action" =~ ^(check|provider-check)$ ]]; then
     require_file "$runner_input_check"
     [[ -x "$runner_input_check" ]] ||
         fail "runner input check must be executable: $runner_input_check"
+fi
+if [[ "$action" == provider-check ]]; then
+    require_file "$provider_check_compose"
+fi
+if [[ "$action" =~ ^(provider-check|config|up|status|down)$ ]]; then
+    require_file "$provider_compose"
 fi
 
 revision=''
@@ -100,10 +113,23 @@ if (( requires_target )); then
 fi
 readonly target_root target_compose dockerfile image_repository image_ref
 
+readonly provider_image_repository="magnet-deploy/provider"
+readonly provider_image_ref="${revision:+$provider_image_repository:git-$revision}"
+
+if [[ "$action" =~ ^(config|up)$ ]]; then
+    require_file "$provider_config"
+    require_file "$signing_credential"
+    [[ -d "$interpreter_config" && ! -L "$interpreter_config" ]] ||
+        fail "expected a non-symlink interpreter configuration directory: $interpreter_config"
+    [[ "$(realpath -e -- "$interpreter_config")" == "$repo_root"/* ]] ||
+        fail "interpreter configuration escapes the repository: $interpreter_config"
+fi
+
 readonly checkout_key="$(
     printf '%s' "$repo_root" | sha256sum | cut -c1-12
 )"
 readonly check_project="magnet-deploy-$checkout_key-runner-$runner-$target-check"
+readonly provider_check_project="magnet-deploy-$checkout_key-provider-$runner-$target-check"
 
 if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
     [[ "${GPU_DEVICE_INPUT:-}" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
@@ -113,7 +139,7 @@ fi
 
 acquire_runtime_lock() {
     local runtime_directory="/run/user/$operator_uid"
-    local lock_path="$runtime_directory/magnet-deploy-runner-$runner.lock"
+    local lock_path="$runtime_directory/magnet-deploy-provider-$runner.lock"
     [[ -d "$runtime_directory" && ! -L "$runtime_directory" ]] ||
         fail "expected the private operator runtime directory: $runtime_directory"
     [[ "$(stat -Lc '%u %a' -- "$runtime_directory")" == "$operator_uid 700" ]] ||
@@ -127,11 +153,11 @@ acquire_runtime_lock() {
     [[ "$(stat -Lc '%u %a' -- "$lock_path")" == "$operator_uid 600" ]] ||
         fail "runtime lock must be same-UID mode 0600: $lock_path"
     exec 9>>"$lock_path"
-    flock -x -w 60 9 || fail "runner runtime operation is busy: $runner"
+    flock -x -w 60 9 || fail "provider deployment operation is busy: $runner"
 }
 
 case "$action" in
-    build|check|up|down) acquire_runtime_lock ;;
+    build|check|provider-check|up|down) acquire_runtime_lock ;;
 esac
 
 run_bounded() {
@@ -144,9 +170,13 @@ compose_target() {
     local deadline="$1"
     shift
     export RUNNER_IMAGE_REF="$image_ref"
+    export PROVIDER_IMAGE_REF="$provider_image_ref"
+    export PROVIDER_CONFIG_PATH="$provider_config"
+    export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
+    export INTERPRETER_CONFIG_PATH="$interpreter_config"
     run_bounded "$deadline" \
         docker compose -p "$project" \
-        -f "$shared_compose" -f "$target_compose" "$@"
+        -f "$shared_compose" -f "$target_compose" -f "$provider_compose" "$@"
 }
 
 compose_down() {
@@ -154,7 +184,12 @@ compose_down() {
     # nor consumes an image. Supply a valid interpolation value without
     # manufacturing target state that teardown does not need.
     export RUNNER_IMAGE_REF="${image_ref:-magnet-deploy/runner/$runner:teardown-only}"
-    run_bounded 2m docker compose -p "$project" -f "$shared_compose" \
+    export PROVIDER_IMAGE_REF="$provider_image_repository:teardown-only"
+    export PROVIDER_CONFIG_PATH=/dev/null
+    export PROVIDER_SIGNING_CREDENTIAL_PATH=/dev/null
+    export INTERPRETER_CONFIG_PATH=/tmp
+    run_bounded 11m docker compose -p "$project" -f "$shared_compose" \
+        -f "$provider_compose" \
         down --volumes --remove-orphans
 }
 
@@ -166,6 +201,17 @@ compose_check() {
         docker compose -p "$check_project" \
         -f "$shared_compose" -f "$target_compose" \
         -f "$shared_check_compose" "$@"
+}
+
+compose_provider_check() {
+    local deadline="$1"
+    shift
+    export RUNNER_IMAGE_REF="$image_ref"
+    export PROVIDER_IMAGE_REF="$provider_image_ref"
+    run_bounded "$deadline" \
+        docker compose -p "$provider_check_project" \
+        -f "$shared_compose" -f "$target_compose" \
+        -f "$provider_compose" -f "$provider_check_compose" "$@"
 }
 
 runner_containers() {
@@ -184,8 +230,23 @@ single_runner_image() {
     printf '%s' "$observed"
 }
 
-runner_status() {
-    runner_containers '{{.Image}}\t{{.State}}\t{{.Status}}'
+deployment_status() {
+    run_bounded 60s docker ps -a \
+        --filter "label=com.docker.compose.project=$project" \
+        --format '{{.Label "com.docker.compose.service"}}\t{{.Image}}\t{{.State}}\t{{.Status}}'
+    local provider_container
+    provider_container="$(
+        run_bounded 60s docker ps \
+            --filter "label=com.docker.compose.project=$project" \
+            --filter 'label=com.docker.compose.service=provider' \
+            --format '{{.ID}}'
+    )"
+    if [[ -n "$provider_container" && "$provider_container" != *$'\n'* ]]; then
+        if ! run_bounded 30s docker exec "$provider_container" \
+            python -P -m magnet_provider.provider_process status; then
+            printf '%s\n' 'provider lifecycle record unavailable'
+        fi
+    fi
 }
 
 require_selected_runner_target() {
@@ -204,6 +265,21 @@ require_owned_runner_project() {
     fi
 }
 
+require_owned_provider_project() {
+    local observed
+    observed="$(
+        run_bounded 60s docker ps -a \
+            --filter "label=com.docker.compose.project=$project" \
+            --filter 'label=com.docker.compose.service=provider' \
+            --format '{{.Image}}'
+    )"
+    [[ "$observed" != *$'\n'* ]] ||
+        fail "multiple provider service containers exist for project $project"
+    if [[ -n "$observed" && "$observed" != "$provider_image_repository:"* ]]; then
+        fail "provider project has an unexpected image: $observed"
+    fi
+}
+
 require_current_image() {
     local observed_revision
     observed_revision="$(
@@ -215,9 +291,20 @@ require_current_image() {
         fail "runner image revision label does not match Git HEAD: $image_ref"
 }
 
+require_current_provider_image() {
+    local observed_revision
+    observed_revision="$(
+        run_bounded 60s docker image inspect \
+            --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+            "$provider_image_ref"
+    )" || fail "missing local provider image: $provider_image_ref"
+    [[ "$observed_revision" == "$revision" ]] ||
+        fail "provider image revision label does not match Git HEAD: $provider_image_ref"
+}
+
 require_clean_checkout() {
     [[ -z "$(git -C "$repo_root" status --porcelain=v1 --untracked-files=all)" ]] ||
-        fail 'runner image and serving operations require a clean committed checkout'
+        fail 'image and serving operations require a clean committed checkout'
 }
 
 case "$action" in
@@ -263,20 +350,117 @@ case "$action" in
         trap - EXIT
         printf 'checked %s\n' "$image_ref"
         ;;
+    provider-check)
+        require_clean_checkout
+        "$runner_input_check"
+        require_current_image
+        require_current_provider_image
+
+        fixture_directory="$(mktemp -d)"
+        provider_check_configured=0
+        cleanup_provider_check() {
+            local status=$?
+            trap - EXIT
+            if (( status != 0 && provider_check_configured )); then
+                # These services deliberately emit only bounded operator facts.
+                # Preserve useful failure evidence before teardown without
+                # exposing prompts, request bodies, keys, or endpoint config.
+                compose_provider_check 60s ps >&2 || true
+                compose_provider_check 60s logs --no-color --tail 80 \
+                    fixture provider runner >&2 || true
+            fi
+            compose_provider_check 11m down --volumes --remove-orphans \
+                >/dev/null 2>&1 || true
+            rm -rf -- "$fixture_directory"
+            exit "$status"
+        }
+        trap cleanup_provider_check EXIT
+
+        # Initialization retains host ownership. Narrow ACLs grant only the
+        # production container identity access to the ephemeral trust material;
+        # neither world-readable keys nor a root-owned cleanup path is needed.
+        command -v setfacl >/dev/null ||
+            fail 'provider check requires the host acl package (setfacl)'
+        run_bounded 60s docker run --rm --network none \
+            --user "$operator_uid:$operator_gid" \
+            --volume "$fixture_directory:/out" \
+            --entrypoint python magnet-deploy/python-unit-test:local \
+            -P /test-suites/e2e/provider_process_fixture.py init /out
+        fixture_files=(
+            "$fixture_directory/provider.toml"
+            "$fixture_directory/provider.signing.private.json"
+            "$fixture_directory/ca-bundle.pem"
+            "$fixture_directory/server.crt"
+            "$fixture_directory/server.key"
+            "$fixture_directory/openai-chat-completions.d/10-fixture.toml"
+        )
+        setfacl --remove-default -- "$fixture_directory"
+        setfacl --remove-all -- \
+            "$fixture_directory" \
+            "$fixture_directory/openai-chat-completions.d" \
+            "${fixture_files[@]}"
+        setfacl -m u::rwx,u:65532:--x,g::---,m::--x,o::--- \
+            "$fixture_directory"
+        setfacl -m u::rwx,u:65532:r-x,g::---,m::r-x,o::--- \
+            "$fixture_directory/openai-chat-completions.d"
+        setfacl -m u::rw-,u:65532:r--,g::---,m::r--,o::--- \
+            "${fixture_files[@]}"
+
+        export PROVIDER_CONFIG_PATH="$fixture_directory/provider.toml"
+        export PROVIDER_SIGNING_CREDENTIAL_PATH="$fixture_directory/provider.signing.private.json"
+        export INTERPRETER_CONFIG_PATH="$fixture_directory/openai-chat-completions.d"
+        export PROVIDER_CHECK_CA_BUNDLE="$fixture_directory/ca-bundle.pem"
+        export PROVIDER_CHECK_FIXTURE_DIRECTORY="$fixture_directory"
+        provider_check_configured=1
+
+        # A stale project could retain containers or the private UDS volume;
+        # successful removal is a precondition for observing this run alone.
+        compose_provider_check 11m down --volumes --remove-orphans
+        compose_provider_check 2m up -d --no-build --pull never
+        fixture_container="$(compose_provider_check 60s ps -q fixture)"
+        provider_container="$(compose_provider_check 60s ps -q provider)"
+        runner_container="$(compose_provider_check 60s ps -q runner)"
+        for observed in "$fixture_container" "$provider_container" "$runner_container"; do
+            [[ -n "$observed" && "$observed" != *$'\n'* ]] ||
+                fail 'provider check did not create exactly one container per service'
+        done
+
+        fixture_status="$(run_bounded 10m docker wait "$fixture_container")"
+        [[ "$fixture_status" == 0 ]] ||
+            fail "provider check peer exited with status $fixture_status"
+
+        # Normal shutdown must let the provider close its runner ownership.
+        # The runner supervisor then reports the already-defined owner-loss
+        # status instead of becoming an unobserved orphan.
+        compose_provider_check 11m stop provider
+        provider_status="$(run_bounded 30s docker wait "$provider_container")"
+        [[ "$provider_status" == 0 ]] ||
+            fail "provider process exited with status $provider_status"
+        runner_status="$(run_bounded 45s docker wait "$runner_container")"
+        [[ "$runner_status" == 72 ]] ||
+            fail "runner did not classify provider owner loss: status $runner_status"
+
+        compose_provider_check 11m down --volumes --remove-orphans
+        rm -rf -- "$fixture_directory"
+        trap - EXIT
+        printf 'checked %s with %s\n' "$provider_image_ref" "$image_ref"
+        ;;
     config)
         compose_target 60s config
         ;;
     up)
         require_clean_checkout
         require_current_image
+        require_current_provider_image
         require_selected_runner_target
         compose_target 5m up -d --no-build --pull never --remove-orphans
         ;;
     status)
-        runner_status
+        deployment_status
         ;;
     down)
         require_owned_runner_project
+        require_owned_provider_project
         compose_down
         ;;
 esac

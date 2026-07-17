@@ -9,6 +9,7 @@ override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(T
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
 override NMR_API_V1_REVISION := 9652937079351fde44687fe9946ad9b5e7502590
+override PROVIDER_IMAGE_REPOSITORY := magnet-deploy/provider
 export TEST_BASE_IMAGE
 
 # Command-line selectors are untrusted Make syntax. Capture their literal values
@@ -30,7 +31,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEV
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/check runner/serve/down interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/status provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -46,11 +47,13 @@ help:
 		'  make provider/secrets/prepare' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
+		'  make provider/image/build' \
 		'  make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'  make runner/serve/up RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make provider/serve/up RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make provider/serve/status RUNNER=e_01_jvae_nmrexp' \
+		'  make provider/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make provider/serve/down RUNNER=e_01_jvae_nmrexp' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'  make runner/serve/status RUNNER=e_01_jvae_nmrexp' \
-		'  make runner/serve/down RUNNER=e_01_jvae_nmrexp' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
 		'  make interpreter/model-behavior CONFIG_DIR="$(CURDIR)/secrets/openai-chat-completions.d" REPEATS=1' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
@@ -84,24 +87,33 @@ help:
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
-		'Runner service (networked image build, local runtime):' \
+		'Provider deployment (networked image builds, local runtime):' \
+		'  make provider/image/build' \
+		'                                Build and label the clean committed provider image.' \
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build and label the clean committed target image.' \
-		'  make runner/serve/config RUNNER=<runner> TARGET=<target>' \
-		'                                Render the exact shared plus target Compose configuration.' \
-		'  make runner/serve/up RUNNER=<runner> TARGET=<target>' \
-		'                                Start or update one target without building or pulling.' \
+		'  make provider/serve/config RUNNER=<runner> TARGET=<target>' \
+		'                                Render the provider plus selected runner composition.' \
+		'                                Start from: cp config/provider.toml.example config/provider.toml' \
+		'  make provider/serve/up RUNNER=<runner> TARGET=<target>' \
+		'                                Start or update both services without building or pulling.' \
+		'                                Reads config/provider.toml and the prepared secrets/ tree.' \
+		'  make provider/serve/status RUNNER=<runner>' \
+		'                                Show both containers and the provider lifecycle record.' \
+		'  make provider/serve/check RUNNER=<runner> TARGET=<target>' \
+		'                                Complete one Job through the production provider and runner images.' \
+		'                                Uses an internal-only fake peer; no external network or live secrets.' \
+		'  make provider/serve/down RUNNER=<runner>' \
+		'                                Stop provider before runner and remove the private UDS volume.' \
+		'' \
+		'Runner component proof (prebuilt image, networkless runtime):' \
 		'  make runner/serve/check RUNNER=<runner> TARGET=<target>' \
 		'                                Exercise the prebuilt image through its production process boundary.' \
 		'                                Report provider attach-to-ready time; Docker startup is excluded.' \
-		'  make runner/serve/status RUNNER=<runner>' \
-		'                                Show the image and Docker state of the runner-scoped service.' \
-		'  make runner/serve/down RUNNER=<runner>' \
-		'                                Stop that runner project and remove its disposable UDS volume.' \
 		'' \
 		'E01 checkpoint-backed serving compatibility (prebuilt image, networkless runtime):' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'                                Run provider and runner as separate production-shaped containers.' \
+		'                                Run the narrow composition probe and runner as separate containers.' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
 		'                                Run the same proof on one explicitly selected NVIDIA GPU.' \
 		'                                Proves readiness, processor success, rejection/reuse, and owner-close shutdown.' \
@@ -138,6 +150,19 @@ runner/list:
 
 provider/secrets/prepare:
 	@scripts/provider-secrets.sh
+
+provider/image/build:
+	@$(NON_ROOT_GUARD); \
+	revision="$$(git rev-parse --verify HEAD)"; \
+	[[ "$$revision" =~ ^[0-9a-f]{40}$$ ]] || { printf '%s\n' 'Git HEAD is not one full commit id.' >&2; exit 2; }; \
+	[[ -z "$$(git status --porcelain=v1 --untracked-files=all)" ]] || { printf '%s\n' 'provider image build requires a clean committed checkout' >&2; exit 2; }; \
+	image_ref="$(PROVIDER_IMAGE_REPOSITORY):git-$$revision"; \
+	timeout --foreground --kill-after=30s 10m docker build --pull \
+		--build-arg "SOURCE_REVISION=$$revision" \
+		--file containers/provider/Dockerfile --tag "$$image_ref" .; \
+	observed_revision="$$(timeout --foreground --kill-after=30s 60s docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$$image_ref")"; \
+	[[ "$$observed_revision" == "$$revision" ]] || { printf '%s\n' "provider image revision label does not match Git HEAD: $$image_ref" >&2; exit 2; }; \
+	printf 'built %s\n' "$$image_ref"
 
 # Remote test dependencies are acquired only through this explicit operation;
 # its local tag is derived from precisely the Dockerfile and lock inputs.
@@ -176,17 +201,23 @@ runner/lock/write runner/lock/check runner/lock/upgrade:
 
 runner/image/build: override RUNNER_RUNTIME_ACTION := build
 runner/serve/check: override RUNNER_RUNTIME_ACTION := check
-runner/serve/config: override RUNNER_RUNTIME_ACTION := config
-runner/serve/up: override RUNNER_RUNTIME_ACTION := up
-runner/serve/status: override RUNNER_RUNTIME_ACTION := status
-runner/serve/down: override RUNNER_RUNTIME_ACTION := down
-runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/down:
+provider/serve/config: override RUNNER_RUNTIME_ACTION := config
+provider/serve/up: override RUNNER_RUNTIME_ACTION := up
+provider/serve/status: override RUNNER_RUNTIME_ACTION := status
+provider/serve/check: override RUNNER_RUNTIME_ACTION := provider-check
+provider/serve/down: override RUNNER_RUNTIME_ACTION := down
+runner/image/build provider/serve/config provider/serve/up provider/serve/status provider/serve/down:
 	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
 
 # The composition proof consumes the selected runner's own input check, the
 # current reviewed provider image, and one exact prebuilt runner image. It
 # neither resolves, rebuilds, nor pulls either image.
 runner/serve/check: check/test-image
+	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
+
+# This is the aggregate boundary proof: the production provider process talks
+# HTTPS to a run-local peer and UDS to the selected production runner image.
+provider/serve/check: check/test-image
 	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the

@@ -1,0 +1,55 @@
+services:
+  provider:
+    image: "${PROVIDER_IMAGE_REF:?set PROVIDER_IMAGE_REF through make}"
+    pull_policy: never
+    platform: linux/amd64
+    restart: "no"
+    stop_grace_period: 10m
+    user: "65532:65532"
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: 1.0
+    mem_limit: 256m
+    memswap_limit: 256m
+    depends_on:
+      runner:
+        condition: service_started
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
+      - /run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev,uid=65532,gid=65532
+    volumes:
+      - runner-session:/run/magnet
+      - type: bind
+        source: "${PROVIDER_CONFIG_PATH:?set PROVIDER_CONFIG_PATH through make}"
+        target: /run/config/magnet-provider/provider.toml
+        read_only: true
+      - type: bind
+        source: "${PROVIDER_SIGNING_CREDENTIAL_PATH:?set PROVIDER_SIGNING_CREDENTIAL_PATH through make}"
+        target: /run/secrets/magnet-provider/provider.signing.private.json
+        read_only: true
+      - type: bind
+        source: "${INTERPRETER_CONFIG_PATH:?set INTERPRETER_CONFIG_PATH through make}"
+        target: /run/secrets/magnet-provider/openai-chat-completions.d
+        read_only: true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -P
+        - -m
+        - magnet_provider.provider_process
+        - healthcheck
+      interval: 5s
+      timeout: 2s
+      retries: 3
+      start_period: 50s
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m

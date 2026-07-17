@@ -102,6 +102,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ".dockerignore",
             "Makefile",
             "compose",
+            "config",
             "containers",
             "contracts",
             "magnet_provider",
@@ -133,6 +134,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "contracts/vectors/*",
             "contracts/upstream/*",
             "compose/*",
+            "config/*",
             "containers/*",
             "containers/test/*",
             "containers/lock/*",
@@ -222,6 +224,73 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertNotIn("!magnet_provider/", lock_context)
         self.assertNotIn("!tests/", lock_context)
 
+    def test_provider_image_and_compose_keep_the_process_boundary_narrow(self) -> None:
+        dockerfile = (
+            REVIEWED_ROOT / "containers/provider/Dockerfile"
+        ).read_text(encoding="utf-8")
+        from_lines = [
+            line for line in dockerfile.splitlines() if line.startswith("FROM ")
+        ]
+        self.assertEqual(len(from_lines), 1)
+        self.assertIn("@sha256:", from_lines[0])
+        self.assertIn("--require-hashes --only-binary=:all:", dockerfile)
+        self.assertIn("USER 65532:65532", dockerfile)
+        self.assertIn("magnet_provider.provider_process", dockerfile)
+        self.assertNotIn("models/e_01_jvae_nmrexp/magnet/ ", dockerfile)
+        self.assertNotIn("requirements.lock /tmp", dockerfile)
+
+        compose = (
+            REVIEWED_ROOT / "compose/provider.yml"
+        ).read_text(encoding="utf-8")
+        for required in (
+            'restart: "no"',
+            'user: "65532:65532"',
+            "read_only: true",
+            "- no-new-privileges:true",
+            "pids_limit: 64",
+            "mem_limit: 256m",
+            "memswap_limit: 256m",
+            "condition: service_started",
+            "runner-session:/run/magnet",
+            "/run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev",
+            "/run/config/magnet-provider/provider.toml",
+            "/run/secrets/magnet-provider/provider.signing.private.json",
+            "/run/secrets/magnet-provider/openai-chat-completions.d",
+            "magnet_provider.provider_process",
+            "stop_grace_period: 10m",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, compose)
+        for forbidden in (
+            "privileged:",
+            "network_mode: host",
+            "/var/run/docker.sock",
+            "restart: always",
+            "restart: unless-stopped",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, compose)
+
+        check_compose = (
+            REVIEWED_ROOT / "compose/provider-check.yml"
+        ).read_text(encoding="utf-8")
+        for required in (
+            "internal: true",
+            'user: "65532:65532"',
+            "PROVIDER_CHECK_CA_BUNDLE",
+            "PROVIDER_CHECK_FIXTURE_DIRECTORY",
+        ):
+            self.assertIn(required, check_compose)
+        self.assertNotIn("/var/run/docker.sock", check_compose)
+
+        runtime = (
+            REVIEWED_ROOT / "scripts/runner-runtime.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn('readonly provider_compose="$repo_root/compose/provider.yml"', runtime)
+        self.assertIn('readonly project="magnet-deploy-provider-$runner"', runtime)
+        self.assertIn("require_current_provider_image", runtime)
+        self.assertNotIn("magnet-deploy-runner-$runner", runtime)
+
     def test_lock_renderer_has_one_narrow_networked_boundary(self) -> None:
         lock_compose = (
             REVIEWED_ROOT / "compose/lock.yml"
@@ -275,6 +344,22 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
         self.assertIn("override TEST_BASE_IMAGE :=", makefile)
         self.assertIn("override NON_ROOT_GUARD", makefile)
+        for target in (
+            "provider/image/build:",
+            "provider/serve/config:",
+            "provider/serve/up:",
+            "provider/serve/status:",
+            "provider/serve/check:",
+            "provider/serve/down:",
+        ):
+            self.assertIn(target, makefile)
+        for retired_target in (
+            "runner/serve/config:",
+            "runner/serve/up:",
+            "runner/serve/status:",
+            "runner/serve/down:",
+        ):
+            self.assertNotIn(retired_target, makefile)
         upstream_recipe = makefile.split(
             "\nupstream-contracts/render: check/test-image\n", 1
         )[1].split("\ne01-closure/check:\n", 1)[0]

@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+FROM docker.io/library/python:3.11-slim-bookworm@sha256:721dc13fd1be0a771e54b72097634291d628d0007dee9da777e2ce676a9c998f
+
+RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
+    && printf '%s\n' 'magnet:x:65532:65532:magnet provider:/nonexistent:/usr/sbin/nologin' >> /etc/passwd
+
+WORKDIR /build
+COPY requirements.lock pyproject.toml /build/
+COPY magnet_provider /build/magnet_provider
+# The provider needs only the dependency-light typed E01 input. Model code and
+# artifacts remain exclusively in the runner image and trust boundary.
+COPY models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input \
+    /build/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input
+RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
+        --requirement requirements.lock \
+    && python -m pip install --no-cache-dir --no-index --no-deps \
+        --no-build-isolation . \
+    && python -m pip check \
+    && rm -rf /build
+
+ARG SOURCE_REVISION
+RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$'
+LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
+
+ENV HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONSAFEPATH=1 \
+    PYTHONUNBUFFERED=1
+
+USER 65532:65532
+WORKDIR /tmp
+ENTRYPOINT ["python", "-P", "-m", "magnet_provider.provider_process"]
+CMD ["run", "/run/config/magnet-provider/provider.toml"]

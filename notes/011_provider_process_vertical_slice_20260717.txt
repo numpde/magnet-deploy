@@ -1,7 +1,7 @@
 Provider process vertical slice
 ===============================
 
-Status: authoritative design; process root implemented, deployment pending
+Status: authoritative design; process root and deployment implemented
 Date: 2026-07-17
 Lifecycle overview: notes/000_analysis_lifecycle.html
 Supersedes: notes/010_provider_process_root_20260717.txt
@@ -52,12 +52,17 @@ Current, implemented boundaries:
   startup input loading, initial runner readiness, serial admission, status,
   signals, bounded drain, and cleanup order.
 
-Still absent:
+The production deployment now consists of:
 
-- a provider image and provider/runner Compose composition; and
-- a production-shaped, networkless end-to-end lane.
+- `~/repos/magnet-deploy/containers/provider/Dockerfile`, containing only the
+  provider package and its dependency-light typed E01 input;
+- `~/repos/magnet-deploy/compose/provider.yml`, which joins that image to one
+  selected runner through the private UDS volume; and
+- `make provider/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64`, which
+  drives the production images through an internal-only TLS peer and one real
+  checkpoint-backed Job without live credentials or external network access.
 
-The target adds only those missing facts. It does not add a database, durable
+This shape does not add a database, durable
 cursor, local queue, worker pool, generic runner registry, service framework,
 or fourth local interpreter process.
 
@@ -447,8 +452,9 @@ Implementation order
 2. Implemented: land the process root, private serial loop, strict
    config/credential parsing, status, cleanup join, and process-root tests
    together. Polling did not land as an orphan abstraction.
-3. Add the provider image and same-project Compose/Make composition, then prove
-   the networkless CPU vertical slice through the real process entrypoint.
+3. Implemented: add the provider image and same-project Compose/Make
+   composition, then prove the networkless CPU vertical slice through the real
+   process entrypoint.
 
 These may be separate reviewed commits, but each commit must leave one coherent
 fact owned and tested. Do not commit a standalone loop, status codec, config
