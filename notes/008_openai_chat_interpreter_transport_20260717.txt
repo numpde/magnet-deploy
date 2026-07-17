@@ -35,7 +35,7 @@ variables or endpoint files.
 The directory contains one complete combination per file. Lexicographic
 filename order is fallback order:
 
-    /run/secrets/magnet-provider/openai-chat.d/
+    /run/secrets/magnet-provider/openai-chat-completions.d/
       10-remote.toml
       20-local.toml
 
@@ -49,7 +49,7 @@ model cannot break a different fallback server. For example, GPT-5.6 function
 tools over Chat Completions require `reasoning_effort = "none"`.
 
 The checked-in, deliberately non-deployable example is
-`~/repos/magnet-deploy/examples/openai-chat.d/10-remote.toml.example`. Copy it
+`~/repos/magnet-deploy/examples/openai-chat-completions.d/10-remote.toml.example`. Copy it
 to the runtime directory under the intended `*.toml` fallback-order filename
 and replace every value. Its empty API key makes an unchanged copy fail
 composition locally.

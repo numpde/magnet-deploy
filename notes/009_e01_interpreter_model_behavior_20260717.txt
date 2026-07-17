@@ -65,7 +65,7 @@ Execution
 The operator surface is one explicit lane:
 
     make interpreter/model-behavior \
-      CONFIG_DIR=/run/secrets/magnet-provider/openai-chat.d \
+      CONFIG_DIR=/run/secrets/magnet-provider/openai-chat-completions.d \
       REPEATS=1
 
 Load configuration through the production endpoint loader, then evaluate each
