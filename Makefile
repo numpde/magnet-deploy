@@ -161,9 +161,10 @@ runner/serve/down: override RUNNER_RUNTIME_ACTION := down
 runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/down:
 	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
 
-# The composition proof consumes the current reviewed provider image and one
-# exact prebuilt runner image; it neither resolves, rebuilds, nor pulls either.
-runner/serve/check: check/e01-runner-inputs check/test-image
+# The composition proof consumes the selected runner's own input check, the
+# current reviewed provider image, and one exact prebuilt runner image. It
+# neither resolves, rebuilds, nor pulls either image.
+runner/serve/check: check/test-image
 	@scripts/runner-runtime.sh "$(RUNNER_RUNTIME_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the

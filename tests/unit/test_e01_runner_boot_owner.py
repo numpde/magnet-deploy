@@ -361,8 +361,13 @@ def _client_input() -> Client1HNmrInput:
 
 def _private_listener(socket_path: str) -> socket.socket:
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    listener.bind(socket_path)
-    os.chmod(socket_path, 0o600)
+    # Match the single-threaded production supervisor: the endpoint must be
+    # born owner-only, because bind-then-chmod publishes a rejectable window.
+    previous_umask = os.umask(0o177)
+    try:
+        listener.bind(socket_path)
+    finally:
+        os.umask(previous_umask)
     listener.listen(1)
     listener.settimeout(2)
     return listener

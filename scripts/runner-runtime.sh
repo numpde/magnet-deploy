@@ -39,6 +39,7 @@ readonly model_root="$models_root/$runner"
 readonly runner_root="$model_root/runner"
 readonly shared_compose="$runner_root/serve.compose.yml"
 readonly shared_check_compose="$runner_root/serve-check.compose.yml"
+readonly runner_input_check="$runner_root/check-inputs.sh"
 readonly project="magnet-deploy-runner-$runner"
 
 require_directory() {
@@ -66,6 +67,9 @@ require_directory "$runner_root"
 require_file "$shared_compose"
 if [[ "$action" == check ]]; then
     require_file "$shared_check_compose"
+    require_file "$runner_input_check"
+    [[ -x "$runner_input_check" ]] ||
+        fail "runner input check must be executable: $runner_input_check"
 fi
 
 revision=''
@@ -229,6 +233,9 @@ case "$action" in
         ;;
     check)
         require_clean_checkout
+        # Model/source/artifact authority belongs to the selected runner. The
+        # generic runtime only requires and invokes that local proof boundary.
+        "$runner_input_check"
         require_current_image
         # The check project is checkout/runner/target scoped and always torn
         # down. It cannot replace or share the stable production project.

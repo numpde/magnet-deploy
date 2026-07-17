@@ -69,8 +69,10 @@ every matching lock declaration structurally; they contain no E01, Torch,
 target, or version matrix. The first runtime bundle instead owns its offline
 posture/identity check at
 `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/check-inputs.sh`.
-Runtime commands still require an exact selected pair and do not auto-discover,
-alias, normalize, or choose one.
+The generic composition proof invokes that selected runner-owned executable;
+it does not name E01 or interpret what the check proves. Runtime commands still
+require an exact selected pair and do not auto-discover, alias, normalize, or
+choose one.
 
 
 Public operations
