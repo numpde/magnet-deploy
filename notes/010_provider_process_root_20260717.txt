@@ -1,0 +1,290 @@
+Provider process root and serial polling
+========================================
+
+Status: authoritative target design; not implemented
+Date: 2026-07-17
+Lifecycle overview: notes/000_analysis_lifecycle.html
+
+This note supersedes provider-process, recurring-polling, deployment-
+configuration, and graceful-shutdown projections in older work-package notes.
+Those notes remain useful histories of their component boundaries; maintain
+this note and the lifecycle overview rather than synchronizing the target
+design back into them.
+
+
+Purpose and current gap
+-----------------------
+
+Compose the existing signed Server A client, bounded Job lifecycle, E01
+interpreter, and same-host E01 runner into one production provider process.
+This note owns the process root, recurring admission, deployment configuration,
+shutdown, and process-level outcome projection.
+
+The following component boundaries already exist:
+
+- signed Server A delivery:
+  `~/repos/magnet-deploy/magnet_provider/provider_http.py`;
+- bounded feed parsing and one-shot selection:
+  `~/repos/magnet-deploy/magnet_provider/job_feed.py`;
+- one selected Job through terminal delivery:
+  `~/repos/magnet-deploy/magnet_provider/controller.py`;
+- ordered interpreter endpoints:
+  `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py`;
+- E01 interpretation and result policy:
+  `~/repos/magnet-deploy/magnet_provider/e01/processor.py`; and
+- current E01 boot attachment:
+  `~/repos/magnet-deploy/magnet_provider/e01/runner_boot_owner.py`.
+
+There is no provider entrypoint, provider image, provider Compose service,
+recurring traversal, configuration parser, or graceful process shutdown. The
+first production process admits at most one active Job and adds no database,
+durable work queue, runner pool, scheduler, plug-in registry, or generic
+service framework.
+
+
+Why two containers
+------------------
+
+Steady state has three application processes in two containers:
+
+    provider container                         runner container
+
+    provider process                           owner-session supervisor
+      Server A client              private       E01 serving worker
+      interpreter client            UDS
+      serial polling/controller   <------->
+
+The container boundary protects four current differences.
+
+1. Credentials and network
+
+   The provider needs the Server A signing key, interpreter credentials, and
+   outbound HTTPS. The runner needs none of them and remains networkless.
+   Combining them would give heavy model code and native model dependencies
+   credentials and egress without a product need.
+
+2. Failure and replacement
+
+   Model load, CUDA faults, OOM, and execution crashes belong to the runner
+   lifetime. The runner supervisor fences and reaps its worker while the
+   provider retains Server A reconciliation responsibility. A later boot may
+   restore capacity without replaying an ambiguous current request.
+
+3. Dependencies and release cadence
+
+   The provider is dependency-light. CPU and CUDA runners have separate heavy
+   locks, model artifacts, and images. One image would enlarge the credential-
+   bearing attack surface and couple provider changes to model-image rebuilds.
+
+4. Device authority
+
+   Only the runner receives the selected GPU and model artifacts. The provider
+   neither detects hardware nor imports the model closure.
+
+Both containers stay on one host and communicate through the existing private,
+owner-only Unix-domain socket. A network runner API, public listener, service
+discovery, and distributed scheduling would add no current capability.
+
+The supervisor and worker remain separate processes inside the runner
+container. The dependency-light supervisor must remain responsive while heavy
+model code loads or executes, and it directly owns the accepted descriptor and
+worker-reaping boundary. Making it a third container would make Compose
+approximate the direct pidfd, descriptor, and parent-child ownership already
+implemented under
+`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/`.
+
+The interpreter is an HTTP endpoint used by the provider, not another process
+introduced by this composition. A separately operated local LLM may later be
+an additional service without changing the provider-runner boundary.
+
+
+Target ownership and tree
+-------------------------
+
+Add only these first-consumer boundaries:
+
+    magnet_provider/provider_process.py
+      strict config and provider-credential input
+      signals and process exit
+      two HTTP-client lifetimes
+      concrete component construction and unconditional cleanup
+
+    magnet_provider/polling.py
+      one serial continuation-bearing traversal
+      admission, pacing, closed outcome classification, and held state
+
+    containers/provider/Dockerfile
+      dependency-light provider image
+
+    compose/provider.yml
+      provider posture, mounts, egress, and the shared UDS volume
+
+Do not add `ProviderRuntime`, a manager object, background-task registry,
+`ports.py`, runner registry, generic settings package, or service framework.
+The process root wires concrete boundaries. Polling is separate because its
+continuation and hold policy needs deterministic tests independent of files,
+signals, and HTTP-client construction.
+
+E01 must expose one output expectation from
+`~/repos/magnet-deploy/magnet_provider/e01/processor.py`, binding its result
+schema, transport-derived size ceiling, and complete emitted failure-code set.
+The process root must not reproduce those product facts.
+
+
+Recurring traversal
+-------------------
+
+Production polling cannot be a loop around the current
+`scan_job_feed_once(...)`. That function starts at cursor `None`, returns the
+first admitted Job, and discards continuation. Server A retains terminal Jobs,
+so the newest terminal replay could otherwise be selected forever while older
+submitted work starves.
+
+The new polling owner must retain page-order and continuation evidence while it
+processes one bounded traversal. It must:
+
+- ensure an E01 boot is ready before admitting a candidate;
+- continue after acknowledged completion, failure, stale selection, or
+  terminal replay;
+- pace interruptibly after feed or input-read unavailability;
+- enter the held/unready state if the configured page bound is reached while a
+  continuation remains;
+- stop admission on in-progress replay, conflict, indeterminate analysis, or
+  reconciliation requirement; and
+- stop the process on protocol drift or invalid composition.
+
+A local seen set is not completion authority. Server A attempt replay remains
+the terminal authority after process restart. A cursor lives only inside its
+bounded traversal. Reaching the page bound with a continuation is a visible
+capacity/configuration failure, not permission to restart at the first page or
+assume that an opaque cursor remains valid across a later poll. No durable
+cursor or local database is required by this policy.
+
+A one-Job real-client proof may exist only as an explicitly mutating
+`provider/live-smoke`. It is not a worker: repeated one-shot invocation has the
+same starvation problem and must not sit behind normal service lifecycle
+commands.
+
+
+Configuration and composition
+-----------------------------
+
+The host operator supplies one deployment directory outside the checkout.
+Compose maps it to fixed container paths:
+
+    /run/config/magnet-provider/provider.toml
+    /run/secrets/magnet-provider/provider.signing.private.json
+    /run/secrets/magnet-provider/openai-chat-completions.d/*.toml
+    /run/magnet/runner.sock
+
+The executable accepts only the provider TOML path. Secret bytes never appear
+in TOML, argv, environment, logs, or Compose interpolation. The closed TOML
+sections supply:
+
+- Server A origin and HTTP-I/O timeout;
+- run generation id and inclusive/exclusive created-at window;
+- feed/traversal bounds and polling pace;
+- input-read, start, and terminal delivery counts;
+- runner startup and request deadlines;
+- interpreter HTTP-I/O deadline; and
+- aggregate shutdown deadline.
+
+Parse once into existing frozen domain values; do not retain the TOML document
+as runtime state. E01 analysis kind, output contract, prompts, UDS path, model
+device, artifacts, capacity, and frame limits remain code or Compose facts.
+CPU/CUDA target and GPU UUID remain host deployment selectors.
+
+The provider signing credential is not another deploy-owned key format. Mount
+one authoritative private provider-credential JSON generated by `nmr-api-v1`:
+
+- `~/repos/nmr-api-v1/nmr_api/provider/credential_bootstrap.py` defines the
+  provider artifact and emits the unencrypted Ed25519 PKCS#8 PEM inside it;
+- `~/repos/nmr-api-v1/nmr_api/security/private_signing_credential.py` validates
+  its closed envelope and proves that private and public keys match; and
+- `~/repos/nmr-api-v1/secrets/README.md` documents independent distribution of
+  each provider caller's private signing artifact.
+
+The process root derives provider ref, credential ref, and `Ed25519PrivateKey`
+from that one validated artifact. It neither asks TOML to repeat them nor
+extracts the PEM into a second secret file. Signing applies only to the existing
+provider-to-Server-A HTTP contract in
+`~/repos/magnet-deploy/magnet_provider/provider_http.py`; the internal UDS
+boundary remains unsigned.
+
+Construction order is explicit:
+
+1. Parse non-secret configuration, the authoritative provider credential, and
+   interpreter endpoint files.
+2. Create one dedicated Server A `httpx.AsyncClient`.
+3. Create a separate `httpx.AsyncClient` shared only by interpreter endpoints.
+4. Construct the signed client, endpoints, runner boot owner, E01 processor,
+   run authority, and delivery policy.
+5. Install SIGINT/SIGTERM handlers that only set a stop event.
+6. Establish runner readiness before discovery and enter serial polling.
+
+Both HTTP clients disable environment-derived proxy and CA configuration;
+explicit public or mounted-private CA policy belongs at this root. The Server A
+adapter requires a dedicated pool, while interpreter endpoints share their
+separate pool. Combining them would couple credentials, proxy/CA policy,
+timeouts, cleanup, and capacity across unrelated external systems.
+
+
+Shutdown, holds, and observability
+----------------------------------
+
+Shutdown stops admission first, then gives the sole active operation one
+configured aggregate drain deadline. Signal handlers perform no asynchronous
+work. A drained operation is classified normally before the root closes the
+runner owner and both HTTP clients.
+
+If the deadline expires, cancel and join the operation, exit nonzero, and never
+treat cancellation as proof that an external effect did not commit. The
+current Server A adapter can retain bounded response-cleanup tasks after
+cancellation but exposes no join operation. Add the smallest cleanup-drain seam
+before claiming hard-deadline shutdown; the adapter still does not own or close
+the injected client.
+
+Process-level classification is closed:
+
+- feed exhaustion waits interruptibly for the next poll;
+- feed unavailability paces and starts a fresh traversal;
+- a page-budget result with a continuation enters the single hold;
+- complete/fail receipts, terminal replay, and stale selection continue the
+  current traversal;
+- input-read unavailability and a start proven not delivered release the
+  candidate and resume with pacing;
+- replayed in-progress work, start conflict, every reconciliation requirement,
+  ambiguous terminal delivery, and analysis indeterminacy enter the hold;
+- a selection that contradicts the validated traversal is fatal composition
+  drift; and
+- provider protocol failure and `FatalRunError` stop nonzero.
+
+Log bounded event names and safe stable identifiers only. Do not log config
+contents, URLs, credentials, prompts, input, assistant messages, canonical
+bodies, candidates, or arbitrary exception text.
+
+The held-state operator surface is unresolved. Exiting under automatic restart
+would create a rediscovery storm; remaining alive without a health/status
+signal would falsely appear ready. Ordinary provider `up/status/down` commands
+must wait for an explicit held/unready projection.
+
+
+Implementation proof order
+--------------------------
+
+1. Prove traversal continues past a newest terminal replay and stops on hold.
+2. Implement continuation-bearing serial polling and controller-owned pacing.
+3. Add the E01-owned output expectation and Server A cleanup drain.
+4. Implement strict config, composition, signals, and shutdown.
+5. Add the provider image and Compose overlay without GPU/model access.
+6. Prove fake Server A HTTP through the real provider-runner UDS boundary.
+7. Keep live Server A, interpreter, and GPU checks explicit and credentialed.
+
+
+Open decisions
+--------------
+
+- Exact polling, delivery, runner, interpreter, and shutdown bounds.
+- Public CA trust versus an explicitly mounted private CA bundle.
+- The held/unready status projection.
+- Which actual interpreter endpoint files the first deployment mounts.
