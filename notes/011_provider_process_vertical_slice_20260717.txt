@@ -137,8 +137,9 @@ The shape is deliberately direct:
             traversal terminal -> classify it and end this traversal
         pace interruptibly before the next traversal when allowed
     stop admission
-    drain or cancel the one active operation within the shutdown budget
-    close and join owned resources
+    drain the one active operation until one absolute deadline
+    if forced, interrupt it by closing its resource owners
+    classify what completed, join resources, and exit truthfully
 
 The loop consumes the same traversal after a completed, failed, stale, or
 unadmitted candidate. This is required because Server A retains terminal Jobs;
@@ -146,12 +147,14 @@ restarting at the first page after each terminal replay could starve older
 submitted work. Feed exhaustion ends only the current traversal. No-work is a
 healthy state, so the process remains `ready` while it waits to traverse again.
 
-Pacing is one interruptible wait owned by the process root. It is used after
-transient unavailability and between exhausted traversals. It is not a retry
-framework and never wraps mutation delivery. The first production delivery
-policy remains one input read, one start, and one terminal submission; any
-future mutation retry needs controller-owned delay, deadline, and commit-
-ambiguity semantics.
+Pacing is one interruptible wait owned by the process root. The first
+deployment configures a five-second interval; each wait is independently and
+uniformly jittered from four through six seconds. This keeps the average
+pickup delay small without synchronizing providers or permitting an immediate
+retry. Pacing is not a retry framework and never wraps mutation delivery. The
+first production delivery policy remains one input read, one start, and one
+terminal submission; any future mutation retry needs controller-owned delay,
+deadline, and commit-ambiguity semantics.
 
 
 Closed decision table
@@ -277,7 +280,7 @@ TOML owns operator policy only:
 - feed page size, page budget, and polling pace;
 - runner startup and request deadlines;
 - interpreter HTTP-I/O deadline; and
-- application shutdown budget.
+- active-operation shutdown drain timeout.
 
 Parse once into the existing frozen values. Required values have no ambient
 environment fallback or guessed default. E01 kind, prompt paths, result policy,
@@ -287,20 +290,32 @@ host deployment selectors. The process root combines the configured generation
 id/window with the credential's provider ref and E01's analysis-kind ref; TOML
 does not get a second copy of either identity.
 
+The first runner startup deadline is 45 seconds. The existing
+`make runner/serve/check` reports provider attach-to-ready time after container
+startup; measured CPU samples were 8.739 and 10.710 seconds. Forty-five seconds
+leaves roughly four times the slower observation and room for one supervisor
+replacement without retaining the former unmeasured three-minute ceiling.
+
+Each ordered interpreter TOML file already owns its endpoint URL, API token,
+model, and fallback position. The provider does not classify that endpoint as
+local, remote, host, or container infrastructure; making the configured URL
+reachable is deployment ownership.
+
 The provider mounts one private signing artifact. Its envelope, identity
 bindings, public key, and private key are one authority; TOML must not repeat
 provider or credential identity and the deployment must not extract a second
 PEM file. `magnet-deploy` validates the artifact locally and derives the
 `Ed25519PrivateKey` used by `ProviderHttpClient`.
 
-There is a prerequisite compatibility correction. The sibling revision pinned
-in `~/repos/magnet-deploy/Makefile` predates the credential contract cited by
-note 010. Before process composition, select a reviewed clean Git object that
-contains the contract, regenerate the complete projection, and reconcile
-route/schema drift in one change. Export that exact object with `git archive`;
-do not project uncommitted sibling worktree files. The Makefile pin and rendered
-manifest remain the revision authorities; this note must not mirror a tentative
-replacement hash.
+There is a prerequisite compatibility correction. Advance the sibling revision
+in `~/repos/magnet-deploy/Makefile` to
+`9652937079351fde44687fe9946ad9b5e7502590`, regenerate the complete projection,
+and reconcile route/schema drift in one change. This is the newest commit that
+changed the projected contract sources; later sibling commits leave those
+sources identical, so pinning them would couple this repository to unrelated
+work. Export the exact object with `git archive`; never project uncommitted
+sibling worktree files. The Makefile pin and rendered manifest remain the
+build-time compatibility authorities; runtime does not compare Git revisions.
 
 The relevant sibling authorities are:
 
@@ -326,22 +341,28 @@ Shutdown and resource ownership
 Signal handlers only set a stop event. The process root then:
 
 1. stops admission and publishes `stopping`;
-2. lets the one active operation drain until a code-owned cleanup reserve;
-3. at the cutoff, cancels and joins that operation without claiming an external
-   mutation did not commit;
-4. closes its two injected HTTP clients to interrupt outstanding I/O;
-5. closes the runner boot owner; and
-6. joins the Server A adapter's already-owned response-cleanup tasks.
+2. lets the sole active operation drain until one absolute deadline;
+3. classifies a normally drained outcome before cleanup;
+4. if the deadline expires, marks shutdown forced and nonzero, then concurrently
+   closes both HTTP clients and the runner boot owner so interruption occurs at
+   the boundaries that can still produce typed reconciliation evidence; and
+5. joins the active operation and the Server A adapter's already-owned bounded
+   response-cleanup tasks.
 
 Add only the smallest join seam to `ProviderHttpClient`; it still must not close
-its injected client. Clean signal-driven shutdown exits zero. Startup failure,
-fatal operation, or cleanup overrun exits nonzero.
+its injected client. Resource-owner closure, not raw task cancellation, is the
+cutoff mechanism: `CancelledError` bypasses controller exception paths that
+preserve attempt and terminal evidence. Exit zero only when no cutoff occurred,
+the drained outcome is neither fatal nor held, and cleanup completes. Forced
+interruption, reconciliation, fatal operation, or incomplete cleanup is nonzero.
 
 Python validation or runner cleanup may not be cooperatively preemptible. The
 provider service's `stop_grace_period` is therefore an outer measured fence
-longer than the application budget. Normal teardown stops and waits for the
-provider before stopping the runner. This reduces, but cannot erase, the
-possibility of an indeterminate external mutation.
+longer than the drain timeout. It is the only hard cleanup bound; an additional
+application cleanup timer could not safely abandon sole-owned blocking work.
+Normal teardown stops and waits for the provider before stopping the runner.
+This reduces, but cannot erase, the possibility of an indeterminate external
+mutation.
 
 The first provider service has no automatic restart. Fatal configuration,
 protocol, or cleanup failure must remain visibly exited until operator action.
@@ -401,8 +422,8 @@ Prove:
 - page-budget exhaustion stops admission without restarting at page one;
 - every hold publishes the right closed state and emits bounded evidence once;
 - protocol drift and `FatalRunError` publish fatal and exit nonzero;
-- stop interrupts pacing, prevents new admission, drains/cancels the active
-  operation, and closes resources in order;
+- stop interrupts pacing, prevents new admission, drains normally when possible,
+  and otherwise interrupts through resource owners before joining;
 - status replacement is atomic, bounded, exact, and fatal on write failure;
 - malformed config and credential input fail before clients or runner start;
   and
@@ -435,13 +456,9 @@ type, or deployment file without its first real consumer.
 Decisions still required before production
 ------------------------------------------
 
-- Select and audit a clean `nmr-api-v1` pin that contains the credential
-  contract and remains compatible with every projected provider route/schema.
-- Choose exact polling pace, runner/interpreter deadlines, shutdown budget,
-  cleanup reserve, and outer stop-grace fence from measured deployment needs.
+- Measure and choose the runner request deadline and interpreter HTTP deadline.
+- Choose the active-operation drain timeout and longer Compose stop-grace fence.
 - Choose E01's product result-size ceiling. The generic controller's Server A
   transport capacity is not a substitute for that product decision.
-- Define the actual same-host route and trust rule before admitting a plain-HTTP
-  local interpreter fallback. Remote credentialed endpoints remain HTTPS.
 
 No scientific acceptance policy is decided here.
