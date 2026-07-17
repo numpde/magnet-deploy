@@ -97,6 +97,15 @@ class _ScriptedEndpointCall:
         return response
 
 
+class _MutatingEndpointCall(_ScriptedEndpointCall):
+    async def __call__(
+        self,
+        prompt: list[dict[str, object]],
+    ) -> InterpreterTurn:
+        prompt[2]["content"] = "mutated by failed endpoint"
+        return await super().__call__(prompt)
+
+
 class _RecordingGenerator:
     def __init__(
         self,
@@ -291,7 +300,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_transport_failure_falls_back_without_protocol_repair(self) -> None:
-        primary = _ScriptedEndpointCall(InterpreterTransportError())
+        primary = _MutatingEndpointCall(InterpreterTransportError())
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
         outcome = await _processor(
@@ -303,6 +312,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(len(fallback.prompts), 1)
+        self.assertEqual(fallback.prompts[0][2]["content"], _source_text())
 
     async def test_reported_problem_is_terminal_and_reaches_processor_unchanged(
         self,

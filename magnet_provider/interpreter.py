@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
@@ -199,7 +200,10 @@ async def interpret(
 
         for turn in count(1):
             try:
-                assistant = await endpoint.call(list(prompt))
+                # Endpoint adapters do not own generic prompt history. Isolate
+                # the bounded JSON-like message tree so a failed adapter cannot
+                # contaminate conversational repair or endpoint fallback.
+                assistant = await endpoint.call(deepcopy(prompt))
             except InterpreterTransportError:
                 break
             if type(assistant) is not InterpreterTurn:
