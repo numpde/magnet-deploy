@@ -127,6 +127,9 @@ def _load_fixture() -> tuple[_Molecule, ...]:
         raw_cases = molecule.get("cases")
         if type(raw_cases) is not list or not raw_cases:
             raise ValueError("molecule has no cases")
+        molecule_name = molecule.get("name")
+        if type(molecule_name) is not str or not molecule_name:
+            raise ValueError("invalid molecule name")
         molecule_id = _safe_id(molecule["id"])
         if molecule_id in molecule_ids:
             raise ValueError("duplicate molecule ID")
@@ -135,6 +138,18 @@ def _load_fixture() -> tuple[_Molecule, ...]:
         case_ids: set[str] = set()
         for case in raw_cases:
             loaded = _load_case(case)
+            # The named record is hidden evaluator truth, not caller input or
+            # an acceptance hint. Reject exact identity leakage before making
+            # any model request.
+            if any(
+                molecule_name.casefold() in text.casefold()
+                for text in (
+                    loaded.source_text,
+                    *loaded.message_terms,
+                    *loaded.forbidden,
+                )
+            ):
+                raise ValueError("molecular identity leaked into a case")
             if loaded.identifier in case_ids:
                 raise ValueError("duplicate case ID")
             case_ids.add(loaded.identifier)

@@ -36,6 +36,9 @@ authoritative expected `Client1HNmrInput` value per molecule, and every literal
 model-facing input with its expected behavior. Inputs are never generated or
 mutated at runtime.
 
+Molecule identity is hidden evaluator metadata. Model-facing text and review
+hints must not name or otherwise disclose the structure answer.
+
 The fixture, not this note, owns molecule selection, citations, exact spectra,
 case categories, attacks, expected actions, and message-review hints. Submitted
 values are still accepted only through the existing
