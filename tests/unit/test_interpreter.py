@@ -412,14 +412,11 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(fallback.prompts, [])
         self.assertEqual(
-            logs.records[0].magnet_interpreter_configuration_id,
-            "remote",
+            logs.records[0].getMessage(),
+            "interpreter_event=route provider_attempt_key=e01-test-attempt "
+            "disposition=reported_input_problem configuration_id=remote "
+            "attempted_configuration_ids=remote",
         )
-        self.assertEqual(
-            logs.records[0].magnet_interpreter_attempted_configuration_ids,
-            ("remote",),
-        )
-        self.assertFalse(hasattr(logs.records[0], "magnet_interpreter_model"))
         self.assertNotIn(REPORTED_MESSAGE, logs.records[0].getMessage())
 
     async def test_invalid_reported_message_is_repaired_not_truncated(self) -> None:

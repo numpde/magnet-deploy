@@ -274,17 +274,13 @@ def _report_interpreter_route(
     configuration_id: str | None,
     attempted_configuration_ids: tuple[str, ...],
 ) -> None:
-    """Emit only safe routing facts; prompts and model content stay private."""
+    """Render bounded route IDs in Docker logs; model content stays private."""
 
     _LOGGER.info(
-        "interpreter route selected",
-        extra={
-            "magnet_event": "interpreter_route",
-            "magnet_provider_attempt_key": provider_attempt_key,
-            "magnet_interpreter_disposition": disposition,
-            "magnet_interpreter_configuration_id": configuration_id,
-            "magnet_interpreter_attempted_configuration_ids": (
-                attempted_configuration_ids
-            ),
-        },
+        "interpreter_event=route provider_attempt_key=%s disposition=%s "
+        "configuration_id=%s attempted_configuration_ids=%s",
+        provider_attempt_key,
+        disposition,
+        "none" if configuration_id is None else configuration_id,
+        ",".join(attempted_configuration_ids) or "none",
     )

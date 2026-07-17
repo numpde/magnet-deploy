@@ -229,10 +229,12 @@ The status vocabulary is exactly:
     held:attempt_conflict
     held:reconciliation
 
-Status carries no Job or attempt identifiers. Safe reconciliation evidence is
-emitted once to the operator log, not copied into a second state representation.
-Only `ready` is healthy. A held process remains running so its evidence is
-inspectable; a fatal process exits nonzero.
+Status carries no Job or attempt identifiers. A held outcome emits one bounded
+operator record containing its classification and locally retained attempt,
+execution, and command identifiers when available; validated remote documents
+are not copied into a second log schema. Only `ready` is healthy. A held process
+remains running so the authoritative upstream state can be inspected; a fatal
+process exits nonzero.
 If a status transition itself cannot be published, exit nonzero without trying
 to repair or overwrite it through a second status path.
 
@@ -250,8 +252,9 @@ Caller / Server A attempt
 Reconciliation operator
     In-progress replay, conflict, commit ambiguity, protocol drift after a
     possible mutation, and `AnalysisIndeterminate` are not proof of analysis
-    failure. Preserve the controller's bounded reconciliation values, emit only
-    their safe stable evidence, and stop admission.
+    failure. Preserve the controller's typed evidence through the hold decision,
+    emit its closed classification and bounded correlation identifiers, and stop
+    admission without serializing the validated remote document.
 
 Deployment operator
     Startup rejection, transient dependency loss, capacity exhaustion, fatal

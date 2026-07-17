@@ -23,7 +23,9 @@ from magnet_provider.controller import (
     AnalysisProcessorUnavailable,
     ExecutionAttemptCommitCertainty,
     ExistingInProgress,
+    FatalRunError,
     InputReadUnavailable,
+    InvalidStartResponseEvidence,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     RunAuthority,
@@ -299,11 +301,33 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "execution_attempt:sha256:" + "0" * 64,
                 ),
                 "held:attempt_in_progress",
+                "provider_event=attempt_in_progress provider_attempt_key=attempt "
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64,
             ),
-            (StartConflict("attempt"), "held:attempt_conflict"),
-            (StartReconciliationNeeded("attempt"), "held:reconciliation"),
+            (
+                StartConflict("attempt"),
+                "held:attempt_conflict",
+                "provider_event=attempt_conflict provider_attempt_key=attempt",
+            ),
+            (
+                StartReconciliationNeeded("attempt"),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=start "
+                "reconciliation_evidence=required",
+            ),
+            (
+                FatalRunError(
+                    "input-bearing detail must not reach logs",
+                    reconciliation=InvalidStartResponseEvidence("attempt"),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=start "
+                "reconciliation_evidence=invalid_response",
+            ),
         )
-        for outcome, expected_status in cases:
+        for scripted_outcome, expected_status, expected_log in cases:
             with self.subTest(status=expected_status):
                 stop = asyncio.Event()
                 statuses: list[str] = []
@@ -312,10 +336,19 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     statuses.append(value)
                     stop.set()
 
+                run_one = (
+                    AsyncMock(side_effect=scripted_outcome)
+                    if isinstance(scripted_outcome, BaseException)
+                    else AsyncMock(return_value=scripted_outcome)
+                )
                 with (
+                    self.assertLogs(
+                        "magnet_provider.provider_process",
+                        level="INFO",
+                    ) as logs,
                     patch(
                         "magnet_provider.provider_process.run_one",
-                        AsyncMock(return_value=outcome),
+                        run_one,
                     ),
                     patch(
                         "magnet_provider.provider_process._publish_status",
@@ -335,6 +368,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     )
                 self.assertEqual(result, 1)
                 self.assertEqual(statuses, [expected_status])
+                self.assertEqual(logs.records[0].getMessage(), expected_log)
+                self.assertNotIn(
+                    "input-bearing detail",
+                    logs.records[0].getMessage(),
+                )
 
     async def test_feed_protocol_failure_is_fatal_without_pacing(self) -> None:
         failure = ProviderProtocolFailure(

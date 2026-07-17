@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from hashlib import sha256
 import re
-from typing import Protocol, TypeVar
+from typing import Protocol, TypeAlias, TypeVar
 
 from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
 from magnet_provider.attempt_identity import (
@@ -340,6 +340,20 @@ class DriftingFailResponseEvidence:
         _validate_terminal_evidence_fields(self)
 
 
+ReconciliationEvidence: TypeAlias = (
+    StartReconciliationNeeded
+    | AnalysisReconciliationNeeded
+    | CompleteReconciliationNeeded
+    | FailReconciliationNeeded
+    | InvalidStartResponseEvidence
+    | DriftingStartResponseEvidence
+    | InvalidCompleteResponseEvidence
+    | DriftingCompleteResponseEvidence
+    | InvalidFailResponseEvidence
+    | DriftingFailResponseEvidence
+)
+
+
 class FatalRunError(RuntimeError):
     """The run cannot safely continue; reconciliation may still be required."""
 
@@ -347,19 +361,7 @@ class FatalRunError(RuntimeError):
         self,
         reason: str,
         *,
-        reconciliation: (
-            StartReconciliationNeeded
-            | AnalysisReconciliationNeeded
-            | CompleteReconciliationNeeded
-            | FailReconciliationNeeded
-            | InvalidStartResponseEvidence
-            | DriftingStartResponseEvidence
-            | InvalidCompleteResponseEvidence
-            | DriftingCompleteResponseEvidence
-            | InvalidFailResponseEvidence
-            | DriftingFailResponseEvidence
-            | None
-        ) = None,
+        reconciliation: ReconciliationEvidence | None = None,
     ) -> None:
         if type(reason) is not str or not reason:
             raise ControllerValueError("fatal_reason")

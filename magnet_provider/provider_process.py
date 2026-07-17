@@ -23,6 +23,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from typing import TypeAlias
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -63,6 +64,7 @@ from magnet_provider.controller import (
     InvalidStartResponseEvidence,
     ProviderAnalysisProcessor,
     ProviderProtocolFailure,
+    ReconciliationEvidence,
     RunAuthority,
     RunOneDeliveryPolicy,
     SelectionNotAdmitted,
@@ -142,6 +144,19 @@ _STATUS_VALUES = frozenset(
     }
 )
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
+_RECONCILIATION_OPERATOR_CLASSIFICATION = {
+    StartReconciliationNeeded: ("start", "required"),
+    AnalysisReconciliationNeeded: ("analysis", "required"),
+    CompleteReconciliationNeeded: ("complete", "required"),
+    FailReconciliationNeeded: ("fail", "required"),
+    InvalidStartResponseEvidence: ("start", "invalid_response"),
+    DriftingStartResponseEvidence: ("start", "drifting_response"),
+    InvalidCompleteResponseEvidence: ("complete", "invalid_response"),
+    DriftingCompleteResponseEvidence: ("complete", "drifting_response"),
+    InvalidFailResponseEvidence: ("fail", "invalid_response"),
+    DriftingFailResponseEvidence: ("fail", "drifting_response"),
+}
+_HoldOutcome: TypeAlias = ExistingInProgress | StartConflict | ReconciliationEvidence
 _CONFIG_MAX_BYTES = 64 * 1024
 _CREDENTIAL_MAX_BYTES = 16 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
@@ -476,13 +491,21 @@ async def _run_selected_job(
 ) -> int | None:
     runner_unready = False
     while not stop_event.is_set():
-        outcome = await run_one(
-            selection,
-            authority=authority,
-            delivery_policy=delivery_policy,
-            provider_client=provider_client,
-            analysis_processor=analysis_processor,
-        )
+        try:
+            outcome = await run_one(
+                selection,
+                authority=authority,
+                delivery_policy=delivery_policy,
+                provider_client=provider_client,
+                analysis_processor=analysis_processor,
+            )
+        except FatalRunError as error:
+            if error.reconciliation is None:
+                raise
+            # The controller has already removed private command/input data
+            # from this evidence. Hold it here instead of collapsing a
+            # mutation-ambiguous run into an unactionable fatal process.
+            return await _hold(status_path, error.reconciliation, stop_event)
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt():
                 if runner_unready:
@@ -509,38 +532,15 @@ async def _run_selected_job(
                 ):
                     return 0
                 return None
-            case ExistingInProgress():
-                return await _hold(
-                    status_path,
-                    "held:attempt_in_progress",
-                    "attempt_in_progress",
-                    stop_event,
-                )
-            case StartConflict():
-                return await _hold(
-                    status_path,
-                    "held:attempt_conflict",
-                    "attempt_conflict",
-                    stop_event,
-                )
+            case ExistingInProgress() | StartConflict():
+                return await _hold(status_path, outcome, stop_event)
             case (
                 StartReconciliationNeeded()
                 | CompleteReconciliationNeeded()
                 | FailReconciliationNeeded()
                 | AnalysisReconciliationNeeded()
-                | InvalidStartResponseEvidence()
-                | DriftingStartResponseEvidence()
-                | InvalidCompleteResponseEvidence()
-                | DriftingCompleteResponseEvidence()
-                | InvalidFailResponseEvidence()
-                | DriftingFailResponseEvidence()
             ):
-                return await _hold(
-                    status_path,
-                    "held:reconciliation",
-                    "reconciliation_required",
-                    stop_event,
-                )
+                return await _hold(status_path, outcome, stop_event)
             case _:
                 raise FatalRunError("unexpected_run_outcome")
     return 0
@@ -564,12 +564,54 @@ async def _transient(
 
 async def _hold(
     status_path: Path,
-    status: str,
-    event_code: str,
+    outcome: _HoldOutcome,
     stop_event: asyncio.Event,
 ) -> int:
+    match outcome:
+        case ExistingInProgress(
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+        ):
+            status = "held:attempt_in_progress"
+            event_code = "attempt_in_progress"
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "execution_attempt_ref": execution_attempt_ref,
+            }
+        case StartConflict(provider_attempt_key=attempt_key):
+            status = "held:attempt_conflict"
+            event_code = "attempt_conflict"
+            facts = {"provider_attempt_key": attempt_key}
+        case _ if (
+            classification := _RECONCILIATION_OPERATOR_CLASSIFICATION.get(
+                type(outcome)
+            )
+        ) is not None:
+            status = "held:reconciliation"
+            event_code = "reconciliation_required"
+            facts = {
+                "provider_attempt_key": outcome.provider_attempt_key,
+                "reconciliation_stage": classification[0],
+                "reconciliation_evidence": classification[1],
+            }
+            # These identifiers exist only after their corresponding lifecycle
+            # phase. Each owning controller type validates them before the
+            # process projects them into the operator log.
+            for name in ("execution_attempt_ref", "terminal_command_sha256"):
+                value = getattr(outcome, name, None)
+                if value is not None:
+                    facts[name] = value
+            if type(outcome) in (
+                CompleteReconciliationNeeded,
+                FailReconciliationNeeded,
+            ):
+                facts["reconciliation_reason"] = outcome.reason.value
+            elif type(outcome) is DriftingFailResponseEvidence:
+                facts["reconciliation_reason"] = outcome.reason
+        case _:
+            raise FatalRunError("unexpected_hold_outcome")
     _publish_status(status_path, status)
-    _event(event_code)
+    _event(event_code, **facts)
     await stop_event.wait()
     return 1
 
@@ -835,8 +877,12 @@ async def _join_task(task: asyncio.Task[object]) -> None:
             break
 
 
-def _event(code: str) -> None:
-    _LOGGER.info("provider_event=%s", code)
+def _event(code: str, **facts: str) -> None:
+    """Render validated operator facts into Docker's message-only log stream."""
+
+    parts = [f"provider_event={code}"]
+    parts.extend(f"{name}={value}" for name, value in facts.items())
+    _LOGGER.info("%s", " ".join(parts))
 
 
 def main(argv: list[str] | None = None) -> int:
