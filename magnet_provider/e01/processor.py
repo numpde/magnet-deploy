@@ -77,7 +77,7 @@ class E01Generator(Protocol):
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]: ...
 
 
-class _E01InterpretationCapability:
+class E01InterpretationCapability:
     """Own the hot-loaded E01 prompt and authoritative typed constructor."""
 
     @property
@@ -108,7 +108,7 @@ class E01AnalysisProcessor:
             raise TypeError("interpreter_endpoints must be a non-empty tuple")
         if not callable(getattr(generator, "generate", None)):
             raise TypeError("generator.generate must be callable")
-        self._capability = _E01InterpretationCapability()
+        self._capability = E01InterpretationCapability()
         self._interpreter_endpoints = interpreter_endpoints
         self._generator = generator
 

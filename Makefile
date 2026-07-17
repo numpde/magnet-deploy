@@ -19,16 +19,18 @@ override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
 override GPU_DEVICE_INPUT := $(value GPU_DEVICE)
 override GPU_DEVICE_INPUT_ORIGIN := $(origin GPU_DEVICE)
+override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
+override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let the raw selectors cross into a recipe environment.
-unexport RUNNER TARGET GPU_DEVICE
-export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
+unexport RUNNER TARGET GPU_DEVICE CONFIG_DIR REPEATS
+export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_REPEATS_INPUT
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/check runner/serve/down upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/check runner/serve/down interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -49,6 +51,7 @@ help:
 		'  make runner/serve/status RUNNER=e_01_jvae_nmrexp' \
 		'  make runner/serve/down RUNNER=e_01_jvae_nmrexp' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
+		'  make interpreter/model-behavior CONFIG_DIR=/run/secrets/magnet-provider/openai-chat.d REPEATS=1' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'' \
@@ -93,6 +96,11 @@ help:
 		'                                Run the same proof on one explicitly selected NVIDIA GPU.' \
 		'                                Proves readiness, processor success, rejection/reuse, and owner-close shutdown.' \
 		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
+		'' \
+		'Interpreter model behavior (opt-in, networked, credentialed):' \
+		'  make interpreter/model-behavior CONFIG_DIR=/abs/path [REPEATS=1]' \
+		'                                Evaluate every configured model independently against the measured 1H fixture.' \
+		'                                This lane is potentially billable and is excluded from make check and CI.' \
 		'' \
 		'Provider/test dependency lock (networked):' \
 		'  make lock/check               Resolve and byte-check requirements.lock without checkout writes.' \
@@ -272,6 +280,31 @@ test/integration:
 	@$(NON_ROOT_GUARD); \
 	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
 		python-unit-test-runner /test-suites/integration
+
+interpreter/model-behavior:
+	@$(NON_ROOT_GUARD); \
+	config_dir="$${INTERPRETER_CONFIG_DIR_INPUT:-}"; repeats="$${INTERPRETER_REPEATS_INPUT:-1}"; \
+	if [[ "$$config_dir" != /* || ! -d "$$config_dir" ]]; then \
+		printf '%s\n' 'CONFIG_DIR must be an existing absolute directory.' >&2; exit 2; \
+	fi; \
+	if [[ "$$config_dir" == *:* || "$$config_dir" == *,* || "$$config_dir" == *$$'\n'* ]]; then \
+		printf '%s\n' 'CONFIG_DIR contains unsupported path characters.' >&2; exit 2; \
+	fi; \
+	if ! [[ "$$repeats" =~ ^[1-9][0-9]*$$ ]] || (( repeats > 10 )); then \
+		printf '%s\n' 'REPEATS must be an integer from 1 through 10.' >&2; exit 2; \
+	fi; \
+	$(MAKE) --no-print-directory check/test-image; \
+	image="$$( $(TEST_COMPOSE_CMD) config --images )"; \
+	if [[ -z "$$image" ]]; then printf '%s\n' 'Reviewed test image is unavailable.' >&2; exit 2; fi; \
+	docker run --rm --init --network host --read-only \
+		--user "$$(id -u):$$(id -g)" --cap-drop ALL \
+		--security-opt no-new-privileges:true --pids-limit 64 \
+		--cpus 1 --memory 256m --memory-swap 256m \
+		--tmpfs /tmp:size=32m,mode=1777,noexec,nosuid,nodev \
+		--mount "type=bind,src=$$config_dir,dst=/run/interpreter-config,readonly" \
+		--entrypoint python "$$image" -P \
+		/test-suites/model_behavior/run_e01_interpreter.py \
+		--config-dir /run/interpreter-config --repeats "$$repeats"
 
 check: check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration
 

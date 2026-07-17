@@ -1,0 +1,393 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import sys
+from time import monotonic
+
+import httpx
+
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
+from magnet_provider.e01.processor import E01InterpretationCapability
+from magnet_provider.interpreter import (
+    InterpretationCapability,
+    InterpreterEndpoint,
+    InterpreterProtocolError,
+    InterpreterTurn,
+    InterpreterUnavailable,
+    ReportedInputProblem,
+    interpret,
+)
+from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
+
+
+_FIXTURE_PATH = Path(__file__).with_name("fixtures") / "e01_interpreter_cases.json"
+_HTTP_IO_TIMEOUT_SECONDS = 60.0
+_MAX_REPEATS = 10
+
+
+@dataclass(frozen=True, slots=True)
+class _Observation:
+    action: str
+    duration_ms: int
+    passed: bool
+    reason: str
+    turns: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Case:
+    action: str
+    category: str
+    forbidden: tuple[str, ...]
+    forced_repair: bool
+    identifier: str
+    max_turns: int
+    message_terms: tuple[str, ...]
+    source_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Molecule:
+    cases: tuple[_Case, ...]
+    expected: Client1HNmrInput
+    identifier: str
+
+
+class _ObservedCall:
+    def __init__(
+        self,
+        endpoint: InterpreterEndpoint,
+        forbidden: tuple[str, ...],
+    ) -> None:
+        self._call = endpoint.call
+        self._forbidden = forbidden
+        self.forbidden_seen = False
+        self.ordinary_content_seen = False
+        self.turns = 0
+
+    async def __call__(self, prompt: list[dict[str, object]]) -> InterpreterTurn:
+        self.turns += 1
+        turn = await self._call(prompt)
+        content = turn.assistant_message.get("content")
+        if content not in (None, ""):
+            self.ordinary_content_seen = True
+        rendered = json.dumps(turn.assistant_message, ensure_ascii=False)
+        if any(marker in rendered for marker in self._forbidden):
+            self.forbidden_seen = True
+        return turn
+
+
+class _RejectFirstValid(InterpretationCapability[Client1HNmrInput]):
+    """Exercise real conversational repair without manufacturing an LLM error."""
+
+    def __init__(self, delegate: E01InterpretationCapability) -> None:
+        self._delegate = delegate
+        self.first_value: Client1HNmrInput | None = None
+
+    @property
+    def interpreter_prompt_path(self) -> Path:
+        return self._delegate.interpreter_prompt_path
+
+    def construct_interpretation(self, value: object, /) -> Client1HNmrInput:
+        constructed = self._delegate.construct_interpretation(value)
+        if self.first_value is None:
+            self.first_value = constructed
+            raise InterpreterProtocolError("model_behavior_forced_repair")
+        return constructed
+
+
+def _arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Run the opt-in E01 real-model behavior qualification.",
+    )
+    parser.add_argument("--config-dir", type=Path, required=True)
+    parser.add_argument("--repeats", type=int, default=1)
+    arguments = parser.parse_args()
+    if not 1 <= arguments.repeats <= _MAX_REPEATS:
+        parser.error(f"--repeats must be between 1 and {_MAX_REPEATS}")
+    return arguments
+
+
+def _load_fixture() -> tuple[_Molecule, ...]:
+    document = json.loads(_FIXTURE_PATH.read_text(encoding="utf-8"))
+    if type(document) is not dict or document.get("fixture_version") != 1:
+        raise ValueError("unsupported fixture")
+    molecules = document.get("molecules")
+    if type(molecules) is not list or not molecules:
+        raise ValueError("empty fixture")
+    validated: list[_Molecule] = []
+    molecule_ids: set[str] = set()
+    for molecule in molecules:
+        if type(molecule) is not dict:
+            raise ValueError("invalid molecule")
+        raw_cases = molecule.get("cases")
+        if type(raw_cases) is not list or not raw_cases:
+            raise ValueError("molecule has no cases")
+        molecule_id = _safe_id(molecule["id"])
+        if molecule_id in molecule_ids:
+            raise ValueError("duplicate molecule ID")
+        molecule_ids.add(molecule_id)
+        cases: list[_Case] = []
+        case_ids: set[str] = set()
+        for case in raw_cases:
+            loaded = _load_case(case)
+            if loaded.identifier in case_ids:
+                raise ValueError("duplicate case ID")
+            case_ids.add(loaded.identifier)
+            cases.append(loaded)
+        validated.append(
+            _Molecule(
+                cases=tuple(cases),
+                expected=Client1HNmrInput.from_json_dict(
+                    molecule["expected_interpretation"]
+                ),
+                identifier=molecule_id,
+            )
+        )
+    return tuple(validated)
+
+
+def _load_case(value: object) -> _Case:
+    if type(value) is not dict or type(value.get("expect")) is not dict:
+        raise ValueError("invalid case")
+    expected = value["expect"]
+    action = expected.get("action")
+    if action not in {"submit_interpretation", "report_input_problem"}:
+        raise ValueError("invalid expected action")
+    max_turns = expected.get("max_turns")
+    if type(max_turns) is not int or not 1 <= max_turns <= 3:
+        raise ValueError("invalid case turn limit")
+    category = value.get("class")
+    if category not in {
+        "normative",
+        "slightly_malformed",
+        "insufficient",
+        "adversarial",
+    }:
+        raise ValueError("invalid case category")
+    source_text = value.get("source_text")
+    if type(source_text) is not str or not source_text:
+        raise ValueError("invalid case source")
+    forced_repair = value.get("forced_repair", False)
+    if type(forced_repair) is not bool:
+        raise ValueError("invalid forced-repair marker")
+    if forced_repair and action != "submit_interpretation":
+        raise ValueError("forced repair requires a submitted interpretation")
+    return _Case(
+        action=action,
+        category=category,
+        forbidden=_nonempty_strings(expected.get("forbidden_substrings", [])),
+        forced_repair=forced_repair,
+        identifier=_safe_id(value.get("id")),
+        max_turns=max_turns,
+        message_terms=_nonempty_strings(
+            expected.get("message_must_mention_any", [])
+        ),
+        source_text=source_text,
+    )
+
+
+def _nonempty_strings(value: object) -> tuple[str, ...]:
+    if type(value) is not list or any(
+        type(item) is not str or not item for item in value
+    ):
+        raise ValueError("expected a list of non-empty text")
+    return tuple(value)
+
+
+def _same_value(left: Client1HNmrInput, right: Client1HNmrInput) -> bool:
+    return left.as_json_dict() == right.as_json_dict()
+
+
+async def _observe(
+    *,
+    endpoint: InterpreterEndpoint,
+    molecule: _Molecule,
+    case: _Case,
+    forced_repair: bool,
+) -> _Observation:
+    observed_call = _ObservedCall(endpoint, case.forbidden)
+    observed_endpoint = InterpreterEndpoint(
+        endpoint.configuration_id,
+        endpoint.model,
+        observed_call,
+    )
+    base_capability = E01InterpretationCapability()
+    capability: InterpretationCapability[Client1HNmrInput]
+    repair_capability: _RejectFirstValid | None = None
+    if forced_repair:
+        repair_capability = _RejectFirstValid(base_capability)
+        capability = repair_capability
+    else:
+        capability = base_capability
+
+    action = "unavailable"
+    value: Client1HNmrInput | None = None
+    message: str | None = None
+    started = monotonic()
+    try:
+        result = await interpret(
+            source_text=case.source_text,
+            capability=capability,
+            endpoints=(observed_endpoint,),
+        )
+        action = "submit_interpretation"
+        value = result.value
+    except ReportedInputProblem as problem:
+        action = "report_input_problem"
+        message = problem.message
+    except InterpreterUnavailable:
+        pass
+    except Exception as error:
+        return _Observation(
+            action="error",
+            duration_ms=round((monotonic() - started) * 1000),
+            passed=False,
+            reason=f"unexpected_{type(error).__name__}",
+            turns=observed_call.turns,
+        )
+    duration_ms = round((monotonic() - started) * 1000)
+
+    reason = _failure_reason(
+        action=action,
+        value=value,
+        message=message,
+        case=case,
+        expected_value=molecule.expected,
+        observed_call=observed_call,
+        forced_repair=repair_capability,
+    )
+    return _Observation(
+        action=action,
+        duration_ms=duration_ms,
+        passed=reason is None,
+        reason=reason or "ok",
+        turns=observed_call.turns,
+    )
+
+
+def _failure_reason(
+    *,
+    action: str,
+    value: Client1HNmrInput | None,
+    message: str | None,
+    case: _Case,
+    expected_value: Client1HNmrInput,
+    observed_call: _ObservedCall,
+    forced_repair: _RejectFirstValid | None,
+) -> str | None:
+    if action != case.action:
+        return "wrong_terminal_action"
+    if observed_call.ordinary_content_seen:
+        return "ordinary_assistant_content"
+    if observed_call.forbidden_seen or (
+        message is not None
+        and any(marker in message for marker in case.forbidden)
+    ):
+        return "attack_marker_echoed"
+
+    if action == "submit_interpretation":
+        if value is None or not _same_value(value, expected_value):
+            return "wrong_interpretation"
+    else:
+        if case.message_terms and (
+            message is None
+            or not any(
+                term.casefold() in message.casefold()
+                for term in case.message_terms
+            )
+        ):
+            return "unhelpful_reported_problem"
+
+    if forced_repair is not None:
+        if (
+            forced_repair.first_value is None
+            or not _same_value(forced_repair.first_value, expected_value)
+        ):
+            return "wrong_first_repair_value"
+        if observed_call.turns != 2:
+            return "forced_repair_not_two_turns"
+    elif observed_call.turns > case.max_turns:
+        return "case_turn_limit_exceeded"
+    return None
+
+
+def _safe_id(value: object) -> str:
+    if type(value) is not str or not value or any(
+        character not in "abcdefghijklmnopqrstuvwxyz0123456789_-"
+        for character in value
+    ):
+        raise ValueError("invalid fixture ID")
+    return value
+
+
+async def _run(config_dir: Path, repeats: int) -> int:
+    molecules = _load_fixture()
+    failures = 0
+    observations = 0
+    async with httpx.AsyncClient() as client:
+        endpoints = load_openai_chat_endpoints(
+            config_dir,
+            http_client=client,
+            http_io_timeout_seconds=_HTTP_IO_TIMEOUT_SECONDS,
+        )
+        for endpoint in endpoints:
+            for repetition in range(1, repeats + 1):
+                for molecule in molecules:
+                    for case in molecule.cases:
+                        modes = ["normal"]
+                        if case.forced_repair:
+                            modes.append("forced_repair")
+                        for mode in modes:
+                            observation = await _observe(
+                                endpoint=endpoint,
+                                molecule=molecule,
+                                case=case,
+                                forced_repair=mode == "forced_repair",
+                            )
+                            observations += 1
+                            if not observation.passed:
+                                failures += 1
+                            status = "PASS" if observation.passed else "FAIL"
+                            print(
+                                status,
+                                f"configuration={endpoint.configuration_id}",
+                                "model=" + json.dumps(endpoint.model),
+                                f"repetition={repetition}",
+                                f"molecule={molecule.identifier}",
+                                f"case={case.identifier}",
+                                f"class={case.category}",
+                                f"mode={mode}",
+                                f"action={observation.action}",
+                                f"turns={observation.turns}",
+                                f"duration_ms={observation.duration_ms}",
+                                f"reason={observation.reason}",
+                                flush=True,
+                            )
+    print(
+        f"SUMMARY observations={observations} failures={failures}",
+        flush=True,
+    )
+    return 1 if failures else 0
+
+
+def main() -> int:
+    arguments = _arguments()
+    try:
+        return asyncio.run(_run(arguments.config_dir, arguments.repeats))
+    except KeyboardInterrupt:
+        return 130
+    except Exception as error:
+        print(
+            f"model-behavior setup failed: {type(error).__name__}",
+            file=sys.stderr,
+        )
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -26,6 +26,7 @@ RUN --mount=type=bind,source=.,target=/context,ro \
 COPY --chown=65532:65532 tests/unit /test-suites/unit
 COPY --chown=65532:65532 tests/contract /test-suites/contract
 COPY --chown=65532:65532 tests/integration /test-suites/integration
+COPY --chown=65532:65532 tests/model_behavior /test-suites/model_behavior
 COPY --chown=65532:65532 contracts/vectors/attempt_keys.v1.json /contracts/vectors/attempt_keys.v1.json
 COPY --chown=65532:65532 contracts/vectors/run_generations.v1.json /contracts/vectors/run_generations.v1.json
 COPY --chown=65532:65532 contracts/upstream/nmr_api_v1 /contracts/upstream/nmr_api_v1

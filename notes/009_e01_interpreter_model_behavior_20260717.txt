@@ -1,8 +1,8 @@
 E01 interpreter model-behavior qualification
 ==============================================
 
-Status: design accepted; fixture drafted; independent scientific review and
-implementation remain open
+Status: opt-in lane implemented; fixture drafted; independent scientific review
+and credentialed real-model observations remain open
 Date: 2026-07-17
 Interpreter transport: notes/008_openai_chat_interpreter_transport_20260717.txt
 Generic tool contract: notes/006_generic_interpreter_tool_wiring_20260716.txt
