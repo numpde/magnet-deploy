@@ -141,14 +141,6 @@ class RunOneDeliveryPolicy:
 
 
 @dataclass(frozen=True, slots=True)
-class AnalysisProcessorIdentity:
-    analysis_kind_ref: str
-
-    def __post_init__(self) -> None:
-        _validate_processor_identity(self)
-
-
-@dataclass(frozen=True, slots=True)
 class AnalysisRequest:
     provider_attempt_key: str
     job_input: VerifiedCanonicalJobInput
@@ -489,7 +481,7 @@ class ProviderProtocolClient(Protocol):
 
 class ProviderAnalysisProcessor(Protocol):
     @property
-    def identity(self) -> AnalysisProcessorIdentity: ...
+    def analysis_kind_ref(self) -> str: ...
 
     async def process(
         self,
@@ -617,10 +609,10 @@ async def run_one(
     if selected_analysis_kind != analysis_kind_ref:
         return SelectionNotAdmitted("analysis_kind_mismatch")
 
-    identity = analysis_processor.identity
-    if type(identity) is not AnalysisProcessorIdentity:
-        raise FatalRunError("processor_identity_type")
-    if identity.analysis_kind_ref != analysis_kind_ref:
+    processor_analysis_kind_ref = analysis_processor.analysis_kind_ref
+    if not is_bounded_analysis_kind_ref(processor_analysis_kind_ref):
+        raise FatalRunError("processor_analysis_kind_ref")
+    if processor_analysis_kind_ref != analysis_kind_ref:
         raise FatalRunError("processor_analysis_kind_mismatch")
     attempt_key = provider_attempt_key(
         provider_ref=provider_ref,
@@ -1085,12 +1077,6 @@ def _validate_output_expectation(value: object) -> None:
             require_failure_code(failure_code)
         except AttemptOutcomeError:
             raise ControllerValueError("allowed_failure_codes") from None
-
-
-def _validate_processor_identity(value: object) -> None:
-    if type(value) is not AnalysisProcessorIdentity:
-        raise ControllerValueError("processor_identity_type")
-    _require_analysis_kind_ref(value.analysis_kind_ref)
 
 
 def _validate_analysis_request(value: object) -> None:

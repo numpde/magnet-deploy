@@ -50,8 +50,8 @@ The analysis result is deliberately narrow:
 The request carries only verified canonical Job input and the provider attempt
 key. Input identity is already part of the verified input; analysis kind and
 output expectations belong once in `RunAuthority`, while analysis kind is also
-checked against the processor identity. The request carries no Server A client or mutation
-capability.
+checked against the processor's declaration. The request carries no Server A
+client or mutation capability.
 
 These exact frozen values are owned in-process carriers, not a second wire
 format. Their public constructors validate once; later consumers verify the
@@ -209,9 +209,9 @@ Current proof and next boundary
 The repository proves one bounded fake-backed `run_one(...)` lifecycle:
 verified input read, exact start-command delivery, at most one generic analysis
 call, and exact complete or fail delivery. The controller admits only a Job
-inside validated run authority, verifies processor identity before mutation,
-and applies independently retained result-schema, result-size, and allowed-
-failure policy.
+inside validated run authority, verifies the processor's declared analysis kind
+before mutation, and applies independently retained result-schema, result-size,
+and allowed-failure policy.
 
 Server A operation modules own raw response bounds, strict canonical parsing,
 identity drift, and prepared command bytes. The controller owns replay,

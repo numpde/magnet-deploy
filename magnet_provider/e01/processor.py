@@ -13,7 +13,6 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
 from magnet_provider.controller import (
     AnalysisFailed,
     AnalysisIndeterminate,
-    AnalysisProcessorIdentity,
     AnalysisRequest,
     AnalysisSucceeded,
 )
@@ -108,7 +107,6 @@ class E01AnalysisProcessor:
         interpreter_call: InterpreterCall,
         generator: E01Generator,
     ) -> None:
-        self._identity = AnalysisProcessorIdentity(E01_ANALYSIS_KIND_REF)
         if not callable(interpreter_call):
             raise TypeError("interpreter_call must be callable")
         if not callable(getattr(generator, "generate", None)):
@@ -118,8 +116,8 @@ class E01AnalysisProcessor:
         self._generator = generator
 
     @property
-    def identity(self) -> AnalysisProcessorIdentity:
-        return self._identity
+    def analysis_kind_ref(self) -> str:
+        return E01_ANALYSIS_KIND_REF
 
     async def process(
         self,

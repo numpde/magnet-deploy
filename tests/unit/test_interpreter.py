@@ -140,7 +140,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         processor = _processor(interpreter, generator)
         outcome = await processor.process(_request(invalid_input))
 
-        self.assertEqual(processor.identity.analysis_kind_ref, E01_ANALYSIS_KIND_REF)
+        self.assertEqual(processor.analysis_kind_ref, E01_ANALYSIS_KIND_REF)
         self.assertEqual(outcome.failure_code, "invalid_provider_input")
         self.assertEqual(interpreter.calls, [])
         self.assertEqual(generator.calls, [])

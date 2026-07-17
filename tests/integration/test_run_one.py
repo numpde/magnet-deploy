@@ -31,7 +31,6 @@ from magnet_provider.controller import (
     AnalysisFailed,
     AnalysisIndeterminate,
     AnalysisOutputExpectation,
-    AnalysisProcessorIdentity,
     AnalysisReconciliationNeeded,
     AnalysisRequest,
     AnalysisSucceeded,
@@ -393,9 +392,7 @@ class _AnalysisScript:
         self._calls = calls
         self._outcome = outcome
         self.requests: list[AnalysisRequest] = []
-        self.identity = AnalysisProcessorIdentity(
-            analysis_kind_ref=ANALYSIS_KIND_REF,
-        )
+        self.analysis_kind_ref = ANALYSIS_KIND_REF
 
     async def process(
         self,
@@ -913,6 +910,30 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.reason, "delivery_policy_type")
         self.assertEqual(calls, [])
 
+    async def test_processor_kind_is_checked_before_provider_io(self) -> None:
+        for processor_kind, reason in (
+            (object(), "processor_analysis_kind_ref"),
+            ("other_analysis", "processor_analysis_kind_mismatch"),
+        ):
+            with self.subTest(reason=reason):
+                calls: list[str] = []
+                client = _ProtocolScript(calls)
+                processor = _AnalysisScript(calls, AnalysisIndeterminate())
+                processor.analysis_kind_ref = processor_kind  # type: ignore[assignment]
+
+                with self.assertRaises(FatalRunError) as caught:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
+
+                self.assertEqual(caught.exception.reason, reason)
+                self.assertEqual(calls, [])
+                self.assertIsNone(client.start_command)
+
     async def test_invalid_input_read_outcomes_detach_controller_traceback(
         self,
     ) -> None:
@@ -1013,7 +1034,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(calls)
 
         class FailingProcessor:
-            identity = AnalysisProcessorIdentity(ANALYSIS_KIND_REF)
+            analysis_kind_ref = ANALYSIS_KIND_REF
 
             async def process(
                 self,

@@ -616,7 +616,7 @@
             <span class="tag current">implemented module</span>
           </div>
           <ol class="flow">
-            <li><strong>Admit selection.</strong> Bind the selected Job to immutable run authority and the processor’s analysis-kind identity.</li>
+            <li><strong>Admit selection.</strong> Bind the selected Job to immutable run authority and the processor’s declared analysis kind.</li>
             <li><strong>Read input.</strong> Fetch and verify canonical input bytes against retained feed facts.</li>
             <li><strong>Start attempt.</strong> Prepare one stable attempt key and one immutable start command; bounded retries preserve commit uncertainty.</li>
             <li><strong>Delegate exactly once.</strong> Call <a href="../magnet_provider/controller.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress attempt.</li>
