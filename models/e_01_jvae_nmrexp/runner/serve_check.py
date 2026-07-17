@@ -6,6 +6,7 @@ import asyncio
 from hashlib import sha256
 import json
 from pathlib import Path
+from time import monotonic
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
@@ -43,7 +44,16 @@ async def _check() -> None:
         request_timeout=180,
     )
     try:
+        # Time the provider-owned readiness boundary, after Compose has already
+        # started this check container; Docker setup is not runner boot time.
+        attach_started = monotonic()
         await owner.ensure_ready()
+        attach_seconds = monotonic() - attach_started
+        print(
+            "E01 provider attach-to-ready (Docker startup excluded): "
+            f"{attach_seconds:.3f} s",
+            flush=True,
+        )
 
         # A loaded-vocabulary rejection is terminal for this request but must
         # preserve the boot. The following full processor call proves reuse.

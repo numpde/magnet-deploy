@@ -93,6 +93,7 @@ help:
 		'                                Start or update one target without building or pulling.' \
 		'  make runner/serve/check RUNNER=<runner> TARGET=<target>' \
 		'                                Exercise the prebuilt image through its production process boundary.' \
+		'                                Report provider attach-to-ready time; Docker startup is excluded.' \
 		'  make runner/serve/status RUNNER=<runner>' \
 		'                                Show the image and Docker state of the runner-scoped service.' \
 		'  make runner/serve/down RUNNER=<runner>' \
