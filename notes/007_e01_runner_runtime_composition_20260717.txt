@@ -1,8 +1,9 @@
 E01 runner runtime composition
 ==============================
 
-Status: implemented; static and container checks pass, while the exact CPU and
-CUDA production-image composition proofs remain to be run
+Status: implemented; static/container checks and the exact local CPU
+production-image composition proof pass, while the current CUDA proof remains
+to be run on ProArt
 Date: 2026-07-17
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Lifecycle overview: notes/000_analysis_lifecycle.html
@@ -87,6 +88,13 @@ Current facts
 - `~/repos/magnet-deploy/scripts/runner-runtime.sh` owns literal selector
   validation, clean-commit image/revision binding, stable production and
   isolated check project names, bounded Docker calls, and volume cleanup.
+- At clean commit `0f255e39f0062be76ec32b4145d8cc7b2b8a048a`, the local CPU
+  lane built image
+  `sha256:d34cd460856198cb2ec07a45ac08bff71f36c72a173c43c5112360faa3f315f0`
+  and passed the two-container composition proof. This establishes the named
+  tmpfs volume on this Docker host, real worker readiness, rejection/reuse,
+  processor success, owner-loss status 72, and bounded cleanup. It does not
+  establish CUDA or ProArt behavior.
 - There is no production provider process entrypoint yet. Therefore this work
   can establish the production runner service and the provider-side composition
   seam, but cannot honestly claim a complete production provider container.
@@ -651,8 +659,9 @@ composition.
     processor execution with an injected deterministic interpreter, existing
     success/rejection/reuse facts, terminal response validation, and owner-close
     worker shutdown.
-[ ] Run CPU locally and CUDA on ProArt with one explicit GPU UUID; retain one
-    shared lifecycle and use real successful inference as the device proof.
+[x] Run CPU locally against the exact committed production image.
+[ ] Run CUDA on ProArt with one explicit GPU UUID; retain one shared lifecycle
+    and use real successful inference as the device proof.
 [ ] Prove the selected shared-volume mechanism on both deployment Docker hosts
     before changing its status from proposed to established.
 
@@ -702,8 +711,8 @@ This work package is complete only when all of the following are true:
 Open deployment facts
 ---------------------
 
-- Confirm that a Compose-managed local tmpfs volume with explicit UID/GID/mode
-  is supported and behaves identically on the VPS and ProArt Docker versions.
+- Confirm that the now-proven local Compose-managed tmpfs volume behaves the
+  same on the VPS and ProArt Docker versions.
 - Measure and record CPU and CUDA model startup deadlines, request deadline,
   worker terminate grace, kill wait, and outer Compose stop grace. Until then,
   the required ordering between those bounds is decided but their numeric
