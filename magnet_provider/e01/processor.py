@@ -144,7 +144,6 @@ class E01AnalysisProcessor:
                 provider_attempt_key=request.provider_attempt_key,
                 disposition="reported_input_problem",
                 configuration_id=problem.configuration_id,
-                model=problem.model,
                 attempted_configuration_ids=problem.attempted_configuration_ids,
             )
             return AnalysisFailed(REPORTED_INPUT_PROBLEM_CODE, problem.message)
@@ -153,7 +152,6 @@ class E01AnalysisProcessor:
                 provider_attempt_key=request.provider_attempt_key,
                 disposition="unavailable",
                 configuration_id=None,
-                model=None,
                 attempted_configuration_ids=(
                     unavailable.attempted_configuration_ids
                 ),
@@ -166,7 +164,6 @@ class E01AnalysisProcessor:
             provider_attempt_key=request.provider_attempt_key,
             disposition="submitted_interpretation",
             configuration_id=interpretation.configuration_id,
-            model=interpretation.model,
             attempted_configuration_ids=(
                 interpretation.attempted_configuration_ids
             ),
@@ -242,7 +239,6 @@ def _report_interpreter_route(
     provider_attempt_key: str,
     disposition: str,
     configuration_id: str | None,
-    model: str | None,
     attempted_configuration_ids: tuple[str, ...],
 ) -> None:
     """Emit only safe routing facts; prompts and model content stay private."""
@@ -254,7 +250,6 @@ def _report_interpreter_route(
             "magnet_provider_attempt_key": provider_attempt_key,
             "magnet_interpreter_disposition": disposition,
             "magnet_interpreter_configuration_id": configuration_id,
-            "magnet_interpreter_model": model,
             "magnet_interpreter_attempted_configuration_ids": (
                 attempted_configuration_ids
             ),

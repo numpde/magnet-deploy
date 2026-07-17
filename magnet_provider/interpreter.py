@@ -66,12 +66,10 @@ class ReportedInputProblem(ValueError):
         message: str,
         *,
         configuration_id: str,
-        model: str,
         attempted_configuration_ids: tuple[str, ...],
     ) -> None:
         self.message = message
         self.configuration_id = configuration_id
-        self.model = model
         self.attempted_configuration_ids = attempted_configuration_ids
         # The public message may quote caller input. Keep it available only for
         # deliberate projection, never in the incidental exception string.
@@ -213,7 +211,6 @@ async def interpret(
                 raise ReportedInputProblem(
                     problem.message,
                     configuration_id=endpoint.configuration_id,
-                    model=endpoint.model,
                     attempted_configuration_ids=tuple(attempted),
                 ) from None
             except InterpreterProtocolError:

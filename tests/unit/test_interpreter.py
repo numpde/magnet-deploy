@@ -331,6 +331,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             logs.records[0].magnet_interpreter_attempted_configuration_ids,
             ("remote",),
         )
+        self.assertFalse(hasattr(logs.records[0], "magnet_interpreter_model"))
         self.assertNotIn(REPORTED_MESSAGE, logs.records[0].getMessage())
 
     async def test_invalid_reported_message_is_repaired_not_truncated(self) -> None:
