@@ -45,6 +45,8 @@ the deployment-owned secrets directory.
   E01 runner process and container composition.
 - `notes/008_openai_chat_interpreter_transport_20260717.txt` owns interpreter
   endpoint configuration, prompt loading, repair, fallback, and provenance.
+- `notes/009_e01_interpreter_model_behavior_20260717.txt` designs the separate,
+  opt-in real-model qualification lane and its measured 1H fixture boundary.
 
 These notes explain intent and evidence. The checked-in code and `make help`
 remain authoritative for current commands.

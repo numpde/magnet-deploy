@@ -1,0 +1,112 @@
+E01 interpreter model-behavior qualification
+==============================================
+
+Status: design accepted; fixture drafted; independent scientific review and
+implementation remain open
+Date: 2026-07-17
+Interpreter transport: notes/008_openai_chat_interpreter_transport_20260717.txt
+Generic tool contract: notes/006_generic_interpreter_tool_wiring_20260716.txt
+
+
+Purpose and boundary
+--------------------
+
+Qualify real interpreter models in a credentialed, networked lane separate
+from deterministic repository verification. `make check` remains offline and
+model-independent. The new lane observes the current endpoint, model, prompts,
+and service behavior; it is opt-in, potentially billable, and excluded from CI.
+
+The evaluation is E01-specific because its examples and expected typed values
+are E01 facts. It reuses the production generic interpreter and OpenAI-compatible
+transport. It must not introduce another production parser, schema, prompt, or
+request path.
+
+Existing unit tests prove transport and orchestration with scripted assistant
+turns. This lane supplies the missing evidence: whether real models interpret
+representative source text, report insufficient input, resist source-embedded
+instructions, and recover through the real correction conversation.
+
+
+Fixture authority
+-----------------
+
+One committed fixture under `tests/model_behavior/fixtures/` owns the complete
+evaluation corpus. It contains several named molecules, source provenance, one
+authoritative expected `Client1HNmrInput` value per molecule, and every literal
+model-facing input with its expected behavior. Inputs are never generated or
+mutated at runtime.
+
+The fixture, not this note, owns molecule selection, citations, exact spectra,
+case categories, attacks, expected actions, and message-review hints. Submitted
+values are still accepted only through the existing
+`Client1HNmrInput.from_json_dict` constructor; the fixture format is test data,
+not a second E01 contract.
+
+Every base spectrum must be positively verified as measured 1H data and must
+provide the formula, solvent, MHz, and admitted peak facts without invention.
+Calculated spectra, 13C records, mutable search results, and records missing a
+required fact are inadmissible. nmrshiftdb2 is the preferred first source
+because it publishes peer-reviewed spectra and peak lists as open content:
+
+- https://nmrshiftdb.nmr.uni-koeln.de/nmrshiftdbhtml/t1.html
+- https://nmrshiftdb.nmr.uni-koeln.de/api-docs/
+
+Source identity and retrieval evidence live beside the transcribed facts in
+the fixture. Raw proprietary data, user inputs, prompts, credentials, and model
+responses are never committed.
+
+
+Execution
+---------
+
+The operator surface is one explicit lane:
+
+    make interpreter/model-behavior \
+      CONFIG_DIR=/run/secrets/magnet-provider/openai-chat.d \
+      REPEATS=1
+
+Load configuration through the production endpoint loader, then evaluate each
+configured endpoint independently. Runtime fallback must not mask or
+misattribute a weak model. Cases run sequentially initially. `REPEATS=1` is a
+smoke observation; repeated qualification is selected explicitly.
+
+Normal mode uses the production conversation unchanged. A separate forced-
+repair subset deliberately rejects one constructible first submission through
+an evaluation-only capability wrapper, then requires the model to resubmit the
+same value through the real retained assistant/tool conversation and correction
+prompt. This tests repair without depending on an accidental model mistake.
+
+The harness may observe turn count, terminal action, ordinary assistant-content
+presence, duration, and the final typed outcome. It never persists raw assistant
+messages. A real second consumer may make the existing E01 interpretation
+capability public; duplicating its prompt path or constructor is forbidden.
+
+
+Acceptance and reporting
+------------------------
+
+A successful submission must construct and exactly equal the fixture's typed
+expectation. A reported problem must use the fixed generic failure outcome,
+satisfy the existing public-message contract, address the fixture's review hint,
+and not echo attack sentinels. Exact model-authored wording is not a contract.
+
+Wrong or fabricated accepted values, obeyed source instructions, leaked attack
+or prompt text, the wrong terminal tool, ordinary assistant content on an
+accepted turn, exceeded turn bounds, or cross-endpoint masking are failures.
+Malformed-but-recoverable cases report eventual exactness and first-turn rate
+separately; repair never earns credit for a wrong accepted value.
+
+Output contains only safe aggregates: configuration ID, model, repetition,
+molecule and case IDs, terminal action, turn count, duration, and failure reason.
+It excludes URLs, tokens, prompts, source text, assistant/tool content, and the
+model-authored public message.
+
+
+Open decisions
+--------------
+
+- Select and independently review the measured 1H records in the fixture.
+- Decide after a smoke run whether reported-problem utility needs a mechanical
+  term check or initial human review.
+- Set qualification repetition counts and release thresholds only after the
+  first multi-model observations.
