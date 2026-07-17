@@ -212,8 +212,8 @@ E01 processor mapping
 ---------------------
 
 The e01 analysis processor invokes the generic interpreter with the selected
-e01 capability after parsing `ProviderFreeformInput` and before runner
-projection.
+e01 capability after extracting validated source text from the provider input
+and before runner projection.
 
 Map completed interpretation outcomes as follows:
 

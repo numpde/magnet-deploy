@@ -1,8 +1,7 @@
-"""Closed values for the e01 freeform provider contract."""
+"""E01 freeform provider-input parsing and bounds."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import unicodedata
 
 from magnet_provider.canonical_json import (
@@ -28,16 +27,8 @@ class ProviderInputError(ValueError):
         super().__init__(f"provider input rejected: {reason}")
 
 
-@dataclass(frozen=True, slots=True)
-class ProviderFreeformInput:
-    text: str
-
-    def __post_init__(self) -> None:
-        _require_freeform_text(self.text)
-
-
-def parse_provider_freeform_input(canonical_bytes: bytes) -> ProviderFreeformInput:
-    """Parse the exact provider payload without retaining its envelope bytes.
+def parse_provider_freeform_input(canonical_bytes: bytes) -> str:
+    """Return validated source text without retaining its envelope bytes.
 
     The upstream protocol boundary separately proves feed metadata, input-read
     metadata, and measured bytes agree; this parser owns only payload meaning.
@@ -61,20 +52,17 @@ def parse_provider_freeform_input(canonical_bytes: bytes) -> ProviderFreeformInp
         raise ProviderInputError("invalid_specification_shape")
     if specification["contract_ref"] != PROVIDER_INPUT_CONTRACT_REF:
         raise ProviderInputError("unsupported_contract_ref")
-    return ProviderFreeformInput(text=specification["text"])
+    text = specification["text"]
+    _require_freeform_text(text)
+    return text
 
 
 def _require_freeform_text(text: object) -> None:
     if type(text) is not str or not text:
         raise ProviderInputError("invalid_text")
-    try:
-        text_bytes = len(text.encode("utf-8", errors="strict"))
-    except UnicodeEncodeError:
-        text_bytes = None
-    if text_bytes is None:
-        text = ""
-        raise ProviderInputError("invalid_text")
-    if text_bytes > MAX_PROVIDER_INPUT_TEXT_BYTES:
+    # The canonical JSON parser has already established valid UTF-8 scalar
+    # text; this layer owns only the E01 byte budget and admitted controls.
+    if len(text.encode("utf-8")) > MAX_PROVIDER_INPUT_TEXT_BYTES:
         raise ProviderInputError("text_too_large")
     if any(
         character == "\x00"

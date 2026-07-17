@@ -129,7 +129,7 @@ class E01AnalysisProcessor:
         if type(request) is not AnalysisRequest:
             raise TypeError("request must be an AnalysisRequest")
         try:
-            source = parse_provider_freeform_input(
+            source_text = parse_provider_freeform_input(
                 request.job_input.canonical_input
             )
         except ProviderInputError:
@@ -140,7 +140,7 @@ class E01AnalysisProcessor:
 
         try:
             interpreted = await interpret(
-                source_text=source.text,
+                source_text=source_text,
                 capability=self._capability,
                 call=self._interpreter_call,
             )

@@ -6,7 +6,6 @@ from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.e01.provider_input import (
     MAX_CANONICAL_PROVIDER_INPUT_BYTES,
     MAX_PROVIDER_INPUT_TEXT_BYTES,
-    ProviderFreeformInput,
     ProviderInputError,
     parse_provider_freeform_input,
 )
@@ -24,7 +23,7 @@ def _input_bytes(text: str = "13 carbons\n1H NMR") -> bytes:
     )
 
 
-def _parse(value: bytes) -> ProviderFreeformInput:
+def _parse(value: bytes) -> str:
     return parse_provider_freeform_input(value)
 
 
@@ -32,7 +31,7 @@ class ProviderInputTests(unittest.TestCase):
     def test_accepts_exact_freeform_contract(self) -> None:
         raw = _input_bytes("Café\n\t1H")
         parsed = _parse(raw)
-        self.assertEqual(parsed.text, "Café\n\t1H")
+        self.assertEqual(parsed, "Café\n\t1H")
 
     def test_rejects_wrong_carrier_and_bounds_before_parsing(self) -> None:
         with self.assertRaises(ProviderInputError) as caught:
@@ -98,10 +97,7 @@ class ProviderInputTests(unittest.TestCase):
                     _parse(canonical_json_bytes(value))
                 self.assertEqual(caught.exception.reason, reason)
 
-    def test_rejects_non_string_text_and_value_subclasses(self) -> None:
-        class Text(str):
-            pass
-
+    def test_rejects_non_string_text(self) -> None:
         value = {
             "schema_id": "nmr.job.specification.v1",
             "specification": {
@@ -112,11 +108,6 @@ class ProviderInputTests(unittest.TestCase):
         with self.assertRaises(ProviderInputError) as caught:
             _parse(canonical_json_bytes(value))
         self.assertEqual(caught.exception.reason, "invalid_text")
-
-        with self.assertRaises(ProviderInputError) as caught:
-            ProviderFreeformInput(text=Text("private"))
-        self.assertEqual(caught.exception.reason, "invalid_text")
-        self.assertNotIn("private", str(caught.exception))
 
     def test_rejects_empty_oversized_and_control_bearing_text(self) -> None:
         cases = (
@@ -135,31 +126,18 @@ class ProviderInputTests(unittest.TestCase):
 
     def test_text_byte_limit_is_inclusive(self) -> None:
         self.assertEqual(
-            len(_parse(_input_bytes("a" * MAX_PROVIDER_INPUT_TEXT_BYTES)).text),
+            len(_parse(_input_bytes("a" * MAX_PROVIDER_INPUT_TEXT_BYTES))),
             16_384,
         )
 
         escape_heavy = _input_bytes('"' * MAX_PROVIDER_INPUT_TEXT_BYTES)
         self.assertEqual(len(escape_heavy), MAX_CANONICAL_PROVIDER_INPUT_BYTES)
-        self.assertEqual(len(_parse(escape_heavy).text), MAX_PROVIDER_INPUT_TEXT_BYTES)
+        self.assertEqual(len(_parse(escape_heavy)), MAX_PROVIDER_INPUT_TEXT_BYTES)
 
-        self.assertEqual(len(_parse(_input_bytes("é" * 8_192)).text), 8_192)
+        self.assertEqual(len(_parse(_input_bytes("é" * 8_192))), 8_192)
         with self.assertRaises(ProviderInputError) as caught:
             _parse(_input_bytes("é" * 8_193))
         self.assertEqual(caught.exception.reason, "text_too_large")
-
-    def test_value_cannot_be_constructed_in_an_invalid_state(self) -> None:
-        with self.assertRaises(ProviderInputError) as caught:
-            ProviderFreeformInput(text="")
-        self.assertEqual(caught.exception.reason, "invalid_text")
-
-        with self.assertRaises(ProviderInputError) as caught:
-            ProviderFreeformInput(text="private\ud800value")
-        self.assertEqual(caught.exception.reason, "invalid_text")
-        self.assertNotIn("private", str(caught.exception))
-        self.assertIsNone(caught.exception.__context__)
-        self.assertIsNone(caught.exception.__cause__)
-
 
 if __name__ == "__main__":
     unittest.main()
