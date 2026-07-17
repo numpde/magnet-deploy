@@ -173,10 +173,17 @@ class _OpenAIChatCall:
 
 async def _read_bounded_response(response: httpx.Response) -> bytes | None:
     body = bytearray()
+    remaining = _MAX_RESPONSE_BYTES + 1
     async for chunk in response.aiter_bytes():
-        body.extend(chunk)
-        if len(body) > _MAX_RESPONSE_BYTES:
+        if not chunk:
+            continue
+        # Bound our buffer even when content decoding yields one oversized
+        # chunk; the sentinel byte is enough to classify the response.
+        if len(chunk) >= remaining:
+            body.extend(chunk[:remaining])
             return None
+        body.extend(chunk)
+        remaining -= len(chunk)
     return bytes(body)
 
 
