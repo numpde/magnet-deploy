@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 import re
 
+from magnet_provider.attempt_start import is_execution_attempt_ref
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     canonical_json_bytes,
@@ -38,10 +39,6 @@ _MAX_FAILURE_TEXT_BYTES = MAX_ATTEMPT_FAIL_BODY_BYTES
 # command's fixed envelope with the longest response envelope (+55 bytes).
 MAX_ATTEMPT_FAIL_RESPONSE_BYTES = 4_151
 
-_EXECUTION_ATTEMPT_REF = re.compile(
-    r"execution_attempt:sha256:[0-9a-f]{64}",
-    re.ASCII,
-)
 _ANALYSIS_RESULT_REF = re.compile(r"analysis_result:sha256:[0-9a-f]{64}", re.ASCII)
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _FAILURE_CODE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
@@ -487,7 +484,7 @@ def _fail_body(
 
 
 def _require_execution_attempt_ref(value: object) -> str:
-    if type(value) is not str or _EXECUTION_ATTEMPT_REF.fullmatch(value) is None:
+    if not is_execution_attempt_ref(value):
         raise AttemptOutcomeError("invalid_execution_attempt_ref")
     return value
 

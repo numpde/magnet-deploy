@@ -40,6 +40,7 @@ from magnet_provider.attempt_start import (
     StartDisposition,
     StartResponseDrift,
     ValidatedStartResponse,
+    is_execution_attempt_ref,
     parse_attempt_start_response,
     prepare_attempt_start,
 )
@@ -56,10 +57,6 @@ from magnet_provider.run_generation import (
 )
 
 
-_EXECUTION_ATTEMPT_REF = re.compile(
-    r"execution_attempt:sha256:[0-9a-f]{64}",
-    re.ASCII,
-)
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _TERMINAL_VALIDATION_EXECUTION_REF = "execution_attempt:sha256:" + "0" * 64
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
@@ -1140,7 +1137,7 @@ def _require_attempt_key(value: object) -> None:
 
 
 def _require_execution_attempt_ref(value: object) -> None:
-    if type(value) is not str or _EXECUTION_ATTEMPT_REF.fullmatch(value) is None:
+    if not is_execution_attempt_ref(value):
         raise ControllerValueError("execution_attempt_ref")
 
 

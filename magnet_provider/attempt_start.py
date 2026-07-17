@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 import re
+from typing import TypeGuard
 
 from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
@@ -113,6 +114,15 @@ class StartResponseDrift(AttemptStartError):
             raise AttemptStartError("validated_response_type")
         self.response = response
         super().__init__(reason)
+
+
+def is_execution_attempt_ref(value: object) -> TypeGuard[str]:
+    """Return whether a value is an exact Server A execution-attempt ref."""
+
+    return (
+        type(value) is str
+        and _EXECUTION_ATTEMPT_REF.fullmatch(value) is not None
+    )
 
 
 def prepare_attempt_start(
@@ -261,7 +271,7 @@ def _require_attempt_key(value: object) -> None:
 
 
 def _require_execution_attempt_ref(value: object) -> None:
-    if type(value) is not str or _EXECUTION_ATTEMPT_REF.fullmatch(value) is None:
+    if not is_execution_attempt_ref(value):
         raise AttemptStartError("invalid_execution_attempt_ref")
 
 
