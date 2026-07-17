@@ -13,4 +13,6 @@ state/
 .env.*
 *.key
 *.pem
+examples/openai-chat.d/*
+!examples/openai-chat.d/*.example
 .requirements.lock.tmp.*
