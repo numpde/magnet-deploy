@@ -31,7 +31,11 @@ documented by `make help`.
 
 `secrets/openai-chat-completions.d/10-remote.toml.example` is the safe,
 non-secret template for one interpreter endpoint file. Ignored local endpoint
-files sit beside it; deployment copies belong outside the checkout.
+files sit beside it. The model-behavior lane receives that host directory as
+`CONFIG_DIR` and mounts it read-only at `/run/interpreter-config` in its test
+container. Deployment copies belong outside the checkout; the intended provider
+container will receive them at
+`/run/secrets/magnet-provider/openai-chat-completions.d/`.
 
 ## Design map
 

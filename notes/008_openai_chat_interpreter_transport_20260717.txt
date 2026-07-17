@@ -33,11 +33,18 @@ tuple, and client closure. No processor, runner, or model code reads environment
 variables or endpoint files.
 
 The directory contains one complete combination per file. Lexicographic
-filename order is fallback order:
+filename order is fallback order. The following is the intended path inside the
+future production provider container, not a host path accepted by a current
+production command:
 
     /run/secrets/magnet-provider/openai-chat-completions.d/
       10-remote.toml
       20-local.toml
+
+The separate `interpreter/model-behavior` test lane instead accepts an absolute
+host directory as `CONFIG_DIR` and bind-mounts it read-only at
+`/run/interpreter-config` in its disposable test container. Both paths contain
+the same endpoint-file format, but they belong to different compositions.
 
 Each file has exactly these required fields:
 
@@ -50,9 +57,10 @@ tools over Chat Completions require `reasoning_effort = "none"`.
 
 The checked-in, deliberately non-deployable example is
 `~/repos/magnet-deploy/secrets/openai-chat-completions.d/10-remote.toml.example`. Copy it
-to the runtime directory under the intended `*.toml` fallback-order filename
-and replace every value. Its empty API key makes an unchanged copy fail
-composition locally.
+beside the template under the intended `*.toml` fallback-order filename for
+local model-behavior evaluation, or provision an equivalent file through
+deployment secret material outside the checkout. Replace every value. The
+example's empty API key makes an unchanged copy fail composition locally.
 
 The combination mirrors the normal OpenAI client inputs: base URL, API key,
 request model, and an optional model-specific reasoning effort. `id` is the

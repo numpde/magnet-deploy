@@ -51,7 +51,7 @@ help:
 		'  make runner/serve/status RUNNER=e_01_jvae_nmrexp' \
 		'  make runner/serve/down RUNNER=e_01_jvae_nmrexp' \
 		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
-		'  make interpreter/model-behavior CONFIG_DIR=/run/secrets/magnet-provider/openai-chat-completions.d REPEATS=1' \
+		'  make interpreter/model-behavior CONFIG_DIR="$(CURDIR)/secrets/openai-chat-completions.d" REPEATS=1' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'' \
@@ -98,7 +98,8 @@ help:
 		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
 		'' \
 		'Interpreter model behavior (opt-in, networked, credentialed):' \
-		'  make interpreter/model-behavior CONFIG_DIR=/abs/path [REPEATS=1]' \
+		'  make interpreter/model-behavior CONFIG_DIR=/absolute/host/path [REPEATS=1]' \
+		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
 		'                                Evaluate every configured model independently against the measured 1H fixture.' \
 		'                                This lane is potentially billable and is excluded from make check and CI.' \
 		'' \
