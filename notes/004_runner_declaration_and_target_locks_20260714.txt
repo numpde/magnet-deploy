@@ -66,8 +66,9 @@ it into build arguments or infer it from the host.
 
 The filesystem is the declaration inventory. Shared repository checks audit
 every matching lock declaration structurally; they contain no E01, Torch,
-target, or version matrix. The first runtime bundle instead owns its offline
-posture/identity check at
+target, or version matrix. E01 context generation and its offline input check
+derive their complete target set from that same directory inventory rather than
+restating the current CPU/CUDA names. The first runtime bundle owns that check at
 `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/check-inputs.sh`.
 The generic composition proof invokes that selected runner-owned executable;
 it does not name E01 or interpret what the check proves. Runtime commands still

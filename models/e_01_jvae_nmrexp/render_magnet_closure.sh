@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export LC_ALL=C
+shopt -s dotglob nullglob
 
 readonly REVISION="dd16d0288619c765e806ef14a52663cd236bc7cb"
 readonly EXPECTED_CLOSURE_SHA256="5e14385015f876df81bdceecbd177db2a8bf0612d0172d4b66801c589a14d63a"
@@ -14,8 +15,7 @@ readonly DESTINATION="$SCRIPT_DIR/magnet"
 readonly OLD="$DESTINATION.old"
 readonly SOURCE_MANIFEST="$SCRIPT_DIR/runner/magnet-closure.sha256"
 readonly ARTIFACTS="$SCRIPT_DIR/runner/checkpoint-artifacts.sha256"
-readonly CPU_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
-readonly CUDA13_CONTEXT_IGNORE="$SCRIPT_DIR/runner/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
+readonly TARGETS_ROOT="$SCRIPT_DIR/runner/targets"
 readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 readonly MODEL_CONTEXT_PREFIX="models/e_01_jvae_nmrexp/"
 readonly -a RUNTIME_INPUTS=(
@@ -40,6 +40,23 @@ readonly ACTION=$1
 [[ "$ACTION" == --check || "$ACTION" == --write || \
     "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]] ||
     die "unsupported action: $ACTION"
+
+# Target directories are the runner's declaration boundary. Derive every
+# context projection from that inventory so a new target cannot silently miss
+# source admission or drift checking through a second hand-maintained list.
+[[ -d "$TARGETS_ROOT" && ! -L "$TARGETS_ROOT" ]] ||
+    die "not a regular runner targets directory: $TARGETS_ROOT"
+declare -a TARGETS=()
+for target_root in "$TARGETS_ROOT"/*; do
+    [[ -d "$target_root" && ! -L "$target_root" ]] ||
+        die "not a regular runner target directory: $target_root"
+    target=${target_root##*/}
+    [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+        die "invalid runner target name: $target"
+    TARGETS+=("$target")
+done
+((${#TARGETS[@]} > 0)) || die "runner has no targets: $TARGETS_ROOT"
+readonly -a TARGETS
 
 # Lock the stable owning directory so manifest replacement cannot split peers
 # across different lock objects. Checks may coexist; writes exclude all peers.
@@ -194,25 +211,24 @@ check_context_policy() {
 }
 
 render_context_policies() {
-    local parent=$1
+    local parent=$1 target
 
-    render_runner_context_ignore \
-        "$parent/cpu.Dockerfile.runner.dockerignore" \
-        cpu-x86_64 \
-        "${RUNTIME_INPUTS[@]}"
-    render_runner_context_ignore \
-        "$parent/cuda13.Dockerfile.runner.dockerignore" \
-        cuda13-x86_64 \
-        "${RUNTIME_INPUTS[@]}"
+    for target in "${TARGETS[@]}"; do
+        render_runner_context_ignore \
+            "$parent/$target.Dockerfile.runner.dockerignore" \
+            "$target" \
+            "${RUNTIME_INPUTS[@]}"
+    done
 }
 
 check_context_policies() {
-    local parent=$1
+    local parent=$1 target
 
-    check_context_policy \
-        "$parent/cpu.Dockerfile.runner.dockerignore" "$CPU_CONTEXT_IGNORE"
-    check_context_policy \
-        "$parent/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
+    for target in "${TARGETS[@]}"; do
+        check_context_policy \
+            "$parent/$target.Dockerfile.runner.dockerignore" \
+            "$TARGETS_ROOT/$target/Dockerfile.runner.dockerignore"
+    done
 }
 
 if [[ "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]]; then
@@ -325,10 +341,11 @@ trap cleanup EXIT
 
 render "$work" "$candidate"
 render_context_policies "$work"
-chmod 0644 \
-    "$work/magnet-closure.sha256" \
-    "$work/cpu.Dockerfile.runner.dockerignore" \
-    "$work/cuda13.Dockerfile.runner.dockerignore"
+context_candidates=()
+for target in "${TARGETS[@]}"; do
+    context_candidates+=("$work/$target.Dockerfile.runner.dockerignore")
+done
+chmod 0644 "$work/magnet-closure.sha256" "${context_candidates[@]}"
 
 [[ ! -e "$DESTINATION" && ! -L "$DESTINATION" || \
     -d "$DESTINATION" && ! -L "$DESTINATION" ]] || die "invalid destination tree: $DESTINATION"
@@ -354,8 +371,11 @@ mv --no-copy "$candidate" "$DESTINATION"
 # Publish context projections only after their source tree is complete. A hard
 # kill between these renames is visible to --check, never silently permissive.
 mv -f "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-mv -f "$work/cpu.Dockerfile.runner.dockerignore" "$CPU_CONTEXT_IGNORE"
-mv -f "$work/cuda13.Dockerfile.runner.dockerignore" "$CUDA13_CONTEXT_IGNORE"
+for target in "${TARGETS[@]}"; do
+    mv -f \
+        "$work/$target.Dockerfile.runner.dockerignore" \
+        "$TARGETS_ROOT/$target/Dockerfile.runner.dockerignore"
+done
 # Installation is the commit point. Cleanup may leave OLD behind and fail, but
 # must never replace the complete new tree with an OLD tree deletion has begun.
 old_saved=0

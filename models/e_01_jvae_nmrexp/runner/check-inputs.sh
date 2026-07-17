@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export LC_ALL=C
+shopt -s dotglob nullglob
 
 readonly runner_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")")"
 readonly model_root="$(realpath -e -- "$runner_root/..")"
 readonly source_manifest="$runner_root/magnet-closure.sha256"
 readonly artifacts="$runner_root/checkpoint-artifacts.sha256"
 readonly build_lock="$runner_root/build-requirements.lock"
+readonly targets_root="$runner_root/targets"
 readonly expected_artifacts_sha256=c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
 
 fail() {
@@ -44,17 +46,29 @@ for path in \
     require_file "$path"
 done
 
-for target in cpu-x86_64 cuda13-x86_64; do
-    target_root="$runner_root/targets/$target"
+[[ -d "$targets_root" && ! -L "$targets_root" ]] ||
+    fail "expected a non-symlink targets directory: $targets_root"
+target_roots=("$targets_root"/*)
+((${#target_roots[@]} > 0)) || fail "runner has no targets: $targets_root"
+readonly -a target_roots
+
+for target_root in "${target_roots[@]}"; do
+    [[ -d "$target_root" && ! -L "$target_root" ]] ||
+        fail "expected a non-symlink target directory: $target_root"
+    target=${target_root##*/}
+    [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+        fail "invalid runner target name: $target"
     for name in Dockerfile.runner Dockerfile.runner.dockerignore \
         requirements.lock serve.compose.yml; do
         require_file "$target_root/$name"
     done
 done
-cpu_context="$runner_root/targets/cpu-x86_64/Dockerfile.runner.dockerignore"
-cuda13_context="$runner_root/targets/cuda13-x86_64/Dockerfile.runner.dockerignore"
-for path in "$source_manifest" "$artifacts" \
-    "$cpu_context" "$cuda13_context"; do
+for path in "$source_manifest" "$artifacts"; do
+    [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
+        fail "generated input must be non-executable: $path"
+done
+for target_root in "${target_roots[@]}"; do
+    path="$target_root/Dockerfile.runner.dockerignore"
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
         fail "generated input must be non-executable: $path"
 done
@@ -83,29 +97,28 @@ sort -o "$tmp/artifact-paths" "$tmp/artifact-paths"
 "$model_root/render_magnet_closure.sh" --check-installed
 
 while IFS= read -r line; do
-    for target in cpu-x86_64 cuda13-x86_64; do
-        grep -Fxq -- "$line" "$runner_root/targets/$target/requirements.lock" ||
-            fail "build backend lock differs from $target runtime lock"
+    for target_root in "${target_roots[@]}"; do
+        grep -Fxq -- "$line" "$target_root/requirements.lock" ||
+            fail "build backend lock differs from ${target_root##*/} runtime lock"
     done
 done < "$build_lock"
 
-for target in cpu-x86_64 cuda13-x86_64; do
-    dockerfile="$runner_root/targets/$target/Dockerfile.runner"
+for target_root in "${target_roots[@]}"; do
+    dockerfile="$target_root/Dockerfile.runner"
     grep -q '^FROM ' "$dockerfile" || fail "runner image has no base: $dockerfile"
     [[ -z "$(grep '^FROM ' "$dockerfile" | grep -v '@sha256:' || true)" ]] ||
         fail "runner image bases must be digest-pinned: $dockerfile"
 done
 
-RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local \
+export RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local
+# Config rendering cannot grant device access. This syntactically valid dummy
+# satisfies the current CUDA overlay while the runtime still requires an
+# operator-selected GPU UUID.
+export GPU_DEVICE=GPU-00000000-0000-0000-0000-000000000000
+for target_root in "${target_roots[@]}"; do
     docker compose \
         -f "$runner_root/serve.compose.yml" \
-        -f "$runner_root/targets/cpu-x86_64/serve.compose.yml" \
+        -f "$target_root/serve.compose.yml" \
         -f "$runner_root/serve-check.compose.yml" \
         config --quiet
-RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local \
-GPU_DEVICE=GPU-00000000-0000-0000-0000-000000000000 \
-    docker compose \
-        -f "$runner_root/serve.compose.yml" \
-        -f "$runner_root/targets/cuda13-x86_64/serve.compose.yml" \
-        -f "$runner_root/serve-check.compose.yml" \
-        config --quiet
+done
