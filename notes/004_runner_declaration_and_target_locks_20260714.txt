@@ -159,27 +159,24 @@ Antlr source exception without build isolation. Both locked installs permit at
 most two in-flight package downloads and retain completed artifacts across
 failed and successful transactions. Retained data remains disposable BuildKit
 state: GC may remove it at any time, and repeated transactions are not
-hard-bounded here. Each target waits at most ten minutes for its host lock.
-Compose phases set TERM deadlines of one minute for configuration, six hours
-for image construction, ten minutes for checkpoint inference, and one minute
-for teardown, each followed by a 30-second forced-kill grace. Each context
-admits the leaves in `magnet_closure.paths` plus shared runner inputs and its
-target-owned inputs; `render_magnet_closure.sh` derives both Docker ignore
-projections and the shared source-hash manifest. Ignored or untracked research files cannot reach
-the daemon, and the shared entrypoint verifies the admitted source bytes before
-import. Each image definition packages the same static six-entry `sha256sum`
-manifest, rejects symlinks and special files, verifies all six identities before
-Python starts, and only then executes its checkpoint inference check. The
-maintained Compose lane supplies the other half of that consumption binding:
-no artifact mounts, a read-only root filesystem, a named non-root identity, no
-network or Linux
-capabilities, `no-new-privileges`, and bounded CPU, memory/swap, PIDs and tmpfs.
-It pins `linux/amd64`. One model-local host command accepts only the two current
-E01 targets, performs CUDA's explicit GPU-UUID preflight when selected,
-serializes the target, qualifies Compose ownership by canonical-checkout digest,
-separates build from run, and owns bounded teardown after success, failure,
-timeout, or a received HUP/INT/TERM signal. This closed command is not a generic
-runner parser, hardware selector, or registry.
+hard-bounded here; the outer build deadline remains the operation bound.
+
+Each context admits the leaves in `magnet_closure.paths` plus shared runner
+inputs and its target-owned inputs. `render_magnet_closure.sh` derives both
+Docker ignore projections and the shared source-hash manifest, so ignored or
+untracked research files cannot reach the daemon. Each image packages the same
+static six-entry artifact manifest, rejects symlinks and special files, and
+verifies source plus artifact bytes before Python starts.
+
+The generic `scripts/runner-runtime.sh` owns literal runner/target selection,
+the same-runner host lock, clean-commit image identity, separately bounded
+Docker phases, and teardown. It does not parse E01 or target names. The selected
+runner's `check-inputs.sh` owns its input/identity proof; target Compose owns
+CPU/GPU execution facts. The production-shaped check then supplies the other
+half of the consumption binding: no artifact mounts, a read-only root, a named
+non-root identity, no network or Linux capabilities, `no-new-privileges`, and
+bounded CPU, memory/swap, PIDs, and tmpfs. Exact commands and current phase
+bounds live in `make help` and the runtime script, not duplicated here.
 
 Limits and next consumer
 ------------------------

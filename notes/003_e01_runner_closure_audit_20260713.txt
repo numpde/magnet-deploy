@@ -57,8 +57,8 @@ Both targets share the same renderer and remain outside default
 available.
 
 
-What the checkpoint inference check owns
------------------------------------------
+What the original checkpoint inference check established
+---------------------------------------------------------
 
 `models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/tests/test_inference_explicit.py`
 is a mechanical CPU probe for one exact artifact set. It loads the fixed
@@ -200,9 +200,9 @@ A networkless, read-only probe loaded the exact checkpoint with
 and Torch `2.12.0+cpu`; the payload had the expected `ckpt_meta`, `model` and
 `train_stats` keys. That older result remains narrow restricted-loader
 compatibility evidence; the repository-owned CPU lane now supplies the
-checkpoint inference check. Neither result is an attestation for the CUDA composition. A
-future unsupported checkpoint must fail closed, never retry with
-`weights_only=False` or a process-global allowlist.
+production-shaped load and inference proof. Neither result is an attestation
+for the CUDA composition. A future unsupported checkpoint must fail closed,
+never retry with `weights_only=False` or a process-global allowlist.
 
 Scientific acceptance
 ---------------------
