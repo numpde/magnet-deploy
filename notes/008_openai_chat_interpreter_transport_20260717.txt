@@ -44,9 +44,10 @@ Each file has exactly these fields:
     id, base_url, api_key, model
 
 The checked-in, deliberately non-deployable example is
-`~/repos/magnet-deploy/examples/openai-chat.d/10-remote.toml`. Copy it to the
-runtime directory under the intended fallback-order filename and replace every
-value. Its empty API key makes an unchanged copy fail composition locally.
+`~/repos/magnet-deploy/examples/openai-chat.d/10-remote.toml.example`. Copy it
+to the runtime directory under the intended `*.toml` fallback-order filename
+and replace every value. Its empty API key makes an unchanged copy fail
+composition locally.
 
 The combination mirrors the normal OpenAI client inputs: base URL, API key,
 and request model. `id` is the stable non-secret reporting identity. There are

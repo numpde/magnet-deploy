@@ -1,4 +1,5 @@
-# Copy this file into the runtime secrets directory and replace every value.
+# Copy this file into the runtime secrets directory as a *.toml file and
+# replace every value.
 # An empty API key is deliberate: an unchanged example must fail composition
 # instead of sending an accidental unauthenticated request.
 id = "remote-model"
