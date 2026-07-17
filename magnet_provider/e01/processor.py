@@ -65,9 +65,13 @@ _MODEL_EXECUTION_FAILED_MESSAGE = (
 class E01Generator(Protocol):
     """Perform one E01 generation from the authoritative interpreted value.
 
-    A successful return is the exact correlated response already validated by
-    the concrete E01 runner; protocol drift is raised, never returned.
+    Readiness returns only after a loaded boot is attached and uses
+    ``TimeoutError`` solely for bounded boot absence. A successful generation
+    is the exact correlated response already validated by the concrete E01
+    runner; protocol drift is raised, never returned.
     """
+
+    async def ensure_ready(self) -> None: ...
 
     async def generate(
         self,
@@ -115,6 +119,16 @@ class E01AnalysisProcessor:
     @property
     def analysis_kind_ref(self) -> str:
         return E01_ANALYSIS_KIND_REF
+
+    async def ensure_ready(self) -> bool:
+        try:
+            await self._generator.ensure_ready()
+        except TimeoutError:
+            # A bounded absence of a loaded boot is retryable before Server A
+            # admits the attempt. Every other attachment failure is drift or a
+            # broken local invariant and must remain fatal to the controller.
+            return False
+        return True
 
     async def process(
         self,

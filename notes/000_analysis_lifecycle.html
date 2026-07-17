@@ -956,8 +956,9 @@
 
       <ol class="flow target">
         <li><strong>Runtime composition → supervisor.</strong> Start one supervisor with the reviewed socket path, worker command, device, and termination limits. The supervisor publishes the private endpoint.</li>
-        <li><strong>Provider → supervisor/worker.</strong> Connect under one startup deadline. The supervisor accepts and removes the endpoint name, starts the worker, and the worker loads the component before emitting readiness.</li>
-        <li><strong>Provider controller → Server A.</strong> Discover an admitted Job, verify its canonical input against feed facts, derive the stable provider attempt key, and start the execution attempt.</li>
+        <li><strong>Provider controller → Server A.</strong> Discover an admitted Job, verify its canonical input against feed facts, and derive the stable provider attempt key.</li>
+        <li><strong>Controller → analysis processor.</strong> At the last reversible gate before attempt admission, require bounded processor readiness. For E01, the boot owner connects under one startup deadline; the supervisor accepts and removes the endpoint name, starts the worker, and the worker loads the component before emitting readiness. Timeout leaves the candidate unadmitted and retryable; readiness drift remains fatal.</li>
+        <li><strong>Provider controller → Server A.</strong> Only after readiness succeeds, start the execution attempt. This ordering is owned inside <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>, not by the future polling loop.</li>
         <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedCanonicalJobInput</code></a>. Generic code stops interpreting content here.</li>
         <li><strong>E01 processor: classify input.</strong> Extract bounded source text from the canonical upstream envelope through the <a href="../magnet_provider/e01/provider_input.py">E01 input parser</a>. Bad envelope or wrong contract becomes an exact analysis failure, not a runner call.</li>
         <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> uses the ordered <a href="../magnet_provider/openai_chat_interpreter.py">Chat Completions endpoints</a>, preserving rejected assistant turns for at most two conversational repairs per endpoint. The <a href="../magnet_provider/e01/processor.py">E01 capability</a> supplies its hot-loaded prompt, constructs the existing typed input, and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
@@ -1060,7 +1061,7 @@
           <tbody>
             <tr>
               <td><strong><a href="../magnet_provider/controller.py">Generic controller</a></strong></td>
-              <td>Server A lifecycle, attempt identity, bounded retries, commitment ambiguity, outer result/failure authority</td>
+              <td>Server A lifecycle, attempt identity, pre-start processor readiness ordering, bounded retries, commitment ambiguity, outer result/failure authority</td>
               <td>E01 JSON meaning, NMR policy, runner framing, model internals</td>
               <td>Implemented as <code>run_one(...)</code>; no production entrypoint/composition</td>
             </tr>
@@ -1072,7 +1073,7 @@
             </tr>
             <tr>
               <td><strong>Concrete E01 processor</strong></td>
-              <td>Provider-input classification, interpretation acceptance, runner-outcome mapping, attributable result bytes</td>
+              <td>Bounded E01 boot readiness, provider-input classification, interpretation acceptance, runner-outcome mapping, attributable result bytes</td>
               <td>Server A command delivery, process supervision, model execution</td>
               <td>Implemented and proof-composed with the typed runner; no production provider entrypoint</td>
             </tr>

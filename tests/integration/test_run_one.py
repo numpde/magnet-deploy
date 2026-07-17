@@ -31,6 +31,7 @@ from magnet_provider.controller import (
     AnalysisFailed,
     AnalysisIndeterminate,
     AnalysisOutputExpectation,
+    AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisRequest,
     AnalysisSucceeded,
@@ -394,6 +395,9 @@ class _AnalysisScript:
         self.requests: list[AnalysisRequest] = []
         self.analysis_kind_ref = ANALYSIS_KIND_REF
 
+    async def ensure_ready(self) -> bool:
+        return True
+
     async def process(
         self,
         request: AnalysisRequest,
@@ -436,6 +440,45 @@ class _ProtocolFailureOnStart(_ProtocolScript):
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_processor_readiness_gates_attempt_admission(self) -> None:
+        for readiness in (False, RuntimeError("private readiness diagnostic")):
+            with self.subTest(readiness=type(readiness).__name__):
+                calls: list[str] = []
+                client = _ProtocolScript(calls)
+
+                class ReadinessProcessor(_AnalysisScript):
+                    async def ensure_ready(self) -> bool:
+                        calls.append("analysis.ensure_ready")
+                        if isinstance(readiness, Exception):
+                            raise readiness
+                        return readiness
+
+                operation = run_one(
+                    _selection(),
+                    authority=_authority(),
+                    delivery_policy=_delivery_policy(),
+                    provider_client=client,
+                    analysis_processor=ReadinessProcessor(
+                        calls,
+                        AnalysisIndeterminate(),
+                    ),
+                )
+                if readiness is False:
+                    outcome = await operation
+                    self.assertIs(type(outcome), AnalysisProcessorUnavailable)
+                else:
+                    with self.assertRaises(FatalRunError) as raised:
+                        await operation
+                    self.assertEqual(
+                        raised.exception.reason,
+                        "analysis_processor_readiness_exception",
+                    )
+                    self.assertIsNone(raised.exception.__context__)
+                    self.assertNotIn("private", str(raised.exception))
+
+                self.assertEqual(calls, ["input.read", "analysis.ensure_ready"])
+                self.assertIsNone(client.start_command)
+
     async def test_start_exception_retains_only_reconciliation(self) -> None:
         calls: list[str] = []
 
@@ -1035,6 +1078,9 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         class FailingProcessor:
             analysis_kind_ref = ANALYSIS_KIND_REF
+
+            async def ensure_ready(self) -> bool:
+                return True
 
             async def process(
                 self,

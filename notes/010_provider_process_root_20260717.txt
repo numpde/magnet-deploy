@@ -79,10 +79,17 @@ arrive; the list is not a file-count quota.
     second scanner in polling or expose private page-validation helpers to it.
 
 `magnet_provider/polling.py`
-    Consumes candidates from the feed traversal one at a time. Owns runner
-    readiness immediately before each admission, controller outcome
-    classification, interruptible pacing between traversals/candidates, and
-    process hold/unready decisions. It owns no cursor or page validation.
+    Consumes candidates from the feed traversal one at a time. Owns processor-
+    unavailability pacing, controller outcome classification, interruptible
+    pacing between traversals/candidates, and process hold/unready decisions.
+    It owns no cursor, page validation, or attempt-admission ordering.
+
+`magnet_provider/controller.py`
+    Owns the last reversible admission gate: after authoritative input read and
+    before the start mutation, it asks the generic analysis processor to
+    establish bounded readiness. The concrete processor owns what readiness
+    means; polling sees only `AnalysisProcessorUnavailable` and cannot place the
+    check too early or after Server A already has an in-progress attempt.
 
 `magnet_provider/provider_process.py`
     Owns strict startup input, signals, process exit, concrete component
@@ -157,19 +164,24 @@ follows:
                                               exhaustion; process becomes unready
                                               without claiming a held Job
 
-    runner not ready within its bounded       process is transiently unready;
-    attachment                               pace and retry before that candidate
+    analysis processor not ready within its   process is transiently unready;
+    bounded preparation                       pace and retry the same candidate
 
     protocol drift or invalid composition     process exits nonzero
 
     `FatalRunError`                           process exits nonzero and reports
                                               its bounded reconciliation evidence
 
-Runner readiness is established immediately before every candidate admission.
-An execution-failed outcome retires its boot, so continuing the same feed
-traversal must attach a replacement before admitting its next candidate. A
-bounded attachment failure retains that candidate and retries after
-interruptible pacing; page-budget exhaustion instead remains operator-blocking
+`run_one(...)` establishes processor readiness after validating the selected
+Job's canonical input and immediately before its first start delivery. This is
+the only layer that can guarantee the ordering without exposing lifecycle
+phases or letting polling start the check too early. The E01 processor delegates
+that operation to its boot owner and maps only bounded attachment timeout to
+unavailability; malformed readiness, permission failure, and local invariant
+failure remain fatal. An execution-failed outcome retires its boot, so the next
+candidate in the same traversal must attach a replacement at this gate. A
+bounded attachment failure returns the candidate to polling for interruptible
+pacing and retry; page-budget exhaustion instead remains operator-blocking
 until corrected configuration restarts the process. Both are `unready`, with a
 closed reason and distinct recovery action. One Job remains active at most. A
 hold always refers to concrete Job/attempt evidence.
@@ -365,8 +377,9 @@ Implementation gates
    yields ordered candidates, ordered exhaustion, and page-budget capacity
    exhaustion without controller semantics.
 2. Polling policy: consume that traversal with fake boundaries and prove
-   continuation past terminal replay, replacement readiness, paced restart,
-   concrete hold, unready, fatal, and stop behavior.
+   continuation past terminal replay, paced processor-unavailability retry,
+   concrete hold, traversal-capacity unready, fatal, and stop behavior. The
+   controller-owned pre-start readiness gate is implemented.
 3. Process composition: settle every open first-production bound and the E01
    product result ceiling without a transport-maximum fallback; add strict
    startup input, credential compatibility, direct component construction,

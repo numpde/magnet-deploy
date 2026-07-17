@@ -199,6 +199,16 @@ class InputReadUnavailable:
 
 
 @dataclass(frozen=True, slots=True)
+class AnalysisProcessorUnavailable:
+    """The processor could not become ready before attempt admission."""
+
+    provider_attempt_key: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+
+
+@dataclass(frozen=True, slots=True)
 class StartConflict:
     provider_attempt_key: str
 
@@ -482,6 +492,9 @@ class ProviderAnalysisProcessor(Protocol):
     @property
     def analysis_kind_ref(self) -> str: ...
 
+    async def ensure_ready(self) -> bool:
+        """Establish bounded readiness; return false only for unavailability."""
+
     async def process(
         self,
         request: AnalysisRequest,
@@ -570,6 +583,7 @@ async def run_one(
     | SelectionNotAdmitted
     | StaleSelection
     | InputReadUnavailable
+    | AnalysisProcessorUnavailable
     | StartConflict
     | StartNotDelivered
     | StartReconciliationNeeded
@@ -662,6 +676,25 @@ async def run_one(
         del analysis_processor, provider_client, input_read_outcome
         raise fatal_input_error
     del input_read_outcome
+
+    fatal_readiness_error: FatalRunError | None = None
+    try:
+        processor_ready = await analysis_processor.ensure_ready()
+    except Exception:
+        fatal_readiness_error = FatalRunError(
+            "analysis_processor_readiness_exception"
+        )
+    # Readiness is the last reversible gate before the start mutation. Keep it
+    # inside the lifecycle owner so no caller can attach too early or begin an
+    # attempt before its analysis capability is available.
+    if fatal_readiness_error is not None:
+        del analysis_processor, provider_client, job_input
+        raise fatal_readiness_error from None
+    if type(processor_ready) is not bool:
+        del analysis_processor, provider_client, job_input, processor_ready
+        raise FatalRunError("analysis_processor_readiness_result")
+    if not processor_ready:
+        return AnalysisProcessorUnavailable(attempt_key)
 
     start_command = prepare_attempt_start(
         job_ref=feed.job_ref,

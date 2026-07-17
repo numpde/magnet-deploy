@@ -112,9 +112,18 @@ class _RecordingGenerator:
         outcome: RunnerTerminalOutcome | RunnerRequestIndeterminate = (
             RunnerTerminalOutcome.SUCCEEDED
         ),
+        *,
+        readiness_error: Exception | None = None,
     ) -> None:
         self.outcome = outcome
+        self.readiness_error = readiness_error
+        self.readiness_calls = 0
         self.calls: list[tuple[Client1HNmrInput, str]] = []
+
+    async def ensure_ready(self) -> None:
+        self.readiness_calls += 1
+        if self.readiness_error is not None:
+            raise self.readiness_error
 
     async def generate(
         self,
@@ -176,6 +185,28 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         for prompt_patch in reversed(self._prompt_patches):
             prompt_patch.stop()
         self._temporary_directory.cleanup()
+
+    async def test_processor_maps_only_bounded_runner_absence_to_unready(
+        self,
+    ) -> None:
+        unavailable = _RecordingGenerator(readiness_error=TimeoutError())
+        processor = _processor(
+            _endpoint("only", _ScriptedEndpointCall()),
+            unavailable,
+        )
+
+        self.assertFalse(await processor.ensure_ready())
+        self.assertEqual(unavailable.readiness_calls, 1)
+
+        invalid = _RecordingGenerator(
+            readiness_error=RuntimeError("invalid runner readiness"),
+        )
+        processor = _processor(
+            _endpoint("only", _ScriptedEndpointCall()),
+            invalid,
+        )
+        with self.assertRaisesRegex(RuntimeError, "invalid runner readiness"):
+            await processor.ensure_ready()
 
     async def test_invalid_provider_envelope_stops_before_interpretation(self) -> None:
         call = _ScriptedEndpointCall()
