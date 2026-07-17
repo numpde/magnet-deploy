@@ -416,6 +416,7 @@ async def _run(config_dir: Path, repeats: int) -> int:
 
     async with httpx.AsyncClient(
         event_hooks={"request": [pace_request]},
+        trust_env=False,
     ) as client:
         endpoints = load_openai_chat_endpoints(
             config_dir,
