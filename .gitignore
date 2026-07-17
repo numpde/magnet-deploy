@@ -13,6 +13,8 @@ state/
 .env.*
 *.key
 *.pem
+secrets/*
+!secrets/openai-chat-completions.d/
 secrets/openai-chat-completions.d/*
 !secrets/openai-chat-completions.d/*.example
 .requirements.lock.tmp.*

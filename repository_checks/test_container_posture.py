@@ -322,6 +322,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertLessEqual(
             {
                 "check",
+                "provider/secrets/prepare",
                 "test-image/base/build",
                 "runner/list",
                 "runner/lock/check",
@@ -352,6 +353,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "Exact alias for make check.",
             'NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"',
             'MAGNET_DIR="$$HOME/repos/magnet"',
+            "exact provider-UID ACLs",
         ):
             with self.subTest(operator_fact=operator_fact):
                 self.assertIn(operator_fact, help_recipe)

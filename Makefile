@@ -30,7 +30,7 @@ export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEV
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/check runner/serve/down interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/config runner/serve/up runner/serve/status runner/serve/check runner/serve/down interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -43,6 +43,7 @@ help:
 		'' \
 		'Examples:' \
 		'  make test-image/base/build' \
+		'  make provider/secrets/prepare' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
 		'  make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
@@ -59,6 +60,13 @@ help:
 		'  make check                    Run supported local verification; no lock resolution or sibling access.' \
 		'                                Includes runner-input identity, selector/posture, unit, contract, and integration.' \
 		'  make test                     Exact alias for make check.' \
+		'' \
+		'Provider runtime secrets (local host operation):' \
+		'  make provider/secrets/prepare' \
+		'                                Explain and confirm exact provider-UID ACLs under secrets/.' \
+		'                                Works for a root or owning non-root operator; requires the host acl package.' \
+		'                                Run again after adding or replacing a live secret file.' \
+		'                                Repeat runs make no changes and do not prompt.' \
 		'' \
 		'Test dependency base (networked):' \
 		'  make test-image/base/build    Build the content-keyed local base required by default checks.' \
@@ -125,6 +133,9 @@ help:
 
 runner/list:
 	@scripts/list-runner-targets.sh
+
+provider/secrets/prepare:
+	@scripts/provider-secrets.sh
 
 # Remote test dependencies are acquired only through this explicit operation;
 # its local tag is derived from precisely the Dockerfile and lock inputs.

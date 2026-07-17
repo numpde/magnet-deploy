@@ -236,8 +236,9 @@ exit behavior cannot disagree.
 Configuration and composition
 -----------------------------
 
-The host operator supplies one deployment directory outside the checkout.
-Compose maps its material to fixed container paths:
+Ignored live secrets use the same checkout-relative paths on development and
+deployment hosts. Compose maps them and the operator-supplied provider config to
+fixed container paths:
 
     /run/config/magnet-provider/provider.toml
     /run/secrets/magnet-provider/provider.signing.private.json
@@ -276,13 +277,28 @@ derives provider ref, credential ref, and `Ed25519PrivateKey` from the one
 validated artifact. It neither asks TOML to repeat them nor extracts the PEM
 into a second secret file.
 
-Before Compose, the host operator lane requires the deployment directory and
-each live config/secret to be regular, non-symlink, operator-owned paths with
-restrictive modes. Container parsing owns the closed document contracts; it must
-not duplicate host filesystem authority. The non-root handoff remains an
-explicit deployment decision: a fixed-UID-65532 provider can access the existing
-owner-only UDS but cannot read an ordinary operator-owned mode-0600 bind mount.
-Do not weaken the host secret merely to make that bind mount work.
+Before Compose, `make provider/secrets/prepare` validates the ignored signing
+file when present and the flat `secrets/openai-chat-completions.d/` contents,
+explains its proposed changes, and requires confirmation. It accepts only live
+`*.toml` endpoints and tracked `*.example` templates in that directory, rejects
+symlinks and non-files, keeps `secrets/` owner-only, removes prior ACLs on the
+two mounted paths, and grants exactly UID 65532 read/traverse access to the
+interpreter directory and its live files and, when present, read access to the
+signing file. Tracked `.example` files receive no provider grant. Groups and
+other users receive no access. Root also establishes root:root ownership on the
+managed paths; a non-root operator may prepare only its own paths. A repeat run
+with the exact ownership and ACL makes no changes and does not prompt.
+Grants are deliberately per-file rather than inherited: the operator reruns the
+target after creating or atomically replacing a live secret, while unrelated
+future files never acquire provider access merely by appearing in the tree.
+
+Read-only bind mounts preserve that ACL, so the provider's existing UID 65532
+can also retain the owner-only UDS without a supplemental group, root process,
+secret-copying init container, or secret environment variables. This deployment
+assumes the current rootful Linux Docker UID mapping and a POSIX-ACL filesystem;
+the target verifies that the filesystem retained its exact ACL. Container
+parsing owns the closed document contracts and must not duplicate host
+filesystem authority.
 
 Construction remains direct. The root creates a dedicated Server A
 `httpx.AsyncClient` and a separate client shared only by interpreter endpoints,
@@ -369,5 +385,3 @@ Open decisions
 
 - Exact polling, runner, interpreter, and shutdown bounds.
 - The E01 product result-size ceiling.
-- The non-root Compose handoff from private host secret files to the provider
-  process that also owns the private runner UDS attachment.

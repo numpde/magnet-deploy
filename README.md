@@ -30,12 +30,13 @@ resolution and runner-image construction are explicit networked operations
 documented by `make help`.
 
 `secrets/openai-chat-completions.d/10-remote.toml.example` is the safe,
-non-secret template for one interpreter endpoint file. Ignored local endpoint
-files sit beside it. The model-behavior lane receives that host directory as
-`CONFIG_DIR` and mounts it read-only at `/run/interpreter-config` in its test
-container. Deployment copies belong outside the checkout; the intended provider
-container will receive them at
-`/run/secrets/magnet-provider/openai-chat-completions.d/`.
+non-secret template for one interpreter endpoint file. Ignored live endpoint
+files sit beside it on development and deployment hosts. The model-behavior lane
+receives that directory as `CONFIG_DIR`; the intended provider container mounts
+it read-only at `/run/secrets/magnet-provider/openai-chat-completions.d/`.
+`make provider/secrets/prepare` explains and confirms the exact host ACL required
+by the fixed non-root provider before either use. Run it again after adding or
+replacing a live secret file; it deliberately installs no inheritable ACL.
 
 ## Design map
 
