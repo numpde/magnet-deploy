@@ -19,6 +19,7 @@ ROUTE_NAMES = (
     "jobs_list",
     "job_input_read",
     "execution_attempt_start",
+    "execution_attempt_progress",
     "execution_attempt_complete",
     "execution_attempt_fail",
 )
@@ -27,6 +28,8 @@ SCHEMA_FILENAMES = (
     "execution_attempt_complete_response.v1.schema.json",
     "execution_attempt_fail_request.v1.schema.json",
     "execution_attempt_fail_response.v1.schema.json",
+    "execution_attempt_progress_request.v1.schema.json",
+    "execution_attempt_progress_response.v1.schema.json",
     "execution_attempt_start_request.v1.schema.json",
     "execution_attempt_start_response.v1.schema.json",
     "job_input_read_response.v1.schema.json",
@@ -186,7 +189,7 @@ def _route_fact(
     )
     schema_ids = {schema["$id"] for schema in schemas.values()}
     if (
-        method not in {"GET", "POST"}
+        method not in {"GET", "POST", "PUT"}
         or not raw_path.startswith("/")
         or type(requires_content_digest) is not bool
         or requires_content_digest != (request_content_type is not None)

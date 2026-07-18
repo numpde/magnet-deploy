@@ -4,6 +4,7 @@ from base64 import b64encode
 from dataclasses import fields
 from datetime import UTC, datetime
 from hashlib import sha256
+import logging
 import unittest
 
 from magnet_provider.attempt_identity import provider_attempt_key
@@ -151,7 +152,6 @@ def _progress_response(command: PreparedAttemptProgress) -> bytes:
         {
             "execution_attempt_ref": command.execution_attempt_ref,
             "phase": command.phase.value,
-            "replayed": False,
             "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
             "updated_at": "2026-07-13T12:34:58Z",
         }
@@ -1890,16 +1890,17 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 await progress.report(AttemptProgressPhase.RUNNING)
                 return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
 
-        result = await run_one(
-            _selection(),
-            authority=_authority(),
-            delivery_policy=_delivery_policy(),
-            provider_client=client,
-            analysis_processor=ProgressingProcessor(
-                calls,
-                AnalysisIndeterminate(),
-            ),
-        )
+        with self.assertNoLogs("magnet_provider.controller", logging.WARNING):
+            result = await run_one(
+                _selection(),
+                authority=_authority(),
+                delivery_policy=_delivery_policy(),
+                provider_client=client,
+                analysis_processor=ProgressingProcessor(
+                    calls,
+                    AnalysisIndeterminate(),
+                ),
+            )
 
         self.assertIs(type(result), AttemptCompleteReceipt)
         self.assertEqual(

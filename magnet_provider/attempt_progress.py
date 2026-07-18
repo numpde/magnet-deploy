@@ -1,9 +1,4 @@
-"""Own capability-neutral progress and its assumed Server A wire contract.
-
-The pinned upstream projection does not yet publish this route or its schemas.
-This module temporarily owns the request and receipt vocabulary; replace that
-local authority when the projection publishes the progress operation.
-"""
+"""Own capability-neutral progress commands bound to Server A's projection."""
 
 from __future__ import annotations
 
@@ -37,7 +32,6 @@ _SERVER_UTC_TIMESTAMP = re.compile(
 _RESPONSE_FIELDS = {
     "execution_attempt_ref",
     "phase",
-    "replayed",
     "schema_id",
     "updated_at",
 }
@@ -103,11 +97,11 @@ def parse_attempt_progress_response(
     *,
     command: PreparedAttemptProgress,
 ) -> None:
-    """Validate the assumed receipt and bind it to the retained command.
+    """Validate the projected receipt and bind it to the retained command.
 
-    The controller needs confirmation only. The server timestamp and replay
-    flag are checked as receipt evidence but remain Server A-owned facts rather
-    than becoming a second local progress state.
+    The controller needs confirmation only. The server timestamp is checked as
+    receipt evidence but remains a Server A-owned fact rather than becoming a
+    second local progress state.
     """
 
     if type(command) is not PreparedAttemptProgress:
@@ -130,8 +124,6 @@ def parse_attempt_progress_response(
         )
         phase = _parse_phase(document["phase"])
         _parse_server_timestamp(document["updated_at"])
-        if type(document["replayed"]) is not bool:
-            raise AttemptProgressError("replayed_type")
     except AttemptProgressError as exc:
         raise InvalidProgressResponse(exc.reason) from None
     if execution_attempt_ref != command.execution_attempt_ref:

@@ -10,6 +10,11 @@ from magnet_provider.attempt_start import (
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
     MAX_ATTEMPT_START_RESPONSE_BYTES,
 )
+from magnet_provider.attempt_progress import (
+    ATTEMPT_PROGRESS_REQUEST_SCHEMA_ID,
+    ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+    MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
+)
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
@@ -39,6 +44,7 @@ from magnet_provider import provider_process
 from magnet_provider import analysis_kind_ref as analysis_kind_contract
 from magnet_provider import attempt_identity as attempt_identity_contract
 from magnet_provider import attempt_outcome as attempt_outcome_contract
+from magnet_provider import attempt_progress as attempt_progress_contract
 from magnet_provider import resource_ref as resource_ref_contract
 from magnet_provider.resource_ref import MAX_JOB_REF_CHARS, MAX_PROVIDER_REF_CHARS
 
@@ -57,6 +63,12 @@ PROJECTED_SCHEMA_IDS = {
     "execution_attempt_fail_response.v1.schema.json": (
         ATTEMPT_FAIL_RESPONSE_SCHEMA_ID
     ),
+    "execution_attempt_progress_request.v1.schema.json": (
+        ATTEMPT_PROGRESS_REQUEST_SCHEMA_ID
+    ),
+    "execution_attempt_progress_response.v1.schema.json": (
+        ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID
+    ),
     "execution_attempt_start_request.v1.schema.json": (
         ATTEMPT_START_REQUEST_SCHEMA_ID
     ),
@@ -73,11 +85,13 @@ ROUTE_NAMES = (
     "jobs_list",
     "job_input_read",
     "execution_attempt_start",
+    "execution_attempt_progress",
     "execution_attempt_complete",
     "execution_attempt_fail",
 )
 REQUEST_SCHEMA_IDS = {
     "execution_attempt_start": ATTEMPT_START_REQUEST_SCHEMA_ID,
+    "execution_attempt_progress": ATTEMPT_PROGRESS_REQUEST_SCHEMA_ID,
     "execution_attempt_complete": ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
     "execution_attempt_fail": ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
 }
@@ -85,6 +99,7 @@ RESPONSE_SCHEMA_IDS = {
     "jobs_list": JOBS_LIST_RESPONSE_SCHEMA_ID,
     "job_input_read": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
     "execution_attempt_start": ATTEMPT_START_RESPONSE_SCHEMA_ID,
+    "execution_attempt_progress": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
     "execution_attempt_complete": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     "execution_attempt_fail": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
 }
@@ -111,7 +126,7 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(manifest["schema_id"], "magnet.upstream.nmr_api_v1.v1")
         self.assertEqual(
             manifest["source_revision"],
-            "d0ef9dbb21ea4a69f2eb5753f37ed7c26279df06",
+            "e63f2ae9af32cd31dfe2f5408a5ee5a1481ac305",
         )
 
         entries = manifest["schemas"]
@@ -240,6 +255,7 @@ class ProtocolProjectionTests(unittest.TestCase):
             "jobs_list": MAX_JOB_FEED_RESPONSE_BYTES,
             "job_input_read": MAX_JOB_INPUT_READ_RESPONSE_BYTES,
             "execution_attempt_start": MAX_ATTEMPT_START_RESPONSE_BYTES,
+            "execution_attempt_progress": MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
             "execution_attempt_complete": MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
             "execution_attempt_fail": MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
         }
@@ -251,6 +267,7 @@ class ProtocolProjectionTests(unittest.TestCase):
         runtime_paths = {
             "job_input_read": provider_http._JOB_INPUT_PATH,
             "execution_attempt_start": provider_http._ATTEMPT_START_PATH,
+            "execution_attempt_progress": provider_http._ATTEMPT_PROGRESS_PATH,
             "execution_attempt_complete": provider_http._ATTEMPT_COMPLETE_PATH,
             "execution_attempt_fail": provider_http._ATTEMPT_FAIL_PATH,
         }
@@ -261,9 +278,17 @@ class ProtocolProjectionTests(unittest.TestCase):
             },
             runtime_paths,
         )
+        methods = {
+            "jobs_list": "GET",
+            "job_input_read": "GET",
+            "execution_attempt_start": "POST",
+            "execution_attempt_progress": "PUT",
+            "execution_attempt_complete": "POST",
+            "execution_attempt_fail": "POST",
+        }
         for name, document in documents.items():
             is_read = name in {"jobs_list", "job_input_read"}
-            self.assertEqual(document["method"], "GET" if is_read else "POST")
+            self.assertEqual(document["method"], methods[name])
             self.assertEqual(
                 document["request_content_type"],
                 None if is_read else provider_http._JSON_CONTENT_TYPE,
@@ -350,6 +375,24 @@ class ProtocolProjectionTests(unittest.TestCase):
                 f"^{attempt_identity_contract._PROVIDER_ATTEMPT_KEY.pattern}"
                 r"(?![\s\S])"
             ),
+        )
+        progress_request = _projected_schema(
+            "execution_attempt_progress_request.v1.schema.json"
+        )
+        self.assertEqual(
+            progress_request["properties"]["phase"]["enum"],
+            [
+                phase.value
+                for phase in attempt_progress_contract.AttemptProgressPhase
+            ],
+        )
+        progress_response = _projected_schema(
+            "execution_attempt_progress_response.v1.schema.json"
+        )
+        self.assertIs(progress_response["additionalProperties"], False)
+        self.assertEqual(
+            set(progress_response["required"]),
+            attempt_progress_contract._RESPONSE_FIELDS,
         )
         complete = _projected_schema(
             "execution_attempt_complete_request.v1.schema.json"

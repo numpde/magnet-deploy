@@ -115,7 +115,7 @@ Caller progress
     reference to a generic reporter passed separately from `AnalysisRequest`.
     E01 reports `preparing` on processor entry and `running` immediately before
     runner invocation. `~/repos/magnet-deploy/magnet_provider/attempt_progress.py`
-    owns these closed phases and the assumed Server A command/receipt; the E01
+    owns these closed phases and the projected Server A command/receipt; the E01
     processor does not learn HTTP or attempt identity.
 
 Runtime lifetime
@@ -341,7 +341,7 @@ PEM file. `magnet-deploy` validates the artifact locally and derives the
 `Ed25519PrivateKey` used by `ProviderHttpClient`.
 
 The compatibility projection is pinned in `~/repos/magnet-deploy/Makefile` at
-`d0ef9dbb21ea4a69f2eb5753f37ed7c26279df06`, the newest reviewed commit that
+`e63f2ae9af32cd31dfe2f5408a5ee5a1481ac305`, the newest reviewed commit that
 changes the consumed contract sources. The renderer projects consumed route
 facts from the sibling's published provider OpenAPI and copies the exact schemas
 from that Git object. It never reads uncommitted sibling files. The Makefile pin
@@ -372,14 +372,13 @@ The existing idempotent `make provider/secrets/prepare` remains the host-side
 permission handoff for these ignored files; process configuration does not
 replace or duplicate that filesystem authority.
 
-The progress route is the deliberate temporary exception: this repository now
-assumes a `PUT` command with `preparing`/`running` and a 200 JSON receipt bound to
-the attempt, phase, server `updated_at`, and replay fact. The pinned sibling
-projection does not yet publish that route, so this assumption stays isolated
-in `~/repos/magnet-deploy/magnet_provider/attempt_progress.py`; it must be
-replaced by projected upstream authority before claiming live Server A
-compatibility. The existing networkless composition proof exercises the exact
-signed request and response shape in the meantime.
+The projected progress route publishes the `PUT` command with
+`preparing`/`running` and a 200 JSON receipt bound to the attempt, phase, and
+server `updated_at`. `~/repos/magnet-deploy/magnet_provider/attempt_progress.py`
+implements that projected command and receipt; the contract lane binds its
+schema identities, response ceiling, method, and path to the pinned upstream
+artifacts. The networkless composition proof exercises the same signed request
+and response shape.
 
 
 Shutdown and resource ownership

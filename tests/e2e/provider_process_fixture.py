@@ -422,7 +422,6 @@ class _Handler(BaseHTTPRequestHandler):
             {
                 "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
                 "phase": phase.value,
-                "replayed": False,
                 "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
                 "updated_at": "2026-07-17T01:00:01.500000Z",
             }

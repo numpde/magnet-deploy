@@ -72,7 +72,6 @@ def _response(**changes: object) -> bytes:
     values = {
         "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
         "phase": "running",
-        "replayed": False,
         "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
         "updated_at": "2026-07-18T09:30:00Z",
     }
