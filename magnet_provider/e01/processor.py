@@ -17,6 +17,10 @@ from magnet_provider.controller import (
     AnalysisRequest,
     AnalysisSucceeded,
 )
+from magnet_provider.attempt_progress import (
+    AttemptProgressPhase,
+    AttemptProgressReporter,
+)
 from magnet_provider.e01.provider_input import (
     ProviderInputError,
     parse_provider_freeform_input,
@@ -151,9 +155,12 @@ class E01AnalysisProcessor:
         self,
         request: AnalysisRequest,
         /,
+        *,
+        progress: AttemptProgressReporter,
     ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
         if type(request) is not AnalysisRequest:
             raise TypeError("request must be an AnalysisRequest")
+        await progress.report(AttemptProgressPhase.PREPARING)
         try:
             source_text = parse_provider_freeform_input(
                 request.job_input.canonical_input
@@ -210,6 +217,7 @@ class E01AnalysisProcessor:
                 REPORTED_INPUT_PROBLEM_CODE,
                 _SMILES_NOT_SUPPORTED_MESSAGE,
             )
+        await progress.report(AttemptProgressPhase.RUNNING)
         try:
             outcome, response = await self._generator.generate(
                 client_input=interpreted,

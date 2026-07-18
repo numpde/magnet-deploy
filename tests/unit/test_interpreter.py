@@ -16,6 +16,7 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.controller import (
     AnalysisFailed,
     AnalysisIndeterminate,
@@ -172,6 +173,14 @@ class _RecordingGenerator:
         return self.outcome, response
 
 
+class _RecordingProgress:
+    def __init__(self) -> None:
+        self.phases: list[AttemptProgressPhase] = []
+
+    async def report(self, phase: AttemptProgressPhase, /) -> None:
+        self.phases.append(phase)
+
+
 class InterpreterEndpointTests(unittest.TestCase):
     def test_provenance_identifiers_are_bounded_and_canonicalizable(self) -> None:
         call = _ScriptedEndpointCall()
@@ -288,12 +297,17 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
 
         processor = _processor(_endpoint("only", call), generator)
-        outcome = await processor.process(_request(invalid_input))
+        progress = _RecordingProgress()
+        outcome = await processor.process(
+            _request(invalid_input),
+            progress=progress,
+        )
 
         self.assertEqual(processor.analysis_kind_ref, E01_ANALYSIS_KIND_REF)
         self.assertEqual(outcome.failure_code, "invalid_provider_input")
         self.assertEqual(call.prompts, [])
         self.assertEqual(generator.calls, [])
+        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
     async def test_prompts_are_reread_for_each_interpretation(self) -> None:
         call = _ScriptedEndpointCall(
@@ -302,10 +316,10 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         processor = _processor(_endpoint("only", call), _RecordingGenerator())
 
-        await processor.process(_request())
+        await processor.process(_request(), progress=_RecordingProgress())
         self.generic_prompt_path.write_text("generic-v2\n", encoding="utf-8")
         self.e01_prompt_path.write_text("e01-v2\n", encoding="utf-8")
-        await processor.process(_request())
+        await processor.process(_request(), progress=_RecordingProgress())
 
         self.assertEqual(
             [message["content"] for message in call.prompts[0]],
@@ -325,7 +339,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         outcome = await _processor(
             _endpoint("only", call),
             _RecordingGenerator(),
-        ).process(_request())
+        ).process(_request(), progress=_RecordingProgress())
 
         self.assertEqual(outcome.failure_code, "interpretation_unavailable")
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
@@ -355,7 +369,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             _endpoint("remote", primary, model="remote-model"),
             generator,
             _endpoint("local", fallback, model="local-model"),
-        ).process(_request())
+        ).process(_request(), progress=_RecordingProgress())
 
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual([len(prompt) for prompt in primary.prompts], [3, 6, 9])
@@ -407,7 +421,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             _endpoint("remote", primary),
             _RecordingGenerator(),
             _endpoint("local", fallback),
-        ).process(_request())
+        ).process(_request(), progress=_RecordingProgress())
 
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual(len(primary.prompts), 1)
@@ -484,7 +498,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 _endpoint("remote", primary),
                 _RecordingGenerator(),
                 _endpoint("local", fallback),
-            ).process(_request())
+            ).process(_request(), progress=_RecordingProgress())
 
         self.assertEqual(
             outcome,
@@ -510,7 +524,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         outcome = await _processor(
             _endpoint("only", call),
             _RecordingGenerator(),
-        ).process(_request())
+        ).process(_request(), progress=_RecordingProgress())
 
         self.assertEqual(outcome.failure_message, REPORTED_MESSAGE)
         self.assertEqual(len(call.prompts), 2)
@@ -522,14 +536,42 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         value = _semantic_input() | {"smiles": "CCO"}
         call = _ScriptedEndpointCall(_submitted_turn(value))
         generator = _RecordingGenerator()
+        progress = _RecordingProgress()
 
         outcome = await _processor(
             _endpoint("only", call),
             generator,
-        ).process(_request())
+        ).process(_request(), progress=progress)
 
         self.assertEqual(outcome.failure_code, "interpretation_rejected")
         self.assertEqual(len(call.prompts), 1)
+        self.assertEqual(generator.calls, [])
+        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
+
+    async def test_runner_failure_channel_does_not_capture_reporter_errors(
+        self,
+    ) -> None:
+        class BrokenProgress(_RecordingProgress):
+            async def report(self, phase: AttemptProgressPhase, /) -> None:
+                await super().report(phase)
+                if phase is AttemptProgressPhase.RUNNING:
+                    raise RunnerRequestIndeterminate()
+
+        progress = BrokenProgress()
+        generator = _RecordingGenerator()
+        with self.assertRaises(RunnerRequestIndeterminate):
+            await _processor(
+                _endpoint(
+                    "only",
+                    _ScriptedEndpointCall(_submitted_turn(_semantic_input())),
+                ),
+                generator,
+            ).process(_request(), progress=progress)
+
+        self.assertEqual(
+            progress.phases,
+            [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
+        )
         self.assertEqual(generator.calls, [])
 
     async def test_runner_terminal_outcomes_map_without_policy_injection(self) -> None:
@@ -551,14 +593,22 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 call = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
                 generator = _RecordingGenerator(runner_outcome)
 
+                progress = _RecordingProgress()
                 outcome = await _processor(
                     _endpoint("only", call),
                     generator,
-                ).process(_request())
+                ).process(_request(), progress=progress)
 
                 self.assertIs(type(outcome), expected_type)
                 if expected_code is not None:
                     self.assertEqual(outcome.failure_code, expected_code)
+                self.assertEqual(
+                    progress.phases,
+                    [
+                        AttemptProgressPhase.PREPARING,
+                        AttemptProgressPhase.RUNNING,
+                    ],
+                )
 
 
 class PackagedPromptTests(unittest.TestCase):

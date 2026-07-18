@@ -24,6 +24,10 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptComplete,
     PreparedAttemptFail,
 )
+from magnet_provider.attempt_progress import (
+    MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
+    PreparedAttemptProgress,
+)
 from magnet_provider.attempt_start import (
     MAX_ATTEMPT_START_RESPONSE_BYTES,
     PreparedAttemptStart,
@@ -58,6 +62,9 @@ _JOB_FEED_PATH = "/provider/v1/jobs"
 _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
 _ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
 _ATTEMPT_FAIL_PATH = "/provider/v1/execution-attempts/fail"
+_ATTEMPT_PROGRESS_PATH = (
+    "/provider/v1/execution-attempts/{execution_attempt_ref}/progress"
+)
 _JOB_INPUT_QUERY_FIELD = "analysis_kind_ref"
 _MAX_PROBLEM_BYTES = 4_096
 _JSON_CONTENT_TYPE = "application/json"
@@ -292,7 +299,8 @@ class ProviderHttpClient:
     ):
         if type(command) is not PreparedAttemptStart:
             raise TypeError("command must be an exact PreparedAttemptStart")
-        return await self._post(
+        return await self._body_mutation(
+            method="POST",
             path=_ATTEMPT_START_PATH,
             body=command.canonical_body,
             success_limit=MAX_ATTEMPT_START_RESPONSE_BYTES,
@@ -312,7 +320,8 @@ class ProviderHttpClient:
     ):
         if type(command) is not PreparedAttemptComplete:
             raise TypeError("command must be an exact PreparedAttemptComplete")
-        return await self._post(
+        return await self._body_mutation(
+            method="POST",
             path=_ATTEMPT_COMPLETE_PATH,
             body=command.canonical_body,
             success_limit=MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
@@ -332,16 +341,43 @@ class ProviderHttpClient:
     ):
         if type(command) is not PreparedAttemptFail:
             raise TypeError("command must be an exact PreparedAttemptFail")
-        return await self._post(
+        return await self._body_mutation(
+            method="POST",
             path=_ATTEMPT_FAIL_PATH,
             body=command.canonical_body,
             success_limit=MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
             not_found=ExecutionAttemptNotFound(),
         )
 
-    async def _post(
+    async def report_attempt_progress(
+        self,
+        command: PreparedAttemptProgress,
+        /,
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+        | ProviderProtocolFailure
+    ):
+        if type(command) is not PreparedAttemptProgress:
+            raise TypeError(
+                "command must be an exact PreparedAttemptProgress"
+            )
+        return await self._body_mutation(
+            method="PUT",
+            path=_ATTEMPT_PROGRESS_PATH.format(
+                execution_attempt_ref=command.execution_attempt_ref,
+            ),
+            body=command.canonical_body,
+            success_limit=MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
+            not_found=ExecutionAttemptNotFound(),
+        )
+
+    async def _body_mutation(
         self,
         *,
+        method: str,
         path: str,
         body: bytes,
         success_limit: int,
@@ -355,7 +391,7 @@ class ProviderHttpClient:
         | ProviderProtocolFailure
     ):
         request = self._signed_request(
-            method="POST",
+            method=method,
             path=path,
             query=b"",
             body=body,

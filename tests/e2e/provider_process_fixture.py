@@ -30,6 +30,11 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     prepare_attempt_complete,
 )
+from magnet_provider.attempt_progress import (
+    ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+    AttemptProgressPhase,
+    prepare_attempt_progress,
+)
 from magnet_provider.attempt_start import (
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
     prepare_attempt_start,
@@ -196,6 +201,7 @@ class _State:
         )
         self.input_fingerprint = "sha256:" + sha256(self.input).hexdigest()
         self.provider_attempt_key: str | None = None
+        self.progress_phases: list[AttemptProgressPhase] = []
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -268,6 +274,21 @@ class _Handler(BaseHTTPRequestHandler):
             # The fixture records only a bounded classification; signed bodies,
             # interpreter prompts, and model input must not enter test logs.
             self.server.fail("invalid_peer_post")
+            self._send_error()
+
+    def do_PUT(self) -> None:
+        try:
+            self._require_signature(body=True)
+            target = urlsplit(self.path)
+            if unquote(target.path) != (
+                f"/provider/v1/execution-attempts/"
+                f"{_EXECUTION_ATTEMPT_REF}/progress"
+            ):
+                raise ValueError("unexpected_put_target")
+            body, document = self._read_json()
+            self._progress(body, document)
+        except Exception:
+            self.server.fail("invalid_server_a_put")
             self._send_error()
 
     def log_message(self, _format: str, *_arguments: object) -> None:
@@ -349,6 +370,8 @@ class _Handler(BaseHTTPRequestHandler):
             or type(result) is not dict
             or result.get("provider_attempt_key")
             != self.server.state.provider_attempt_key
+            or self.server.state.progress_phases
+            != [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING]
         ):
             raise ValueError
         result_fingerprint = "sha256:" + sha256(canonical_result).hexdigest()
@@ -375,6 +398,33 @@ class _Handler(BaseHTTPRequestHandler):
             }
         )
         self.server.succeed()
+
+    def _progress(self, body: bytes, document: object) -> None:
+        if type(document) is not dict:
+            raise ValueError
+        phase = AttemptProgressPhase(document.get("phase"))
+        prepared = prepare_attempt_progress(
+            execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
+            phase=phase,
+        )
+        expected = (
+            [AttemptProgressPhase.PREPARING]
+            if phase is AttemptProgressPhase.PREPARING
+            else [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING]
+        )
+        phases = [*self.server.state.progress_phases, phase]
+        if prepared.canonical_body != body or phases != expected:
+            raise ValueError
+        self.server.state.progress_phases = phases
+        self._send_json(
+            {
+                "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+                "phase": phase.value,
+                "replayed": False,
+                "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+                "updated_at": "2026-07-17T01:00:01.500000Z",
+            }
+        )
 
     def _require_signature(self, *, body: bool) -> None:
         # Upstream-verifier contract tests own cryptographic RFC 9421 parity.

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from hashlib import sha256
+import logging
 import re
 from typing import Protocol, TypeAlias, TypeVar
 
@@ -33,6 +34,15 @@ from magnet_provider.attempt_outcome import (
     prepare_attempt_complete,
     prepare_attempt_fail,
     require_failure_code,
+)
+from magnet_provider.attempt_progress import (
+    AttemptProgressPhase,
+    AttemptProgressReporter,
+    InvalidProgressResponse,
+    PreparedAttemptProgress,
+    ProgressResponseDrift,
+    parse_attempt_progress_response,
+    prepare_attempt_progress,
 )
 from magnet_provider.attempt_start import (
     AttemptStartReceipt,
@@ -67,6 +77,7 @@ _FAIL_DRIFT_REASONS = {
     "failure_code_mismatch",
     "failure_message_mismatch",
 }
+_LOGGER = logging.getLogger(__name__)
 _ProviderDelivery = TypeVar("_ProviderDelivery")
 
 
@@ -466,6 +477,18 @@ class ProviderProtocolClient(Protocol):
         | ProviderProtocolFailure
     ): ...
 
+    async def report_attempt_progress(
+        self,
+        command: PreparedAttemptProgress,
+        /,
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptUnavailable
+        | ExecutionAttemptConflict
+        | ProviderProtocolFailure
+    ): ...
+
     async def complete_attempt(
         self,
         command: PreparedAttemptComplete,
@@ -502,7 +525,58 @@ class ProviderAnalysisProcessor(Protocol):
         self,
         request: AnalysisRequest,
         /,
+        *,
+        progress: AttemptProgressReporter,
     ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _BoundAttemptProgressReporter:
+    """Bind generic analysis phases to one freshly admitted Server A attempt."""
+
+    provider_client: ProviderProtocolClient
+    provider_attempt_key: str
+    execution_attempt_ref: str
+
+    async def report(self, phase: AttemptProgressPhase, /) -> None:
+        command = prepare_attempt_progress(
+            execution_attempt_ref=self.execution_attempt_ref,
+            phase=phase,
+        )
+        delivery = await self.provider_client.report_attempt_progress(command)
+        if type(delivery) is bytes:
+            try:
+                parse_attempt_progress_response(delivery, command=command)
+            except InvalidProgressResponse as exc:
+                reason = f"invalid_response:{exc.reason}"
+            except ProgressResponseDrift as exc:
+                reason = f"response_drift:{exc.reason}"
+            else:
+                return
+        elif type(delivery) is ExecutionAttemptUnavailable:
+            reason = f"delivery_unavailable:{delivery.commit_certainty.value}"
+        elif type(delivery) is ExecutionAttemptNotFound:
+            reason = "attempt_not_found"
+        elif type(delivery) is ExecutionAttemptConflict:
+            reason = "attempt_conflict"
+        elif type(delivery) is ProviderProtocolFailure:
+            reason = (
+                f"protocol:{delivery.reason.value}:"
+                f"{delivery.commit_certainty.value}"
+            )
+        else:
+            raise ControllerValueError("progress_delivery_type")
+        # Progress is replaceable observation, not lifecycle authority. Keep a
+        # failed report visible without converting completed analysis work into
+        # an invented scientific failure or reconciliation requirement.
+        _LOGGER.warning(
+            "provider_event=progress_unconfirmed "
+            "provider_attempt_key=%s execution_attempt_ref=%s phase=%s reason=%s",
+            self.provider_attempt_key,
+            self.execution_attempt_ref,
+            phase.value,
+            reason,
+        )
 
 
 async def _deliver_mutation(
@@ -789,7 +863,14 @@ async def run_one(
     )
     fatal_processor_error: FatalRunError | None = None
     try:
-        outcome = await analysis_processor.process(request)
+        outcome = await analysis_processor.process(
+            request,
+            progress=_BoundAttemptProgressReporter(
+                provider_client=provider_client,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+            ),
+        )
     except Exception:
         fatal_processor_error = FatalRunError(
             "analysis_processor_exception",

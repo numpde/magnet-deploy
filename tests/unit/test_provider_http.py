@@ -13,6 +13,10 @@ from magnet_provider.attempt_start import (
     prepare_attempt_start,
 )
 from magnet_provider.attempt_outcome import prepare_attempt_fail
+from magnet_provider.attempt_progress import (
+    AttemptProgressPhase,
+    prepare_attempt_progress,
+)
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
     ExecutionAttemptCommitCertainty,
@@ -190,6 +194,58 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_progress_put_signs_the_path_identity_and_exact_body(self) -> None:
+        captured: list[httpx.Request] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            captured.append(request)
+            return _success_response(request)
+
+        command = prepare_attempt_progress(
+            execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+            phase=AttemptProgressPhase.RUNNING,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).report_attempt_progress(command)
+
+        self.assertEqual(outcome, b'{"ok":true}')
+        request = captured[0]
+        self.assertEqual(request.method, "PUT")
+        self.assertEqual(
+            request.url.raw_path,
+            (
+                b"/provider/v1/execution-attempts/"
+                b"execution_attempt:sha256:"
+                + b"0" * 64
+                + b"/progress"
+            ),
+        )
+        self.assertEqual(await request.aread(), command.canonical_body)
+        digest = request.headers["content-digest"]
+        _assert_signature(
+            self,
+            request,
+            components=(
+                "@method",
+                "@authority",
+                "@path",
+                "@query",
+                "content-type",
+                "content-digest",
+            ),
+            values={
+                "@method": "PUT",
+                "@authority": _AUTHORITY,
+                "@path": request.url.path,
+                "@query": "?",
+                "content-type": "application/json",
+                "content-digest": digest,
+            },
+        )
+
     async def test_post_routes_bind_exact_command_before_signing(self) -> None:
         def reject_signing() -> bytes:
             raise AssertionError("wrong-route command reached signing")
@@ -218,6 +274,11 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
                 "fail_attempt",
                 start_command,
                 "command must be an exact PreparedAttemptFail",
+            ),
+            (
+                "report_attempt_progress",
+                start_command,
+                "command must be an exact PreparedAttemptProgress",
             ),
         )
         async with httpx.AsyncClient(

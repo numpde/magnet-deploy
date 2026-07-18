@@ -19,6 +19,12 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptFail,
     ValidatedCompleteResponse,
 )
+from magnet_provider.attempt_progress import (
+    ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+    AttemptProgressPhase,
+    AttemptProgressReporter,
+    PreparedAttemptProgress,
+)
 from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
@@ -136,6 +142,18 @@ def _start_response(
             "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID,
             "started_at": "2026-07-13T12:34:56.123456Z",
             "state": state,
+        }
+    )
+
+
+def _progress_response(command: PreparedAttemptProgress) -> bytes:
+    return canonical_json_bytes(
+        {
+            "execution_attempt_ref": command.execution_attempt_ref,
+            "phase": command.phase.value,
+            "replayed": False,
+            "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+            "updated_at": "2026-07-13T12:34:58Z",
         }
     )
 
@@ -292,6 +310,7 @@ class _ProtocolScript:
             (_fail_response(),) if fail_outcomes is None else fail_outcomes
         )
         self.start_commands: list[PreparedAttemptStart] = []
+        self.progress_commands: list[PreparedAttemptProgress] = []
         self.complete_commands: list[PreparedAttemptComplete] = []
         self.fail_commands: list[PreparedAttemptFail] = []
 
@@ -363,6 +382,17 @@ class _ProtocolScript:
         self.fail_commands.append(command)
         return self._fail_outcomes[delivery_index]
 
+    async def report_attempt_progress(
+        self,
+        command: PreparedAttemptProgress,
+        /,
+    ) -> bytes:
+        if type(command) is not PreparedAttemptProgress:
+            raise AssertionError("unexpected attempt progress")
+        self._calls.append(f"attempt.progress:{command.phase.value}")
+        self.progress_commands.append(command)
+        return _progress_response(command)
+
     async def complete_attempt(
         self,
         command: PreparedAttemptComplete,
@@ -402,6 +432,8 @@ class _AnalysisScript:
         self,
         request: AnalysisRequest,
         /,
+        *,
+        progress: AttemptProgressReporter,
     ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
         if type(request) is not AnalysisRequest:
             raise AssertionError("unexpected analysis call")
@@ -1086,6 +1118,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self,
                 request: AnalysisRequest,
                 /,
+                *,
+                progress: AttemptProgressReporter,
             ) -> AnalysisIndeterminate:
                 if type(request) is not AnalysisRequest:
                     raise AssertionError("unexpected analysis call")
@@ -1838,6 +1872,109 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn("private", retained)
             traceback = traceback.tb_next
         self.assertTrue(found_run_one)
+
+    async def test_fresh_attempt_binds_progress_to_its_server_identity(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+
+        class ProgressingProcessor(_AnalysisScript):
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisSucceeded:
+                calls.append("analysis.process")
+                await progress.report(AttemptProgressPhase.PREPARING)
+                await progress.report(AttemptProgressPhase.RUNNING)
+                return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
+
+        result = await run_one(
+            _selection(),
+            authority=_authority(),
+            delivery_policy=_delivery_policy(),
+            provider_client=client,
+            analysis_processor=ProgressingProcessor(
+                calls,
+                AnalysisIndeterminate(),
+            ),
+        )
+
+        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertEqual(
+            calls,
+            [
+                "input.read",
+                "attempt.start",
+                "analysis.process",
+                "attempt.progress:preparing",
+                "attempt.progress:running",
+                "attempt.complete",
+            ],
+        )
+        self.assertEqual(
+            [command.execution_attempt_ref for command in client.progress_commands],
+            [EXECUTION_ATTEMPT_REF, EXECUTION_ATTEMPT_REF],
+        )
+
+    async def test_progress_unavailability_does_not_replace_analysis(self) -> None:
+        calls: list[str] = []
+
+        class UnavailableProgressClient(_ProtocolScript):
+            async def report_attempt_progress(
+                self,
+                command: PreparedAttemptProgress,
+                /,
+            ) -> ExecutionAttemptUnavailable:
+                calls.append(f"attempt.progress:{command.phase.value}")
+                return ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                )
+
+        class ProgressingProcessor(_AnalysisScript):
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisFailed:
+                calls.append("analysis.process")
+                await progress.report(AttemptProgressPhase.PREPARING)
+                return AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)
+
+        with self.assertLogs("magnet_provider.controller", level="WARNING") as logs:
+            result = await run_one(
+                _selection(),
+                authority=_authority(),
+                delivery_policy=_delivery_policy(),
+                provider_client=UnavailableProgressClient(calls),
+                analysis_processor=ProgressingProcessor(
+                    calls,
+                    AnalysisIndeterminate(),
+                ),
+            )
+
+        self.assertIs(type(result), AttemptFailReceipt)
+        self.assertEqual(
+            calls,
+            [
+                "input.read",
+                "attempt.start",
+                "analysis.process",
+                "attempt.progress:preparing",
+                "attempt.fail",
+            ],
+        )
+        self.assertIn(
+            "provider_event=progress_unconfirmed",
+            logs.records[0].getMessage(),
+        )
+        self.assertIn(
+            "reason=delivery_unavailable:commit_possible",
+            logs.records[0].getMessage(),
+        )
 
     async def test_replayed_start_never_opens_analysis(self) -> None:
         cases = (

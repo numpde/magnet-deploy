@@ -110,6 +110,14 @@ Analysis semantics
     that port and owns its interpretation prompt, constructor, runner request,
     result shape, and caller-safe failure messages.
 
+Caller progress
+    After a fresh start, `run_one(...)` binds the returned execution-attempt
+    reference to a generic reporter passed separately from `AnalysisRequest`.
+    E01 reports `preparing` on processor entry and `running` immediately before
+    runner invocation. `~/repos/magnet-deploy/magnet_provider/attempt_progress.py`
+    owns these closed phases and the assumed Server A command/receipt; the E01
+    processor does not learn HTTP or attempt identity.
+
 Runtime lifetime
     The new `magnet_provider/provider_process.py` owns concrete construction,
     one serial admission task, pacing, lifecycle status, stop requests, exit
@@ -253,6 +261,17 @@ Caller / Server A attempt
     `report_input_problem` tool. Arbitrary exception text never becomes a
     caller message.
 
+Caller progress
+    The provider makes one signed, non-retried `PUT` to
+    `/provider/v1/execution-attempts/{execution_attempt_ref}/progress` for each
+    reported phase. A typed remote rejection, unavailable delivery, or invalid
+    receipt emits one bounded operator record and does not replace the analysis
+    outcome. Local phase, identity, adapter, or result-type drift remains fatal.
+    Each report uses the configured Server A HTTP-I/O bound, so two unavailable
+    reports can delay analysis by at most twice that bound.
+    Progress has no percentage, ETA, heartbeat, history, freeform detail, runner
+    protocol frame, or provider-process status value.
+
 Reconciliation operator
     In-progress replay, conflict, commit ambiguity, protocol drift after a
     possible mutation, and `AnalysisIndeterminate` are not proof of analysis
@@ -352,6 +371,15 @@ testable in this repository. Production never imports a sibling checkout.
 The existing idempotent `make provider/secrets/prepare` remains the host-side
 permission handoff for these ignored files; process configuration does not
 replace or duplicate that filesystem authority.
+
+The progress route is the deliberate temporary exception: this repository now
+assumes a `PUT` command with `preparing`/`running` and a 200 JSON receipt bound to
+the attempt, phase, server `updated_at`, and replay fact. The pinned sibling
+projection does not yet publish that route, so this assumption stays isolated
+in `~/repos/magnet-deploy/magnet_provider/attempt_progress.py`; it must be
+replaced by projected upstream authority before claiming live Server A
+compatibility. The existing networkless composition proof exercises the exact
+signed request and response shape in the meantime.
 
 
 Shutdown and resource ownership
