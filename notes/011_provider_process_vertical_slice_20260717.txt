@@ -434,6 +434,13 @@ ordering possible; it cannot turn non-cooperative Python or device cleanup into
 a guaranteed application bound. Raising the unmeasured 330-second starting
 point requires an explicit review against the outer fence.
 Normal teardown stops and waits for the provider before stopping the runner.
+Replacement first runs the intended provider image as the production UID with
+the production read-only mounts to validate local configuration, credentials,
+derived authority, endpoint files, and adapter construction. This check is
+runnerless and performs no network requests; runner attachment and service
+reachability remain post-replacement health concerns.
+Validation failure reports only its closed startup stage, not exception text,
+paths, or mounted-file content.
 This reduces, but cannot erase, the possibility of an indeterminate external
 mutation.
 

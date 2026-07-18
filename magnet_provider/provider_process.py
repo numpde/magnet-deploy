@@ -17,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import random
+import re
 import signal
 import stat
 import sys
@@ -91,6 +92,7 @@ from magnet_provider.job_feed import (
     JobFeedUnavailable,
     traverse_job_feed,
 )
+from magnet_provider.interpreter import InterpreterEndpoint
 from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.run_generation import (
@@ -144,6 +146,9 @@ _STATUS_VALUES = frozenset(
     }
 )
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
+_OPERATOR_EVENT_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
+_OPERATOR_FACT_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
+_OPERATOR_FACT_VALUE = re.compile(r"[A-Za-z0-9._:@/-]{1,256}", re.ASCII)
 _RECONCILIATION_OPERATOR_CLASSIFICATION = {
     StartReconciliationNeeded: ("start", "required"),
     AnalysisReconciliationNeeded: ("analysis", "required"),
@@ -206,6 +211,22 @@ class _StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
 
 
+class _StartupValidationError(RuntimeError):
+    """One closed local startup stage failed without exposing its inputs."""
+
+    def __init__(self, stage: str) -> None:
+        if stage not in {
+            "provider_config",
+            "signing_credential",
+            "run_authority",
+            "interpreter_endpoints",
+            "provider_client",
+        }:
+            raise ValueError("unknown startup validation stage")
+        self.stage = stage
+        super().__init__("provider startup validation failed")
+
+
 async def _run_provider(
     config_path: Path,
     *,
@@ -213,24 +234,9 @@ async def _run_provider(
 ) -> int:
     """Compose production owners only after all startup files validate."""
 
-    config = _load_config(
+    config, credential, authority = _load_startup_authority(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
-    )
-    credential = _load_signing_credential(_SIGNING_CREDENTIAL_PATH)
-    generation = RunGenerationIdentity(
-        provider_ref=credential.provider_ref,
-        analysis_kind_ref=E01_ANALYSIS_KIND_REF,
-        generation_id=config.generation_id,
-        scope=CreatedAtWindow(config.not_before, config.not_after),
-    )
-    authority = RunAuthority(
-        generation,
-        AnalysisOutputExpectation(
-            RESULT_SCHEMA_ID,
-            MAX_RESULT_BYTES,
-            FAILURE_CODES,
-        ),
     )
     server_http = httpx.AsyncClient(timeout=None, trust_env=False)
     interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
@@ -241,18 +247,11 @@ async def _run_provider(
     for handled_signal in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(handled_signal, stop_event.set)
     try:
-        endpoints = load_openai_chat_endpoints(
-            _INTERPRETER_CONFIG_DIRECTORY,
-            http_client=interpreter_http,
-            turn_timeout_seconds=config.interpreter_turn_timeout,
-        )
-        provider_client = ProviderHttpClient(
-            http_client=server_http,
-            origin=config.server_a_origin,
-            credential_ref=credential.credential_ref,
-            private_key=credential.private_key,
-            http_io_timeout_seconds=config.server_a_http_timeout,
-            clock=lambda: int(time.time()),
+        endpoints, provider_client = _construct_startup_adapters(
+            config,
+            credential,
+            server_http=server_http,
+            interpreter_http=interpreter_http,
         )
         runner_owner = E01RunnerBootOwner(
             socket_path=_RUNNER_SOCKET_PATH,
@@ -300,6 +299,100 @@ async def _run_provider(
         _event("cleanup_failed")
         return 1
     return exit_code
+
+
+async def _validate_startup(
+    config_path: Path,
+    *,
+    maximum_shutdown_drain_seconds: float,
+) -> int:
+    """Validate mounted local inputs without attaching the runner or using the network."""
+
+    config, credential, _authority = _load_startup_authority(
+        config_path,
+        maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
+    )
+    server_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    try:
+        _construct_startup_adapters(
+            config,
+            credential,
+            server_http=server_http,
+            interpreter_http=interpreter_http,
+        )
+    finally:
+        await asyncio.gather(server_http.aclose(), interpreter_http.aclose())
+    return 0
+
+
+def _load_startup_authority(
+    config_path: Path,
+    *,
+    maximum_shutdown_drain_seconds: float,
+) -> tuple[_ProcessConfig, _SigningCredential, RunAuthority]:
+    """Load local files and derive the sole provider run authority."""
+
+    try:
+        config = _load_config(
+            config_path,
+            maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
+        )
+    except (TypeError, ValueError):
+        raise _StartupValidationError("provider_config") from None
+    try:
+        credential = _load_signing_credential(_SIGNING_CREDENTIAL_PATH)
+    except (TypeError, ValueError):
+        raise _StartupValidationError("signing_credential") from None
+    try:
+        generation = RunGenerationIdentity(
+            provider_ref=credential.provider_ref,
+            analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+            generation_id=config.generation_id,
+            scope=CreatedAtWindow(config.not_before, config.not_after),
+        )
+        authority = RunAuthority(
+            generation,
+            AnalysisOutputExpectation(
+                RESULT_SCHEMA_ID,
+                MAX_RESULT_BYTES,
+                FAILURE_CODES,
+            ),
+        )
+    except (TypeError, ValueError):
+        raise _StartupValidationError("run_authority") from None
+    return config, credential, authority
+
+
+def _construct_startup_adapters(
+    config: _ProcessConfig,
+    credential: _SigningCredential,
+    *,
+    server_http: httpx.AsyncClient,
+    interpreter_http: httpx.AsyncClient,
+) -> tuple[tuple[InterpreterEndpoint, ...], ProviderHttpClient]:
+    """Validate endpoint files and construct adapters without network requests."""
+
+    try:
+        endpoints = load_openai_chat_endpoints(
+            _INTERPRETER_CONFIG_DIRECTORY,
+            http_client=interpreter_http,
+            turn_timeout_seconds=config.interpreter_turn_timeout,
+        )
+    except (TypeError, ValueError):
+        raise _StartupValidationError("interpreter_endpoints") from None
+    try:
+        provider_client = ProviderHttpClient(
+            http_client=server_http,
+            origin=config.server_a_origin,
+            credential_ref=credential.credential_ref,
+            private_key=credential.private_key,
+            http_io_timeout_seconds=config.server_a_http_timeout,
+            clock=lambda: int(time.time()),
+        )
+    except (TypeError, ValueError):
+        raise _StartupValidationError("provider_client") from None
+    return endpoints, provider_client
 
 
 async def _serve(
@@ -461,10 +554,10 @@ async def _admit_serially(
         # overwrite the last truthful record with a state never reached.
         _event("status_publish_failed")
         return 1
-    except (FatalRunError, JobFeedError) as exc:
-        _event(
-            "fatal_run" if isinstance(exc, FatalRunError) else "job_feed_invalid"
-        )
+    except FatalRunError as error:
+        _event("fatal_run", failure_reason=error.reason)
+    except JobFeedError as error:
+        _event("job_feed_invalid", failure_reason=error.reason)
     except Exception:
         # Exception text and tracebacks may retain inputs or remote content.
         # Publish only the stable operator event and closed lifecycle state.
@@ -952,8 +1045,15 @@ async def _join_task(task: asyncio.Task[object]) -> None:
 
 
 def _event(code: str, **facts: str) -> None:
-    """Render validated operator facts into Docker's message-only log stream."""
+    """Render bounded, injection-safe tokens into Docker's message-only log."""
 
+    if _OPERATOR_EVENT_CODE.fullmatch(code) is None or any(
+        _OPERATOR_FACT_NAME.fullmatch(name) is None
+        or type(value) is not str
+        or _OPERATOR_FACT_VALUE.fullmatch(value) is None
+        for name, value in facts.items()
+    ):
+        raise ValueError("operator event facts must be bounded safe tokens")
     parts = [f"provider_event={code}"]
     parts.extend(f"{name}={value}" for name, value in facts.items())
     _LOGGER.info("%s", " ".join(parts))
@@ -962,8 +1062,8 @@ def _event(code: str, **facts: str) -> None:
 def _usage() -> int:
     print(
         "usage: python -m magnet_provider.provider_process "
-        "(run PROVIDER_TOML --maximum-shutdown-drain-seconds SECONDS | "
-        "healthcheck | status)",
+        "((run | validate-startup) PROVIDER_TOML "
+        "--maximum-shutdown-drain-seconds SECONDS | healthcheck | status)",
         file=sys.stderr,
     )
     return 2
@@ -988,7 +1088,7 @@ def main(argv: list[str] | None = None) -> int:
             print(status_value)
             return 0
         case [
-            "run",
+            ("run" | "validate-startup") as command,
             config_path,
             "--maximum-shutdown-drain-seconds",
             maximum_drain_text,
@@ -1003,15 +1103,25 @@ def main(argv: list[str] | None = None) -> int:
                 level=logging.INFO,
                 format="%(levelname)s %(message)s",
             )
+            match command:
+                case "run":
+                    operation = _run_provider
+                    failure_event = "process_failed"
+                case "validate-startup":
+                    operation = _validate_startup
+                    failure_event = "startup_validation_failed"
             try:
                 return asyncio.run(
-                    _run_provider(
+                    operation(
                         Path(config_path),
                         maximum_shutdown_drain_seconds=maximum_drain,
                     )
                 )
+            except _StartupValidationError as error:
+                _event(failure_event, startup_stage=error.stage)
+                return 2
             except Exception:
-                _event("process_failed")
+                _event(failure_event)
                 return 2
         case _:
             return _usage()

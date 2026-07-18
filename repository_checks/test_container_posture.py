@@ -300,6 +300,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         up_branch = runtime.split("    up)\n", 1)[1].split("        ;;\n", 1)[0]
         self.assertLess(
             up_branch.index("require_owned_deployment_project"),
+            up_branch.index("validate-startup"),
+        )
+        self.assertLess(
+            up_branch.index("validate-startup"),
             up_branch.index("compose_deployment 11m stop provider"),
         )
         down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]

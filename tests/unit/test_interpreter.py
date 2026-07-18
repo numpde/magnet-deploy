@@ -336,10 +336,11 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         third = _unknown_turn("call-3")
         call = _ScriptedEndpointCall(first, second, third)
 
-        outcome = await _processor(
-            _endpoint("only", call),
-            _RecordingGenerator(),
-        ).process(_request(), progress=_RecordingProgress())
+        with self.assertLogs("magnet_provider.interpreter", level="WARNING") as logs:
+            outcome = await _processor(
+                _endpoint("only", call),
+                _RecordingGenerator(),
+            ).process(_request(), progress=_RecordingProgress())
 
         self.assertEqual(outcome.failure_code, "interpretation_unavailable")
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
@@ -353,6 +354,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertEqual(call.prompts[2][6], second.assistant_message)
+        self.assertEqual(
+            logs.records[-1].getMessage(),
+            "interpreter_event=endpoint_failed configuration_id=only "
+            "failure_kind=protocol failure_reason=unexpected_tool_invocation "
+            "failure_state=repair_exhausted",
+        )
 
     async def test_fallback_starts_fresh_and_reports_selected_configuration(
         self,
@@ -417,16 +424,22 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         primary = _MutatingEndpointCall(InterpreterTransportError())
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
-        outcome = await _processor(
-            _endpoint("remote", primary),
-            _RecordingGenerator(),
-            _endpoint("local", fallback),
-        ).process(_request(), progress=_RecordingProgress())
+        with self.assertLogs("magnet_provider.interpreter", level="WARNING") as logs:
+            outcome = await _processor(
+                _endpoint("remote", primary),
+                _RecordingGenerator(),
+                _endpoint("local", fallback),
+            ).process(_request(), progress=_RecordingProgress())
 
         self.assertIsInstance(outcome, AnalysisSucceeded)
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(len(fallback.prompts), 1)
         self.assertEqual(fallback.prompts[0][2]["content"], _source_text())
+        self.assertEqual(
+            logs.records[0].getMessage(),
+            "interpreter_event=endpoint_failed configuration_id=remote "
+            "failure_kind=transport failure_reason=unclassified",
+        )
 
     async def test_interpretation_deadline_cancels_fallback_and_reports_route(
         self,

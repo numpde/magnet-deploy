@@ -158,6 +158,17 @@ def _progress_response(command: PreparedAttemptProgress) -> bytes:
     )
 
 
+def _drifting_progress_response(command: PreparedAttemptProgress) -> bytes:
+    return canonical_json_bytes(
+        {
+            "execution_attempt_ref": "execution_attempt:sha256:" + "f" * 64,
+            "phase": command.phase.value,
+            "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
+            "updated_at": "2026-07-13T12:34:58Z",
+        }
+    )
+
+
 def _validated_start_response(
     *,
     state: str = "in_progress",
@@ -291,6 +302,7 @@ class _ProtocolScript:
             ]
             | None
         ) = None,
+        progress_outcomes: tuple[object, ...] | None = None,
     ) -> None:
         self._calls = calls
         self._input_read_outcomes = (
@@ -309,6 +321,7 @@ class _ProtocolScript:
         self._fail_outcomes = (
             (_fail_response(),) if fail_outcomes is None else fail_outcomes
         )
+        self._progress_outcomes = progress_outcomes
         self.start_commands: list[PreparedAttemptStart] = []
         self.progress_commands: list[PreparedAttemptProgress] = []
         self.complete_commands: list[PreparedAttemptComplete] = []
@@ -386,11 +399,16 @@ class _ProtocolScript:
         self,
         command: PreparedAttemptProgress,
         /,
-    ) -> bytes:
+    ) -> object:
         if type(command) is not PreparedAttemptProgress:
             raise AssertionError("unexpected attempt progress")
         self._calls.append(f"attempt.progress:{command.phase.value}")
         self.progress_commands.append(command)
+        if self._progress_outcomes is not None:
+            outcome = self._progress_outcomes[len(self.progress_commands) - 1]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
         return _progress_response(command)
 
     async def complete_attempt(
@@ -1952,20 +1970,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"job_ref={JOB_REF}", messages[0])
         self.assertIn("replayed=false", messages[-1])
 
-    async def test_progress_unavailability_does_not_replace_analysis(self) -> None:
-        calls: list[str] = []
-
-        class UnavailableProgressClient(_ProtocolScript):
-            async def report_attempt_progress(
-                self,
-                command: PreparedAttemptProgress,
-                /,
-            ) -> ExecutionAttemptUnavailable:
-                calls.append(f"attempt.progress:{command.phase.value}")
-                return ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                )
-
+    async def test_remote_progress_failures_do_not_replace_analysis(self) -> None:
         class ProgressingProcessor(_AnalysisScript):
             async def process(
                 self,
@@ -1974,41 +1979,125 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 *,
                 progress: AttemptProgressReporter,
             ) -> AnalysisFailed:
-                calls.append("analysis.process")
+                self._calls.append("analysis.process")
                 await progress.report(AttemptProgressPhase.PREPARING)
                 return AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)
 
-        with self.assertLogs("magnet_provider.controller", level="WARNING") as logs:
-            result = await run_one(
-                _selection(),
-                authority=_authority(),
-                delivery_policy=_delivery_policy(),
-                provider_client=UnavailableProgressClient(calls),
-                analysis_processor=ProgressingProcessor(
-                    calls,
-                    AnalysisIndeterminate(),
+        cases = (
+            (
+                canonical_json_bytes({}),
+                "invalid_response:invalid_response_shape",
+            ),
+            ("drift", "response_drift:execution_attempt_ref_mismatch"),
+            (
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
                 ),
-            )
+                "delivery_unavailable:commit_possible",
+            ),
+            (ExecutionAttemptNotFound(), "attempt_not_found"),
+            (ExecutionAttemptConflict(), "attempt_conflict"),
+            (
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                ),
+                "protocol:authentication_failed:proven_not_committed",
+            ),
+        )
+        for scripted_outcome, expected_reason in cases:
+            with self.subTest(reason=expected_reason):
+                calls: list[str] = []
 
-        self.assertIs(type(result), AttemptFailReceipt)
-        self.assertEqual(
-            calls,
-            [
-                "input.read",
-                "attempt.start",
-                "analysis.process",
-                "attempt.progress:preparing",
-                "attempt.fail",
-            ],
-        )
-        self.assertIn(
-            "provider_event=progress_unconfirmed",
-            logs.records[0].getMessage(),
-        )
-        self.assertIn(
-            "reason=delivery_unavailable:commit_possible",
-            logs.records[0].getMessage(),
-        )
+                class ProgressClient(_ProtocolScript):
+                    async def report_attempt_progress(
+                        self,
+                        command: PreparedAttemptProgress,
+                        /,
+                    ) -> object:
+                        self._calls.append(
+                            f"attempt.progress:{command.phase.value}"
+                        )
+                        if scripted_outcome == "drift":
+                            return _drifting_progress_response(command)
+                        return scripted_outcome
+
+                with self.assertLogs(
+                    "magnet_provider.controller",
+                    level="WARNING",
+                ) as logs:
+                    result = await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(),
+                        provider_client=ProgressClient(calls),
+                        analysis_processor=ProgressingProcessor(
+                            calls,
+                            AnalysisIndeterminate(),
+                        ),
+                    )
+
+                self.assertIs(type(result), AttemptFailReceipt)
+                self.assertEqual(
+                    calls,
+                    [
+                        "input.read",
+                        "attempt.start",
+                        "analysis.process",
+                        "attempt.progress:preparing",
+                        "attempt.fail",
+                    ],
+                )
+                message = logs.records[0].getMessage()
+                self.assertIn("provider_event=progress_unconfirmed", message)
+                self.assertIn(f"reason={expected_reason}", message)
+
+    async def test_impossible_progress_result_requires_reconciliation(self) -> None:
+        class ProgressingProcessor(_AnalysisScript):
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisSucceeded:
+                del request
+                self._calls.append("analysis.process")
+                await progress.report(AttemptProgressPhase.PREPARING)
+                return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
+
+        for progress_outcome in (
+            object(),
+            RuntimeError("private progress adapter diagnostic"),
+        ):
+            with self.subTest(outcome=type(progress_outcome).__name__):
+                calls: list[str] = []
+                with self.assertRaises(FatalRunError) as raised:
+                    await run_one(
+                        _selection(),
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(),
+                        provider_client=_ProtocolScript(
+                            calls,
+                            progress_outcomes=(progress_outcome,),
+                        ),
+                        analysis_processor=ProgressingProcessor(
+                            calls,
+                            AnalysisIndeterminate(),
+                        ),
+                    )
+
+                self.assertEqual(
+                    raised.exception.reason,
+                    "progress_reporting_failure",
+                )
+                self.assertIsInstance(
+                    raised.exception.reconciliation,
+                    AnalysisReconciliationNeeded,
+                )
+                self.assertIsNone(raised.exception.__cause__)
+                self.assertIsNone(raised.exception.__context__)
+                self.assertNotIn("private", str(raised.exception))
 
     async def test_replayed_start_never_opens_analysis(self) -> None:
         cases = (

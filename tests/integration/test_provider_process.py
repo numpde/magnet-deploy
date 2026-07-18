@@ -47,8 +47,10 @@ from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import (
     _CREDENTIAL_SCHEMA_ID,
     _ProcessConfig,
+    _StartupValidationError,
     _StatusPublishError,
     _admit_serially,
+    _event,
     _load_config,
     _load_signing_credential,
     main,
@@ -56,11 +58,16 @@ from magnet_provider.provider_process import (
     _read_status,
     _run_selected_job,
     _serve,
+    _validate_startup,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
-class ProviderStartupInputTests(unittest.TestCase):
+class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
+    def test_operator_events_reject_log_injection(self) -> None:
+        with self.assertRaisesRegex(ValueError, "bounded safe tokens"):
+            _event("fatal_run", failure_reason="first\nforged_event=ready")
+
     def test_run_command_passes_the_named_drain_bound(self) -> None:
         with patch(
             "magnet_provider.provider_process._run_provider",
@@ -107,6 +114,87 @@ class ProviderStartupInputTests(unittest.TestCase):
         usage.assert_called_once_with()
         run_provider.assert_not_awaited()
         event.assert_not_called()
+
+    def test_validate_startup_command_uses_the_named_drain_bound(self) -> None:
+        with patch(
+            "magnet_provider.provider_process._validate_startup",
+            new_callable=AsyncMock,
+            return_value=0,
+        ) as validate_startup, patch(
+            "magnet_provider.provider_process.logging.basicConfig"
+        ):
+            exit_code = main(
+                [
+                    "validate-startup",
+                    "/example/provider.toml",
+                    "--maximum-shutdown-drain-seconds",
+                    "123.5",
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        validate_startup.assert_awaited_once_with(
+            Path("/example/provider.toml"),
+            maximum_shutdown_drain_seconds=123.5,
+        )
+
+    def test_validate_startup_reports_only_the_closed_failure_stage(self) -> None:
+        with patch(
+            "magnet_provider.provider_process._validate_startup",
+            new_callable=AsyncMock,
+            side_effect=_StartupValidationError("interpreter_endpoints"),
+        ), patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
+            exit_code = main(
+                [
+                    "validate-startup",
+                    "/example/provider.toml",
+                    "--maximum-shutdown-drain-seconds",
+                    "45",
+                ]
+            )
+
+        self.assertEqual(exit_code, 2)
+        event.assert_called_once_with(
+            "startup_validation_failed",
+            startup_stage="interpreter_endpoints",
+        )
+    async def test_validates_all_mounted_inputs_without_network_requests(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path = root / "provider.toml"
+            config_path.write_text(_CONFIG, encoding="utf-8")
+            credential_path = root / "provider.signing.private.json"
+            credential_path.write_bytes(_credential(Ed25519PrivateKey.generate()))
+            interpreter_directory = root / "openai-chat-completions.d"
+            interpreter_directory.mkdir()
+            (interpreter_directory / "10-only.toml").write_text(
+                '\n'.join(
+                    (
+                        'id = "only"',
+                        'base_url = "https://models.example/v1"',
+                        'api_key = "test-secret"',
+                        'model = "test-model"',
+                        '',
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            with patch(
+                "magnet_provider.provider_process._SIGNING_CREDENTIAL_PATH",
+                credential_path,
+            ), patch(
+                "magnet_provider.provider_process._INTERPRETER_CONFIG_DIRECTORY",
+                interpreter_directory,
+            ):
+                exit_code = await _validate_startup(
+                    config_path,
+                    maximum_shutdown_drain_seconds=330,
+                )
+
+        self.assertEqual(exit_code, 0)
 
     def test_escaped_process_failure_uses_content_free_event(self) -> None:
         arguments = [
@@ -535,7 +623,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ),
             (
                 FatalRunError(
-                    "input-bearing detail must not reach logs",
+                    "input_bearing_detail",
                     reconciliation=InvalidStartResponseEvidence("attempt"),
                 ),
                 "held:reconciliation",
@@ -587,7 +675,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(statuses, [expected_status])
                 self.assertEqual(logs.records[0].getMessage(), expected_log)
                 self.assertNotIn(
-                    "input-bearing detail",
+                    "input_bearing_detail",
                     logs.records[0].getMessage(),
                 )
 
@@ -600,17 +688,26 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         pace = AsyncMock()
         with tempfile.TemporaryDirectory() as directory:
             status = Path(directory) / "status"
-            exit_code = await _admit_serially(
-                **_admission_arguments(
-                    provider,  # type: ignore[arg-type]
-                    asyncio.Event(),
-                    status,
-                    pace,
+            with self.assertLogs(
+                "magnet_provider.provider_process",
+                level="INFO",
+            ) as logs:
+                exit_code = await _admit_serially(
+                    **_admission_arguments(
+                        provider,  # type: ignore[arg-type]
+                        asyncio.Event(),
+                        status,
+                        pace,
+                    )
                 )
-            )
             self.assertEqual(status.read_bytes(), b"unready:fatal\n")
         self.assertEqual(exit_code, 1)
         pace.assert_not_awaited()
+        self.assertEqual(
+            logs.records[-1].getMessage(),
+            "provider_event=fatal_run "
+            "failure_reason=provider_feed_protocol_failure",
+        )
 
     async def test_status_failure_does_not_attempt_a_repair_write(self) -> None:
         with patch(

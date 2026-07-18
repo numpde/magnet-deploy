@@ -459,6 +459,12 @@ case "$action" in
         require_current_runner_image
         require_current_provider_image
         require_owned_deployment_project "$runner_image_repository:"
+        # Exercise the replacement image's exact mounted-file parsers and
+        # constructors before taking the currently healthy process down.
+        compose_deployment 60s run --rm --no-deps --no-TTY provider \
+            validate-startup /run/config/magnet-provider/provider.toml \
+            --maximum-shutdown-drain-seconds \
+            "$provider_maximum_shutdown_drain_seconds"
         # Provider config and credentials are bind-mounted at stable paths and
         # read only at process start. Stop it under the existing Docker fence,
         # then give the replacement its independent startup window. The runner

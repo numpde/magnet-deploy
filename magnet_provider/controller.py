@@ -77,6 +77,7 @@ _FAIL_DRIFT_REASONS = {
     "failure_code_mismatch",
     "failure_message_mismatch",
 }
+_SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
 _LOGGER = logging.getLogger(__name__)
 _ProviderDelivery = TypeVar("_ProviderDelivery")
 
@@ -375,7 +376,10 @@ class FatalRunError(RuntimeError):
         *,
         reconciliation: ReconciliationEvidence | None = None,
     ) -> None:
-        if type(reason) is not str or not reason:
+        if (
+            type(reason) is not str
+            or _SAFE_FAILURE_REASON.fullmatch(reason) is None
+        ):
             raise ControllerValueError("fatal_reason")
         if reconciliation is not None and type(reconciliation) not in (
             StartReconciliationNeeded,
@@ -393,8 +397,6 @@ class FatalRunError(RuntimeError):
         self.reason = reason
         self.reconciliation = reconciliation
         super().__init__(f"run one stopped: {reason}")
-
-
 @dataclass(frozen=True, slots=True)
 class ProviderJobNotFound:
     """Server A authoritatively reports no provider-visible matching Job."""
@@ -555,7 +557,15 @@ class _BoundAttemptProgressReporter:
             execution_attempt_ref=self.execution_attempt_ref,
             phase=phase,
         )
-        delivery = await self.provider_client.report_attempt_progress(command)
+        adapter_failed = False
+        try:
+            delivery = await self.provider_client.report_attempt_progress(command)
+        except Exception:
+            adapter_failed = True
+        # Raise outside the adapter handler so private remote detail cannot
+        # survive as this boundary failure's exception context.
+        if adapter_failed:
+            raise _ProgressReportingError
         if type(delivery) is bytes:
             try:
                 parse_attempt_progress_response(delivery, command=command)
@@ -584,7 +594,7 @@ class _BoundAttemptProgressReporter:
                 f"{delivery.commit_certainty.value}"
             )
         else:
-            raise ControllerValueError("progress_delivery_type")
+            raise _ProgressReportingError
         # Keep an unconfirmed observation visible without converting completed
         # analysis work into an invented scientific failure or reconciliation
         # requirement. The reason retains commit uncertainty for operators.
@@ -596,6 +606,10 @@ class _BoundAttemptProgressReporter:
             phase.value,
             reason,
         )
+
+
+class _ProgressReportingError(RuntimeError):
+    """The injected provider effect raised or returned outside its contract."""
 
 
 async def _deliver_mutation(
@@ -900,6 +914,11 @@ async def run_one(
                 provider_attempt_key=attempt_key,
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
             ),
+        )
+    except _ProgressReportingError:
+        fatal_processor_error = FatalRunError(
+            "progress_reporting_failure",
+            reconciliation=analysis_reconciliation,
         )
     except Exception:
         fatal_processor_error = FatalRunError(

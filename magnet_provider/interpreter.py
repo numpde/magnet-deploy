@@ -8,6 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
+import logging
 import math
 from pathlib import Path
 import re
@@ -20,6 +21,7 @@ from magnet_provider.attempt_outcome import (
 
 
 T = TypeVar("T")
+_LOGGER = logging.getLogger(__name__)
 REPORTED_INPUT_PROBLEM_CODE = "interpretation_rejected"
 MAX_TURNS_PER_ENDPOINT = 3
 MAX_INTERPRETER_ENDPOINTS = 4
@@ -41,22 +43,16 @@ InterpreterPrompt = list[PromptMessage]
 class InterpreterProtocolError(ValueError):
     """An assistant turn did not satisfy the generic tool contract."""
 
+    def __init__(self, reason: str) -> None:
+        self.reason = _require_failure_reason(reason)
+        super().__init__("interpreter_protocol_error")
+
 
 class InterpreterTransportError(RuntimeError):
     """One endpoint failed with a content-free operational classification."""
 
     def __init__(self, reason: str = "unclassified") -> None:
-        if (
-            type(reason) is not str
-            or not reason
-            or len(reason) > 64
-            or any(
-                character not in "abcdefghijklmnopqrstuvwxyz0123456789_"
-                for character in reason
-            )
-        ):
-            raise TypeError("reason must be a bounded safe identifier")
-        self.reason = reason
+        self.reason = _require_failure_reason(reason)
         # Keep the classification out of incidental tracebacks. Deliberate
         # operator surfaces may project ``reason`` without risking response
         # bodies, prompts, or credentials.
@@ -233,9 +229,19 @@ async def interpret(
                         # Isolate the bounded JSON-like message tree so a failed
                         # adapter cannot contaminate repair or fallback.
                         assistant = await endpoint.call(deepcopy(prompt))
-                    except InterpreterTransportError:
+                    except InterpreterTransportError as error:
+                        _report_endpoint_failure(
+                            endpoint.configuration_id,
+                            failure_kind="transport",
+                            failure_reason=error.reason,
+                        )
                         break
                     if type(assistant) is not InterpreterTurn:
+                        _report_endpoint_failure(
+                            endpoint.configuration_id,
+                            failure_kind="protocol",
+                            failure_reason="invalid_turn_type",
+                        )
                         break
 
                     try:
@@ -246,11 +252,21 @@ async def interpret(
                             configuration_id=endpoint.configuration_id,
                             attempted_configuration_ids=tuple(attempted),
                         ) from None
-                    except InterpreterProtocolError:
+                    except InterpreterProtocolError as error:
                         if (
                             turn >= MAX_TURNS_PER_ENDPOINT
                             or assistant.tool_call_ids is None
                         ):
+                            _report_endpoint_failure(
+                                endpoint.configuration_id,
+                                failure_kind="protocol",
+                                failure_reason=error.reason,
+                                failure_state=(
+                                    "repair_exhausted"
+                                    if turn >= MAX_TURNS_PER_ENDPOINT
+                                    else "repair_unavailable"
+                                ),
+                            )
                             break
                         # Keep the rejected assistant response in the same
                         # bounded conversation. OpenAI tool calls must each
@@ -282,9 +298,49 @@ async def interpret(
         # Deadline expiry is operational unavailability. It must never be
         # relabelled as a caller input problem, and the attempted route remains
         # available for deliberate operator reporting.
+        if attempted:
+            _report_endpoint_failure(
+                attempted[-1],
+                failure_kind="timeout",
+                failure_reason="aggregate_timeout",
+            )
         raise InterpreterUnavailable(tuple(attempted)) from None
 
     raise InterpreterUnavailable(tuple(attempted)) from None
+
+
+def _report_endpoint_failure(
+    configuration_id: str,
+    *,
+    failure_kind: str,
+    failure_reason: str,
+    failure_state: str | None = None,
+) -> None:
+    """Log only validated endpoint identifiers and closed failure facts."""
+
+    message = (
+        "interpreter_event=endpoint_failed configuration_id=%s "
+        "failure_kind=%s failure_reason=%s"
+    )
+    arguments = [configuration_id, failure_kind, failure_reason]
+    if failure_state is not None:
+        message += " failure_state=%s"
+        arguments.append(failure_state)
+    _LOGGER.warning(message, *arguments)
+
+
+def _require_failure_reason(reason: object, /) -> str:
+    if (
+        type(reason) is not str
+        or not reason
+        or len(reason) > 64
+        or any(
+            character not in "abcdefghijklmnopqrstuvwxyz0123456789_"
+            for character in reason
+        )
+    ):
+        raise TypeError("reason must be a bounded safe identifier")
+    return reason
 
 
 def _require_timeout(value: object) -> float:

@@ -47,12 +47,18 @@ _ITEM_FIELDS = {
     "job_ref",
 }
 _JobFeedOrderKey = tuple[datetime, str]
+_SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
 
 
 class JobFeedError(ValueError):
     """A local query or untrusted Job-feed page violates its exact contract."""
 
     def __init__(self, reason: str) -> None:
+        if (
+            type(reason) is not str
+            or _SAFE_FAILURE_REASON.fullmatch(reason) is None
+        ):
+            raise TypeError("reason must be a bounded safe identifier")
         self.reason = reason
         super().__init__(f"provider Job feed rejected: {reason}")
 
