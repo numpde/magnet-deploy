@@ -50,6 +50,7 @@ from magnet_provider.provider_process import (
     _admit_serially,
     _load_config,
     _load_signing_credential,
+    main,
     _publish_status,
     _read_status,
     _run_selected_job,
@@ -59,11 +60,83 @@ from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentit
 
 
 class ProviderStartupInputTests(unittest.TestCase):
+    def test_run_command_passes_the_named_drain_bound(self) -> None:
+        with patch(
+            "magnet_provider.provider_process._run_provider",
+            new_callable=AsyncMock,
+            return_value=0,
+        ) as run_provider, patch(
+            "magnet_provider.provider_process.logging.basicConfig"
+        ):
+            exit_code = main(
+                [
+                    "run",
+                    "/example/provider.toml",
+                    "--maximum-shutdown-drain-seconds",
+                    "123.5",
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        run_provider.assert_awaited_once_with(
+            Path("/example/provider.toml"),
+            maximum_shutdown_drain_seconds=123.5,
+        )
+
+    def test_invalid_drain_bound_is_usage_not_a_process_failure(self) -> None:
+        with patch(
+            "magnet_provider.provider_process._run_provider",
+            new_callable=AsyncMock,
+        ) as run_provider, patch(
+            "magnet_provider.provider_process._event"
+        ) as event, patch(
+            "magnet_provider.provider_process._usage",
+            return_value=2,
+        ) as usage:
+            exit_code = main(
+                [
+                    "run",
+                    "/example/provider.toml",
+                    "--maximum-shutdown-drain-seconds",
+                    "not-a-number",
+                ]
+            )
+
+        self.assertEqual(exit_code, 2)
+        usage.assert_called_once_with()
+        run_provider.assert_not_awaited()
+        event.assert_not_called()
+
+    def test_escaped_process_failure_uses_content_free_event(self) -> None:
+        arguments = [
+            "run",
+            "/private/provider.toml",
+            "--maximum-shutdown-drain-seconds",
+            "330",
+        ]
+        with patch(
+            "magnet_provider.provider_process._run_provider",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("private startup or runtime detail"),
+        ), patch(
+            "magnet_provider.provider_process.logging.basicConfig"
+        ), self.assertLogs(
+            "magnet_provider.provider_process",
+            level="INFO",
+        ) as logs:
+            exit_code = main(arguments)
+
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            ["provider_event=process_failed"],
+        )
+
     def test_loads_exact_config_and_optional_upper_window(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.toml"
             path.write_text(_CONFIG, encoding="utf-8")
-            config = _load_config(path)
+            config = _load_config(path, maximum_shutdown_drain_seconds=330)
             self.assertEqual(config.server_a_origin, "https://api.example.test")
             self.assertEqual(config.feed_page_size, 50)
             self.assertEqual(config.runner_startup_timeout, 45.0)
@@ -80,7 +153,7 @@ class ProviderStartupInputTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(
-                _load_config(path).not_after,
+                _load_config(path, maximum_shutdown_drain_seconds=330).not_after,
                 datetime(2026, 7, 18, tzinfo=UTC),
             )
 
@@ -101,13 +174,57 @@ class ProviderStartupInputTests(unittest.TestCase):
             for content in changes:
                 path.write_text(content, encoding="utf-8")
                 with self.assertRaises(ValueError):
-                    _load_config(path)
+                    _load_config(path, maximum_shutdown_drain_seconds=330)
             target = root / "target.toml"
             target.write_text(_CONFIG, encoding="utf-8")
             path.unlink()
             path.symlink_to(target)
             with self.assertRaises(ValueError):
-                _load_config(path)
+                _load_config(path, maximum_shutdown_drain_seconds=330)
+
+    def test_enforces_the_deployment_drain_maximum(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            for drain_timeout, accepted in ((12, True), (13, False)):
+                with self.subTest(drain_timeout=drain_timeout):
+                    path.write_text(
+                        _CONFIG.replace(
+                            "drain_timeout_seconds = 330",
+                            f"drain_timeout_seconds = {drain_timeout}",
+                        ),
+                        encoding="utf-8",
+                    )
+                    if accepted:
+                        config = _load_config(
+                            path,
+                            maximum_shutdown_drain_seconds=12,
+                        )
+                        self.assertEqual(config.shutdown_drain_timeout, 12)
+                    else:
+                        with self.assertRaisesRegex(
+                            ValueError,
+                            "exceeds its deployment maximum",
+                        ):
+                            _load_config(
+                                path,
+                                maximum_shutdown_drain_seconds=12,
+                            )
+
+    def test_rejects_runner_startup_above_the_reviewed_maximum(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            path.write_text(
+                _CONFIG.replace(
+                    "startup_timeout_seconds = 45",
+                    "startup_timeout_seconds = 46",
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(
+                ValueError,
+                "runner startup timeout exceeds its deployment maximum",
+            ):
+                _load_config(path, maximum_shutdown_drain_seconds=330)
 
     def test_signing_credential_proves_identity_key_type_and_pairing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

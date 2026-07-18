@@ -132,6 +132,21 @@ Deployment lifetime
     the complete composition, and stops the provider before the runner during
     normal teardown.
 
+    An explicit `provider/serve/up` always recreates the provider because its
+    stable bind paths hide configuration and credential content changes from
+    Compose. The selected runner is reconciled normally and reloads only when
+    its declared image or composition changed. Replacement is two bounded
+    phases: up to 11 minutes for the old provider's 10-minute Docker stop fence,
+    then up to three minutes for composition and the new 120-second health
+    window. One shorter wrapper cannot honestly cover both lifetimes.
+
+    The runtime lock serializes checkouts invoked by one designated non-root
+    deployment account. It is not a Docker-daemon-wide lock across OS users.
+    Hosts with several Docker-authorized users must route these operations
+    through one account or provision cross-UID arbitration above this repo;
+    creating a shared lock file on first use would add unsafe ownership and
+    replacement semantics.
+
 
 One serial loop
 ---------------
@@ -280,11 +295,12 @@ Reconciliation operator
     admission without serializing the validated remote document.
 
 Deployment operator
-    Startup rejection, transient dependency loss, capacity exhaustion, fatal
-    drift, and incomplete cleanup use the closed lifecycle state plus a stable
-    event code. Do not log configuration documents, URLs, credentials, prompts,
-    input, assistant messages, canonical bodies, candidates, or arbitrary
-    exception text.
+    Startup rejection or an exception escaping the composed process lifetime
+    emits the content-free `process_failed` event. Classified dependency loss,
+    capacity exhaustion, fatal drift, and incomplete cleanup use their closed
+    lifecycle state plus a stable event code. Do not log configuration
+    documents, URLs, credentials, prompts, input, assistant messages, canonical
+    bodies, candidates, or arbitrary exception text.
 
 An all-endpoint interpreter outage remains the E01 caller-terminal
 `interpretation_unavailable` result. It does not make the whole provider
@@ -328,6 +344,10 @@ The first runner startup deadline is 45 seconds. The existing
 startup; measured CPU samples were 8.739 and 10.710 seconds. Forty-five seconds
 leaves roughly four times the slower observation and room for one supervisor
 replacement without retaining the former unmeasured three-minute ceiling.
+Configuration may lower but not raise that reviewed per-attempt maximum. Docker
+health keeps failures provisional for the deployment's 120-second `up` window,
+so one timed-out attachment can be paced and retried without a premature
+`unhealthy` classification.
 
 Each ordered interpreter TOML file already owns its endpoint URL, API token,
 model, and fallback position. The provider does not classify that endpoint as
@@ -406,6 +426,12 @@ Python validation or runner cleanup may not be cooperatively preemptible. The
 provider service's `stop_grace_period` is therefore an outer measured fence
 longer than the drain timeout. It is the only hard cleanup bound; an additional
 application cleanup timer could not safely abandon sole-owned blocking work.
+The deployment gives Docker 600 seconds and passes the currently reviewed
+330-second drain maximum into the provider command. Startup rejects a configured
+drain above that maximum. The remaining 270 seconds makes the normal cleanup
+ordering possible; it cannot turn non-cooperative Python or device cleanup into
+a guaranteed application bound. Raising the unmeasured 330-second starting
+point requires an explicit review against the outer fence.
 Normal teardown stops and waits for the provider before stopping the runner.
 This reduces, but cannot erase, the possibility of an indeterminate external
 mutation.

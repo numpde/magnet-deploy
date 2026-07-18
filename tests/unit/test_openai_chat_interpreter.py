@@ -237,6 +237,31 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         turn_timeout_seconds=10,
                     )
 
+    async def test_rejects_unusable_base_urls_while_loading_config(self) -> None:
+        for base_url in (
+            " https://models.example/v1",
+            "https://models.example/v1\t",
+            "https://models.exa\tmple/v1",
+            "https://models.exa mple/v1",
+            "https://models.example:bad/v1",
+            "https://models.example:0/v1",
+            "https://models.example:65536/v1",
+        ):
+            with self.subTest(base_url=base_url):
+                with tempfile.TemporaryDirectory() as temporary_directory:
+                    directory = Path(temporary_directory)
+                    _write_config(directory / "10-only.toml", base_url=base_url)
+                    async with httpx.AsyncClient() as client:
+                        with self.assertRaisesRegex(
+                            ValueError,
+                            "invalid interpreter base URL",
+                        ):
+                            load_openai_chat_endpoints(
+                                directory,
+                                http_client=client,
+                                turn_timeout_seconds=10,
+                            )
+
     async def test_rejects_invalid_generic_endpoint_identity(self) -> None:
         for configuration_id, model in (("UPPER", "model"), ("only", " ")):
             with self.subTest(configuration_id=configuration_id, model=model):

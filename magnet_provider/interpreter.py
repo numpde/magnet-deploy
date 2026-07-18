@@ -13,7 +13,10 @@ from pathlib import Path
 import re
 from typing import Generic, Protocol, TypeVar
 
-from magnet_provider.controller import AnalysisFailed, ControllerValueError
+from magnet_provider.attempt_outcome import (
+    AttemptOutcomeError,
+    require_failure_message,
+)
 
 
 T = TypeVar("T")
@@ -364,6 +367,6 @@ def _validate_reported_problem(message: str) -> None:
     """Apply the public failure contract before accepting a model report."""
 
     try:
-        AnalysisFailed(REPORTED_INPUT_PROBLEM_CODE, message)
-    except ControllerValueError:
+        require_failure_message(message)
+    except AttemptOutcomeError:
         raise InterpreterProtocolError("invalid_reported_input_problem") from None

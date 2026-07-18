@@ -256,7 +256,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "/run/secrets/magnet-provider/provider.signing.private.json",
             "/run/secrets/magnet-provider/openai-chat-completions.d",
             "magnet_provider.provider_process",
-            "stop_grace_period: 10m",
+            "PROVIDER_STOP_GRACE_SECONDS",
+            "PROVIDER_STARTUP_WAIT_SECONDS",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, compose)
@@ -289,6 +290,22 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn(
             'readonly deployment_project="magnet-deploy-provider-$runner"',
             runtime,
+        )
+        self.assertIn('local runtime_directory="/run/user/$operator_uid"', runtime)
+        self.assertIn('readonly provider_startup_wait_seconds=120', runtime)
+        self.assertIn('--wait-timeout "$provider_startup_wait_seconds"', runtime)
+        self.assertIn("--force-recreate provider", runtime)
+        self.assertIn("compose_deployment 11m stop provider", runtime)
+        self.assertIn("compose_deployment 3m up -d --wait", runtime)
+        self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
+        self.assertIn(
+            "readonly provider_maximum_shutdown_drain_seconds=330",
+            runtime,
+        )
+        self.assertEqual(compose.count("${PROVIDER_STOP_GRACE_SECONDS:"), 1)
+        self.assertEqual(
+            compose.count("${PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS:"),
+            1,
         )
         self.assertNotIn("magnet-deploy-runner-$runner", runtime)
 
@@ -471,6 +488,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "make test-image/base/build",
             "Default checks rebuild current source without network access.",
             "Check lanes do not write the checkout.",
+            "one designated non-root account per Docker daemon",
+            "Health proves process/runner readiness, not Server A reachability.",
             "models/<RUNNER>/runner/targets/<TARGET>/requirements.lock",
             "contracts/upstream/nmr_api_v1",
             "E01 source plus derived runner hashes/context",

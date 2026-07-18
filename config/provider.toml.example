@@ -26,6 +26,6 @@ interpretation_timeout_seconds = 240
 
 [shutdown]
 # This exceeds one runner request so normal shutdown can preserve its outcome.
-# Keep it below compose/provider.yml's stop_grace_period so Docker does not
-# preempt the provider's bounded drain and resource-owner cleanup.
+# Startup rejects values above the deployment-owned drain maximum. The lower
+# maximum reserves time before Docker's hard stop for owner cleanup and joins.
 drain_timeout_seconds = 330

@@ -39,6 +39,7 @@ help:
 		'' \
 		'Operating rules:' \
 		'  Docker-backed lanes refuse root. Check lanes do not write the checkout.' \
+		'  Run provider deployment lanes through one designated non-root account per Docker daemon.' \
 		'  Resolver lanes are networked. Default checks rebuild current source without network access.' \
 		'  Build the exact local test dependency base explicitly after checkout or lock/base changes.' \
 		'' \
@@ -96,7 +97,8 @@ help:
 		'                                Render the provider plus selected runner composition.' \
 		'                                Start from: cp config/provider.toml.example config/provider.toml' \
 		'  make provider/serve/up RUNNER=<runner> TARGET=<target>' \
-		'                                Start or update both services without building or pulling.' \
+		'                                Replace the provider, reconcile its runner, and wait for health.' \
+		'                                Health proves process/runner readiness, not Server A reachability.' \
 		'                                Reads config/provider.toml and the prepared secrets/ tree.' \
 		'  make provider/serve/status RUNNER=<runner>' \
 		'                                Show both containers and the provider lifecycle record.' \

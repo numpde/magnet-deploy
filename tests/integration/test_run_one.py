@@ -1226,13 +1226,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         processor = _AnalysisScript(calls, processor_outcome)
 
-        result = await run_one(
-            _selection(),
-            authority=authority,
-            delivery_policy=_delivery_policy(),
-            provider_client=client,
-            analysis_processor=processor,
-        )
+        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+            result = await run_one(
+                _selection(),
+                authority=authority,
+                delivery_policy=_delivery_policy(),
+                provider_client=client,
+                analysis_processor=processor,
+            )
 
         self.assertEqual(
             calls,
@@ -1283,6 +1284,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             datetime(2026, 7, 13, 12, 35, tzinfo=UTC),
         )
         self.assertFalse(result.replayed)
+        messages = [record.getMessage() for record in logs.records]
+        self.assertEqual(len(messages), 2)
+        self.assertIn(f"job_ref={JOB_REF}", messages[0])
+        self.assertIn("provider_event=attempt_failed", messages[1])
+        self.assertIn(f"failure_code={FAILURE_CODE}", messages[1])
+        self.assertIn("replayed=false", messages[1])
+        for message in messages:
+            self.assertNotIn(processor_outcome.failure_message, message)
         self.assertFalse(hasattr(result, "failure_code"))
         self.assertFalse(hasattr(result, "failure_message"))
 
@@ -1890,7 +1899,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 await progress.report(AttemptProgressPhase.RUNNING)
                 return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
 
-        with self.assertNoLogs("magnet_provider.controller", logging.WARNING):
+        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
             result = await run_one(
                 _selection(),
                 authority=_authority(),
@@ -1918,6 +1927,30 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             [command.execution_attempt_ref for command in client.progress_commands],
             [EXECUTION_ATTEMPT_REF, EXECUTION_ATTEMPT_REF],
         )
+        messages = [record.getMessage() for record in logs.records]
+        expected_attempt_key = client.start_commands[0].provider_attempt_key
+        self.assertEqual(
+            [message.split(" ", 1)[0] for message in messages],
+            [
+                "provider_event=attempt_started",
+                "provider_event=progress_confirmed",
+                "provider_event=progress_confirmed",
+                "provider_event=attempt_completed",
+            ],
+        )
+        for message in messages:
+            self.assertIn(
+                f"provider_attempt_key={expected_attempt_key}",
+                message,
+            )
+            self.assertIn(
+                f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
+                message,
+            )
+            self.assertNotIn("private", message)
+            self.assertNotIn("opaque generic result", message)
+        self.assertIn(f"job_ref={JOB_REF}", messages[0])
+        self.assertIn("replayed=false", messages[-1])
 
     async def test_progress_unavailability_does_not_replace_analysis(self) -> None:
         calls: list[str] = []

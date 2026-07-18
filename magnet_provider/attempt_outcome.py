@@ -205,6 +205,26 @@ def require_failure_code(value: object) -> str:
     return value
 
 
+def require_failure_message(value: object) -> str:
+    """Return one Server A failure message or reject its exact bounds."""
+
+    # Server A preserves provider diagnostics verbatim, including whitespace
+    # and controls. Only its explicit NUL, surrogate, and character bounds are
+    # enforced here; display sanitization belongs to authorized readers.
+    if (
+        type(value) is not str
+        or not value
+        or len(value) > MAX_FAILURE_MESSAGE_CHARS
+        or "\0" in value
+    ):
+        raise AttemptOutcomeError("invalid_failure_message")
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raise AttemptOutcomeError("invalid_failure_message") from None
+    return value
+
+
 def require_result_schema_id(value: object) -> str:
     """Return one bounded opaque result-schema identity."""
 
@@ -392,7 +412,7 @@ def _validated_fail_response(
         document["execution_attempt_ref"]
     )
     failure_code = require_failure_code(document["failure_code"])
-    failure_message = _require_failure_message(document["failure_message"])
+    failure_message = require_failure_message(document["failure_message"])
     replayed = document["replayed"]
     committed_at = _parse_server_timestamp(document["committed_at"])
     if type(replayed) is not bool:
@@ -453,7 +473,7 @@ def _fail_body(
 ) -> bytes:
     _require_execution_attempt_ref(execution_attempt_ref)
     require_failure_code(failure_code)
-    _require_failure_message(failure_message)
+    require_failure_message(failure_message)
     return canonical_json_bytes(
         {
             "execution_attempt_ref": execution_attempt_ref,
@@ -483,24 +503,6 @@ def _require_fingerprint(value: object) -> None:
 def _require_positive_int(name: str, value: object, *, maximum: int) -> None:
     if type(value) is not int or value < 1 or value > maximum:
         raise AttemptOutcomeError(f"invalid_{name}")
-
-
-def _require_failure_message(value: object) -> str:
-    # Server A preserves provider diagnostics verbatim, including whitespace
-    # and controls. Only its explicit NUL, surrogate, and character bounds are
-    # enforced here; display sanitization belongs to authorized readers.
-    if (
-        type(value) is not str
-        or not value
-        or len(value) > MAX_FAILURE_MESSAGE_CHARS
-        or "\0" in value
-    ):
-        raise AttemptOutcomeError("invalid_failure_message")
-    try:
-        value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        raise AttemptOutcomeError("invalid_failure_message") from None
-    return value
 
 
 def _require_result_bytes(value: object) -> None:

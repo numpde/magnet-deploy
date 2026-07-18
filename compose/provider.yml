@@ -4,7 +4,12 @@ services:
     pull_policy: never
     platform: linux/amd64
     restart: "no"
-    stop_grace_period: 10m
+    stop_grace_period: "${PROVIDER_STOP_GRACE_SECONDS:?set PROVIDER_STOP_GRACE_SECONDS through make}s"
+    command:
+      - run
+      - /run/config/magnet-provider/provider.toml
+      - --maximum-shutdown-drain-seconds
+      - "${PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS:?set PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS through make}"
     user: "65532:65532"
     init: true
     read_only: true
@@ -47,7 +52,9 @@ services:
       interval: 5s
       timeout: 2s
       retries: 3
-      start_period: 50s
+      # Successful checks still end startup immediately. Failures remain
+      # provisional for the same bounded window used by provider/serve/up.
+      start_period: "${PROVIDER_STARTUP_WAIT_SECONDS:?set PROVIDER_STARTUP_WAIT_SECONDS through make}s"
     logging:
       driver: json-file
       options:

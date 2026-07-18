@@ -4,7 +4,7 @@ export LC_ALL=C
 
 # Own one same-host provider deployment and its selected runner component.
 # Make remains the public operator surface; this script owns literal selector
-# validation, daemon-global serialization, and bounded Docker effects.
+# validation, single-operator serialization, and bounded Docker effects.
 
 readonly action="${1:-}"
 readonly runner="${RUNNER_INPUT:-}"
@@ -50,6 +50,14 @@ readonly provider_config="$repo_root/config/provider.toml"
 readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
 readonly interpreter_config="$repo_root/secrets/openai-chat-completions.d"
 readonly deployment_project="magnet-deploy-provider-$runner"
+readonly provider_stop_grace_seconds=600
+readonly provider_startup_wait_seconds=120
+# Keep the unmeasured operational starting point closed: operators may lower
+# the configured drain, but raising it requires review against the outer fence.
+readonly provider_maximum_shutdown_drain_seconds=330
+export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
+export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
+export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
 
 require_directory() {
     local path="$1"
@@ -149,9 +157,9 @@ acquire_runtime_lock() {
     [[ "$(stat -Lc '%u %a' -- "$runtime_directory")" == "$operator_uid 700" ]] ||
         fail "operator runtime directory must be same-UID mode 0700: $runtime_directory"
 
-    # The production project and selected runner capacity are host-global, so
-    # their lock must survive checkout replacement. Revision-tagged image
-    # builds do not share either mutable resource and remain parallelizable.
+    # One designated deployment account owns this stable project across
+    # checkouts. Cross-UID arbitration is host administration, not something a
+    # caller-created lock file can safely manufacture in a repository script.
     (umask 077; : >> "$lock_path")
     [[ -f "$lock_path" && ! -L "$lock_path" ]] ||
         fail "expected a regular non-symlink runtime lock: $lock_path"
@@ -458,7 +466,14 @@ case "$action" in
         require_current_runner_image
         require_current_provider_image
         require_selected_runner_target
-        compose_deployment 5m up -d --no-build --pull never --remove-orphans
+        # Provider config and credentials are bind-mounted at stable paths and
+        # read only at process start. Stop it under the existing Docker fence,
+        # then give the replacement its independent startup window. The runner
+        # stays up unless normal Compose reconciliation finds that it changed.
+        compose_deployment 11m stop provider
+        compose_deployment 3m up -d --wait \
+            --wait-timeout "$provider_startup_wait_seconds" \
+            --no-build --pull never --remove-orphans --force-recreate provider
         ;;
     status)
         deployment_status

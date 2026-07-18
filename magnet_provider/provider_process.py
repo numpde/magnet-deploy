@@ -164,6 +164,7 @@ _HoldOutcome: TypeAlias = (
 )
 _CONFIG_MAX_BYTES = 64 * 1024
 _CREDENTIAL_MAX_BYTES = 16 * 1024
+_MAX_RUNNER_STARTUP_TIMEOUT_SECONDS = 45
 _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
 )
@@ -205,10 +206,17 @@ class _StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
 
 
-async def _run_provider(config_path: Path) -> int:
+async def _run_provider(
+    config_path: Path,
+    *,
+    maximum_shutdown_drain_seconds: float,
+) -> int:
     """Compose production owners only after all startup files validate."""
 
-    config = _load_config(config_path)
+    config = _load_config(
+        config_path,
+        maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
+    )
     credential = _load_signing_credential(_SIGNING_CREDENTIAL_PATH)
     generation = RunGenerationIdentity(
         provider_ref=credential.provider_ref,
@@ -676,7 +684,11 @@ def _read_status(path: Path) -> str:
     return status_value
 
 
-def _load_config(path: Path) -> _ProcessConfig:
+def _load_config(
+    path: Path,
+    *,
+    maximum_shutdown_drain_seconds: float,
+) -> _ProcessConfig:
     """Load the closed operator-policy file without ambient defaults."""
 
     document = _read_toml(path, maximum_bytes=_CONFIG_MAX_BYTES)
@@ -715,6 +727,23 @@ def _load_config(path: Path) -> _ProcessConfig:
     page_size = _positive_int(feed["page_size"], "page_size")
     if page_size > MAX_JOB_FEED_PAGE_ITEMS:
         raise ValueError("page_size exceeds the provider feed contract")
+    shutdown_drain_timeout = _timeout(
+        shutdown["drain_timeout_seconds"],
+        "shutdown drain timeout",
+    )
+    if shutdown_drain_timeout > maximum_shutdown_drain_seconds:
+        raise ValueError(
+            "provider configuration shutdown drain exceeds its deployment maximum"
+        )
+    runner_startup_timeout = _timeout(
+        runner["startup_timeout_seconds"],
+        "runner startup timeout",
+    )
+    if runner_startup_timeout > _MAX_RUNNER_STARTUP_TIMEOUT_SECONDS:
+        raise ValueError(
+            "provider configuration runner startup timeout exceeds its "
+            "deployment maximum"
+        )
     return _ProcessConfig(
         server_a_origin=_text(server_a["origin"], "origin"),
         server_a_http_timeout=_timeout(
@@ -727,10 +756,7 @@ def _load_config(path: Path) -> _ProcessConfig:
         feed_page_size=page_size,
         feed_maximum_pages=_positive_int(feed["maximum_pages"], "maximum_pages"),
         poll_interval=_timeout(feed["poll_interval_seconds"], "poll interval"),
-        runner_startup_timeout=_timeout(
-            runner["startup_timeout_seconds"],
-            "runner startup timeout",
-        ),
+        runner_startup_timeout=runner_startup_timeout,
         runner_request_timeout=_timeout(
             runner["request_timeout_seconds"],
             "runner request timeout",
@@ -743,10 +769,7 @@ def _load_config(path: Path) -> _ProcessConfig:
             interpreter["interpretation_timeout_seconds"],
             "interpretation timeout",
         ),
-        shutdown_drain_timeout=_timeout(
-            shutdown["drain_timeout_seconds"],
-            "shutdown drain timeout",
-        ),
+        shutdown_drain_timeout=shutdown_drain_timeout,
     )
 
 
@@ -906,30 +929,62 @@ def _event(code: str, **facts: str) -> None:
     _LOGGER.info("%s", " ".join(parts))
 
 
+def _usage() -> int:
+    print(
+        "usage: python -m magnet_provider.provider_process "
+        "(run PROVIDER_TOML --maximum-shutdown-drain-seconds SECONDS | "
+        "healthcheck | status)",
+        file=sys.stderr,
+    )
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
-    if arguments in (["healthcheck"], ["status"]):
-        try:
-            status_value = _read_status(_STATUS_PATH)
-        except ValueError:
-            return 1
-        if arguments == ["status"]:
+    match arguments:
+        case ["healthcheck"]:
+            try:
+                status_value = _read_status(_STATUS_PATH)
+            except ValueError:
+                return 1
+            return 0 if status_value == "ready" else 1
+        case ["status"]:
+            try:
+                status_value = _read_status(_STATUS_PATH)
+            except ValueError:
+                return 1
+            # This operator command returns the lifecycle record on stdout;
+            # Docker's healthcheck uses the separate, silent exit-code case.
             print(status_value)
             return 0
-        return 0 if status_value == "ready" else 1
-    if len(arguments) != 2 or arguments[0] != "run":
-        print(
-            "usage: python -m magnet_provider.provider_process "
-            "(run PROVIDER_TOML | healthcheck | status)",
-            file=sys.stderr,
-        )
-        return 2
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    try:
-        return asyncio.run(_run_provider(Path(arguments[1])))
-    except Exception:
-        _event("startup_rejected")
-        return 2
+        case [
+            "run",
+            config_path,
+            "--maximum-shutdown-drain-seconds",
+            maximum_drain_text,
+        ]:
+            try:
+                maximum_drain = float(maximum_drain_text)
+            except ValueError:
+                return _usage()
+            if not math.isfinite(maximum_drain) or maximum_drain <= 0:
+                return _usage()
+            logging.basicConfig(
+                level=logging.INFO,
+                format="%(levelname)s %(message)s",
+            )
+            try:
+                return asyncio.run(
+                    _run_provider(
+                        Path(config_path),
+                        maximum_shutdown_drain_seconds=maximum_drain,
+                    )
+                )
+            except Exception:
+                _event("process_failed")
+                return 2
+        case _:
+            return _usage()
 
 
 if __name__ == "__main__":

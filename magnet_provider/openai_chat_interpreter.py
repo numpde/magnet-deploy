@@ -299,12 +299,27 @@ def _read_config(path: Path) -> _EndpointConfig:
 
 
 def _canonical_base_url(value: object) -> str:
-    if type(value) is not str:
+    """Return a usable base URL to which the fixed chat path can be appended."""
+
+    if (
+        type(value) is not str
+        or not value
+        or value != value.strip()
+        or any(
+            ord(character) <= 0x20 or ord(character) == 0x7F
+            for character in value
+        )
+    ):
         raise ValueError("invalid interpreter base URL")
-    parsed = urlsplit(value)
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        raise ValueError("invalid interpreter base URL") from None
     if (
         parsed.scheme not in {"http", "https"}
         or not parsed.hostname
+        or port == 0
         or parsed.username is not None
         or parsed.password is not None
         or parsed.query

@@ -34,6 +34,7 @@ from magnet_provider.attempt_outcome import (
     prepare_attempt_complete,
     prepare_attempt_fail,
     require_failure_code,
+    require_failure_message,
 )
 from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
@@ -69,7 +70,6 @@ from magnet_provider.run_generation import (
 
 
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
-_TERMINAL_VALIDATION_EXECUTION_REF = "execution_attempt:sha256:" + "0" * 64
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
 _STALE_STAGES = {"input_read", "start"}
 _FAIL_DRIFT_REASONS = {
@@ -564,6 +564,13 @@ class _BoundAttemptProgressReporter:
             except ProgressResponseDrift as exc:
                 reason = f"response_drift:{exc.reason}"
             else:
+                _LOGGER.info(
+                    "provider_event=progress_confirmed "
+                    "provider_attempt_key=%s execution_attempt_ref=%s phase=%s",
+                    self.provider_attempt_key,
+                    self.execution_attempt_ref,
+                    phase.value,
+                )
                 return
         elif type(delivery) is ExecutionAttemptUnavailable:
             reason = f"delivery_unavailable:{delivery.commit_certainty.value}"
@@ -868,6 +875,14 @@ async def run_one(
     if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return ExistingTerminal(start_receipt)
 
+    _LOGGER.info(
+        "provider_event=attempt_started job_ref=%s provider_attempt_key=%s "
+        "execution_attempt_ref=%s",
+        feed.job_ref,
+        attempt_key,
+        start_receipt.execution_attempt_ref,
+    )
+
     request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)
     analysis_reconciliation = AnalysisReconciliationNeeded(
         provider_attempt_key=attempt_key,
@@ -1026,6 +1041,14 @@ async def run_one(
             del complete_outcome, complete_command
             raise fatal_complete_error
         del complete_outcome, complete_command
+        _LOGGER.info(
+            "provider_event=attempt_completed provider_attempt_key=%s "
+            "execution_attempt_ref=%s analysis_result_ref=%s replayed=%s",
+            attempt_key,
+            complete_receipt.execution_attempt_ref,
+            complete_receipt.analysis_result_ref,
+            "true" if complete_receipt.replayed else "false",
+        )
         return complete_receipt
 
     if type(outcome) is not AnalysisFailed:
@@ -1148,6 +1171,14 @@ async def run_one(
     if fatal_fail_error is not None:
         del fail_outcome, fail_command, outcome, failure_code, failure_message
         raise fatal_fail_error
+    _LOGGER.info(
+        "provider_event=attempt_failed provider_attempt_key=%s "
+        "execution_attempt_ref=%s failure_code=%s replayed=%s",
+        attempt_key,
+        fail_receipt.execution_attempt_ref,
+        failure_code,
+        "true" if fail_receipt.replayed else "false",
+    )
     del fail_outcome, fail_command, outcome, failure_code, failure_message
     return fail_receipt
 
@@ -1221,15 +1252,9 @@ def _validate_analysis_request(value: object) -> None:
 def _validate_failure(value: object) -> None:
     if type(value) is not AnalysisFailed:
         raise ControllerValueError("analysis_failure_type")
-    # Every execution-attempt ref has the same encoded width. Preparing against
-    # this sentinel reuses the real Server A joint body validator before any
-    # attempt is opened, instead of duplicating its accounting here.
     try:
-        prepare_attempt_fail(
-            execution_attempt_ref=_TERMINAL_VALIDATION_EXECUTION_REF,
-            failure_code=value.failure_code,
-            failure_message=value.failure_message,
-        )
+        require_failure_code(value.failure_code)
+        require_failure_message(value.failure_message)
     except AttemptOutcomeError:
         raise ControllerValueError("invalid_analysis_failure") from None
 
