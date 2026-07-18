@@ -217,6 +217,10 @@ controller already made its bounded attempt and Server A remains the authority
 on a later traversal. A commit-possible start never enters that transient path;
 it is reconciliation and therefore held.
 
+Admission may restore `ready` only while no stop is observable. A recovery
+that drains after `stopping` has been published must not advertise a healthy
+process that is already committed to exit.
+
 The status vocabulary is exactly:
 
     ready

@@ -256,6 +256,50 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ["ready", "unready:runner", "ready"],
         )
 
+    async def test_stop_during_runner_recovery_does_not_republish_ready(self) -> None:
+        stop = asyncio.Event()
+        outcomes = iter(
+            (
+                AnalysisProcessorUnavailable("attempt"),
+                SelectionNotAdmitted("analysis_kind_mismatch"),
+            )
+        )
+
+        async def run_selected(*_args: object, **_kwargs: object) -> object:
+            outcome = next(outcomes)
+            if type(outcome) is SelectionNotAdmitted:
+                stop.set()
+            return outcome
+
+        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+            return False
+
+        statuses: list[str] = []
+        with (
+            patch(
+                "magnet_provider.provider_process.run_one",
+                side_effect=run_selected,
+            ),
+            patch(
+                "magnet_provider.provider_process._publish_status",
+                side_effect=lambda _path, value: statuses.append(value),
+            ),
+        ):
+            exit_code = await _run_selected_job(
+                _selection("job:first"),
+                authority=_authority(),
+                delivery_policy=_delivery_policy(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=object(),  # type: ignore[arg-type]
+                status_path=Path("/unused"),
+                stop_event=stop,
+                poll_interval=5,
+                pace=pace,
+            )
+
+        self.assertIsNone(exit_code)
+        self.assertEqual(statuses, ["unready:runner"])
+
     async def test_server_transient_continues_the_retained_traversal(self) -> None:
         first, second = _selection("job:first"), _selection("job:second")
         provider = _FeedClient((JobFeedPage((first, second), None),))

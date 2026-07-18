@@ -402,7 +402,7 @@ async def _admit_serially(
             if type(processor_ready) is not bool:
                 raise FatalRunError("analysis_processor_readiness_result")
             if processor_ready:
-                _publish_status(status_path, "ready")
+                _publish_ready_if_running(status_path, stop_event)
                 break
             _publish_status(status_path, "unready:runner")
             _event("runner_unavailable")
@@ -509,11 +509,11 @@ async def _run_selected_job(
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt():
                 if runner_unready:
-                    _publish_status(status_path, "ready")
+                    _publish_ready_if_running(status_path, stop_event)
                 return None
             case ExistingTerminal() | StaleSelection() | SelectionNotAdmitted():
                 if runner_unready:
-                    _publish_status(status_path, "ready")
+                    _publish_ready_if_running(status_path, stop_event)
                 return None
             case AnalysisProcessorUnavailable():
                 runner_unready = True
@@ -558,8 +558,15 @@ async def _transient(
     _event(event_code)
     if await pace(stop_event, poll_interval):
         return False
-    _publish_status(status_path, "ready")
+    _publish_ready_if_running(status_path, stop_event)
     return True
+
+
+def _publish_ready_if_running(path: Path, stop_event: asyncio.Event) -> None:
+    """Keep a drained admission task from overwriting the stopping state."""
+
+    if not stop_event.is_set():
+        _publish_status(path, "ready")
 
 
 async def _hold(
