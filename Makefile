@@ -35,51 +35,38 @@ override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)"
 
 help:
 	@printf '%s\n' \
-		'magnet-deploy operator lanes' \
+		'Magnet provider' \
 		'' \
-		'Operating rules:' \
-		'  Docker-backed lanes refuse root. Check lanes do not write the checkout.' \
-		'  Run provider deployment lanes through one designated non-root account per Docker daemon.' \
-		'  Resolver lanes are networked. Default checks rebuild current source without network access.' \
-		'  Build the exact local test dependency base explicitly after checkout or lock/base changes.' \
-		'' \
-		'Examples:' \
-		'  make test-image/base/build' \
-		'  make provider/secrets/prepare' \
-		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
-		'  make provider/image/build' \
-		'  make runner/image/build RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'  make provider/serve/up RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'  make provider/serve/status RUNNER=e_01_jvae_nmrexp' \
-		'  make provider/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'  make provider/serve/down RUNNER=e_01_jvae_nmrexp' \
-		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
-		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
-		'  make interpreter/model-behavior CONFIG_DIR="$(CURDIR)/secrets/openai-chat-completions.d" REPEATS=1' \
-		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
-		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
-		'' \
-		'Hot path:' \
-		'  make check                    Run supported local verification; no lock resolution or sibling access.' \
-		'                                Includes runner-input identity, selector/posture, unit, contract, and integration.' \
+		'Verify this checkout:' \
+		'  make check                    Rebuild current source and run all supported local checks.' \
+		'                                Uses no network, credentials, OpenAI, GPU, sibling checkout, or lock resolution.' \
+		'                                Check lanes do not write the checkout.' \
 		'  make test                     Exact alias for make check.' \
+		'  make test-image/base/build    Build the exact local test dependency base after checkout or lock/base changes.' \
+		'                                This explicit preparation is networked; make check itself is not.' \
+		'' \
+		'Operating boundary:' \
+		'  Docker-backed lanes refuse root.' \
+		'  Run provider deployment lanes through one designated non-root account per Docker daemon.' \
+		'  Image builds, provider/serve/up, and both serve/check lanes require a clean committed checkout.' \
+		'  Dependency resolution and image preparation may use the network; default checks do not.' \
 		'' \
 		'Provider runtime secrets (local host operation):' \
 		'  make provider/secrets/prepare' \
-		'                                Explain and confirm exact provider-UID ACLs under secrets/.' \
+		'                                Explain and confirm the exact provider-UID ACLs under secrets/.' \
 		'                                Non-root operates only on owned paths; root requires a root-protected checkout.' \
 		'                                Requires the host acl package.' \
 		'                                Run again after adding or replacing a live secret file.' \
 		'                                Repeat runs make no changes and do not prompt.' \
 		'' \
-		'Test dependency base (networked):' \
-		'  make test-image/base/build    Build the content-keyed local base required by default checks.' \
-		'                                Re-run after requirements.lock or Dockerfile.base changes.' \
-		'' \
 		'Runner dependency locks (networked):' \
 		'  make runner/list              List current filesystem declarations; no Docker or network.' \
 		'                                Choose one exact printed pair; there is no default or hardware detection.' \
+		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'                                Copy-pasteable CPU declaration example.' \
+		'  make runner/lock/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64' \
+		'                                Copy-pasteable CUDA declaration example.' \
+		'  Runtime CUDA selection additionally requires GPU_DEVICE=GPU-<uuid>.' \
 		'  Lock artifact: models/<RUNNER>/runner/targets/<TARGET>/requirements.lock' \
 		'  make runner/lock/check RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve with existing version preferences; byte-check without checkout writes.' \
@@ -88,25 +75,31 @@ help:
 		'  make runner/lock/upgrade RUNNER=<runner> TARGET=<target>' \
 		'                                Resolve without existing version preferences; atomically replace the target lock.' \
 		'' \
-		'Provider deployment (networked image builds, local runtime):' \
+		'Provider deployment (networked image builds; local runtime):' \
+		'  First deployment: prepare config and secrets, build both images, run up, then inspect status.' \
+		'  Current CPU selection: RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make provider/image/build' \
-		'                                Build and label the clean committed provider image.' \
+		'                                Build and label the provider image from the clean committed checkout.' \
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
-		'                                Build and label the clean committed target image.' \
+		'                                Build and label the selected runner image from the same commit.' \
 		'  make provider/serve/config RUNNER=<runner> TARGET=<target>' \
-		'                                Render the provider plus selected runner composition.' \
-		'                                Start from: cp config/provider.toml.example config/provider.toml' \
+		'                                Require the local config and secret paths; print the complete Compose configuration.' \
+		'                                Does not parse document contents or change runtime state.' \
+		'                                Start with: cp config/provider.toml.example config/provider.toml' \
 		'  make provider/serve/up RUNNER=<runner> TARGET=<target>' \
-		'                                Replace the provider, reconcile its runner, and wait for health.' \
-		'                                Health proves process/runner readiness, not Server A reachability.' \
-		'                                Reads config/provider.toml and the prepared secrets/ tree.' \
+		'                                Validate the candidate provider inputs before stopping the current provider.' \
+		'                                Then reconcile the runner, start the replacement, and wait up to 120s for readiness.' \
+		'                                Health proves process/runner readiness, not NMR API or interpreter reachability.' \
+		'                                A failure after the stop is not rolled back; inspect status, fix the cause, and rerun.' \
 		'  make provider/serve/status RUNNER=<runner>' \
-		'                                Show both containers and the provider lifecycle record.' \
+		'                                Show provider and runner container state, then the live provider lifecycle record.' \
+		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
 		'  make provider/serve/check RUNNER=<runner> TARGET=<target>' \
-		'                                Complete one Job through the production provider and runner images.' \
-		'                                Uses an internal-only fake peer; no external network or live secrets.' \
+		'                                Complete one Job through the production images in an isolated temporary project.' \
+		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
 		'  make provider/serve/down RUNNER=<runner>' \
-		'                                Stop provider before runner and remove the private UDS volume.' \
+		'                                Stop and remove the provider, runner, and private socket volume.' \
+		'                                Safe to repeat; leaves images, configuration, credentials, and model artifacts.' \
 		'' \
 		'Runner component proof (prebuilt image, networkless runtime):' \
 		'  make runner/serve/check RUNNER=<runner> TARGET=<target>' \
@@ -126,17 +119,18 @@ help:
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
 		'                                Evaluate every configured model independently against the measured 1H fixture.' \
 		'                                This lane is potentially billable and is excluded from make check and CI.' \
+		'  Example: CONFIG_DIR="$(CURDIR)/secrets/openai-chat-completions.d" REPEATS=1' \
 		'' \
 		'Provider/test dependency lock (networked):' \
 		'  make lock/check               Resolve and byte-check requirements.lock without checkout writes.' \
 		'  make lock/write               Resolve and replace requirements.lock.' \
 		'' \
 		'Pinned sibling projections:' \
-		'  make upstream-contracts/check NMR_API_V1_DIR=/abs/path' \
+		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'                                Check projection and signature-parser compatibility at the pinned commit.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
 		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
-		'  make e01-closure/check [MAGNET_DIR=/abs/path]' \
+		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
 		'                                Check E01 source plus derived runner hashes/context (default: ~/repos/magnet).' \
 		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
 		'                                Replace E01 source plus derived runner hashes/context (default: ~/repos/magnet).' \

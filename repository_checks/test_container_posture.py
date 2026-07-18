@@ -474,46 +474,18 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ).split()[1:]
         )
         self.assertLessEqual(help_targets, phony_targets)
-        self.assertLessEqual(
-            {
-                "check",
-                "provider/secrets/prepare",
-                "test-image/base/build",
-                "runner/list",
-                "runner/lock/check",
-                "runner/lock/write",
-                "runner/lock/upgrade",
-                "lock/check",
-                "lock/write",
-                "upstream-contracts/check",
-                "upstream-contracts/write",
-                "e01-closure/check",
-                "e01-closure/write",
-                "check/container-posture",
-                "test/unit",
-                "test/contract",
-                "test/integration",
-                "test",
-            },
-            help_targets,
+        # Help is a stable command index, not a copy fixture. Operator prose
+        # remains free to improve without weakening target discoverability.
+        undocumented_internal_targets = {
+            "check/test-image",
+            "check/e01-runner-inputs",
+            "check/runner-selector",
+            "upstream-contracts/render",
+        }
+        self.assertEqual(
+            help_targets | {"help"},
+            phony_targets - undocumented_internal_targets,
         )
-        for operator_fact in (
-            "Resolver lanes are networked.",
-            "make test-image/base/build",
-            "Default checks rebuild current source without network access.",
-            "Check lanes do not write the checkout.",
-            "one designated non-root account per Docker daemon",
-            "Health proves process/runner readiness, not Server A reachability.",
-            "models/<RUNNER>/runner/targets/<TARGET>/requirements.lock",
-            "contracts/upstream/nmr_api_v1",
-            "E01 source plus derived runner hashes/context",
-            "Exact alias for make check.",
-            'NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"',
-            'MAGNET_DIR="$$HOME/repos/magnet"',
-            "exact provider-UID ACLs",
-        ):
-            with self.subTest(operator_fact=operator_fact):
-                self.assertIn(operator_fact, help_recipe)
 
         runner_script = (
             REVIEWED_ROOT / "scripts/runner-lock.sh"

@@ -672,6 +672,72 @@
     <section>
       <div class="section-head">
         <div>
+          <h2>Operating the implemented composition</h2>
+          <p class="section-copy">
+            The operator surface follows the same ownership boundaries as the
+            runtime: build immutable images, validate candidate inputs before
+            replacement, observe the resulting process state, and never imply
+            a rollback that the repository cannot prove.
+          </p>
+        </div>
+        <span class="tag current">current operator sequence</span>
+      </div>
+
+      <div class="grid three">
+        <article class="card">
+          <div class="card-title"><h3>1. Prepare exact inputs</h3><span class="tag boundary">host-owned</span></div>
+          <p>
+            Choose one declared <code>RUNNER</code>/<code>TARGET</code> pair,
+            prepare the ignored configuration and secret files, grant the
+            fixed provider UID only its reviewed access, and build both images
+            from the same clean commit.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title"><h3>2. Validate, then replace</h3><span class="tag current">bounded mutation</span></div>
+          <p>
+            <code>provider/serve/up</code> validates the candidate provider's
+            mounted documents before stopping the current provider. It then
+            reconciles the selected runner, starts the replacement, and waits
+            for provider-to-runner readiness.
+          </p>
+        </article>
+        <article class="card">
+          <div class="card-title"><h3>3. Observe or remove</h3><span class="tag boundary">truthful state</span></div>
+          <p>
+            <code>provider/serve/status</code> shows both container state and
+            the live provider lifecycle record. <code>provider/serve/down</code>
+            removes the two-container runtime and private UDS volume while
+            retaining images, configuration, credentials, and model artifacts.
+          </p>
+        </article>
+      </div>
+
+      <div class="callout target">
+        <h3>Replacement failure is visible, not rolled back</h3>
+        <p>
+          Validation failure before the stop leaves the running provider
+          unchanged. Failure after the stop may leave the provider unavailable
+          while the runner remains. Compare status with the failed command's
+          diagnostic, correct the cause, and rerun
+          <code>provider/serve/up</code>. A healthy provider proves its
+          process and loaded runner are ready; startup does not prove Server A
+          or an interpreter endpoint is reachable.
+        </p>
+        <p>
+          <code>provider/serve/check</code> is a separate isolated proof using
+          fixture credentials and an internal peer. It does not deploy the
+          production project or read live secrets. See
+          <a href="011_provider_process_vertical_slice_20260717.txt">note 011</a>
+          for the exact effect and recovery model, and use <code>make help</code>
+          for current commands and selector examples.
+        </p>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <div>
           <h2>Why each piece exists—and when it would be redundant</h2>
           <p class="section-copy">
             This is the deletion test for the target. “Could be one function” is

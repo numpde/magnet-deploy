@@ -158,6 +158,42 @@ Deployment lifetime
     replacement semantics.
 
 
+Operator sequence and effect state
+----------------------------------
+
+`make help` owns the current command index. The normal production sequence is:
+
+1. Start from `config/provider.toml.example`, add the ignored interpreter and
+   signing files under `secrets/`, and run `make provider/secrets/prepare`.
+2. Build the provider image and one selected runner image from the same clean
+   commit.
+3. Run `provider/serve/up` with one explicit `RUNNER`/`TARGET` pair.
+4. Use `provider/serve/status` to observe both containers and, while the
+   provider is running, its live lifecycle record.
+5. Use `provider/serve/down` to remove the provider, runner, and private UDS
+   volume. It leaves images, configuration, credentials, and model artifacts.
+
+`provider/serve/config` is a read-only Compose rendering lane. It requires the
+configured paths to exist but does not parse their document contents.
+`provider/serve/up` performs that stronger validation inside the candidate
+provider image before stopping the current provider. Failure before the stop
+therefore leaves the running deployment unchanged.
+
+After that stop there is deliberately no invented rollback. A failed Compose
+reconciliation or startup wait may leave the provider unavailable while the
+runner remains present. The operator compares `provider/serve/status` with the
+failed command's diagnostic, corrects the cause, and reruns the convergent `up`
+operation. Readiness proves that the provider process attached to a loaded
+runner; startup does not contact Server A or an interpreter endpoint, so it
+cannot claim either is reachable.
+
+`provider/serve/check` is not a production deployment stage. It uses the same
+committed provider and runner images in a checkout-scoped temporary project,
+supplies fixture credentials and an internal peer, completes one Job, and tears
+that project down. It does not read live secrets or change the stable provider
+project.
+
+
 One serial loop
 ---------------
 
