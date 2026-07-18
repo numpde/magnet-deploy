@@ -227,22 +227,6 @@ compose_provider_check() {
         -f "$provider_compose" -f "$provider_check_compose" "$@"
 }
 
-runner_containers() {
-    local format="$1"
-    run_bounded 60s docker ps -a \
-        --filter "label=com.docker.compose.project=$deployment_project" \
-        --filter 'label=com.docker.compose.service=runner' \
-        --format "$format"
-}
-
-single_runner_image() {
-    local observed
-    observed="$(runner_containers '{{.Image}}')"
-    [[ "$observed" != *$'\n'* ]] ||
-        fail "multiple runner service containers exist for project $deployment_project"
-    printf '%s' "$observed"
-}
-
 deployment_status() {
     run_bounded 60s docker ps -a \
         --filter "label=com.docker.compose.project=$deployment_project" \
@@ -262,35 +246,44 @@ deployment_status() {
     fi
 }
 
-require_selected_runner_target() {
-    local observed
-    observed="$(single_runner_image)"
-    if [[ -n "$observed" && "$observed" != "$runner_image_repository:"* ]]; then
-        fail "runner project uses another target image: $observed"
-    fi
-}
-
-require_owned_runner_project() {
-    local observed
-    observed="$(single_runner_image)"
-    if [[ -n "$observed" && "$observed" != "magnet-deploy/runner/$runner/"* ]]; then
-        fail "runner project has an unexpected image: $observed"
-    fi
-}
-
-require_owned_provider_project() {
+require_owned_deployment_project() {
+    local runner_image_prefix="$1"
     local observed
     observed="$(
         run_bounded 60s docker ps -a \
             --filter "label=com.docker.compose.project=$deployment_project" \
-            --filter 'label=com.docker.compose.service=provider' \
-            --format '{{.Image}}'
-    )"
-    [[ "$observed" != *$'\n'* ]] ||
-        fail "multiple provider service containers exist for project $deployment_project"
-    if [[ -n "$observed" && "$observed" != "$provider_image_repository:"* ]]; then
-        fail "provider project has an unexpected image: $observed"
-    fi
+            --format '{{.Label "com.docker.compose.service"}}\t{{.Image}}'
+    )" || fail "could not inspect deployment project: $deployment_project"
+
+    local -a entries=()
+    mapfile -t entries < <(printf '%s' "$observed")
+    local runner_count=0
+    local provider_count=0
+    local entry service image extra
+    for entry in "${entries[@]}"; do
+        IFS=$'\t' read -r service image extra <<< "$entry"
+        [[ -n "$service" && -n "$image" && -z "${extra:-}" ]] ||
+            fail "deployment project contains an invalid service record: $deployment_project"
+        case "$service" in
+            runner)
+                ((runner_count += 1))
+                (( runner_count == 1 )) ||
+                    fail "deployment project contains multiple runner containers: $deployment_project"
+                [[ "$image" == "$runner_image_prefix"* ]] ||
+                    fail "deployment project contains an unexpected runner image: $image"
+                ;;
+            provider)
+                ((provider_count += 1))
+                (( provider_count == 1 )) ||
+                    fail "deployment project contains multiple provider containers: $deployment_project"
+                [[ "$image" == "$provider_image_repository:"* ]] ||
+                    fail "deployment project contains an unexpected provider image: $image"
+                ;;
+            *)
+                fail "deployment project contains an unknown service: $service"
+                ;;
+        esac
+    done
 }
 
 require_current_runner_image() {
@@ -465,7 +458,7 @@ case "$action" in
         require_clean_checkout
         require_current_runner_image
         require_current_provider_image
-        require_selected_runner_target
+        require_owned_deployment_project "$runner_image_repository:"
         # Provider config and credentials are bind-mounted at stable paths and
         # read only at process start. Stop it under the existing Docker fence,
         # then give the replacement its independent startup window. The runner
@@ -479,8 +472,7 @@ case "$action" in
         deployment_status
         ;;
     down)
-        require_owned_runner_project
-        require_owned_provider_project
+        require_owned_deployment_project "magnet-deploy/runner/$runner/"
         compose_down
         ;;
 esac

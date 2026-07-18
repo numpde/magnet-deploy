@@ -297,6 +297,16 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("--force-recreate provider", runtime)
         self.assertIn("compose_deployment 11m stop provider", runtime)
         self.assertIn("compose_deployment 3m up -d --wait", runtime)
+        up_branch = runtime.split("    up)\n", 1)[1].split("        ;;\n", 1)[0]
+        self.assertLess(
+            up_branch.index("require_owned_deployment_project"),
+            up_branch.index("compose_deployment 11m stop provider"),
+        )
+        down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
+        self.assertLess(
+            down_branch.index("require_owned_deployment_project"),
+            down_branch.index("compose_down"),
+        )
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
         self.assertIn(
             "readonly provider_maximum_shutdown_drain_seconds=330",

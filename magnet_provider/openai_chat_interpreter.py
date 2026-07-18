@@ -77,7 +77,7 @@ _TOOLS = [
 @dataclass(frozen=True, slots=True)
 class _EndpointConfig:
     configuration_id: str
-    base_url: str
+    url: str
     api_key: str = field(repr=False)
     model: str
     reasoning_effort: str | None
@@ -105,7 +105,7 @@ class _OpenAIChatCall:
         self._model = config.model
         self._reasoning_effort = config.reasoning_effort
         self._turn_timeout_seconds = turn_timeout_seconds
-        self._url = config.base_url + "/chat/completions"
+        self._url = config.url
 
     async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
         request_body: dict[str, object] = {
@@ -291,15 +291,15 @@ def _read_config(path: Path) -> _EndpointConfig:
         raise ValueError("invalid interpreter reasoning effort")
     return _EndpointConfig(
         configuration_id=configuration_id,
-        base_url=_canonical_base_url(document["base_url"]),
+        url=_chat_completions_url(document["base_url"]),
         api_key=api_key,
         model=model,
         reasoning_effort=reasoning_effort,
     )
 
 
-def _canonical_base_url(value: object) -> str:
-    """Return a usable base URL to which the fixed chat path can be appended."""
+def _chat_completions_url(value: object) -> str:
+    """Return the transport-validated URL for the fixed interpreter route."""
 
     if (
         type(value) is not str
@@ -327,7 +327,13 @@ def _canonical_base_url(value: object) -> str:
     ):
         raise ValueError("invalid interpreter base URL")
     path = parsed.path.rstrip("/")
-    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+    canonical = urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+    try:
+        # Validate with the transport that will send the request so URL syntax
+        # accepted here cannot fail as an uncategorized error after admission.
+        return str(httpx.URL(canonical + "/chat/completions"))
+    except httpx.InvalidURL:
+        raise ValueError("invalid interpreter base URL") from None
 
 
 def _require_timeout(value: object) -> float:

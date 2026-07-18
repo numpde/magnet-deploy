@@ -246,6 +246,8 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             "https://models.example:bad/v1",
             "https://models.example:0/v1",
             "https://models.example:65536/v1",
+            "https://models.exa\u00a0mple/v1",
+            "https://models.exa\u200bmple/v1",
         ):
             with self.subTest(base_url=base_url):
                 with tempfile.TemporaryDirectory() as temporary_directory:

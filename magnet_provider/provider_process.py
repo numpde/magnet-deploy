@@ -164,7 +164,7 @@ _HoldOutcome: TypeAlias = (
 )
 _CONFIG_MAX_BYTES = 64 * 1024
 _CREDENTIAL_MAX_BYTES = 16 * 1024
-_MAX_RUNNER_STARTUP_TIMEOUT_SECONDS = 45
+_MAX_RUNNER_STARTUP_SECONDS = 45
 _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
 )
@@ -399,25 +399,14 @@ async def _admit_serially(
     """Consume complete feed traversals while admitting at most one Job."""
 
     try:
-        # Do not advertise a healthy provider until the heavy worker has
-        # actually published readiness. The controller repeats this reversible
-        # gate immediately before each attempt start, where it remains decisive.
-        while not stop_event.is_set():
-            try:
-                processor_ready = await analysis_processor.ensure_ready()
-            except Exception:
-                raise FatalRunError(
-                    "analysis_processor_readiness_exception"
-                ) from None
-            if type(processor_ready) is not bool:
-                raise FatalRunError("analysis_processor_readiness_result")
-            if processor_ready:
-                _publish_ready_if_running(status_path, stop_event)
-                break
-            _publish_status(status_path, "unready:runner")
-            _event("runner_unavailable")
-            if await pace(stop_event, poll_interval):
-                return 0
+        if not await _wait_for_processor_ready(
+            analysis_processor,
+            status_path=status_path,
+            stop_event=stop_event,
+            poll_interval=poll_interval,
+            pace=pace,
+        ):
+            return 0
         while not stop_event.is_set():
             traversal = traverse_job_feed(
                 authority.generation,
@@ -481,7 +470,7 @@ async def _admit_serially(
         # Publish only the stable operator event and closed lifecycle state.
         _event("unexpected_internal_exception")
     try:
-        _publish_status(status_path, "unready:fatal")
+        _publish_if_running(status_path, "unready:fatal", stop_event)
     except _StatusPublishError:
         _event("status_publish_failed")
     return 1
@@ -499,7 +488,6 @@ async def _run_selected_job(
     poll_interval: float,
     pace: _Pace,
 ) -> int | None:
-    runner_unready = False
     while not stop_event.is_set():
         try:
             outcome = await run_one(
@@ -517,19 +505,26 @@ async def _run_selected_job(
             # mutation-ambiguous run into an unactionable fatal process.
             return await _hold(status_path, error.reconciliation, stop_event)
         match outcome:
-            case AttemptCompleteReceipt() | AttemptFailReceipt():
-                if runner_unready:
-                    _publish_ready_if_running(status_path, stop_event)
-                return None
-            case ExistingTerminal() | StaleSelection() | SelectionNotAdmitted():
-                if runner_unready:
-                    _publish_ready_if_running(status_path, stop_event)
+            case (
+                AttemptCompleteReceipt()
+                | AttemptFailReceipt()
+                | ExistingTerminal()
+                | StaleSelection()
+                | SelectionNotAdmitted()
+            ):
                 return None
             case AnalysisProcessorUnavailable():
-                runner_unready = True
-                _publish_status(status_path, "unready:runner")
+                _publish_if_running(status_path, "unready:runner", stop_event)
                 _event("runner_unavailable")
                 if await pace(stop_event, poll_interval):
+                    return 0
+                if not await _wait_for_processor_ready(
+                    analysis_processor,
+                    status_path=status_path,
+                    stop_event=stop_event,
+                    poll_interval=poll_interval,
+                    pace=pace,
+                ):
                     return 0
             case InputReadUnavailable() | StartNotDelivered():
                 if not await _transient(
@@ -556,6 +551,37 @@ async def _run_selected_job(
     return 0
 
 
+async def _wait_for_processor_ready(
+    analysis_processor: ProviderAnalysisProcessor,
+    *,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    poll_interval: float,
+    pace: _Pace,
+) -> bool:
+    """Own health-facing readiness and recovery pacing.
+
+    ``run_one`` deliberately checks again immediately before attempt-start
+    mutation because capability can disappear after this operational gate.
+    """
+
+    while not stop_event.is_set():
+        try:
+            processor_ready = await analysis_processor.ensure_ready()
+        except Exception:
+            raise FatalRunError("analysis_processor_readiness_exception") from None
+        if type(processor_ready) is not bool:
+            raise FatalRunError("analysis_processor_readiness_result")
+        if processor_ready:
+            _publish_if_running(status_path, "ready", stop_event)
+            return not stop_event.is_set()
+        _publish_if_running(status_path, "unready:runner", stop_event)
+        _event("runner_unavailable")
+        if await pace(stop_event, poll_interval):
+            return False
+    return False
+
+
 async def _transient(
     status_path: Path,
     status: str,
@@ -564,19 +590,23 @@ async def _transient(
     poll_interval: float,
     pace: _Pace,
 ) -> bool:
-    _publish_status(status_path, status)
+    _publish_if_running(status_path, status, stop_event)
     _event(event_code)
     if await pace(stop_event, poll_interval):
         return False
-    _publish_ready_if_running(status_path, stop_event)
+    _publish_if_running(status_path, "ready", stop_event)
     return True
 
 
-def _publish_ready_if_running(path: Path, stop_event: asyncio.Event) -> None:
-    """Keep a drained admission task from overwriting the stopping state."""
+def _publish_if_running(
+    path: Path,
+    status_value: str,
+    stop_event: asyncio.Event,
+) -> None:
+    """Keep draining monotonic once the process root has published stopping."""
 
     if not stop_event.is_set():
-        _publish_status(path, "ready")
+        _publish_status(path, status_value)
 
 
 async def _hold(
@@ -631,7 +661,7 @@ async def _hold(
                 facts["reconciliation_reason"] = outcome.reason
         case _:
             raise FatalRunError("unexpected_hold_outcome")
-    _publish_status(status_path, status)
+    _publish_if_running(status_path, status, stop_event)
     _event(event_code, **facts)
     await stop_event.wait()
     return 1
@@ -739,10 +769,10 @@ def _load_config(
         runner["startup_timeout_seconds"],
         "runner startup timeout",
     )
-    if runner_startup_timeout > _MAX_RUNNER_STARTUP_TIMEOUT_SECONDS:
+    if runner_startup_timeout > _MAX_RUNNER_STARTUP_SECONDS:
         raise ValueError(
             "provider configuration runner startup timeout exceeds its "
-            "deployment maximum"
+            "provider maximum"
         )
     return _ProcessConfig(
         server_a_origin=_text(server_a["origin"], "origin"),

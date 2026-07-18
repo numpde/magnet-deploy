@@ -346,8 +346,9 @@ leaves roughly four times the slower observation and room for one supervisor
 replacement without retaining the former unmeasured three-minute ceiling.
 Configuration may lower but not raise that reviewed per-attempt maximum. Docker
 health keeps failures provisional for the deployment's 120-second `up` window,
-so one timed-out attachment can be paced and retried without a premature
-`unhealthy` classification.
+which accommodates a paced retry with the checked-in five-second polling
+interval. A larger operator-selected polling interval does not carry that retry
+guarantee.
 
 Each ordered interpreter TOML file already owns its endpoint URL, API token,
 model, and fallback position. The provider does not classify that endpoint as

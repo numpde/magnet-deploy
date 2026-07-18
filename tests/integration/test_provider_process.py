@@ -34,6 +34,7 @@ from magnet_provider.controller import (
     SelectionNotAdmitted,
     StartConflict,
     StartReconciliationNeeded,
+    StaleSelection,
 )
 from magnet_provider.e01.processor import (
     E01_ANALYSIS_KIND_REF,
@@ -222,7 +223,7 @@ class ProviderStartupInputTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(
                 ValueError,
-                "runner startup timeout exceeds its deployment maximum",
+                "runner startup timeout exceeds its provider maximum",
             ):
                 _load_config(path, maximum_shutdown_drain_seconds=330)
 
@@ -333,16 +334,17 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scripted_run.await_count, 2)
         self.assertEqual(pace_calls, [5.0])
 
-    async def test_runner_unavailability_retries_the_same_candidate(self) -> None:
+    async def test_runner_unavailability_waits_for_recovery_before_retry(self) -> None:
         selection = _selection("job:first")
         provider = _FeedClient((JobFeedPage((selection,), None),))
+        processor = _ReadyProcessor((True, False, True))
         stop = asyncio.Event()
         pace_count = 0
 
         async def pace(_stop: asyncio.Event, _interval: float) -> bool:
             nonlocal pace_count
             pace_count += 1
-            if pace_count == 2:
+            if pace_count == 3:
                 stop.set()
                 return True
             return False
@@ -361,7 +363,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     AsyncMock(
                         side_effect=(
                             AnalysisProcessorUnavailable("attempt"),
-                            SelectionNotAdmitted("analysis_kind_mismatch"),
+                            StaleSelection("input_read"),
                         )
                     ),
                 ) as scripted_run,
@@ -371,29 +373,29 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ):
                 exit_code = await _admit_serially(
-                    **_admission_arguments(provider, stop, status_path, pace)
+                    **_admission_arguments(
+                        provider,
+                        stop,
+                        status_path,
+                        pace,
+                        analysis_processor=processor,
+                    )
                 )
         self.assertEqual(exit_code, 0)
         self.assertEqual(scripted_run.await_count, 2)
+        self.assertEqual(processor.readiness_checks, 3)
         self.assertEqual(
-            statuses[:3],
-            ["ready", "unready:runner", "ready"],
+            statuses,
+            ["ready", "unready:runner", "unready:runner", "ready"],
         )
 
     async def test_stop_during_runner_recovery_does_not_republish_ready(self) -> None:
         stop = asyncio.Event()
-        outcomes = iter(
-            (
-                AnalysisProcessorUnavailable("attempt"),
-                SelectionNotAdmitted("analysis_kind_mismatch"),
-            )
-        )
 
-        async def run_selected(*_args: object, **_kwargs: object) -> object:
-            outcome = next(outcomes)
-            if type(outcome) is SelectionNotAdmitted:
+        class StopDuringReadiness:
+            async def ensure_ready(self) -> bool:
                 stop.set()
-            return outcome
+                return True
 
         async def pace(_stop: asyncio.Event, _interval: float) -> bool:
             return False
@@ -402,7 +404,9 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch(
                 "magnet_provider.provider_process.run_one",
-                side_effect=run_selected,
+                new=AsyncMock(
+                    return_value=AnalysisProcessorUnavailable("attempt")
+                ),
             ),
             patch(
                 "magnet_provider.provider_process._publish_status",
@@ -414,14 +418,14 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 authority=_authority(),
                 delivery_policy=_delivery_policy(),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=object(),  # type: ignore[arg-type]
+                analysis_processor=StopDuringReadiness(),  # type: ignore[arg-type]
                 status_path=Path("/unused"),
                 stop_event=stop,
                 poll_interval=5,
                 pace=pace,
             )
 
-        self.assertIsNone(exit_code)
+        self.assertEqual(exit_code, 0)
         self.assertEqual(statuses, ["unready:runner"])
 
     async def test_server_transient_continues_the_retained_traversal(self) -> None:
@@ -626,6 +630,59 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
+        analysis_started = asyncio.Event()
+        release_admission = asyncio.Event()
+        stopping_published = asyncio.Event()
+        stop = asyncio.Event()
+        selection = _selection("job:draining")
+        provider = _FeedClient((JobFeedPage((selection,), None),))
+
+        async def run_selected(*_args: object, **_kwargs: object) -> object:
+            analysis_started.set()
+            await release_admission.wait()
+            return AnalysisProcessorUnavailable("attempt")
+
+        with tempfile.TemporaryDirectory() as directory:
+            status_path = Path(directory) / "status"
+            real_publish = _publish_status
+
+            def publish(path: Path, value: str) -> None:
+                real_publish(path, value)
+                if value == "stopping":
+                    stopping_published.set()
+
+            with patch(
+                "magnet_provider.provider_process.run_one",
+                side_effect=run_selected,
+            ), patch(
+                "magnet_provider.provider_process._publish_status",
+                side_effect=publish,
+            ):
+                serving = asyncio.create_task(
+                    _serve(
+                        authority=_authority(),
+                        delivery_policy=_delivery_policy(),
+                        provider_client=provider,  # type: ignore[arg-type]
+                        analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
+                        runner_owner=_CloseOwner(),  # type: ignore[arg-type]
+                        server_http=_CloseOwner(),  # type: ignore[arg-type]
+                        interpreter_http=_CloseOwner(),  # type: ignore[arg-type]
+                        config=_process_config(drain_timeout=1),
+                        status_path=status_path,
+                        stop_event=stop,
+                        pace=AsyncMock(return_value=True),
+                    )
+                )
+                await analysis_started.wait()
+                stop.set()
+                await stopping_published.wait()
+                release_admission.set()
+                exit_code = await serving
+
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(status_path.read_bytes(), b"stopping\n")
+
     async def test_cutoff_closes_owners_then_joins_admission(self) -> None:
         interrupted = asyncio.Event()
 
