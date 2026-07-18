@@ -764,7 +764,7 @@
       <div class="callout">
         <h3>Why three processes, not two?</h3>
         <p>
-          Three is not a universal law. It is the smallest target composition
+          Three is not a universal law. It is the smallest current composition
           that simultaneously keeps provider credentials out of the heavy
           worker and gives a small independent process authority to kill that
           worker when the provider session dies. A two-process design becomes
@@ -848,101 +848,6 @@
           model code is blocked or broken. It is not a service layer and adds no
           request semantics.
         </p>
-      </div>
-    </section>
-
-    <section>
-      <div class="section-head">
-        <div>
-          <h2>Production shape: one deployment, three local processes</h2>
-          <p class="section-copy">
-            The first production shape keeps the proven fence and worker and
-            composes the real provider process with the E01 analysis bridge.
-            All three run on the same host. This is the complete first
-            production deployment, not a speculative multi-runner fleet.
-          </p>
-        </div>
-        <span class="tag current">implemented production composition</span>
-      </div>
-
-      <div class="process-map" aria-label="Target provider process topology">
-        <article class="process target">
-          <div class="process-title">
-            <h3>1. Provider process</h3>
-            <span class="tag current">implemented lifecycle owner</span>
-          </div>
-          <p>
-            Speaks signed HTTPS to Server A and owns each Job from selection to
-            terminal submission. Generic lifecycle code delegates all E01
-            meaning to one concrete processor in this same process.
-          </p>
-          <div class="inside">
-            <div><a href="../magnet_provider/controller.py">Generic controller</a> + <a href="../magnet_provider/provider_http.py">signed provider client</a></div>
-            <div><a href="../magnet_provider/e01/provider_input.py">E01 input</a>, interpretation, acceptance, and result policy</div>
-            <div><a href="../magnet_provider/e01/runner.py">Typed E01 runner</a> over the <a href="../magnet_provider/runner_session.py">private session</a></div>
-          </div>
-        </article>
-        <div class="connector">private UDS</div>
-        <article class="process target">
-          <div class="process-title">
-            <h3><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">2. Supervisor</a></h3>
-            <span class="tag current">already implemented</span>
-          </div>
-          <p>
-            Owns endpoint publication and the strict one-owner/one-worker
-            lifetime relation. It observes the same connected socket only for
-            owner loss; request bytes pass directly between provider and worker.
-          </p>
-          <div class="inside">
-            <div>Composition-owned socket path and shutdown policy</div>
-            <div>TERM/KILL/reap fence</div>
-          </div>
-        </article>
-        <div class="connector">inherited fd</div>
-        <article class="process target">
-          <div class="process-title">
-            <h3><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">3. Model worker</a></h3>
-            <span class="tag current">already implemented</span>
-          </div>
-          <p>
-            Remains the only process with the model bundle and heavy ML stack.
-            It receives already accepted, minimal E01 execution facts and owns
-            only loaded-model compatibility and execution.
-          </p>
-          <div class="inside">
-            <div>No Server A credential</div>
-            <div>No provider policy or scientific evidence judgement</div>
-            <div>No external network or durable state</div>
-          </div>
-        </article>
-      </div>
-
-      <div class="grid two top-gap">
-        <article class="card">
-          <div class="card-title">
-            <h3><a href="../../nmr-api-v1/nmr_api/provider/routes.py">Server A boundary</a></h3>
-            <span class="tag boundary">signed HTTPS</span>
-          </div>
-          <p>
-            Only the provider process discovers Jobs, reads canonical input,
-            starts attempts, and submits terminal outcomes through the
-            <a href="../magnet_provider/provider_http.py">signed provider client</a>.
-            The runner never polls or writes Server A state.
-          </p>
-        </article>
-        <article class="card">
-          <div class="card-title">
-            <h3>Interpretation boundary</h3>
-            <span class="tag current">policy and transport implemented</span>
-          </div>
-          <p>
-            Interpretation is a logical E01 boundary inside the provider’s
-            analysis component, not a fourth local process in this shape. The
-            generic layer owns bounded tool conversation and endpoint fallback;
-            the E01 capability owns its hot-loaded prompt, construction, and
-            NMR-only admission. Interpretation still adds no local process.
-          </p>
-        </article>
       </div>
     </section>
 
@@ -1257,17 +1162,18 @@
     <section>
       <div class="section-head">
         <div>
-          <h2>What remains before end-to-end service</h2>
+          <h2>What the repository proof does not establish</h2>
           <p class="section-copy">
-            This is the missing critical path, not a general roadmap.
+            The production shape exists; these are deployment and product
+            decisions that its network-isolated CPU proof cannot settle.
           </p>
         </div>
-        <span class="tag gap">open implementation</span>
+        <span class="tag gap">open qualification and policy</span>
       </div>
       <ol class="plain-list">
-        <li>Supply the <a href="011_provider_process_vertical_slice_20260717.txt">production process root and its private serial admission loop</a>, including continuation past terminal feed replays, exact deployment configuration, cooperative cleanup, and the outer container termination fence.</li>
-        <li>Configure the production log sink to retain the processor's safe endpoint-selection events without enabling prompt, input, assistant-response, or credential logging; exact scientific acceptance rules remain an explicit product/science decision.</li>
-        <li>Compose the real provider entrypoint against the existing runner service and prove one live Server A Job through start, E01 execution, and terminal submission.</li>
+        <li>Measure runner, interpreter, drain, and outer stop deadlines under the intended deployment load; the checked-in example values are operational starting points, not acceptance limits.</li>
+        <li>Exercise the committed composition against the intended live Server A and credentials, and run the aggregate provider proof with the CUDA target on its deployment host.</li>
+        <li>Decide the E01 scientific acceptance rules and a product result-size ceiling; the current envelope-capacity ceiling is mechanical, not scientific approval.</li>
       </ol>
       <div class="callout target">
         <h3>Deliberately not implied</h3>
@@ -1294,15 +1200,20 @@
         <article class="card">
           <h3>Generic provider lifecycle</h3>
           <ul class="boundary-list">
+            <li><a href="../magnet_provider/provider_process.py"><code>magnet_provider/provider_process.py</code></a> — process composition, serial admission, status, and shutdown</li>
             <li><a href="../magnet_provider/controller.py"><code>magnet_provider/controller.py</code></a> — lifecycle values, protocols, and <code>run_one(...)</code></li>
             <li><a href="../magnet_provider/provider_http.py"><code>magnet_provider/provider_http.py</code></a> — signed Server A delivery adapter</li>
+            <li><a href="../magnet_provider/job_feed.py"><code>magnet_provider/job_feed.py</code></a> — bounded discovery and cursor progression</li>
             <li><a href="../magnet_provider/job_input.py"><code>magnet_provider/job_input.py</code></a> — verified canonical Job input</li>
-            <li><a href="../magnet_provider/e01/provider_input.py"><code>magnet_provider/e01/provider_input.py</code></a> — exact E01 freeform envelope</li>
+            <li><a href="../magnet_provider/interpreter.py"><code>magnet_provider/interpreter.py</code></a> — generic tool conversation and fallback</li>
+            <li><a href="../magnet_provider/openai_chat_interpreter.py"><code>magnet_provider/openai_chat_interpreter.py</code></a> — configured Chat Completions transport</li>
           </ul>
         </article>
         <article class="card">
-          <h3>E01 serving boundary</h3>
+          <h3>E01 analysis and serving boundary</h3>
           <ul class="boundary-list">
+            <li><a href="../magnet_provider/e01/processor.py"><code>magnet_provider/e01/processor.py</code></a> — interpretation admission, runner outcome mapping, and result construction</li>
+            <li><a href="../magnet_provider/e01/provider_input.py"><code>magnet_provider/e01/provider_input.py</code></a> — exact E01 freeform envelope</li>
             <li><a href="../magnet_provider/runner_session.py"><code>magnet_provider/runner_session.py</code></a> — generic attachment, framing, async ownership, terminal outcomes, and uncertainty</li>
             <li><a href="../magnet_provider/owner_session_endpoint.py"><code>magnet_provider/owner_session_endpoint.py</code></a> — private filesystem endpoint trust</li>
             <li><a href="../magnet_provider/e01/runner.py"><code>magnet_provider/e01/runner.py</code></a> — typed projection, correlation, settings, and boot-reuse policy</li>
@@ -1318,15 +1229,10 @@
       <div class="callout current">
         <h3>Detailed design and proof records</h3>
         <p>
-          Use <a href="001_gpu_provider_pull_worker_design_20260710.txt"><code>note 001</code></a>
-          for the normative working design, failure tables, wire shapes, and
-          unresolved product/scientific questions. Use
-          <a href="002_run_one_controller_work_package_20260713.txt"><code>note 002</code></a>
-          for the deliberately bounded generic-controller work package and
-          <a href="003_e01_runner_closure_audit_20260713.txt"><code>note 003</code></a>
-          for copied-component identity and closure evidence. Use
-          <a href="007_e01_runner_runtime_composition_20260717.txt"><code>note 007</code></a>
-          for the runner process, replacement, Compose, and operator boundaries.
+          Use <a href="011_provider_process_vertical_slice_20260717.txt"><code>note 011</code></a>
+          for the authoritative provider-process and deployment design. Notes
+          001 through 010 retain work-package reasoning and evidence, not
+          parallel current-state authority.
         </p>
       </div>
       <p class="quiet top-gap">
