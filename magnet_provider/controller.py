@@ -487,7 +487,10 @@ class ProviderProtocolClient(Protocol):
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
         | ProviderProtocolFailure
-    ): ...
+    ):
+        """Deliver one immutable observational command once."""
+
+        ...
 
     async def complete_attempt(
         self,
@@ -527,12 +530,21 @@ class ProviderAnalysisProcessor(Protocol):
         /,
         *,
         progress: AttemptProgressReporter,
-    ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate: ...
+    ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
+        """Analyze one admitted request while reporting capability-neutral phases."""
+
+        ...
 
 
 @dataclass(frozen=True, slots=True)
 class _BoundAttemptProgressReporter:
-    """Bind generic analysis phases to one freshly admitted Server A attempt."""
+    """Bind generic phases to one freshly admitted Server A attempt.
+
+    Remote rejection or uncertainty is logged and absorbed because progress is
+    observation, not lifecycle authority. Invalid local values and impossible
+    adapter result types still raise so the controller preserves the attempt
+    for reconciliation.
+    """
 
     provider_client: ProviderProtocolClient
     provider_attempt_key: str
@@ -566,9 +578,9 @@ class _BoundAttemptProgressReporter:
             )
         else:
             raise ControllerValueError("progress_delivery_type")
-        # Progress is replaceable observation, not lifecycle authority. Keep a
-        # failed report visible without converting completed analysis work into
-        # an invented scientific failure or reconciliation requirement.
+        # Keep an unconfirmed observation visible without converting completed
+        # analysis work into an invented scientific failure or reconciliation
+        # requirement. The reason retains commit uncertainty for operators.
         _LOGGER.warning(
             "provider_event=progress_unconfirmed "
             "provider_attempt_key=%s execution_attempt_ref=%s phase=%s reason=%s",
@@ -863,6 +875,9 @@ async def run_one(
     )
     fatal_processor_error: FatalRunError | None = None
     try:
+        # Attempt identity and the observational effect exist only after fresh
+        # admission. Passing them separately keeps AnalysisRequest as verified
+        # model input rather than a mixed data-and-effects carrier.
         outcome = await analysis_processor.process(
             request,
             progress=_BoundAttemptProgressReporter(

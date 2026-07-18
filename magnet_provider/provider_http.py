@@ -360,6 +360,8 @@ class ProviderHttpClient:
         | ExecutionAttemptConflict
         | ProviderProtocolFailure
     ):
+        """Send one signed progress PUT; report transport commit uncertainty."""
+
         if type(command) is not PreparedAttemptProgress:
             raise TypeError(
                 "command must be an exact PreparedAttemptProgress"
@@ -390,6 +392,8 @@ class ProviderHttpClient:
         | ExecutionAttemptConflict
         | ProviderProtocolFailure
     ):
+        """Send one signed mutation and retain whether it may have committed."""
+
         request = self._signed_request(
             method=method,
             path=path,

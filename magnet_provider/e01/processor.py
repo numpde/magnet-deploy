@@ -158,6 +158,13 @@ class E01AnalysisProcessor:
         *,
         progress: AttemptProgressReporter,
     ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
+        """Interpret and execute E01 input while reporting generic phases.
+
+        ``preparing`` covers provider-input validation and interpretation.
+        ``running`` means runner invocation is imminent; it does not claim that
+        model or GPU execution has begun.
+        """
+
         if type(request) is not AnalysisRequest:
             raise TypeError("request must be an AnalysisRequest")
         await progress.report(AttemptProgressPhase.PREPARING)

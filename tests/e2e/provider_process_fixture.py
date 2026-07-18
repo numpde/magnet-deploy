@@ -400,6 +400,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.succeed()
 
     def _progress(self, body: bytes, document: object) -> None:
+        """Require both production phases exactly once and in order."""
+
         if type(document) is not dict:
             raise ValueError
         phase = AttemptProgressPhase(document.get("phase"))

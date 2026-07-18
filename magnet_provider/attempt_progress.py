@@ -1,4 +1,9 @@
-"""Generic progress commands and receipts for one Server A attempt."""
+"""Own capability-neutral progress and its assumed Server A wire contract.
+
+The pinned upstream projection does not yet publish this route or its schemas.
+This module temporarily owns the request and receipt vocabulary; replace that
+local authority when the projection publishes the progress operation.
+"""
 
 from __future__ import annotations
 
@@ -51,20 +56,25 @@ class InvalidProgressResponse(AttemptProgressError):
 
 
 class AttemptProgressPhase(Enum):
-    """Closed caller-visible work phases shared by every analysis capability."""
+    """Coarse phases; ``running`` means invocation, not execution proof."""
 
     PREPARING = "preparing"
     RUNNING = "running"
 
 
 class AttemptProgressReporter(Protocol):
-    """Observe coarse analysis progress without owning analysis outcomes."""
+    """Observe progress separately from immutable input and terminal outcome."""
 
-    async def report(self, phase: AttemptProgressPhase, /) -> None: ...
+    async def report(self, phase: AttemptProgressPhase, /) -> None:
+        """Observe one defined phase without acquiring outcome ownership."""
+
+        ...
 
 
 @dataclass(frozen=True, slots=True)
 class PreparedAttemptProgress:
+    """Retain one validated request target and body for response binding."""
+
     execution_attempt_ref: str
     phase: AttemptProgressPhase
     canonical_body: bytes
@@ -82,7 +92,7 @@ def prepare_attempt_progress(
     execution_attempt_ref: str,
     phase: AttemptProgressPhase,
 ) -> PreparedAttemptProgress:
-    """Prepare the exact path identity and canonical body for one report."""
+    """Prepare one exact request or reject invalid local identity and phase."""
 
     body = _render_body(phase)
     return PreparedAttemptProgress(execution_attempt_ref, phase, body)
@@ -93,7 +103,12 @@ def parse_attempt_progress_response(
     *,
     command: PreparedAttemptProgress,
 ) -> None:
-    """Validate the assumed receipt and bind it to the retained command."""
+    """Validate the assumed receipt and bind it to the retained command.
+
+    The controller needs confirmation only. The server timestamp and replay
+    flag are checked as receipt evidence but remain Server A-owned facts rather
+    than becoming a second local progress state.
+    """
 
     if type(command) is not PreparedAttemptProgress:
         raise AttemptProgressError("command_type")
