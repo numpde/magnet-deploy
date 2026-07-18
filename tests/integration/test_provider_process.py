@@ -45,8 +45,6 @@ from magnet_provider.e01.processor import (
 from magnet_provider.job_feed import JobFeedPage
 from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import (
-    _CREDENTIAL_SCHEMA_ID,
-    _ProcessConfig,
     _StartupValidationError,
     _StatusPublishError,
     _admit_serially,
@@ -59,6 +57,10 @@ from magnet_provider.provider_process import (
     _run_selected_job,
     _serve,
     _validate_startup,
+)
+from magnet_provider.startup_documents import (
+    ProviderProcessConfig,
+    _CREDENTIAL_SCHEMA_ID,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
@@ -914,8 +916,8 @@ def _admission_arguments(
     }
 
 
-def _process_config(*, drain_timeout: float) -> _ProcessConfig:
-    return _ProcessConfig(
+def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
+    return ProviderProcessConfig(
         server_a_origin="https://api.example.test",
         server_a_http_timeout=30,
         generation_id="test-generation",

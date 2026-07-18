@@ -578,6 +578,9 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 found_run_one = True
                 retained_locals = traceback.tb_frame.f_locals
                 for name in (
+                    "selection",
+                    "authority",
+                    "delivery_policy",
                     "analysis_processor",
                     "provider_client",
                     "job_input",

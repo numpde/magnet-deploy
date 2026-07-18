@@ -678,14 +678,7 @@ def _terminal_delivery_reconciliation_reason(
     raise AssertionError("terminal delivery fact type was not closed")
 
 
-async def run_one(
-    selection: SelectedJob,
-    *,
-    authority: RunAuthority,
-    delivery_policy: RunOneDeliveryPolicy,
-    provider_client: ProviderProtocolClient,
-    analysis_processor: ProviderAnalysisProcessor,
-) -> (
+_RunOneOutcome: TypeAlias = (
     AttemptCompleteReceipt
     | AttemptFailReceipt
     | ExistingInProgress
@@ -700,8 +693,56 @@ async def run_one(
     | CompleteReconciliationNeeded
     | FailReconciliationNeeded
     | AnalysisReconciliationNeeded
-):
+)
+
+
+async def run_one(
+    selection: SelectedJob,
+    *,
+    authority: RunAuthority,
+    delivery_policy: RunOneDeliveryPolicy,
+    provider_client: ProviderProtocolClient,
+    analysis_processor: ProviderAnalysisProcessor,
+) -> _RunOneOutcome:
     """Run one admitted Job through bounded Server A lifecycle deliveries."""
+
+    operation = _run_one_lifecycle(
+        selection,
+        authority=authority,
+        delivery_policy=delivery_policy,
+        provider_client=provider_client,
+        analysis_processor=analysis_processor,
+    )
+    # The public frame is the durable exception boundary. Release all lifecycle
+    # inputs before awaiting so a detached fatal error retains only its closed
+    # reason and reconciliation evidence through this frame.
+    del selection, authority, delivery_policy
+    del provider_client, analysis_processor
+    try:
+        return await operation
+    except FatalRunError as error:
+        fatal_error = error
+    finally:
+        del operation
+
+    # The private lifecycle frame may have handled raw input, response, or
+    # adapter exceptions. Its typed reconciliation is safe; its traceback and
+    # incidental Python exception links are not part of that contract.
+    fatal_error.__traceback__ = None
+    fatal_error.__context__ = None
+    fatal_error.__cause__ = None
+    raise fatal_error from None
+
+
+async def _run_one_lifecycle(
+    selection: SelectedJob,
+    *,
+    authority: RunAuthority,
+    delivery_policy: RunOneDeliveryPolicy,
+    provider_client: ProviderProtocolClient,
+    analysis_processor: ProviderAnalysisProcessor,
+) -> _RunOneOutcome:
+    """Own the explicit sequential lifecycle inside one detachable frame."""
 
     if type(selection) is not SelectedJob:
         raise FatalRunError("selection_type")
@@ -746,62 +787,40 @@ async def run_one(
     # Reads cannot commit lifecycle state, so a later authoritative outcome
     # resolves earlier unavailability without mutation-ambiguity history.
     for delivery_index in range(maximum_input_read_deliveries):
-        fatal_input_exception: FatalRunError | None = None
         try:
             input_read_outcome = await provider_client.read_job_input(
                 job_ref=feed.job_ref,
                 analysis_kind_ref=analysis_kind_ref,
             )
         except Exception:
-            fatal_input_exception = FatalRunError(
-                "provider_input_delivery_exception"
-            )
-        # Raise outside the adapter handler so a private read traceback cannot
-        # become context for the data-free controller fault.
-        if fatal_input_exception is not None:
-            del analysis_processor, provider_client
-            raise fatal_input_exception from None
+            raise FatalRunError("provider_input_delivery_exception") from None
         if type(input_read_outcome) is ProviderProtocolFailure:
-            fatal_input_delivery = FatalRunError(
+            raise FatalRunError(
                 f"provider_input_delivery:{input_read_outcome.reason.value}"
-            )
-            del analysis_processor, provider_client
-            raise fatal_input_delivery from None
+            ) from None
         if type(input_read_outcome) is not JobInputReadUnavailable:
             break
         if delivery_index + 1 == maximum_input_read_deliveries:
             return InputReadUnavailable(attempt_key)
     if type(input_read_outcome) is ProviderJobNotFound:
         return StaleSelection("input_read")
-    fatal_input_error: FatalRunError | None = None
     try:
         job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
     except JobInputError as exc:
-        fatal_input_error = FatalRunError(
+        raise FatalRunError(
             f"invalid_job_input_response:{exc.reason}"
-        )
-    # Raise after leaving the parser handler so its raw input-bearing frame is
-    # not retained as exception context.
-    if fatal_input_error is not None:
-        del analysis_processor, provider_client, input_read_outcome
-        raise fatal_input_error
-    del input_read_outcome
+        ) from None
 
-    fatal_readiness_error: FatalRunError | None = None
     try:
         processor_ready = await analysis_processor.ensure_ready()
     except Exception:
-        fatal_readiness_error = FatalRunError(
+        raise FatalRunError(
             "analysis_processor_readiness_exception"
-        )
+        ) from None
     # Readiness is the last reversible gate before the start mutation. Keep it
     # inside the lifecycle owner so no caller can attach too early or begin an
     # attempt before its analysis capability is available.
-    if fatal_readiness_error is not None:
-        del analysis_processor, provider_client, job_input
-        raise fatal_readiness_error from None
     if type(processor_ready) is not bool:
-        del analysis_processor, provider_client, job_input, processor_ready
         raise FatalRunError("analysis_processor_readiness_result")
     if not processor_ready:
         return AnalysisProcessorUnavailable(attempt_key)
@@ -813,22 +832,16 @@ async def run_one(
     )
     # Retain one logical command across retries. A concrete adapter may refresh
     # per-delivery authentication, but it must not rebuild or alter these bytes.
-    fatal_start_exception: FatalRunError | None = None
     try:
         start_outcome, prior_start_certainty = await _deliver_mutation(
             lambda: provider_client.start_attempt(start_command),
             maximum_deliveries=maximum_start_deliveries,
         )
     except Exception:
-        fatal_start_exception = FatalRunError(
+        raise FatalRunError(
             "provider_start_delivery_exception",
             reconciliation=StartReconciliationNeeded(attempt_key),
-        )
-    # Raise after leaving the adapter handler so a private transport traceback
-    # cannot become context for the durable reconciliation fact.
-    if fatal_start_exception is not None:
-        del analysis_processor, provider_client, job_input, start_command
-        raise fatal_start_exception from None
+        ) from None
     if type(start_outcome) is ProviderProtocolFailure:
         start_reconciliation = None
         if (
@@ -841,12 +854,10 @@ async def run_one(
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
             start_reconciliation = StartReconciliationNeeded(attempt_key)
-        fatal_start_delivery = FatalRunError(
+        raise FatalRunError(
             f"provider_start_delivery:{start_outcome.reason.value}",
             reconciliation=start_reconciliation,
-        )
-        del analysis_processor, provider_client, job_input, start_command
-        raise fatal_start_delivery from None
+        ) from None
     if type(start_outcome) is ExecutionAttemptUnavailable:
         if (
             start_outcome.commit_certainty
@@ -858,7 +869,6 @@ async def run_one(
         return StaleSelection("start")
     if type(start_outcome) is ExecutionAttemptConflict:
         return StartConflict(attempt_key)
-    fatal_start_error: FatalRunError | None = None
     try:
         start_receipt = parse_attempt_start_response(
             start_outcome,
@@ -866,21 +876,15 @@ async def run_one(
             expected_analysis_kind_ref=analysis_kind_ref,
         )
     except InvalidStartResponse as exc:
-        fatal_start_error = FatalRunError(
+        raise FatalRunError(
             f"invalid_start_response:{exc.reason}",
             reconciliation=InvalidStartResponseEvidence(attempt_key),
-        )
+        ) from None
     except StartResponseDrift as exc:
-        fatal_start_error = FatalRunError(
+        raise FatalRunError(
             f"drifting_start_response:{exc.reason}",
             reconciliation=DriftingStartResponseEvidence(attempt_key, exc.response),
-        )
-    # Raise outside the parser exception handler. Otherwise __context__ can
-    # retain its traceback frame, including the raw response bytes.
-    if fatal_start_error is not None:
-        del analysis_processor, provider_client, job_input, start_outcome
-        raise fatal_start_error
-    del start_outcome
+        ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
         return ExistingInProgress(
             provider_attempt_key=attempt_key,
@@ -902,7 +906,6 @@ async def run_one(
         provider_attempt_key=attempt_key,
         execution_attempt_ref=start_receipt.execution_attempt_ref,
     )
-    fatal_processor_error: FatalRunError | None = None
     try:
         # Attempt identity and the observational effect exist only after fresh
         # admission. Passing them separately keeps AnalysisRequest as verified
@@ -916,40 +919,28 @@ async def run_one(
             ),
         )
     except _ProgressReportingError:
-        fatal_processor_error = FatalRunError(
+        raise FatalRunError(
             "progress_reporting_failure",
             reconciliation=analysis_reconciliation,
-        )
+        ) from None
     except Exception:
-        fatal_processor_error = FatalRunError(
+        raise FatalRunError(
             "analysis_processor_exception",
             reconciliation=analysis_reconciliation,
-        )
-    # Raise outside the processor handler so neither its exception nor its
-    # input-bearing traceback becomes context for the durable controller fault.
-    if fatal_processor_error is not None:
-        del analysis_processor, request, job_input, provider_client
-        raise fatal_processor_error from None
-    # The processor has released request-local ownership. Later policy errors
-    # must not retain verified private input or its outcome through this frame.
-    del analysis_processor, request, job_input
+        ) from None
     if type(outcome) is AnalysisIndeterminate:
         return analysis_reconciliation
     if type(outcome) is AnalysisSucceeded:
         if outcome.result_schema_id != result_schema_id:
-            fatal_analysis_error = FatalRunError(
+            raise FatalRunError(
                 "analysis_result_schema_not_allowed",
                 reconciliation=analysis_reconciliation,
             )
-            del outcome
-            raise fatal_analysis_error
         if len(outcome.canonical_result) > maximum_result_bytes:
-            fatal_analysis_error = FatalRunError(
+            raise FatalRunError(
                 "analysis_result_too_large",
                 reconciliation=analysis_reconciliation,
             )
-            del outcome
-            raise fatal_analysis_error
 
         # Authority already proved this schema/size pair fits the exact
         # envelope. Rejection here is an internal invariant failure, not a
@@ -962,16 +953,13 @@ async def run_one(
         terminal_command_sha256 = (
             "sha256:" + sha256(complete_command.canonical_body).hexdigest()
         )
-        del outcome, allowed_failure_codes
-
-        fatal_complete_exception: FatalRunError | None = None
         try:
             complete_outcome, prior_terminal_certainty = await _deliver_mutation(
                 lambda: provider_client.complete_attempt(complete_command),
                 maximum_deliveries=maximum_terminal_deliveries,
             )
         except Exception:
-            fatal_complete_exception = FatalRunError(
+            raise FatalRunError(
                 "provider_complete_delivery_exception",
                 reconciliation=CompleteReconciliationNeeded(
                     reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
@@ -979,12 +967,7 @@ async def run_one(
                     execution_attempt_ref=start_receipt.execution_attempt_ref,
                     terminal_command_sha256=terminal_command_sha256,
                 ),
-            )
-        # An adapter exception cannot prove whether the prepared command
-        # committed; retain only its identity after leaving the handler.
-        if fatal_complete_exception is not None:
-            del provider_client, complete_command
-            raise fatal_complete_exception from None
+            ) from None
         if type(complete_outcome) is ProviderProtocolFailure:
             complete_reconciliation = None
             if (
@@ -1006,12 +989,10 @@ async def run_one(
                     execution_attempt_ref=start_receipt.execution_attempt_ref,
                     terminal_command_sha256=terminal_command_sha256,
                 )
-            fatal_complete_delivery = FatalRunError(
+            raise FatalRunError(
                 f"provider_complete_delivery:{complete_outcome.reason.value}",
                 reconciliation=complete_reconciliation,
-            )
-            del provider_client, complete_command
-            raise fatal_complete_delivery from None
+            ) from None
         if type(complete_outcome) in (
             ExecutionAttemptUnavailable,
             ExecutionAttemptNotFound,
@@ -1023,31 +1004,28 @@ async def run_one(
             )
             # Reconciliation retains only the command digest, never the
             # prepared result body.
-            del provider_client, complete_outcome, complete_command
             return CompleteReconciliationNeeded(
                 reason=terminal_reason,
                 provider_attempt_key=attempt_key,
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
                 terminal_command_sha256=terminal_command_sha256,
             )
-        del provider_client
-        fatal_complete_error: FatalRunError | None = None
         try:
             complete_receipt = parse_attempt_complete_response(
                 complete_outcome,
                 command=complete_command,
             )
         except InvalidCompleteResponse as exc:
-            fatal_complete_error = FatalRunError(
+            raise FatalRunError(
                 f"invalid_complete_response:{exc.reason}",
                 reconciliation=InvalidCompleteResponseEvidence(
                     attempt_key,
                     start_receipt.execution_attempt_ref,
                     terminal_command_sha256,
                 ),
-            )
+            ) from None
         except CompleteResponseDrift as exc:
-            fatal_complete_error = FatalRunError(
+            raise FatalRunError(
                 f"drifting_complete_response:{exc.reason}",
                 reconciliation=DriftingCompleteResponseEvidence(
                     attempt_key,
@@ -1055,11 +1033,7 @@ async def run_one(
                     terminal_command_sha256,
                     exc.response,
                 ),
-            )
-        if fatal_complete_error is not None:
-            del complete_outcome, complete_command
-            raise fatal_complete_error
-        del complete_outcome, complete_command
+            ) from None
         _LOGGER.info(
             "provider_event=attempt_completed provider_attempt_key=%s "
             "execution_attempt_ref=%s analysis_result_ref=%s replayed=%s",
@@ -1071,22 +1045,17 @@ async def run_one(
         return complete_receipt
 
     if type(outcome) is not AnalysisFailed:
-        fatal_analysis_error = FatalRunError(
+        raise FatalRunError(
             "analysis_outcome_type",
             reconciliation=analysis_reconciliation,
         )
-        del outcome
-        raise fatal_analysis_error
     failure_code = outcome.failure_code
     failure_message = outcome.failure_message
     if failure_code not in allowed_failure_codes:
-        fatal_analysis_error = FatalRunError(
+        raise FatalRunError(
             "analysis_failure_code_not_allowed",
             reconciliation=analysis_reconciliation,
         )
-        del outcome, failure_code, failure_message
-        raise fatal_analysis_error
-    del allowed_failure_codes
 
     fail_command = prepare_attempt_fail(
         execution_attempt_ref=start_receipt.execution_attempt_ref,
@@ -1096,14 +1065,13 @@ async def run_one(
     terminal_command_sha256 = (
         "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
-    fatal_fail_exception: FatalRunError | None = None
     try:
         fail_outcome, prior_terminal_certainty = await _deliver_mutation(
             lambda: provider_client.fail_attempt(fail_command),
             maximum_deliveries=maximum_terminal_deliveries,
         )
     except Exception:
-        fatal_fail_exception = FatalRunError(
+        raise FatalRunError(
             "provider_fail_delivery_exception",
             reconciliation=FailReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
@@ -1111,12 +1079,7 @@ async def run_one(
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
                 terminal_command_sha256=terminal_command_sha256,
             ),
-        )
-    # The same commit-possible rule applies symmetrically to failure delivery.
-    if fatal_fail_exception is not None:
-        del provider_client, fail_command
-        del outcome, failure_code, failure_message
-        raise fatal_fail_exception from None
+        ) from None
     if type(fail_outcome) is ProviderProtocolFailure:
         fail_reconciliation = None
         if (
@@ -1138,13 +1101,10 @@ async def run_one(
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
                 terminal_command_sha256=terminal_command_sha256,
             )
-        fatal_fail_delivery = FatalRunError(
+        raise FatalRunError(
             f"provider_fail_delivery:{fail_outcome.reason.value}",
             reconciliation=fail_reconciliation,
-        )
-        del provider_client, fail_command
-        del outcome, failure_code, failure_message
-        raise fatal_fail_delivery from None
+        ) from None
     if type(fail_outcome) in (
         ExecutionAttemptUnavailable,
         ExecutionAttemptNotFound,
@@ -1156,29 +1116,25 @@ async def run_one(
         )
         # Reconciliation retains only the command digest, never the prepared
         # failure body.
-        del provider_client, fail_outcome, fail_command
-        del outcome, failure_code, failure_message
         return FailReconciliationNeeded(
             reason=terminal_reason,
             provider_attempt_key=attempt_key,
             execution_attempt_ref=start_receipt.execution_attempt_ref,
             terminal_command_sha256=terminal_command_sha256,
         )
-    del provider_client
-    fatal_fail_error: FatalRunError | None = None
     try:
         fail_receipt = parse_attempt_fail_response(fail_outcome, command=fail_command)
     except InvalidFailResponse as exc:
-        fatal_fail_error = FatalRunError(
+        raise FatalRunError(
             f"invalid_fail_response:{exc.reason}",
             reconciliation=InvalidFailResponseEvidence(
                 attempt_key,
                 start_receipt.execution_attempt_ref,
                 terminal_command_sha256,
             ),
-        )
+        ) from None
     except FailResponseDrift as exc:
-        fatal_fail_error = FatalRunError(
+        raise FatalRunError(
             f"drifting_fail_response:{exc.reason}",
             reconciliation=DriftingFailResponseEvidence(
                 exc.reason,
@@ -1186,10 +1142,7 @@ async def run_one(
                 start_receipt.execution_attempt_ref,
                 terminal_command_sha256,
             ),
-        )
-    if fatal_fail_error is not None:
-        del fail_outcome, fail_command, outcome, failure_code, failure_message
-        raise fatal_fail_error
+        ) from None
     _LOGGER.info(
         "provider_event=attempt_failed provider_attempt_key=%s "
         "execution_attempt_ref=%s failure_code=%s replayed=%s",
@@ -1198,7 +1151,6 @@ async def run_one(
         failure_code,
         "true" if fail_receipt.replayed else "false",
     )
-    del fail_outcome, fail_command, outcome, failure_code, failure_message
     return fail_receipt
 
 

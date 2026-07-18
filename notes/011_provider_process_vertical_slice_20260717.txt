@@ -48,9 +48,11 @@ Current, implemented boundaries:
   construction.
 - `~/repos/magnet-deploy/magnet_provider/e01/runner_boot_owner.py` owns E01
   runner boot attachment and replacement.
-- `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns strict
-  startup input loading, initial runner readiness, serial admission, status,
-  signals, bounded drain, and cleanup order.
+- `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
+  persisted process-configuration and signing-credential document contracts.
+- `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
+  file loading, E01 composition, initial runner readiness, serial admission,
+  status, signals, bounded drain, and cleanup order.
 
 The production deployment now consists of:
 
@@ -125,6 +127,14 @@ Runtime lifetime
     module because all of its decisions immediately change process state or
     lifetime. A separate `polling.py` would split one policy and require
     callbacks or a facade solely to reconnect it.
+
+Persisted startup documents
+    `magnet_provider/startup_documents.py` parses configuration and signing
+    credentials from already-bounded bytes. The process root remains the owner
+    of paths and safe file reads, and it composes the validated values with E01
+    policy. This prevents production startup and preflight from interpreting
+    the same documents differently without hiding model choice in a generic
+    settings module.
 
 Deployment lifetime
     The provider service extends the existing stable runner Compose project.
@@ -467,6 +477,7 @@ First implementation shape
 Add files only with these consumers:
 
     magnet_provider/provider_process.py       process root and private loop
+    magnet_provider/startup_documents.py      persisted startup documents
     tests/integration/test_provider_process.py real root with controlled ports
     config/provider.toml.example              consumed startup example
     containers/provider/Dockerfile            provider process image

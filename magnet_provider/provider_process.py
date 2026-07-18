@@ -8,10 +8,7 @@ Domain parsing and one-Job lifecycle decisions remain at their existing owners.
 from __future__ import annotations
 
 import asyncio
-from base64 import b64decode, b64encode
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from datetime import UTC, datetime
 import logging
 import math
 import os
@@ -23,29 +20,13 @@ import stat
 import sys
 import tempfile
 import time
-import tomllib
 from typing import TypeAlias
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    PublicFormat,
-    load_der_public_key,
-    load_pem_private_key,
-)
 import httpx
 
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
-)
-from magnet_provider.canonical_json import (
-    CanonicalJsonDecodeError,
-    parse_canonical_json_bytes,
 )
 from magnet_provider.controller import (
     AnalysisOutputExpectation,
@@ -85,7 +66,6 @@ from magnet_provider.e01.processor import (
 )
 from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
 from magnet_provider.job_feed import (
-    MAX_JOB_FEED_PAGE_ITEMS,
     JobFeedError,
     JobFeedExhausted,
     JobFeedPageBudgetReached,
@@ -95,43 +75,16 @@ from magnet_provider.job_feed import (
 from magnet_provider.interpreter import InterpreterEndpoint
 from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
 from magnet_provider.provider_http import ProviderHttpClient
-from magnet_provider.run_generation import (
-    CreatedAtWindow,
-    RunGenerationIdentity,
+from magnet_provider.startup_documents import (
+    ProviderProcessConfig,
+    ProviderSigningCredential,
+    parse_provider_process_config,
+    parse_provider_signing_credential,
 )
+from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
 _LOGGER = logging.getLogger(__name__)
-_CONFIG_SCHEMA_ID = "magnet.provider.process.config.v1"
-_CREDENTIAL_SCHEMA_ID = "nmr.provider.private_signing_credential.v1"
-_CREDENTIAL_BINDINGS = frozenset(
-    {
-        ("dev", "provider:nmr-core", "credential:dev-nmr-core-ed25519"),
-        ("dev", "provider:vendor-a", "credential:dev-vendor-a-ed25519"),
-        ("run", "provider:nmr-core", "credential:run-nmr-core-ed25519"),
-        ("run", "provider:vendor-a", "credential:run-vendor-a-ed25519"),
-    }
-)
-_CONFIG_FIELDS = {
-    "schema_id",
-    "server_a",
-    "run_generation",
-    "feed",
-    "runner",
-    "interpreter",
-    "shutdown",
-}
-_CREDENTIAL_FIELDS = frozenset(
-    {
-        "schema_id",
-        "profile",
-        "principal_ref",
-        "credential_ref",
-        "algorithm",
-        "public_key_spki_der_b64",
-        "private_key_pkcs8_pem",
-    }
-)
 _STATUS_VALUES = frozenset(
     {
         "ready",
@@ -169,7 +122,6 @@ _HoldOutcome: TypeAlias = (
 )
 _CONFIG_MAX_BYTES = 64 * 1024
 _CREDENTIAL_MAX_BYTES = 16 * 1024
-_MAX_RUNNER_STARTUP_SECONDS = 45
 _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
 )
@@ -178,30 +130,6 @@ _INTERPRETER_CONFIG_DIRECTORY = Path(
 )
 _RUNNER_SOCKET_PATH = "/run/magnet/runner.sock"
 _STATUS_PATH = Path("/run/magnet-provider/status")
-
-
-@dataclass(frozen=True, slots=True)
-class _ProcessConfig:
-    server_a_origin: str
-    server_a_http_timeout: float
-    generation_id: str
-    not_before: datetime
-    not_after: datetime | None
-    feed_page_size: int
-    feed_maximum_pages: int
-    poll_interval: float
-    runner_startup_timeout: float
-    runner_request_timeout: float
-    interpreter_turn_timeout: float
-    interpretation_timeout: float
-    shutdown_drain_timeout: float
-
-
-@dataclass(frozen=True, slots=True)
-class _SigningCredential:
-    provider_ref: str
-    credential_ref: str
-    private_key: Ed25519PrivateKey
 
 
 _Pace = Callable[[asyncio.Event, float], Awaitable[bool]]
@@ -330,7 +258,7 @@ def _load_startup_authority(
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> tuple[_ProcessConfig, _SigningCredential, RunAuthority]:
+) -> tuple[ProviderProcessConfig, ProviderSigningCredential, RunAuthority]:
     """Load local files and derive the sole provider run authority."""
 
     try:
@@ -345,6 +273,8 @@ def _load_startup_authority(
     except (TypeError, ValueError):
         raise _StartupValidationError("signing_credential") from None
     try:
+        # Composition chooses E01 here; persisted-document parsing remains
+        # generic and cannot silently acquire model-specific policy.
         generation = RunGenerationIdentity(
             provider_ref=credential.provider_ref,
             analysis_kind_ref=E01_ANALYSIS_KIND_REF,
@@ -365,8 +295,8 @@ def _load_startup_authority(
 
 
 def _construct_startup_adapters(
-    config: _ProcessConfig,
-    credential: _SigningCredential,
+    config: ProviderProcessConfig,
+    credential: ProviderSigningCredential,
     *,
     server_http: httpx.AsyncClient,
     interpreter_http: httpx.AsyncClient,
@@ -404,7 +334,7 @@ async def _serve(
     runner_owner: E01RunnerBootOwner,
     server_http: httpx.AsyncClient,
     interpreter_http: httpx.AsyncClient,
-    config: _ProcessConfig,
+    config: ProviderProcessConfig,
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,
@@ -811,159 +741,21 @@ def _load_config(
     path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> _ProcessConfig:
-    """Load the closed operator-policy file without ambient defaults."""
+) -> ProviderProcessConfig:
+    """Read the configured file and delegate its document contract."""
 
-    document = _read_toml(path, maximum_bytes=_CONFIG_MAX_BYTES)
-    if set(document) != _CONFIG_FIELDS or document["schema_id"] != _CONFIG_SCHEMA_ID:
-        raise ValueError("provider configuration has an invalid top-level shape")
-    server_a = _table(document, "server_a", {"origin", "http_io_timeout_seconds"})
-    generation = _table(
-        document,
-        "run_generation",
-        {"id", "not_before"},
-        optional_fields=frozenset({"not_after"}),
-    )
-    feed = _table(
-        document,
-        "feed",
-        {"page_size", "maximum_pages", "poll_interval_seconds"},
-    )
-    runner = _table(
-        document,
-        "runner",
-        {"startup_timeout_seconds", "request_timeout_seconds"},
-    )
-    interpreter = _table(
-        document,
-        "interpreter",
-        {"turn_timeout_seconds", "interpretation_timeout_seconds"},
-    )
-    shutdown = _table(document, "shutdown", {"drain_timeout_seconds"})
-    not_before = _utc_datetime(generation["not_before"], "not_before")
-    not_after_value = generation.get("not_after")
-    not_after = (
-        None
-        if not_after_value is None
-        else _utc_datetime(not_after_value, "not_after")
-    )
-    page_size = _positive_int(feed["page_size"], "page_size")
-    if page_size > MAX_JOB_FEED_PAGE_ITEMS:
-        raise ValueError("page_size exceeds the provider feed contract")
-    shutdown_drain_timeout = _timeout(
-        shutdown["drain_timeout_seconds"],
-        "shutdown drain timeout",
-    )
-    if shutdown_drain_timeout > maximum_shutdown_drain_seconds:
-        raise ValueError(
-            "provider configuration shutdown drain exceeds its deployment maximum"
-        )
-    runner_startup_timeout = _timeout(
-        runner["startup_timeout_seconds"],
-        "runner startup timeout",
-    )
-    if runner_startup_timeout > _MAX_RUNNER_STARTUP_SECONDS:
-        raise ValueError(
-            "provider configuration runner startup timeout exceeds its "
-            "provider maximum"
-        )
-    return _ProcessConfig(
-        server_a_origin=_text(server_a["origin"], "origin"),
-        server_a_http_timeout=_timeout(
-            server_a["http_io_timeout_seconds"],
-            "server_a timeout",
-        ),
-        generation_id=_text(generation["id"], "generation id"),
-        not_before=not_before,
-        not_after=not_after,
-        feed_page_size=page_size,
-        feed_maximum_pages=_positive_int(feed["maximum_pages"], "maximum_pages"),
-        poll_interval=_timeout(feed["poll_interval_seconds"], "poll interval"),
-        runner_startup_timeout=runner_startup_timeout,
-        runner_request_timeout=_timeout(
-            runner["request_timeout_seconds"],
-            "runner request timeout",
-        ),
-        interpreter_turn_timeout=_timeout(
-            interpreter["turn_timeout_seconds"],
-            "interpreter turn timeout",
-        ),
-        interpretation_timeout=_timeout(
-            interpreter["interpretation_timeout_seconds"],
-            "interpretation timeout",
-        ),
-        shutdown_drain_timeout=shutdown_drain_timeout,
+    raw = _read_regular_file(path, maximum_bytes=_CONFIG_MAX_BYTES)
+    return parse_provider_process_config(
+        raw,
+        maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
 
 
-def _load_signing_credential(path: Path) -> _SigningCredential:
-    """Return identity and private key only after cryptographic coherence."""
+def _load_signing_credential(path: Path) -> ProviderSigningCredential:
+    """Read the configured file and delegate its credential contract."""
 
     raw = _read_regular_file(path, maximum_bytes=_CREDENTIAL_MAX_BYTES)
-    if not raw.endswith(b"\n") or raw.endswith(b"\n\n"):
-        raise ValueError("signing credential must end with one newline")
-    try:
-        document = parse_canonical_json_bytes(raw[:-1])
-    except CanonicalJsonDecodeError:
-        raise ValueError("signing credential is not canonical JSON") from None
-    if type(document) is not dict or set(document) != _CREDENTIAL_FIELDS:
-        raise ValueError("signing credential has an invalid shape")
-    profile = document["profile"]
-    provider_ref = document["principal_ref"]
-    credential_ref = document["credential_ref"]
-    if any(
-        type(value) is not str
-        for value in (profile, provider_ref, credential_ref)
-    ):
-        raise ValueError("signing credential identity has an invalid type")
-    binding = (profile, provider_ref, credential_ref)
-    if (
-        document["schema_id"] != _CREDENTIAL_SCHEMA_ID
-        or document["algorithm"] != "ed25519"
-        or binding not in _CREDENTIAL_BINDINGS
-    ):
-        raise ValueError("signing credential identity is not supported")
-    encoded_public_key = document["public_key_spki_der_b64"]
-    private_key_text = document["private_key_pkcs8_pem"]
-    if type(encoded_public_key) is not str or type(private_key_text) is not str:
-        raise ValueError("signing credential key material has an invalid type")
-    try:
-        public_der = b64decode(encoded_public_key, validate=True)
-        if b64encode(public_der).decode("ascii") != encoded_public_key:
-            raise ValueError
-        public_key = load_der_public_key(public_der)
-        private_key = load_pem_private_key(
-            private_key_text.encode("ascii"),
-            password=None,
-        )
-    except (TypeError, UnicodeError, UnsupportedAlgorithm, ValueError):
-        raise ValueError("signing credential key material is invalid") from None
-    if not isinstance(public_key, Ed25519PublicKey) or not isinstance(
-        private_key,
-        Ed25519PrivateKey,
-    ):
-        raise ValueError("signing credential must contain Ed25519 keys")
-    if private_key.public_key().public_bytes(
-        Encoding.DER,
-        PublicFormat.SubjectPublicKeyInfo,
-    ) != public_der:
-        raise ValueError("signing credential keys do not match")
-    return _SigningCredential(
-        provider_ref=provider_ref,
-        credential_ref=credential_ref,
-        private_key=private_key,
-    )
-
-
-def _read_toml(path: Path, *, maximum_bytes: int) -> dict[str, object]:
-    raw = _read_regular_file(path, maximum_bytes=maximum_bytes)
-    try:
-        document = tomllib.loads(raw.decode("utf-8"))
-    except (UnicodeError, tomllib.TOMLDecodeError):
-        raise ValueError("provider configuration is not valid TOML") from None
-    if type(document) is not dict:
-        raise ValueError("provider configuration must be a table")
-    return document
+    return parse_provider_signing_credential(raw)
 
 
 def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
@@ -979,59 +771,13 @@ def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
             descriptor = -1
             raw = file.read(maximum_bytes + 1)
     except (OSError, ValueError):
-        raise ValueError("provider startup file is unreadable") from None
+        raise ValueError("provider local file is unreadable") from None
     finally:
         if descriptor >= 0:
             os.close(descriptor)
     if len(raw) > maximum_bytes:
-        raise ValueError("provider startup file is too large")
+        raise ValueError("provider local file is too large")
     return raw
-
-
-def _table(
-    document: dict[str, object],
-    name: str,
-    fields: set[str],
-    *,
-    optional_fields: frozenset[str] = frozenset(),
-) -> dict[str, object]:
-    value = document[name]
-    actual_fields = set(value) if type(value) is dict else set()
-    if (
-        type(value) is not dict
-        or not fields.issubset(actual_fields)
-        or not actual_fields.issubset(fields | optional_fields)
-    ):
-        raise ValueError(f"provider configuration {name} has an invalid shape")
-    return value
-
-
-def _text(value: object, name: str) -> str:
-    if type(value) is not str or not value or value != value.strip():
-        raise ValueError(f"provider configuration {name} is invalid")
-    return value
-
-
-def _positive_int(value: object, name: str) -> int:
-    if type(value) is not int or value < 1:
-        raise ValueError(f"provider configuration {name} is invalid")
-    return value
-
-
-def _timeout(value: object, name: str) -> float:
-    if (
-        type(value) not in (int, float)
-        or not math.isfinite(value)
-        or value <= 0
-    ):
-        raise ValueError(f"provider configuration {name} is invalid")
-    return float(value)
-
-
-def _utc_datetime(value: object, name: str) -> datetime:
-    if type(value) is not datetime or value.tzinfo is not UTC:
-        raise ValueError(f"provider configuration {name} must be UTC")
-    return value
 
 
 async def _join_task(task: asyncio.Task[object]) -> None:

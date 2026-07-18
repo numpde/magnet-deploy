@@ -796,7 +796,9 @@
             <span class="tag current">lifecycle owner</span>
           </div>
           <p>
-            Polls Server A serially, waits for model readiness before attempt
+            Loads validated startup documents through
+            <a href="../magnet_provider/startup_documents.py"><code>startup_documents.py</code></a>,
+            polls Server A serially, waits for model readiness before attempt
             admission, invokes the E01 processor through the configured
             interpreter, delivers terminal outcomes, and owns bounded shutdown.
           </p>
@@ -1202,6 +1204,7 @@
           <h3>Generic provider lifecycle</h3>
           <ul class="boundary-list">
             <li><a href="../magnet_provider/provider_process.py"><code>magnet_provider/provider_process.py</code></a> — process composition, serial admission, status, and shutdown</li>
+            <li><a href="../magnet_provider/startup_documents.py"><code>magnet_provider/startup_documents.py</code></a> — persisted configuration and signing-credential documents</li>
             <li><a href="../magnet_provider/controller.py"><code>magnet_provider/controller.py</code></a> — lifecycle values, protocols, and <code>run_one(...)</code></li>
             <li><a href="../magnet_provider/provider_http.py"><code>magnet_provider/provider_http.py</code></a> — signed Server A delivery adapter</li>
             <li><a href="../magnet_provider/job_feed.py"><code>magnet_provider/job_feed.py</code></a> — bounded discovery and cursor progression</li>

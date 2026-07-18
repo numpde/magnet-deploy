@@ -41,6 +41,7 @@ from magnet_provider.job_input import (
 )
 from magnet_provider import provider_http
 from magnet_provider import provider_process
+from magnet_provider import startup_documents
 from magnet_provider import analysis_kind_ref as analysis_kind_contract
 from magnet_provider import attempt_identity as attempt_identity_contract
 from magnet_provider import attempt_outcome as attempt_outcome_contract
@@ -435,7 +436,7 @@ class ProtocolProjectionTests(unittest.TestCase):
 
     def test_signing_credential_parser_matches_projected_envelope(self) -> None:
         schema = _projected_schema("provider_private_signing.v1.schema.json")
-        self.assertEqual(set(schema["required"]), provider_process._CREDENTIAL_FIELDS)
+        self.assertEqual(set(schema["required"]), startup_documents._CREDENTIAL_FIELDS)
         bindings = {
             (
                 choice["properties"]["profile"]["const"],
@@ -444,10 +445,10 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             for choice in schema["oneOf"]
         }
-        self.assertEqual(bindings, provider_process._CREDENTIAL_BINDINGS)
+        self.assertEqual(bindings, startup_documents._CREDENTIAL_BINDINGS)
         self.assertEqual(
             schema["properties"]["schema_id"]["const"],
-            provider_process._CREDENTIAL_SCHEMA_ID,
+            startup_documents._CREDENTIAL_SCHEMA_ID,
         )
         credential_ref = schema["properties"]["credential_ref"]
         self.assertEqual(
