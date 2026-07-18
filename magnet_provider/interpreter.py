@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
+import math
 from pathlib import Path
 import re
 from typing import Generic, Protocol, TypeVar
@@ -188,12 +190,14 @@ async def interpret(
     source_text: str,
     capability: InterpretationCapability[T],
     endpoints: tuple[InterpreterEndpoint, ...],
+    interpretation_timeout_seconds: float,
 ) -> InterpretationResult[T]:
     """Return one typed interpretation using bounded repair and fallback."""
 
     if type(source_text) is not str or not source_text:
         raise TypeError("source_text must be non-empty text")
     _require_endpoints(endpoints)
+    timeout = _require_timeout(interpretation_timeout_seconds)
     try:
         base_prompt = [
             {"role": "system", "content": _read_prompt(_SYSTEM_PROMPT_PATH)},
@@ -210,58 +214,87 @@ async def interpret(
         raise InterpreterUnavailable() from None
 
     attempted: list[str] = []
-    for endpoint in endpoints:
-        attempted.append(endpoint.configuration_id)
-        prompt = list(base_prompt)
+    deadline = asyncio.timeout(timeout)
+    try:
+        # This is the caller-visible operation bound. Endpoint adapters retain
+        # their tighter per-turn bounds, while repair and fallback must share
+        # one finite budget rather than multiplying it.
+        async with deadline:
+            for endpoint in endpoints:
+                attempted.append(endpoint.configuration_id)
+                prompt = list(base_prompt)
 
-        for turn in count(1):
-            try:
-                # Endpoint adapters do not own generic prompt history. Isolate
-                # the bounded JSON-like message tree so a failed adapter cannot
-                # contaminate conversational repair or endpoint fallback.
-                assistant = await endpoint.call(deepcopy(prompt))
-            except InterpreterTransportError:
-                break
-            if type(assistant) is not InterpreterTurn:
-                break
+                for turn in count(1):
+                    try:
+                        # Endpoint adapters do not own generic prompt history.
+                        # Isolate the bounded JSON-like message tree so a failed
+                        # adapter cannot contaminate repair or fallback.
+                        assistant = await endpoint.call(deepcopy(prompt))
+                    except InterpreterTransportError:
+                        break
+                    if type(assistant) is not InterpreterTurn:
+                        break
 
-            try:
-                value = _dispatch_turn(assistant, capability=capability)
-            except _ReportedInputProblem as problem:
-                raise ReportedInputProblem(
-                    problem.message,
-                    configuration_id=endpoint.configuration_id,
-                    attempted_configuration_ids=tuple(attempted),
-                ) from None
-            except InterpreterProtocolError:
-                if (
-                    turn >= MAX_TURNS_PER_ENDPOINT
-                    or assistant.tool_call_ids is None
-                ):
-                    break
-                # Keep the rejected assistant response in the same bounded
-                # conversation. OpenAI tool calls must each receive a matching
-                # tool result before the following user correction.
-                prompt.append(assistant.assistant_message)
-                prompt.extend(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call_id,
-                        "content": correction,
-                    }
-                    for call_id in assistant.tool_call_ids
-                )
-                prompt.append({"role": "user", "content": correction})
-                continue
+                    try:
+                        value = _dispatch_turn(assistant, capability=capability)
+                    except _ReportedInputProblem as problem:
+                        raise ReportedInputProblem(
+                            problem.message,
+                            configuration_id=endpoint.configuration_id,
+                            attempted_configuration_ids=tuple(attempted),
+                        ) from None
+                    except InterpreterProtocolError:
+                        if (
+                            turn >= MAX_TURNS_PER_ENDPOINT
+                            or assistant.tool_call_ids is None
+                        ):
+                            break
+                        # Keep the rejected assistant response in the same
+                        # bounded conversation. OpenAI tool calls must each
+                        # receive a matching result before the correction.
+                        prompt.append(assistant.assistant_message)
+                        prompt.extend(
+                            {
+                                "role": "tool",
+                                "tool_call_id": call_id,
+                                "content": correction,
+                            }
+                            for call_id in assistant.tool_call_ids
+                        )
+                        prompt.append({"role": "user", "content": correction})
+                        continue
 
-            return InterpretationResult(
-                value=value,
-                configuration_id=endpoint.configuration_id,
-                model=endpoint.model,
-                attempted_configuration_ids=tuple(attempted),
-            )
+                    return InterpretationResult(
+                        value=value,
+                        configuration_id=endpoint.configuration_id,
+                        model=endpoint.model,
+                        attempted_configuration_ids=tuple(attempted),
+                    )
+    except TimeoutError:
+        if not deadline.expired():
+            # Endpoint adapters must translate their own operational timeouts
+            # to InterpreterTransportError. Do not conceal a broken adapter
+            # contract behind the aggregate-deadline failure channel.
+            raise
+        # Deadline expiry is operational unavailability. It must never be
+        # relabelled as a caller input problem, and the attempted route remains
+        # available for deliberate operator reporting.
+        raise InterpreterUnavailable(tuple(attempted)) from None
 
     raise InterpreterUnavailable(tuple(attempted)) from None
+
+
+def _require_timeout(value: object) -> float:
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(
+            "interpretation_timeout_seconds must be positive and finite"
+        )
+    return float(value)
 
 
 def _require_endpoints(endpoints: tuple[InterpreterEndpoint, ...]) -> None:

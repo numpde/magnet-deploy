@@ -186,7 +186,8 @@ class _ProcessConfig:
     poll_interval: float
     runner_startup_timeout: float
     runner_request_timeout: float
-    interpreter_http_timeout: float
+    interpreter_turn_timeout: float
+    interpretation_timeout: float
     shutdown_drain_timeout: float
 
 
@@ -235,7 +236,7 @@ async def _run_provider(config_path: Path) -> int:
         endpoints = load_openai_chat_endpoints(
             _INTERPRETER_CONFIG_DIRECTORY,
             http_client=interpreter_http,
-            http_io_timeout_seconds=config.interpreter_http_timeout,
+            turn_timeout_seconds=config.interpreter_turn_timeout,
         )
         provider_client = ProviderHttpClient(
             http_client=server_http,
@@ -252,6 +253,7 @@ async def _run_provider(config_path: Path) -> int:
         )
         processor = E01AnalysisProcessor(
             interpreter_endpoints=endpoints,
+            interpretation_timeout_seconds=config.interpretation_timeout,
             generator=runner_owner,
         )
         exit_code = await _serve(
@@ -697,7 +699,11 @@ def _load_config(path: Path) -> _ProcessConfig:
         "runner",
         {"startup_timeout_seconds", "request_timeout_seconds"},
     )
-    interpreter = _table(document, "interpreter", {"http_io_timeout_seconds"})
+    interpreter = _table(
+        document,
+        "interpreter",
+        {"turn_timeout_seconds", "interpretation_timeout_seconds"},
+    )
     shutdown = _table(document, "shutdown", {"drain_timeout_seconds"})
     not_before = _utc_datetime(generation["not_before"], "not_before")
     not_after_value = generation.get("not_after")
@@ -729,9 +735,13 @@ def _load_config(path: Path) -> _ProcessConfig:
             runner["request_timeout_seconds"],
             "runner request timeout",
         ),
-        interpreter_http_timeout=_timeout(
-            interpreter["http_io_timeout_seconds"],
-            "interpreter timeout",
+        interpreter_turn_timeout=_timeout(
+            interpreter["turn_timeout_seconds"],
+            "interpreter turn timeout",
+        ),
+        interpretation_timeout=_timeout(
+            interpreter["interpretation_timeout_seconds"],
+            "interpretation timeout",
         ),
         shutdown_drain_timeout=_timeout(
             shutdown["drain_timeout_seconds"],

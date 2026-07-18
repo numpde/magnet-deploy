@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from hashlib import sha256
 from importlib.resources import files
 import json
@@ -24,6 +25,7 @@ from magnet_provider.controller import (
 from magnet_provider.e01.processor import (
     E01_ANALYSIS_KIND_REF,
     E01AnalysisProcessor,
+    E01InterpretationCapability,
     RESULT_SCHEMA_ID,
 )
 from magnet_provider.interpreter import (
@@ -33,6 +35,8 @@ from magnet_provider.interpreter import (
     InterpreterToolInvocation,
     InterpreterTransportError,
     InterpreterTurn,
+    InterpreterUnavailable,
+    interpret,
 )
 from magnet_provider.job_input import VerifiedCanonicalJobInput
 from magnet_provider.runner_session import (
@@ -43,6 +47,7 @@ from magnet_provider.runner_session import (
 
 REPORTED_MESSAGE = "Provide the molecular formula before retrying. Δ"
 _SCRIPTED_GENERATION_SEED = 41
+_INTERPRETATION_TIMEOUT_SECONDS = 1.0
 
 
 def _scripted_decode() -> dict[str, JsonValue]:
@@ -106,6 +111,20 @@ class _MutatingEndpointCall(_ScriptedEndpointCall):
     ) -> InterpreterTurn:
         prompt[2]["content"] = "mutated by failed endpoint"
         return await super().__call__(prompt)
+
+
+class _HangingEndpointCall:
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    async def __call__(
+        self,
+        _prompt: list[dict[str, object]],
+    ) -> InterpreterTurn:
+        try:
+            await asyncio.Future()
+        finally:
+            self.cancelled = True
 
 
 class _RecordingGenerator:
@@ -230,6 +249,9 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     E01AnalysisProcessor(
                         interpreter_endpoints=(endpoint,),
+                        interpretation_timeout_seconds=(
+                            _INTERPRETATION_TIMEOUT_SECONDS
+                        ),
                         generator=generator,
                     )
 
@@ -392,6 +414,65 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(fallback.prompts), 1)
         self.assertEqual(fallback.prompts[0][2]["content"], _source_text())
 
+    async def test_interpretation_deadline_cancels_fallback_and_reports_route(
+        self,
+    ) -> None:
+        primary = _ScriptedEndpointCall(InterpreterTransportError())
+        fallback = _HangingEndpointCall()
+
+        with self.assertRaises(InterpreterUnavailable) as raised:
+            await interpret(
+                source_text=_source_text(),
+                capability=E01InterpretationCapability(),
+                endpoints=(
+                    InterpreterEndpoint("remote", "remote-model", primary),
+                    InterpreterEndpoint("local", "local-model", fallback),
+                ),
+                interpretation_timeout_seconds=0.01,
+            )
+
+        self.assertEqual(
+            raised.exception.attempted_configuration_ids,
+            ("remote", "local"),
+        )
+        self.assertTrue(fallback.cancelled)
+        self.assertEqual(len(primary.prompts), 1)
+
+    async def test_interpretation_deadline_must_be_positive_and_finite(
+        self,
+    ) -> None:
+        endpoint = _endpoint("only", _ScriptedEndpointCall())
+        for value in (True, 0, -1, float("inf"), float("nan")):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "interpretation_timeout_seconds must be positive and finite",
+                ):
+                    await interpret(
+                        source_text=_source_text(),
+                        capability=E01InterpretationCapability(),
+                        endpoints=(endpoint,),
+                        interpretation_timeout_seconds=value,
+                    )
+
+    async def test_endpoint_timeout_must_use_the_transport_error_channel(
+        self,
+    ) -> None:
+        async def broken_adapter(
+            _prompt: list[dict[str, object]],
+        ) -> InterpreterTurn:
+            raise TimeoutError("adapter contract violation")
+
+        with self.assertRaisesRegex(TimeoutError, "adapter contract violation"):
+            await interpret(
+                source_text=_source_text(),
+                capability=E01InterpretationCapability(),
+                endpoints=(
+                    InterpreterEndpoint("only", "model", broken_adapter),
+                ),
+                interpretation_timeout_seconds=1,
+            )
+
     async def test_reported_problem_is_terminal_and_reaches_processor_unchanged(
         self,
     ) -> None:
@@ -510,6 +591,7 @@ def _processor(
 ) -> E01AnalysisProcessor:
     return E01AnalysisProcessor(
         interpreter_endpoints=(first_endpoint, *remaining_endpoints),
+        interpretation_timeout_seconds=_INTERPRETATION_TIMEOUT_SECONDS,
         generator=generator,
     )
 

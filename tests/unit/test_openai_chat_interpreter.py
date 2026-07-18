@@ -52,7 +52,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                 endpoints = load_openai_chat_endpoints(
                     directory,
                     http_client=client,
-                    http_io_timeout_seconds=10,
+                    turn_timeout_seconds=10,
                 )
                 turn = await endpoints[0].call(
                     [
@@ -117,7 +117,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                 endpoint = load_openai_chat_endpoints(
                     directory,
                     http_client=client,
-                    http_io_timeout_seconds=10,
+                    turn_timeout_seconds=10,
                 )[0]
                 turn = await endpoint.call(
                     [{"role": "system", "content": "generic"}]
@@ -189,7 +189,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         endpoint = load_openai_chat_endpoints(
                             directory,
                             http_client=client,
-                            http_io_timeout_seconds=10,
+                            turn_timeout_seconds=10,
                         )[0]
                         with patch(
                             "magnet_provider.openai_chat_interpreter.asyncio.sleep",
@@ -234,7 +234,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     load_openai_chat_endpoints(
                         directory,
                         http_client=client,
-                        http_io_timeout_seconds=10,
+                        turn_timeout_seconds=10,
                     )
 
     async def test_rejects_invalid_generic_endpoint_identity(self) -> None:
@@ -255,7 +255,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                             load_openai_chat_endpoints(
                                 directory,
                                 http_client=client,
-                                http_io_timeout_seconds=10,
+                                turn_timeout_seconds=10,
                             )
 
     async def test_rejects_non_regular_and_oversized_endpoint_files(self) -> None:
@@ -271,7 +271,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         load_openai_chat_endpoints(
                             directory,
                             http_client=client,
-                            http_io_timeout_seconds=10,
+                            turn_timeout_seconds=10,
                         )
 
                 os.mkfifo(path)

@@ -27,7 +27,8 @@ from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
 
 
 _FIXTURE_PATH = Path(__file__).with_name("fixtures") / "e01_interpreter_cases.json"
-_HTTP_IO_TIMEOUT_SECONDS = 60.0
+_TURN_TIMEOUT_SECONDS = 60.0
+_INTERPRETATION_TIMEOUT_SECONDS = 240.0
 _MAX_REPEATS = 10
 _MIN_REQUEST_START_INTERVAL_SECONDS = 5.0
 
@@ -264,6 +265,7 @@ async def _observe(
             source_text=case.source_text,
             capability=capability,
             endpoints=(observed_endpoint,),
+            interpretation_timeout_seconds=_INTERPRETATION_TIMEOUT_SECONDS,
         )
         action = "submit_interpretation"
         value = result.value
@@ -421,7 +423,7 @@ async def _run(config_dir: Path, repeats: int) -> int:
         endpoints = load_openai_chat_endpoints(
             config_dir,
             http_client=client,
-            http_io_timeout_seconds=_HTTP_IO_TIMEOUT_SECONDS,
+            turn_timeout_seconds=_TURN_TIMEOUT_SECONDS,
         )
         for endpoint in endpoints:
             endpoint_check = await _check_endpoint(endpoint)

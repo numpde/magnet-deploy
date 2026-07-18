@@ -118,8 +118,10 @@ an assistant message that cannot be continued faithfully, or three exhausted
 turns advances to the next configured endpoint. Every fallback endpoint starts
 from a fresh base prompt; it never inherits another model's failed conversation.
 The maximum interpretation-turn count is four endpoints times three turns.
-Every HTTP turn also has a composition-supplied aggregate timeout and a 256-KiB
-response ceiling.
+Every assistant turn has a composition-supplied timeout and a 256-KiB response
+ceiling. Repair and endpoint fallback additionally share one configured
+whole-interpretation timeout, so the twelve-turn ceiling cannot multiply the
+operator's wall-clock budget.
 The request does not inherit the shared HTTP client's per-phase defaults;
 otherwise a hidden shorter timeout could pre-empt that explicit bound.
 

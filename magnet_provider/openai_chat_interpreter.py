@@ -89,7 +89,7 @@ class _OpenAIChatCall:
         "_http_client",
         "_model",
         "_reasoning_effort",
-        "_request_timeout",
+        "_turn_timeout_seconds",
         "_url",
     )
 
@@ -98,13 +98,13 @@ class _OpenAIChatCall:
         config: _EndpointConfig,
         *,
         http_client: httpx.AsyncClient,
-        request_timeout: float,
+        turn_timeout_seconds: float,
     ) -> None:
         self._api_key = config.api_key
         self._http_client = http_client
         self._model = config.model
         self._reasoning_effort = config.reasoning_effort
-        self._request_timeout = request_timeout
+        self._turn_timeout_seconds = turn_timeout_seconds
         self._url = config.base_url + "/chat/completions"
 
     async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
@@ -118,7 +118,7 @@ class _OpenAIChatCall:
         if self._reasoning_effort is not None:
             request_body["reasoning_effort"] = self._reasoning_effort
         try:
-            async with asyncio.timeout(self._request_timeout):
+            async with asyncio.timeout(self._turn_timeout_seconds):
                 for attempt in range(_MAX_HTTP_ATTEMPTS):
                     final_attempt = attempt + 1 == _MAX_HTTP_ATTEMPTS
                     try:
@@ -192,7 +192,7 @@ def load_openai_chat_endpoints(
     directory: str | Path,
     *,
     http_client: httpx.AsyncClient,
-    http_io_timeout_seconds: float,
+    turn_timeout_seconds: float,
 ) -> tuple[InterpreterEndpoint, ...]:
     """Load one ordered endpoint per TOML file from a runtime directory.
 
@@ -203,7 +203,7 @@ def load_openai_chat_endpoints(
 
     if not isinstance(http_client, httpx.AsyncClient):
         raise TypeError("http_client must be an httpx.AsyncClient")
-    timeout = _require_timeout(http_io_timeout_seconds)
+    timeout = _require_timeout(turn_timeout_seconds)
     config_directory = Path(directory)
     try:
         directory_status = config_directory.stat(follow_symlinks=False)
@@ -225,7 +225,7 @@ def load_openai_chat_endpoints(
         call = _OpenAIChatCall(
             config,
             http_client=http_client,
-            request_timeout=timeout,
+            turn_timeout_seconds=timeout,
         )
         try:
             endpoint = InterpreterEndpoint(
@@ -322,7 +322,7 @@ def _require_timeout(value: object) -> float:
         or not math.isfinite(value)
         or value <= 0
     ):
-        raise ValueError("http_io_timeout_seconds must be positive and finite")
+        raise ValueError("turn_timeout_seconds must be positive and finite")
     return float(value)
 
 

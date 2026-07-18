@@ -21,7 +21,8 @@ startup_timeout_seconds = 45
 request_timeout_seconds = 300
 
 [interpreter]
-http_io_timeout_seconds = 60
+turn_timeout_seconds = 60
+interpretation_timeout_seconds = 240
 
 [shutdown]
 # This exceeds one runner request so normal shutdown can preserve its outcome.

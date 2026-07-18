@@ -119,6 +119,7 @@ class E01AnalysisProcessor:
         self,
         *,
         interpreter_endpoints: tuple[InterpreterEndpoint, ...],
+        interpretation_timeout_seconds: float,
         generator: E01Generator,
     ) -> None:
         if type(interpreter_endpoints) is not tuple or not interpreter_endpoints:
@@ -129,6 +130,7 @@ class E01AnalysisProcessor:
             raise TypeError("generator.generate must be callable")
         self._capability = E01InterpretationCapability()
         self._interpreter_endpoints = interpreter_endpoints
+        self._interpretation_timeout_seconds = interpretation_timeout_seconds
         self._generator = generator
 
     @property
@@ -167,6 +169,9 @@ class E01AnalysisProcessor:
                 source_text=source_text,
                 capability=self._capability,
                 endpoints=self._interpreter_endpoints,
+                interpretation_timeout_seconds=(
+                    self._interpretation_timeout_seconds
+                ),
             )
         except ReportedInputProblem as problem:
             _report_interpreter_route(

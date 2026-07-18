@@ -292,7 +292,8 @@ TOML owns operator policy only:
 - run generation id and creation window;
 - feed page size, page budget, and polling pace;
 - runner startup and request deadlines;
-- interpreter HTTP-I/O deadline; and
+- `turn_timeout_seconds` for one assistant turn and
+  `interpretation_timeout_seconds` for the whole interpretation;
 - active-operation shutdown drain timeout.
 
 Parse once into the existing frozen values. Required values have no ambient
@@ -475,11 +476,12 @@ type, or deployment file without its first real consumer.
 Decisions still required before production
 ------------------------------------------
 
-- Measure and choose the production runner request and interpreter HTTP
-  deadlines. The example's 300-second runner value and 60-second interpreter
-  value are operational starting points, not measured acceptance limits. The
-  interpreter value currently bounds each assistant turn, not the whole
-  multi-turn, multi-endpoint interpretation operation.
+- Measure and choose the production runner request and interpreter deadlines.
+  The example's 300-second runner, 60-second assistant-turn, and 240-second
+  whole-interpretation values are operational starting points, not measured
+  acceptance limits. The whole bound includes protocol repair and endpoint
+  fallback; expiry is operational interpreter unavailability and retains the
+  attempted configuration IDs for deliberate operator reporting.
 - Confirm the example's 330-second active-operation drain against those
   measurements. It deliberately remains below the deployment's 10-minute hard
   stop fence so provider-owned cleanup gets time to finish.

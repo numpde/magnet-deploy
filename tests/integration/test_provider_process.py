@@ -67,6 +67,8 @@ class ProviderStartupInputTests(unittest.TestCase):
             self.assertEqual(config.server_a_origin, "https://api.example.test")
             self.assertEqual(config.feed_page_size, 50)
             self.assertEqual(config.runner_startup_timeout, 45.0)
+            self.assertEqual(config.interpreter_turn_timeout, 60.0)
+            self.assertEqual(config.interpretation_timeout, 240.0)
             self.assertIsNone(config.not_after)
 
             path.write_text(
@@ -87,6 +89,11 @@ class ProviderStartupInputTests(unittest.TestCase):
             _CONFIG + "\nunknown = true\n",
             _CONFIG.replace("page_size = 50", "page_size = true"),
             _CONFIG.replace("poll_interval_seconds = 5", "poll_interval_seconds = 0"),
+            _CONFIG.replace(
+                "turn_timeout_seconds = 60\n"
+                "interpretation_timeout_seconds = 240",
+                "http_io_timeout_seconds = 60",
+            ),
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -648,7 +655,8 @@ def _process_config(*, drain_timeout: float) -> _ProcessConfig:
         poll_interval=5,
         runner_startup_timeout=45,
         runner_request_timeout=300,
-        interpreter_http_timeout=60,
+        interpreter_turn_timeout=60,
+        interpretation_timeout=240,
         shutdown_drain_timeout=drain_timeout,
     )
 
@@ -701,7 +709,8 @@ startup_timeout_seconds = 45
 request_timeout_seconds = 300
 
 [interpreter]
-http_io_timeout_seconds = 60
+turn_timeout_seconds = 60
+interpretation_timeout_seconds = 240
 
 [shutdown]
 drain_timeout_seconds = 330
