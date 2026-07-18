@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 from http_sf import ser as serialize_structured_field
 
-from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
+from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_outcome import (
     MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
     MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
@@ -50,7 +50,7 @@ from magnet_provider.job_feed import (
     parse_job_feed_page,
     render_job_feed_query,
 )
-from magnet_provider.resource_ref import is_bounded_resource_ref
+from magnet_provider.resource_ref import is_job_ref
 
 
 _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
@@ -59,14 +59,17 @@ _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
 _ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
 _ATTEMPT_FAIL_PATH = "/provider/v1/execution-attempts/fail"
 _JOB_INPUT_QUERY_FIELD = "analysis_kind_ref"
-_MAX_JOB_INPUT_QUERY_BYTES = 512
 _MAX_PROBLEM_BYTES = 4_096
 _JSON_CONTENT_TYPE = "application/json"
 _PROBLEM_CONTENT_TYPE = "application/problem+json"
 _SIGNATURE_LABEL = "sig-operation"
 _SIGNATURE_TAG = "nmr-api-v1"
 _SIGNATURE_LIFETIME_SECONDS = 300
-_MAX_CREDENTIAL_REF_BYTES = 1_024
+_MAX_CREDENTIAL_REF_CHARS = 128
+_CREDENTIAL_REF = re.compile(
+    r"credential:[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)*",
+    re.ASCII,
+)
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
 
 
@@ -235,8 +238,8 @@ class ProviderHttpClient:
         | JobInputReadUnavailable
         | ProviderProtocolFailure
     ):
-        if not is_bounded_resource_ref(job_ref):
-            raise ValueError("job_ref must be a bounded resource reference")
+        if not is_job_ref(job_ref):
+            raise ValueError("job_ref must be a bounded job reference")
         query = _job_input_query(analysis_kind_ref)
         path = _JOB_INPUT_PATH.format(job_ref=job_ref)
         request = self._signed_request(method="GET", path=path, query=query)
@@ -641,37 +644,20 @@ def _is_header_safe_request_id(value: str) -> bool:
 def _job_input_query(analysis_kind_ref: str) -> bytes:
     if type(analysis_kind_ref) is not str:
         raise TypeError("analysis_kind_ref must be a string")
-    if not is_bounded_analysis_kind_ref(analysis_kind_ref):
-        raise ValueError(
-            "analysis_kind_ref must be bounded safe non-empty text"
-        )
-    encoded = quote(
-        analysis_kind_ref,
-        safe="-._~",
-        encoding="utf-8",
-        errors="strict",
-    ).encode("ascii")
-    query = _JOB_INPUT_QUERY_FIELD.encode("ascii") + b"=" + encoded
-    if len(query) > _MAX_JOB_INPUT_QUERY_BYTES:
-        raise ValueError(
-            "analysis_kind_ref exceeds the signed route query limit"
-        )
-    return query
+    if not is_analysis_kind_ref(analysis_kind_ref):
+        raise ValueError("analysis_kind_ref must be a bounded lower-snake key")
+    encoded = analysis_kind_ref.encode("ascii")
+    return _JOB_INPUT_QUERY_FIELD.encode("ascii") + b"=" + encoded
 
 
 def _require_credential_ref(value: object) -> None:
-    try:
-        encoded = value.encode("ascii") if type(value) is str else b""
-    except UnicodeEncodeError:
-        encoded = b""
     if (
-        not encoded
-        or len(encoded) > _MAX_CREDENTIAL_REF_BYTES
-        or value != value.strip()
-        or not value.isprintable()
+        type(value) is not str
+        or len(value) > _MAX_CREDENTIAL_REF_CHARS
+        or _CREDENTIAL_REF.fullmatch(value) is None
     ):
         raise ValueError(
-            "credential_ref must be bounded printable ASCII without outer whitespace"
+            "credential_ref must be a bounded credential reference"
         )
 
 

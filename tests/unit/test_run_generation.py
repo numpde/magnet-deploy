@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta, timezone
 import unittest
 
-from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_BYTES
+from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.run_generation import (
     CreatedAtWindow,
     MAX_GENERATION_ID_BYTES,
@@ -167,17 +167,17 @@ class RunGenerationIdentityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _identity(generation_id="a" * (MAX_GENERATION_ID_BYTES + 1))
 
-    def test_analysis_kind_ref_byte_bound_is_inclusive(self) -> None:
+    def test_analysis_kind_ref_character_bound_is_inclusive(self) -> None:
         self.assertEqual(
             len(
                 _identity(
-                    analysis_kind_ref="a" * MAX_ANALYSIS_KIND_REF_BYTES
+                    analysis_kind_ref="a" * MAX_ANALYSIS_KIND_REF_CHARS
                 ).analysis_kind_ref
             ),
-            MAX_ANALYSIS_KIND_REF_BYTES,
+            MAX_ANALYSIS_KIND_REF_CHARS,
         )
         with self.assertRaises(ValueError):
-            _identity(analysis_kind_ref="a" * (MAX_ANALYSIS_KIND_REF_BYTES + 1))
+            _identity(analysis_kind_ref="a" * (MAX_ANALYSIS_KIND_REF_CHARS + 1))
 
     def test_generated_fingerprint_drives_attempt_identity(self) -> None:
         first = run_generation_fingerprint(_identity())

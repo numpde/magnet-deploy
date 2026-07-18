@@ -1,23 +1,22 @@
-"""Provider-wide defensive envelope for analysis-kind references."""
+"""Analysis-kind catalog keys consumed from Server A."""
 
 from __future__ import annotations
 
+import re
 
-MAX_ANALYSIS_KIND_REF_BYTES = 1_024
+
+MAX_ANALYSIS_KIND_REF_CHARS = 128
+_ANALYSIS_KIND_REF = re.compile(
+    r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*",
+    re.ASCII,
+)
 
 
-def is_bounded_analysis_kind_ref(value: object) -> bool:
-    """Return whether an exact string fits the shared analysis-kind envelope."""
+def is_analysis_kind_ref(value: object) -> bool:
+    """Return whether a value is an exact bounded lower-snake catalog key."""
 
-    if type(value) is not str:
-        return False
-    try:
-        encoded = value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError:
-        return False
     return (
-        bool(encoded)
-        and len(encoded) <= MAX_ANALYSIS_KIND_REF_BYTES
-        and value == value.strip()
-        and value.isprintable()
+        type(value) is str
+        and len(value) <= MAX_ANALYSIS_KIND_REF_CHARS
+        and _ANALYSIS_KIND_REF.fullmatch(value) is not None
     )

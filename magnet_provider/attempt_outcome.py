@@ -26,18 +26,20 @@ ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID = (
     "nmr.provider.execution_attempt_complete_response.v1"
 )
 ATTEMPT_FAIL_RESPONSE_SCHEMA_ID = "nmr.provider.execution_attempt_fail_response.v1"
-# Bound to generated pinned route facts by test_protocol_projection.py.
-MAX_ATTEMPT_COMPLETE_BODY_BYTES = 1_179_829
-MAX_ATTEMPT_FAIL_BODY_BYTES = 4_273
 MAX_CANONICAL_RESULT_BYTES = 786_432
-MAX_RESULT_SCHEMA_ID_BYTES = 1_245_184
-MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES = 1_245_184
-MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES = 4_096
+MAX_RESULT_SCHEMA_ID_CHARS = 1_024
+MAX_FAILURE_CODE_CHARS = 128
+MAX_FAILURE_MESSAGE_CHARS = 1_024
+MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES = 65_536
 MAX_ATTEMPT_FAIL_RESPONSE_BYTES = 65_536
 
 _ANALYSIS_RESULT_REF = re.compile(r"analysis_result:sha256:[0-9a-f]{64}", re.ASCII)
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _FAILURE_CODE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
+_FORBIDDEN_SCHEMA_ID_CHARACTER = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u00ad\u061c\u200b-\u200f"
+    r"\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]"
+)
 _SERVER_UTC_TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?Z",
     re.ASCII,
@@ -170,26 +172,6 @@ def prepare_attempt_complete(
     )
 
 
-def maximum_complete_result_bytes(*, result_schema_id: str) -> int:
-    """Return the exact largest opaque result that fits this schema's envelope."""
-
-    # Every execution-attempt ref has the same encoded width. A one-byte result
-    # exposes the fixed canonical envelope without allocating a ceiling-sized
-    # buffer; base64 contributes exactly four bytes per complete three-byte
-    # source group.
-    sample_body = _complete_body(
-        execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-        result_schema_id=result_schema_id,
-        canonical_result=b"x",
-    )
-    fixed_body_bytes = len(sample_body) - 4
-    available_base64_bytes = MAX_ATTEMPT_COMPLETE_BODY_BYTES - fixed_body_bytes
-    return min(
-        MAX_CANONICAL_RESULT_BYTES,
-        3 * (available_base64_bytes // 4),
-    )
-
-
 def prepare_attempt_fail(
     *,
     execution_attempt_ref: str,
@@ -214,8 +196,30 @@ def prepare_attempt_fail(
 def require_failure_code(value: object) -> str:
     """Return one Server A failure-code value or reject its exact grammar."""
 
-    if type(value) is not str or _FAILURE_CODE.fullmatch(value) is None:
+    if (
+        type(value) is not str
+        or len(value) > MAX_FAILURE_CODE_CHARS
+        or _FAILURE_CODE.fullmatch(value) is None
+    ):
         raise AttemptOutcomeError("invalid_failure_code")
+    return value
+
+
+def require_result_schema_id(value: object) -> str:
+    """Return one bounded opaque result-schema identity."""
+
+    if (
+        type(value) is not str
+        or not value
+        or len(value) > MAX_RESULT_SCHEMA_ID_CHARS
+        or value != value.strip()
+        or _FORBIDDEN_SCHEMA_ID_CHARACTER.search(value) is not None
+    ):
+        raise AttemptOutcomeError("invalid_result_schema_id")
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raise AttemptOutcomeError("invalid_result_schema_id") from None
     return value
 
 
@@ -350,11 +354,7 @@ def _validate_complete_response(value: object) -> None:
         raise AttemptOutcomeError("validated_complete_response_type")
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_analysis_result_ref(value.analysis_result_ref)
-    _require_text(
-        "result_schema_id",
-        value.result_schema_id,
-        max_bytes=MAX_RESULT_SCHEMA_ID_BYTES,
-    )
+    require_result_schema_id(value.result_schema_id)
     _require_fingerprint(value.result_fingerprint)
     _require_positive_int(
         "result_byte_length",
@@ -392,11 +392,7 @@ def _validated_fail_response(
         document["execution_attempt_ref"]
     )
     failure_code = require_failure_code(document["failure_code"])
-    failure_message = _require_text(
-        "failure_message",
-        document["failure_message"],
-        max_bytes=MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
-    )
+    failure_message = _require_failure_message(document["failure_message"])
     replayed = document["replayed"]
     committed_at = _parse_server_timestamp(document["committed_at"])
     if type(replayed) is not bool:
@@ -437,13 +433,9 @@ def _complete_body(
     canonical_result: bytes,
 ) -> bytes:
     _require_execution_attempt_ref(execution_attempt_ref)
-    _require_text(
-        "result_schema_id",
-        result_schema_id,
-        max_bytes=MAX_RESULT_SCHEMA_ID_BYTES,
-    )
+    require_result_schema_id(result_schema_id)
     _require_result_bytes(canonical_result)
-    body = canonical_json_bytes(
+    return canonical_json_bytes(
         {
             "canonical_result_base64": b64encode(canonical_result).decode("ascii"),
             "execution_attempt_ref": execution_attempt_ref,
@@ -451,9 +443,6 @@ def _complete_body(
             "schema_id": ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
         }
     )
-    if len(body) > MAX_ATTEMPT_COMPLETE_BODY_BYTES:
-        raise AttemptOutcomeError("complete_body_too_large")
-    return body
 
 
 def _fail_body(
@@ -464,12 +453,8 @@ def _fail_body(
 ) -> bytes:
     _require_execution_attempt_ref(execution_attempt_ref)
     require_failure_code(failure_code)
-    _require_text(
-        "failure_message",
-        failure_message,
-        max_bytes=MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
-    )
-    body = canonical_json_bytes(
+    _require_failure_message(failure_message)
+    return canonical_json_bytes(
         {
             "execution_attempt_ref": execution_attempt_ref,
             "failure_code": failure_code,
@@ -477,9 +462,6 @@ def _fail_body(
             "schema_id": ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
         }
     )
-    if len(body) > MAX_ATTEMPT_FAIL_BODY_BYTES:
-        raise AttemptOutcomeError("fail_body_too_large")
-    return body
 
 
 def _require_execution_attempt_ref(value: object) -> str:
@@ -503,29 +485,29 @@ def _require_positive_int(name: str, value: object, *, maximum: int) -> None:
         raise AttemptOutcomeError(f"invalid_{name}")
 
 
-def _require_text(name: str, value: object, *, max_bytes: int) -> str:
-    if type(value) is not str or not value or value != value.strip():
-        raise AttemptOutcomeError(f"invalid_{name}")
-    # Character length is a zero-allocation lower bound for UTF-8 byte length.
-    if len(value) > max_bytes or not value.isprintable():
-        raise AttemptOutcomeError(f"invalid_{name}")
+def _require_failure_message(value: object) -> str:
+    # Server A preserves provider diagnostics verbatim, including whitespace
+    # and controls. Only its explicit NUL, surrogate, and character bounds are
+    # enforced here; display sanitization belongs to authorized readers.
+    if (
+        type(value) is not str
+        or not value
+        or len(value) > MAX_FAILURE_MESSAGE_CHARS
+        or "\0" in value
+    ):
+        raise AttemptOutcomeError("invalid_failure_message")
     try:
-        encoded = value.encode("utf-8", errors="strict")
+        value.encode("utf-8", errors="strict")
     except UnicodeEncodeError:
-        raise AttemptOutcomeError(f"invalid_{name}") from None
-    if len(encoded) > max_bytes:
-        raise AttemptOutcomeError(f"invalid_{name}")
+        raise AttemptOutcomeError("invalid_failure_message") from None
     return value
 
 
 def _require_result_bytes(value: object) -> None:
     if type(value) is not bytes or not value:
         raise AttemptOutcomeError("invalid_canonical_result")
-    # The full request is smaller than this only after base64 expansion; this
-    # cheap guard prevents obviously oversized collaborator output from being
-    # copied before the exact envelope check below.
     if len(value) > MAX_CANONICAL_RESULT_BYTES:
-        raise AttemptOutcomeError("complete_body_too_large")
+        raise AttemptOutcomeError("canonical_result_too_large")
 
 
 def _parse_server_timestamp(value: object) -> datetime:

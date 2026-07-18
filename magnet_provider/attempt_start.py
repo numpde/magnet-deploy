@@ -8,24 +8,20 @@ from enum import Enum
 import re
 from typing import TypeGuard
 
-from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
+from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
-from magnet_provider.resource_ref import is_bounded_resource_ref
+from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
 ATTEMPT_START_REQUEST_SCHEMA_ID = "nmr.provider.execution_attempt_start_request.v1"
 ATTEMPT_START_RESPONSE_SCHEMA_ID = "nmr.provider.execution_attempt_start_response.v1"
-# Bound to the generated pinned route fact by test_protocol_projection.py.
-MAX_ATTEMPT_START_BODY_BYTES = 4_096
-# This is a provider-owned defensive response bound, not a Server A route limit:
-# fixed envelope + two 1,024-byte refs + 1,024 accepted analysis-kind bytes,
-# allowing every analysis-kind byte to require one additional JSON escape byte.
-MAX_ATTEMPT_START_RESPONSE_BYTES = 4_412
+# Published response ceiling for the consumed attempt-start route.
+MAX_ATTEMPT_START_RESPONSE_BYTES = 65_536
 
 _EXECUTION_ATTEMPT_REF = re.compile(
     r"execution_attempt:sha256:[0-9a-f]{64}",
@@ -133,16 +129,14 @@ def prepare_attempt_start(
 ) -> PreparedAttemptStart:
     """Prepare the sole canonical body that every retry must reuse."""
 
-    _require_resource_ref("job_ref", job_ref)
-    _require_resource_ref("provider_ref", provider_ref)
+    _require_job_ref(job_ref)
+    _require_provider_ref(provider_ref)
     _require_attempt_key(provider_attempt_key)
     body = _render_body(
         job_ref=job_ref,
         provider_ref=provider_ref,
         provider_attempt_key=provider_attempt_key,
     )
-    if len(body) > MAX_ATTEMPT_START_BODY_BYTES:
-        raise AttemptStartError("body_too_large")
     return PreparedAttemptStart(
         job_ref=job_ref,
         provider_ref=provider_ref,
@@ -215,8 +209,8 @@ def parse_attempt_start_response(
 def _validate_prepared(value: object) -> None:
     if type(value) is not PreparedAttemptStart:
         raise AttemptStartError("command_type")
-    _require_resource_ref("job_ref", value.job_ref)
-    _require_resource_ref("provider_ref", value.provider_ref)
+    _require_job_ref(value.job_ref)
+    _require_provider_ref(value.provider_ref)
     _require_attempt_key(value.provider_attempt_key)
     if type(value.canonical_body) is not bytes:
         raise AttemptStartError("canonical_body_type")
@@ -227,17 +221,15 @@ def _validate_prepared(value: object) -> None:
     )
     if value.canonical_body != expected:
         raise AttemptStartError("canonical_body_mismatch")
-    if len(value.canonical_body) > MAX_ATTEMPT_START_BODY_BYTES:
-        raise AttemptStartError("body_too_large")
 
 
 def _validate_response(value: object) -> None:
     if type(value) is not ValidatedStartResponse:
         raise AttemptStartError("validated_response_type")
     _require_execution_attempt_ref(value.execution_attempt_ref)
-    _require_resource_ref("job_ref", value.job_ref)
+    _require_job_ref(value.job_ref)
     _require_analysis_kind_ref(value.analysis_kind_ref)
-    _require_resource_ref("provider_ref", value.provider_ref)
+    _require_provider_ref(value.provider_ref)
     if type(value.state) is not str or value.state not in {
         "in_progress",
         "succeeded",
@@ -260,9 +252,14 @@ def _render_body(*, job_ref: str, provider_ref: str, provider_attempt_key: str) 
     )
 
 
-def _require_resource_ref(name: str, value: object) -> None:
-    if not is_bounded_resource_ref(value):
-        raise AttemptStartError(f"invalid_{name}")
+def _require_job_ref(value: object) -> None:
+    if not is_job_ref(value):
+        raise AttemptStartError("invalid_job_ref")
+
+
+def _require_provider_ref(value: object) -> None:
+    if not is_provider_ref(value):
+        raise AttemptStartError("invalid_provider_ref")
 
 
 def _require_attempt_key(value: object) -> None:
@@ -276,7 +273,7 @@ def _require_execution_attempt_ref(value: object) -> None:
 
 
 def _require_analysis_kind_ref(value: object) -> None:
-    if not is_bounded_analysis_kind_ref(value):
+    if not is_analysis_kind_ref(value):
         raise AttemptStartError("invalid_analysis_kind_ref")
 
 

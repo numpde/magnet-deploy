@@ -139,7 +139,7 @@ class JobInputReadResponseTests(unittest.TestCase):
         self.assertNotIn("private", str(caught.exception))
         self.assertIsNone(caught.exception.__cause__)
 
-    def test_response_bound_is_the_exact_worst_case(self) -> None:
+    def test_published_response_bound_contains_maximum_input(self) -> None:
         max_input = canonical_json_bytes(
             {
                 "schema_id": "nmr.job.specification.v1",
@@ -149,15 +149,18 @@ class JobInputReadResponseTests(unittest.TestCase):
                 },
             }
         )
-        feed = _facts(max_input, job_ref="j:" + "a" * 1_022)
+        feed = _facts(max_input, job_ref="job:" + "a" * 124)
         response = _response(feed, max_input)
         self.assertEqual(len(max_input), MAX_CANONICAL_JOB_INPUT_BYTES)
-        self.assertEqual(len(response), MAX_JOB_INPUT_READ_RESPONSE_BYTES)
+        self.assertLess(len(response), MAX_JOB_INPUT_READ_RESPONSE_BYTES)
         verified = parse_job_input_read_response(response, feed=feed)
         self.assertEqual(verified.canonical_input, max_input)
 
         with self.assertRaises(JobInputError) as caught:
-            parse_job_input_read_response(response + b"x", feed=feed)
+            parse_job_input_read_response(
+                b"x" * (MAX_JOB_INPUT_READ_RESPONSE_BYTES + 1),
+                feed=feed,
+            )
         self.assertEqual(caught.exception.reason, "response_too_large")
 
     def test_verified_value_rejects_unmeasured_construction(self) -> None:

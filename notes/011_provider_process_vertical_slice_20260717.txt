@@ -321,13 +321,12 @@ PEM file. `magnet-deploy` validates the artifact locally and derives the
 `Ed25519PrivateKey` used by `ProviderHttpClient`.
 
 The compatibility projection is pinned in `~/repos/magnet-deploy/Makefile` at
-`9652937079351fde44687fe9946ad9b5e7502590`. This is the newest commit that
-changed the projected contract sources; later sibling commits leave those
-sources identical, so pinning them would couple this repository to unrelated
-work. The renderer projects consumed route facts from the sibling's published
-provider OpenAPI and copies the exact schemas from that Git object. It never
-reads uncommitted sibling files. The Makefile pin and rendered manifest remain
-the build-time compatibility authorities; runtime does not compare revisions.
+`d0ef9dbb21ea4a69f2eb5753f37ed7c26279df06`, the newest reviewed commit that
+changes the consumed contract sources. The renderer projects consumed route
+facts from the sibling's published provider OpenAPI and copies the exact schemas
+from that Git object. It never reads uncommitted sibling files. The Makefile pin
+and rendered manifest remain the build-time compatibility authorities; runtime
+does not compare revisions.
 
 The relevant sibling authorities are:
 
@@ -338,7 +337,12 @@ The relevant sibling authorities are:
 - `~/repos/nmr-api-v1/nmr_api/provider/schema_contracts.py` for published
   provider schema identity;
 - `~/repos/nmr-api-v1/nmr_api/provider/openapi/openapi.v1.json` for published
-  route, response, error, and byte-budget facts; and
+  route, response, and error facts;
+- `~/repos/nmr-api-v1/nmr_api/security/analysis_kind_refs.py`,
+  `~/repos/nmr-api-v1/nmr_api/security/credential_refs.py`,
+  `~/repos/nmr-api-v1/nmr_api/security/principal_refs.py`, and
+  `~/repos/nmr-api-v1/nmr_api/operations/job_refs.py` for durable field bounds
+  and identity grammars; and
 - `~/repos/nmr-api-v1/nmr_api/provider/credential_bootstrap.py` and
   `~/repos/nmr-api-v1/secrets/README.md` for artifact production and handoff.
 
@@ -472,14 +476,16 @@ Decisions still required before production
 ------------------------------------------
 
 - Measure and choose the production runner request and interpreter HTTP
-  deadlines. The example's 300- and 60-second values are operational starting
-  points, not measured acceptance limits.
+  deadlines. The example's 300-second runner value and 60-second interpreter
+  value are operational starting points, not measured acceptance limits. The
+  interpreter value currently bounds each assistant turn, not the whole
+  multi-turn, multi-endpoint interpretation operation.
 - Confirm the example's 330-second active-operation drain against those
   measurements. It deliberately remains below the deployment's 10-minute hard
   stop fence so provider-owned cleanup gets time to finish.
 - A smaller E01 product result-size ceiling remains unapproved. Until that
-  policy exists, E01 admits the exact complete-envelope capacity rather than
-  misusing the smaller runner-frame cap; the E01-owned constant is the future
-  narrowing seam.
+  policy exists, E01 admits the published canonical-result field capacity rather
+  than misusing the smaller runner-frame cap; the E01-owned constant is the
+  future narrowing seam.
 
 No scientific acceptance policy is decided here.

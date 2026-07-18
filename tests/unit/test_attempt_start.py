@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import unittest
 
-from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_BYTES
+from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
@@ -88,13 +88,14 @@ class PreparedAttemptStartTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.reason, "canonical_body_mismatch")
 
-    def test_maximum_bounded_fields_fit_projected_body_ceiling(self) -> None:
+    def test_maximum_bounded_fields_prepare_one_command(self) -> None:
         command = prepare_attempt_start(
-            job_ref="j:" + "a" * 1_022,
-            provider_ref="p:" + "a" * 1_022,
+            job_ref="job:" + "a" * 124,
+            provider_ref="provider:" + "a" * 119,
             provider_attempt_key="a" * 128,
         )
-        self.assertEqual(len(command.canonical_body), 2_296)
+        self.assertEqual(len(command.job_ref), 128)
+        self.assertEqual(len(command.provider_ref), 128)
 
 
 class AttemptStartResponseTests(unittest.TestCase):
@@ -172,20 +173,20 @@ class AttemptStartResponseTests(unittest.TestCase):
                 self.assertEqual(caught.exception.reason, reason)
                 self.assertIsNone(caught.exception.__cause__)
 
-    def test_response_bound_is_exact_for_worst_case_escaping(self) -> None:
+    def test_published_response_bound_contains_all_maximum_fields(self) -> None:
         maximum_command = prepare_attempt_start(
-            job_ref="j:" + "a" * 1_022,
-            provider_ref="p:" + "a" * 1_022,
+            job_ref="job:" + "a" * 124,
+            provider_ref="provider:" + "a" * 119,
             provider_attempt_key=ATTEMPT_KEY,
         )
-        maximum_analysis_kind = '"' * MAX_ANALYSIS_KIND_REF_BYTES
+        maximum_analysis_kind = "a" * MAX_ANALYSIS_KIND_REF_CHARS
         maximum = _response(
             analysis_kind_ref=maximum_analysis_kind,
             job_ref=maximum_command.job_ref,
             provider_ref=maximum_command.provider_ref,
             started_at="9999-12-31T23:59:59.999999Z",
         )
-        self.assertEqual(len(maximum), MAX_ATTEMPT_START_RESPONSE_BYTES)
+        self.assertLess(len(maximum), MAX_ATTEMPT_START_RESPONSE_BYTES)
         receipt = parse_attempt_start_response(
             maximum,
             command=maximum_command,
@@ -194,7 +195,7 @@ class AttemptStartResponseTests(unittest.TestCase):
         self.assertEqual(receipt.disposition, StartDisposition.FRESH_IN_PROGRESS)
         with self.assertRaises(AttemptStartError) as caught:
             parse_attempt_start_response(
-                maximum + b"x",
+                b"x" * (MAX_ATTEMPT_START_RESPONSE_BYTES + 1),
                 command=_command(),
                 expected_analysis_kind_ref="mol_from_1h_peaks",
             )

@@ -62,11 +62,14 @@ class JobFeedQueryTests(unittest.TestCase):
     def test_renders_one_deterministic_query_and_preserves_cursor(self) -> None:
         self.assertEqual(
             render_job_feed_query(
-                analysis_kind_ref="mol+é",
+                analysis_kind_ref=ANALYSIS_KIND_REF,
                 limit=100,
                 cursor="opaque_-cursor",
             ),
-            b"analysis_kind_ref=mol%2B%C3%A9&limit=100&cursor=opaque_-cursor",
+            (
+                b"analysis_kind_ref=mol_from_1h_peaks&limit=100"
+                b"&cursor=opaque_-cursor"
+            ),
         )
         self.assertEqual(
             render_job_feed_query(
@@ -99,7 +102,11 @@ class JobFeedQueryTests(unittest.TestCase):
                 "invalid_cursor",
             ),
             (
-                {"analysis_kind_ref": "é" * 512, "limit": 1},
+                {
+                    "analysis_kind_ref": ANALYSIS_KIND_REF,
+                    "limit": 1,
+                    "cursor": "a" * 3_000,
+                },
                 "query_too_large",
             ),
         )
@@ -256,8 +263,8 @@ class JobFeedPageTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.reason, "response_too_large")
 
-    def test_route_ceiling_precedes_individually_valid_field_extremes(self) -> None:
-        analysis_kind_ref = "a" * 512
+    def test_route_ceiling_contains_all_field_extremes(self) -> None:
+        analysis_kind_ref = "a" * 128
         query_without_cursor = render_job_feed_query(
             analysis_kind_ref=analysis_kind_ref,
             limit=MAX_JOB_FEED_PAGE_ITEMS,
@@ -269,7 +276,7 @@ class JobFeedPageTests(unittest.TestCase):
             cursor_length -= 1
         jobs = [
             _job(
-                "job:" + f"{index:03d}" + "a" * 1017,
+                "job:" + f"{index:03d}" + "a" * 121,
                 "2026-07-15T12:00:00.000001Z",
                 analysis_kind_ref=analysis_kind_ref,
                 input_byte_length=65_536,
@@ -282,14 +289,13 @@ class JobFeedPageTests(unittest.TestCase):
             analysis_kind_ref=analysis_kind_ref,
         )
 
-        self.assertGreater(len(raw), MAX_JOB_FEED_RESPONSE_BYTES)
-        with self.assertRaises(JobFeedError) as caught:
-            parse_job_feed_page(
-                raw,
-                analysis_kind_ref=analysis_kind_ref,
-                limit=MAX_JOB_FEED_PAGE_ITEMS,
-            )
-        self.assertEqual(caught.exception.reason, "response_too_large")
+        self.assertLess(len(raw), MAX_JOB_FEED_RESPONSE_BYTES)
+        page = parse_job_feed_page(
+            raw,
+            analysis_kind_ref=analysis_kind_ref,
+            limit=MAX_JOB_FEED_PAGE_ITEMS,
+        )
+        self.assertEqual(len(page.jobs), MAX_JOB_FEED_PAGE_ITEMS)
 
 
 class JobFeedTraversalTests(unittest.IsolatedAsyncioTestCase):
@@ -410,18 +416,6 @@ class JobFeedTraversalTests(unittest.IsolatedAsyncioTestCase):
                     )
                 self.assertEqual(caught.exception.reason, reason)
                 self.assertEqual(client.calls, [])
-
-        client = _FeedScript((JobFeedUnavailable(),))
-        with self.assertRaises(JobFeedError) as caught:
-            await _traverse(
-                client,
-                generation=_generation(analysis_kind_ref="é" * 512),
-                page_limit=1,
-                maximum_pages=1,
-            )
-        self.assertEqual(caught.exception.reason, "query_too_large")
-        self.assertEqual(client.calls, [])
-
 
 async def _traverse(
     client: _FeedScript,

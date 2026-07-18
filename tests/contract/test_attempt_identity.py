@@ -6,11 +6,11 @@ import re
 import unittest
 
 from magnet_provider.attempt_identity import (
-    MAX_IDENTITY_RESOURCE_REF_BYTES,
     is_bounded_provider_attempt_key,
     provider_attempt_key,
 )
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
+from magnet_provider.resource_ref import MAX_JOB_REF_CHARS, MAX_PROVIDER_REF_CHARS
 
 
 VECTOR_PATH = Path("/contracts/vectors/attempt_keys.v1.json")
@@ -121,16 +121,26 @@ class AttemptIdentityValidationTests(unittest.TestCase):
                     self.assertNotIn("private-value", str(caught.exception))
 
     def test_rejects_malformed_resource_refs(self) -> None:
-        bad_refs = (
-            "",
-            "Provider:magnet",
-            "provider:",
-            "provider:with space",
-            "provider:confusable_\N{GREEK SMALL LETTER ALPHA}",
-            "provider:" + "a" * MAX_IDENTITY_RESOURCE_REF_BYTES,
-        )
-        for field in ("provider_ref", "job_ref"):
-            for bad in bad_refs:
+        bad_refs = {
+            "provider_ref": (
+                "",
+                "Provider:magnet",
+                "provider:",
+                "provider:with space",
+                "provider:confusable_\N{GREEK SMALL LETTER ALPHA}",
+                "job:wrong_kind",
+            ),
+            "job_ref": (
+                "",
+                "Job:example",
+                "job:",
+                "job:with space",
+                "job:confusable_\N{GREEK SMALL LETTER ALPHA}",
+                "provider:wrong_kind",
+            ),
+        }
+        for field, values in bad_refs.items():
+            for bad in values:
                 with self.subTest(field=field, bad=bad[:20]):
                     with self.assertRaises(ValueError) as caught:
                         provider_attempt_key(**{**self.BASE, field: bad})
@@ -138,14 +148,20 @@ class AttemptIdentityValidationTests(unittest.TestCase):
                         self.assertNotIn(bad, str(caught.exception))
 
     def test_resource_ref_ceiling_is_inclusive(self) -> None:
-        at_limit = "p:" + "a" * (MAX_IDENTITY_RESOURCE_REF_BYTES - 2)
-        over_limit = at_limit + "a"
-        for field in ("provider_ref", "job_ref"):
+        values = {
+            "provider_ref": (
+                "provider:" + "a" * 119,
+                MAX_PROVIDER_REF_CHARS,
+            ),
+            "job_ref": ("job:" + "a" * 124, MAX_JOB_REF_CHARS),
+        }
+        for field, (at_limit, maximum) in values.items():
             with self.subTest(field=field, boundary="accepted"):
+                self.assertEqual(len(at_limit), maximum)
                 provider_attempt_key(**{**self.BASE, field: at_limit})
             with self.subTest(field=field, boundary="rejected"):
                 with self.assertRaises(ValueError):
-                    provider_attempt_key(**{**self.BASE, field: over_limit})
+                    provider_attempt_key(**{**self.BASE, field: at_limit + "a"})
 
     def test_rejects_malformed_fingerprints(self) -> None:
         bad_fingerprints = (

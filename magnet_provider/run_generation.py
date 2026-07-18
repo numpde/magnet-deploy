@@ -7,9 +7,9 @@ from datetime import UTC, datetime
 from hashlib import sha256
 import re
 
-from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
+from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.resource_ref import is_bounded_resource_ref
+from magnet_provider.resource_ref import is_provider_ref
 
 
 MAX_GENERATION_ID_BYTES = 64
@@ -105,8 +105,8 @@ def _validate_identity(value: object) -> None:
 
     if type(provider_ref) is not str:
         raise TypeError("provider_ref must be an exact str")
-    if not is_bounded_resource_ref(provider_ref):
-        raise ValueError("provider_ref must be a bounded ASCII resource ref")
+    if not is_provider_ref(provider_ref):
+        raise ValueError("provider_ref must be a bounded provider ref")
     _require_analysis_kind_ref(analysis_kind_ref)
     if type(generation_id) is not str:
         raise TypeError("generation_id must be an exact str")
@@ -135,8 +135,8 @@ def _validate_window(value: object) -> None:
 def _require_analysis_kind_ref(value: object) -> None:
     if type(value) is not str:
         raise TypeError("analysis_kind_ref must be an exact str")
-    if not is_bounded_analysis_kind_ref(value):
-        raise ValueError("analysis_kind_ref must be bounded safe non-empty text")
+    if not is_analysis_kind_ref(value):
+        raise ValueError("analysis_kind_ref must be a bounded lower-snake key")
 
 
 def _require_utc_datetime(name: str, value: object) -> None:

@@ -8,7 +8,6 @@ import unittest
 from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
-    MAX_ATTEMPT_START_BODY_BYTES,
     MAX_ATTEMPT_START_RESPONSE_BYTES,
 )
 from magnet_provider.attempt_outcome import (
@@ -16,25 +15,32 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-    MAX_ATTEMPT_COMPLETE_BODY_BYTES,
     MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
-    MAX_ATTEMPT_FAIL_BODY_BYTES,
-    MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
     MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
     MAX_CANONICAL_RESULT_BYTES,
+    MAX_FAILURE_CODE_CHARS,
+    MAX_FAILURE_MESSAGE_CHARS,
+    MAX_RESULT_SCHEMA_ID_CHARS,
 )
+from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.job_feed import (
     JOBS_LIST_RESPONSE_SCHEMA_ID,
-    MAX_JOB_FEED_QUERY_BYTES,
+    MAX_JOB_FEED_PAGE_ITEMS,
     MAX_JOB_FEED_RESPONSE_BYTES,
 )
 from magnet_provider.job_input import (
     JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+    MAX_CANONICAL_JOB_INPUT_BYTES,
     MAX_JOB_INPUT_READ_RESPONSE_BYTES,
 )
 from magnet_provider import provider_http
 from magnet_provider import provider_process
+from magnet_provider import analysis_kind_ref as analysis_kind_contract
+from magnet_provider import attempt_identity as attempt_identity_contract
+from magnet_provider import attempt_outcome as attempt_outcome_contract
+from magnet_provider import resource_ref as resource_ref_contract
+from magnet_provider.resource_ref import MAX_JOB_REF_CHARS, MAX_PROVIDER_REF_CHARS
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
@@ -105,7 +111,7 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(manifest["schema_id"], "magnet.upstream.nmr_api_v1.v1")
         self.assertEqual(
             manifest["source_revision"],
-            "9652937079351fde44687fe9946ad9b5e7502590",
+            "d0ef9dbb21ea4a69f2eb5753f37ed7c26279df06",
         )
 
         entries = manifest["schemas"]
@@ -205,8 +211,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             self.assertEqual(
                 set(document),
                 {
-                    "max_body_bytes",
-                    "max_query_bytes",
                     "max_response_body_bytes",
                     "method",
                     "problem_statuses",
@@ -221,8 +225,6 @@ class ProtocolProjectionTests(unittest.TestCase):
                     "schema_id",
                 },
             )
-            self.assertIs(type(document["max_body_bytes"]), int)
-            self.assertIs(type(document["max_query_bytes"]), int)
             self.assertIs(type(document["max_response_body_bytes"]), int)
             self.assertIs(type(document["problem_statuses"]), list)
             self.assertIs(type(document["requires_content_digest"]), bool)
@@ -234,18 +236,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             documents[route_name] = document
 
-        self.assertEqual(
-            documents["execution_attempt_start"]["max_body_bytes"],
-            MAX_ATTEMPT_START_BODY_BYTES,
-        )
-        self.assertEqual(
-            documents["execution_attempt_complete"]["max_body_bytes"],
-            MAX_ATTEMPT_COMPLETE_BODY_BYTES,
-        )
-        self.assertEqual(
-            documents["execution_attempt_fail"]["max_body_bytes"],
-            MAX_ATTEMPT_FAIL_BODY_BYTES,
-        )
         runtime_response_limits = {
             "jobs_list": MAX_JOB_FEED_RESPONSE_BYTES,
             "job_input_read": MAX_JOB_INPUT_READ_RESPONSE_BYTES,
@@ -254,7 +244,7 @@ class ProtocolProjectionTests(unittest.TestCase):
             "execution_attempt_fail": MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
         }
         for name, runtime_limit in runtime_response_limits.items():
-            self.assertLessEqual(
+            self.assertEqual(
                 runtime_limit,
                 documents[name]["max_response_body_bytes"],
             )
@@ -304,17 +294,8 @@ class ProtocolProjectionTests(unittest.TestCase):
                     if status < 500
                 }.issubset(provider_http._PROBLEM_PROFILES)
             )
-        job_input = documents["job_input_read"]
-        self.assertEqual(
-            job_input["max_query_bytes"],
-            provider_http._MAX_JOB_INPUT_QUERY_BYTES,
-        )
         jobs_list = documents["jobs_list"]
         self.assertEqual(jobs_list["raw_path"], "/provider/v1/jobs")
-        self.assertEqual(
-            jobs_list["max_query_bytes"],
-            MAX_JOB_FEED_QUERY_BYTES,
-        )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:
         raw = (
@@ -334,8 +315,42 @@ class ProtocolProjectionTests(unittest.TestCase):
             },
         )
         self.assertIs(schema["additionalProperties"], False)
+        self.assertEqual(
+            schema["properties"]["input_byte_length"]["maximum"],
+            MAX_CANONICAL_JOB_INPUT_BYTES,
+        )
+        self.assertEqual(
+            schema["properties"]["canonical_input_base64"]["maxLength"],
+            4 * ((MAX_CANONICAL_JOB_INPUT_BYTES + 2) // 3),
+        )
 
     def test_attempt_payload_limits_match_projected_schemas(self) -> None:
+        start = _projected_schema(
+            "execution_attempt_start_request.v1.schema.json"
+        )
+        self.assertEqual(
+            start["properties"]["job_ref"]["maxLength"],
+            MAX_JOB_REF_CHARS,
+        )
+        self.assertEqual(
+            start["properties"]["provider_ref"]["maxLength"],
+            MAX_PROVIDER_REF_CHARS,
+        )
+        self.assertEqual(
+            start["properties"]["job_ref"]["pattern"],
+            f"^{resource_ref_contract._JOB_REF.pattern}(?![\\s\\S])",
+        )
+        self.assertEqual(
+            start["properties"]["provider_ref"]["pattern"],
+            f"^{resource_ref_contract._PROVIDER_REF.pattern}(?![\\s\\S])",
+        )
+        self.assertEqual(
+            start["properties"]["provider_attempt_key"]["pattern"],
+            (
+                f"^{attempt_identity_contract._PROVIDER_ATTEMPT_KEY.pattern}"
+                r"(?![\s\S])"
+            ),
+        )
         complete = _projected_schema(
             "execution_attempt_complete_request.v1.schema.json"
         )
@@ -343,12 +358,36 @@ class ProtocolProjectionTests(unittest.TestCase):
             complete["properties"]["canonical_result_base64"]["maxLength"],
             4 * MAX_CANONICAL_RESULT_BYTES // 3,
         )
+        self.assertEqual(
+            complete["properties"]["result_schema_id"]["maxLength"],
+            MAX_RESULT_SCHEMA_ID_CHARS,
+        )
         fail = _projected_schema(
             "execution_attempt_fail_request.v1.schema.json"
         )
         self.assertEqual(
-            fail["x-nmr-max-failure-json-payload-bytes"],
-            MAX_ATTEMPT_FAILURE_PAYLOAD_BYTES,
+            fail["properties"]["failure_code"]["maxLength"],
+            MAX_FAILURE_CODE_CHARS,
+        )
+        self.assertEqual(
+            fail["properties"]["failure_code"]["pattern"],
+            f"^{attempt_outcome_contract._FAILURE_CODE.pattern}(?![\\s\\S])",
+        )
+        self.assertEqual(
+            fail["properties"]["failure_message"]["maxLength"],
+            MAX_FAILURE_MESSAGE_CHARS,
+        )
+        jobs = _projected_schema("jobs_list_response.v1.schema.json")
+        self.assertEqual(
+            jobs["properties"]["analysis_kind_ref"]["maxLength"],
+            MAX_ANALYSIS_KIND_REF_CHARS,
+        )
+        self.assertEqual(
+            jobs["properties"]["analysis_kind_ref"]["pattern"],
+            (
+                f"^{analysis_kind_contract._ANALYSIS_KIND_REF.pattern}"
+                r"(?![\s\S])"
+            ),
         )
 
     def test_signing_credential_parser_matches_projected_envelope(self) -> None:
@@ -366,6 +405,15 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(
             schema["properties"]["schema_id"]["const"],
             provider_process._CREDENTIAL_SCHEMA_ID,
+        )
+        credential_ref = schema["properties"]["credential_ref"]
+        self.assertEqual(
+            credential_ref["maxLength"],
+            provider_http._MAX_CREDENTIAL_REF_CHARS,
+        )
+        self.assertEqual(
+            credential_ref["pattern"],
+            f"^{provider_http._CREDENTIAL_REF.pattern}(?![\\s\\S])",
         )
 
     def test_job_feed_runtime_boundary_matches_projected_schema(self) -> None:
@@ -390,6 +438,10 @@ class ProtocolProjectionTests(unittest.TestCase):
             },
         )
         self.assertIs(schema["additionalProperties"], False)
+        self.assertEqual(
+            schema["properties"]["jobs"]["maxItems"],
+            MAX_JOB_FEED_PAGE_ITEMS,
+        )
         self.assertIs(
             schema["properties"]["jobs"]["items"]["additionalProperties"],
             False,

@@ -10,7 +10,7 @@ from hashlib import sha256
 import re
 from typing import Protocol, TypeAlias, TypeVar
 
-from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
+from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_identity import (
     is_bounded_provider_attempt_key,
     provider_attempt_key,
@@ -26,7 +26,8 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptComplete,
     PreparedAttemptFail,
     ValidatedCompleteResponse,
-    maximum_complete_result_bytes,
+    MAX_CANONICAL_RESULT_BYTES,
+    require_result_schema_id,
     parse_attempt_complete_response,
     parse_attempt_fail_response,
     prepare_attempt_complete,
@@ -625,7 +626,7 @@ async def run_one(
         return SelectionNotAdmitted("analysis_kind_mismatch")
 
     processor_analysis_kind_ref = analysis_processor.analysis_kind_ref
-    if not is_bounded_analysis_kind_ref(processor_analysis_kind_ref):
+    if not is_analysis_kind_ref(processor_analysis_kind_ref):
         raise FatalRunError("processor_analysis_kind_ref")
     if processor_analysis_kind_ref != analysis_kind_ref:
         raise FatalRunError("processor_analysis_kind_mismatch")
@@ -1146,14 +1147,13 @@ def _validate_success(value: object) -> None:
 
 
 def _maximum_result_bytes_for_schema(value: object) -> int:
-    """Reuse terminal-envelope validation and capacity without model parsing."""
+    """Validate the schema identity before exposing transport capacity."""
 
-    if type(value) is not str:
-        raise ControllerValueError("result_schema_id")
     try:
-        return maximum_complete_result_bytes(result_schema_id=value)
+        require_result_schema_id(value)
     except AttemptOutcomeError:
         raise ControllerValueError("result_schema_id") from None
+    return MAX_CANONICAL_RESULT_BYTES
 
 
 def _validate_terminal_evidence_fields(value: object) -> None:
@@ -1177,5 +1177,5 @@ def _require_execution_attempt_ref(value: object) -> None:
 
 
 def _require_analysis_kind_ref(value: object) -> None:
-    if not is_bounded_analysis_kind_ref(value):
+    if not is_analysis_kind_ref(value):
         raise ControllerValueError("analysis_kind_ref")

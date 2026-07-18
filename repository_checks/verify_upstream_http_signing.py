@@ -82,7 +82,7 @@ async def verify(source_root: Path) -> None:
         )
         read_outcome = await client.read_job_input(
             job_ref="job:alpha",
-            analysis_kind_ref="mol+é",
+            analysis_kind_ref="mol_from_1h_peaks",
         )
         start_command = prepare_attempt_start(
             job_ref="job:alpha",

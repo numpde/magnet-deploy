@@ -8,7 +8,7 @@ override TEST_COMPOSE_FILE := compose/test.yml
 override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
-override NMR_API_V1_REVISION := 9652937079351fde44687fe9946ad9b5e7502590
+override NMR_API_V1_REVISION := d0ef9dbb21ea4a69f2eb5753f37ed7c26279df06
 override PROVIDER_IMAGE_REPOSITORY := magnet-deploy/provider
 export TEST_BASE_IMAGE
 
@@ -245,6 +245,7 @@ upstream-contracts/render: check/test-image
 		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas \
 		nmr_api/provider/openapi/openapi.v1.json \
 		nmr_api/security/_validation.py \
+		nmr_api/security/credential_refs.py \
 		nmr_api/security/principal_refs.py \
 		nmr_api/security/authentication/_rfc9421_profile.py \
 		nmr_api/security/authentication/_rfc9421_target.py \

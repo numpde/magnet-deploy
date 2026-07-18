@@ -48,7 +48,10 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
 
         async def handler(request: httpx.Request) -> httpx.Response:
             captured.append(request)
-            return _feed_response(request=request, analysis_kind_ref="mol+é")
+            return _feed_response(
+                request=request,
+                analysis_kind_ref="mol_from_1h_peaks",
+            )
 
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(handler),
@@ -56,12 +59,12 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
         ) as http_client:
             client = _client(http_client)
             first = await client.read_job_feed_page(
-                analysis_kind_ref="mol+é",
+                analysis_kind_ref="mol_from_1h_peaks",
                 limit=17,
                 cursor=None,
             )
             continued = await client.read_job_feed_page(
-                analysis_kind_ref="mol+é",
+                analysis_kind_ref="mol_from_1h_peaks",
                 limit=17,
                 cursor="opaque_-cursor",
             )
@@ -71,9 +74,13 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [request.url.raw_path for request in captured],
             [
-                b"/provider/v1/jobs?analysis_kind_ref=mol%2B%C3%A9&limit=17",
                 (
-                    b"/provider/v1/jobs?analysis_kind_ref=mol%2B%C3%A9&limit=17"
+                    b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks"
+                    b"&limit=17"
+                ),
+                (
+                    b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks"
+                    b"&limit=17"
                     b"&cursor=opaque_-cursor"
                 ),
             ],
@@ -83,7 +90,7 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await request.aread(), b"")
             self.assertNotIn("content-digest", request.headers)
 
-    async def test_get_signs_and_sends_one_exact_percent_encoded_target(self) -> None:
+    async def test_get_signs_and_sends_one_exact_target(self) -> None:
         captured: list[httpx.Request] = []
 
         async def handler(request: httpx.Request) -> httpx.Response:
@@ -97,7 +104,7 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             client = _client(http_client)
             outcome = await client.read_job_input(
                 job_ref="job:alpha",
-                analysis_kind_ref="mol+é",
+                analysis_kind_ref="mol_from_1h_peaks",
             )
 
         self.assertEqual(outcome, b'{"ok":true}')
@@ -107,7 +114,10 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.headers.get_list("host"), [_AUTHORITY])
         self.assertEqual(
             request.url.raw_path,
-            b"/provider/v1/jobs/job:alpha/input?analysis_kind_ref=mol%2B%C3%A9",
+            (
+                b"/provider/v1/jobs/job:alpha/input"
+                b"?analysis_kind_ref=mol_from_1h_peaks"
+            ),
         )
         self.assertEqual(await request.aread(), b"")
         self.assertNotIn("content-type", request.headers)
@@ -120,7 +130,7 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
                 "@method": "GET",
                 "@authority": _AUTHORITY,
                 "@path": "/provider/v1/jobs/job:alpha/input",
-                "@query": "?analysis_kind_ref=mol%2B%C3%A9",
+                "@query": "?analysis_kind_ref=mol_from_1h_peaks",
             },
         )
 
@@ -455,8 +465,8 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             trust_env=False,
         ) as http_client:
             for value, error, message in (
-                ("é" * 100, ValueError, "exceeds the signed route query limit"),
-                (" private ", ValueError, "bounded safe non-empty text"),
+                ("é" * 100, ValueError, "bounded lower-snake key"),
+                (" private ", ValueError, "bounded lower-snake key"),
                 (Text("mol_from_1h_peaks"), TypeError, "must be a string"),
             ):
                 with self.subTest(value_type=type(value).__name__):

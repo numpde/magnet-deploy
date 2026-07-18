@@ -12,7 +12,7 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
-from magnet_provider.resource_ref import is_bounded_resource_ref
+from magnet_provider.resource_ref import is_job_ref
 
 
 JOB_INPUT_SCHEMA_ID = "nmr.job.specification.v1"
@@ -22,9 +22,8 @@ JOB_INPUT_READ_RESPONSE_SCHEMA_ID = "nmr.provider.job_input.read.response.v1"
 # transport ceiling admits every possible stored input without applying the
 # provider's narrower freeform policy before attempt start.
 MAX_CANONICAL_JOB_INPUT_BYTES = 65_536
-# 87,384 base64 bytes for that transport ceiling, plus the exact fixed response
-# envelope with a maximum 1,024-byte resource ref.
-MAX_JOB_INPUT_READ_RESPONSE_BYTES = 88_669
+# Published response ceiling for the consumed input-read route.
+MAX_JOB_INPUT_READ_RESPONSE_BYTES = 131_072
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?", re.ASCII)
 
@@ -45,7 +44,7 @@ class AdmittedFeedInputFacts:
     input_byte_length: int
 
     def __post_init__(self) -> None:
-        _require_resource_ref("job_ref", self.job_ref)
+        _require_job_ref(self.job_ref)
         _require_input_schema_id(self.input_schema_id)
         _require_fingerprint(self.input_fingerprint)
         _require_input_byte_length(self.input_byte_length)
@@ -59,7 +58,7 @@ class VerifiedCanonicalJobInput:
     canonical_input: bytes
 
     def __post_init__(self) -> None:
-        _require_resource_ref("job_ref", self.job_ref)
+        _require_job_ref(self.job_ref)
         _require_fingerprint(self.input_fingerprint)
         _require_input_byte_length(self.input_byte_length)
         if type(self.canonical_input) is not bytes:
@@ -116,7 +115,7 @@ def parse_job_input_read_response(
     input_schema_id = document["input_schema_id"]
     input_fingerprint = document["input_fingerprint"]
     input_byte_length = document["input_byte_length"]
-    _require_resource_ref("job_ref", job_ref)
+    _require_job_ref(job_ref)
     _require_input_schema_id(input_schema_id)
     _require_fingerprint(input_fingerprint)
     _require_input_byte_length(input_byte_length)
@@ -158,9 +157,9 @@ def parse_job_input_read_response(
     )
 
 
-def _require_resource_ref(name: str, value: object) -> None:
-    if not is_bounded_resource_ref(value):
-        raise JobInputError(f"invalid_{name}")
+def _require_job_ref(value: object) -> None:
+    if not is_job_ref(value):
+        raise JobInputError("invalid_job_ref")
 
 
 def _require_input_schema_id(value: object) -> None:

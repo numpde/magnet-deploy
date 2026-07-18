@@ -7,9 +7,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 import re
 from typing import Protocol, TypeAlias
-from urllib.parse import quote
 
-from magnet_provider.analysis_kind_ref import is_bounded_analysis_kind_ref
+from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
@@ -25,7 +24,7 @@ from magnet_provider.run_generation import (
 JOBS_LIST_RESPONSE_SCHEMA_ID = "nmr.provider.jobs.list.response.v1"
 # Reviewed local literal cited to the pinned provider operation in note 005.
 MAX_JOB_FEED_PAGE_ITEMS = 100
-# Bound to the generated jobs-list route fact by test_protocol_projection.py.
+# Local cap for the complete signed target, including the opaque cursor.
 MAX_JOB_FEED_QUERY_BYTES = 2_048
 # Bound to the published route response budget by test_protocol_projection.py.
 MAX_JOB_FEED_RESPONSE_BYTES = 65_536
@@ -198,13 +197,9 @@ def render_job_feed_query(
     ]
     if cursor is not None:
         fields.append(("cursor", cursor))
-    try:
-        query = "&".join(
-            f"{name}={quote(value, safe='', encoding='utf-8', errors='strict')}"
-            for name, value in fields
-        ).encode("ascii")
-    except (UnicodeEncodeError, UnicodeDecodeError):
-        raise JobFeedError("invalid_analysis_kind_ref") from None
+    # Every admitted field already has an ASCII grammar with no query
+    # delimiters, so the canonical target needs no second encoding policy.
+    query = "&".join(f"{name}={value}" for name, value in fields).encode("ascii")
     if len(query) > MAX_JOB_FEED_QUERY_BYTES:
         raise JobFeedError("query_too_large")
     return query
@@ -351,7 +346,7 @@ def _job_feed_order_key_precedes(
 
 
 def _require_analysis_kind_ref(value: object) -> None:
-    if not is_bounded_analysis_kind_ref(value):
+    if not is_analysis_kind_ref(value):
         raise JobFeedError("invalid_analysis_kind_ref")
 
 

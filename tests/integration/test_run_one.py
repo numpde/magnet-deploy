@@ -14,10 +14,10 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     AttemptCompleteReceipt,
     AttemptFailReceipt,
+    MAX_CANONICAL_RESULT_BYTES,
     PreparedAttemptComplete,
     PreparedAttemptFail,
     ValidatedCompleteResponse,
-    maximum_complete_result_bytes,
 )
 from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
@@ -1147,9 +1147,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.fail_command)
 
     def test_output_expectation_respects_terminal_envelope(self) -> None:
-        transport_maximum = maximum_complete_result_bytes(
-            result_schema_id=RESULT_SCHEMA_ID
-        )
+        transport_maximum = MAX_CANONICAL_RESULT_BYTES
         exact_expectation = AnalysisOutputExpectation(
             result_schema_id=RESULT_SCHEMA_ID,
             maximum_result_bytes=transport_maximum,
