@@ -516,11 +516,21 @@ Signal handlers only set a stop event. The process root then:
 1. stops admission and publishes `stopping`;
 2. lets the sole active operation drain until one absolute deadline;
 3. classifies a normally drained outcome before cleanup;
-4. if the deadline expires, marks shutdown forced and nonzero, then concurrently
-   closes both HTTP clients and the runner boot owner so interruption occurs at
-   the boundaries that can still produce typed reconciliation evidence; and
-5. joins the active operation and the Server A adapter's already-owned bounded
-   response-cleanup tasks.
+4. if the deadline expires, marks shutdown forced and nonzero, closes the
+   Server A client first, then closes the interpreter client and runner owner
+   concurrently; and
+5. joins the active operation and both HTTP adapters' already-owned bounded
+   response-release tasks before process exit.
+
+Closing Server A first blocks this process from beginning a later delivery
+after local result production is interrupted. It does not decide whether a
+request already handed to the transport committed; the controller's existing
+reconciliation evidence remains authoritative. A close failure does not strand
+the other owners: it is retained through the inner interruption and published
+once by the process root as secondary `cleanup_failed` evidence.
+Repeated SIGINT or SIGTERM remains the same idempotent stop request throughout
+cleanup. The handlers are removed only after owned cleanup completes; Docker's
+outer stop fence remains the hard cutoff for a process that cannot cooperate.
 
 Add only the smallest join seam to `ProviderHttpClient`; it still must not close
 its injected client. Resource-owner closure, not raw task cancellation, is the

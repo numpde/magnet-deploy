@@ -5,11 +5,13 @@ from base64 import b64encode
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+import signal
 import stat
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
@@ -57,6 +59,7 @@ from magnet_provider.provider_process import (
     main,
     _publish_status,
     _read_status,
+    _run_provider,
     _run_selected_job,
     _serve,
     _validate_startup,
@@ -200,6 +203,60 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertEqual(exit_code, 0)
+
+    async def test_validation_preserves_stage_when_cleanup_also_fails(self) -> None:
+        primary = _StartupValidationError("interpreter_endpoints")
+        server = _TrackedCloseOwner("server", fail=True)
+        interpreter = _TrackedCloseOwner("interpreter")
+        with patch(
+            "magnet_provider.provider_process._load_startup_authority",
+            return_value=(_process_config(drain_timeout=330), object(), object()),
+        ), patch(
+            "magnet_provider.provider_process._open_server_http_client",
+            return_value=server,
+        ), patch(
+            "magnet_provider.provider_process.httpx.AsyncClient",
+            return_value=interpreter,
+        ), patch(
+            "magnet_provider.provider_process._construct_startup_adapters",
+            side_effect=primary,
+        ), patch("magnet_provider.provider_process._event") as event:
+            with self.assertRaises(_StartupValidationError) as raised:
+                await _validate_startup(
+                    Path("/unused"),
+                    maximum_shutdown_drain_seconds=330,
+                )
+
+        self.assertIs(raised.exception, primary)
+        self.assertTrue(server.closed)
+        self.assertTrue(interpreter.closed)
+        event.assert_called_once_with("cleanup_failed")
+
+    async def test_validation_cleanup_failure_is_nonzero(self) -> None:
+        server = _TrackedCloseOwner("server", fail=True)
+        interpreter = _TrackedCloseOwner("interpreter")
+        with patch(
+            "magnet_provider.provider_process._load_startup_authority",
+            return_value=(_process_config(drain_timeout=330), object(), object()),
+        ), patch(
+            "magnet_provider.provider_process._open_server_http_client",
+            return_value=server,
+        ), patch(
+            "magnet_provider.provider_process.httpx.AsyncClient",
+            return_value=interpreter,
+        ), patch(
+            "magnet_provider.provider_process._construct_startup_adapters",
+            return_value=(object(), object()),
+        ), patch("magnet_provider.provider_process._event") as event:
+            exit_code = await _validate_startup(
+                Path("/unused"),
+                maximum_shutdown_drain_seconds=330,
+            )
+
+        self.assertEqual(exit_code, 1)
+        self.assertTrue(server.closed)
+        self.assertTrue(interpreter.closed)
+        event.assert_called_once_with("cleanup_failed")
 
     def test_escaped_process_failure_uses_content_free_event(self) -> None:
         arguments = [
@@ -963,6 +1020,136 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(publisher.call_count, 1)
 
 
+class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    async def test_httpx_close_failure_still_blocks_later_sends(self) -> None:
+        transport = _CloseFailingTransport()
+        client = httpx.AsyncClient(transport=transport)
+
+        with self.assertRaisesRegex(RuntimeError, "private transport close failure"):
+            await client.aclose()
+
+        self.assertTrue(client.is_closed)
+        with self.assertRaises(RuntimeError):
+            await client.get("https://server-a.invalid/")
+        self.assertEqual(transport.requests, 0)
+
+    async def test_partial_signal_registration_is_unwound(self) -> None:
+        primary = RuntimeError("private signal registration failure")
+        events: list[str] = []
+        server = _TrackedCloseOwner("server", events=events)
+        interpreter = _TrackedCloseOwner("interpreter", events=events)
+        loop = asyncio.get_running_loop()
+
+        def remove_handler(_handled_signal: signal.Signals) -> bool:
+            events.append("signal_remove")
+            return True
+
+        with patch(
+            "magnet_provider.provider_process._load_startup_authority",
+            return_value=(_process_config(drain_timeout=330), object(), object()),
+        ), patch(
+            "magnet_provider.provider_process._open_server_http_client",
+            return_value=server,
+        ), patch(
+            "magnet_provider.provider_process.httpx.AsyncClient",
+            return_value=interpreter,
+        ), patch.object(
+            loop,
+            "add_signal_handler",
+            side_effect=(None, primary),
+        ), patch.object(
+            loop,
+            "remove_signal_handler",
+            side_effect=remove_handler,
+        ) as remove_signal, patch(
+            "magnet_provider.provider_process._construct_startup_adapters"
+        ) as construct, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
+            with self.assertRaises(RuntimeError) as raised:
+                await _run_provider(
+                    Path("/unused"),
+                    maximum_shutdown_drain_seconds=330,
+                )
+
+        self.assertIs(raised.exception, primary)
+        remove_signal.assert_called_once_with(signal.SIGINT)
+        construct.assert_not_called()
+        self.assertTrue(server.closed)
+        self.assertTrue(interpreter.closed)
+        self.assertLess(events.index("interpreter_close"), events.index("signal_remove"))
+        event.assert_not_called()
+
+    async def test_run_provider_joins_adapters_and_preserves_primary_failure(
+        self,
+    ) -> None:
+        events: list[str] = []
+        server = _TrackedCloseOwner("server", events=events, fail=True)
+        interpreter = _TrackedCloseOwner("interpreter", events=events)
+        runner = _TrackedCloseOwner("runner", events=events)
+        endpoints = _TrackedEndpointOwner(events, fail=True)
+        provider = _TrackedProviderClient(events, fail=True)
+        primary = RuntimeError("private runtime failure")
+        loop = asyncio.get_running_loop()
+
+        def remove_handler(handled_signal: signal.Signals) -> bool:
+            events.append(f"signal_remove:{handled_signal.name}")
+            return True
+
+        with patch(
+            "magnet_provider.provider_process._load_startup_authority",
+            return_value=(_process_config(drain_timeout=330), object(), object()),
+        ), patch(
+            "magnet_provider.provider_process._open_server_http_client",
+            return_value=server,
+        ), patch(
+            "magnet_provider.provider_process.httpx.AsyncClient",
+            return_value=interpreter,
+        ), patch(
+            "magnet_provider.provider_process._construct_startup_adapters",
+            return_value=(endpoints, provider),
+        ), patch(
+            "magnet_provider.provider_process.E01RunnerBootOwner",
+            return_value=runner,
+        ), patch(
+            "magnet_provider.provider_process.E01AnalysisProcessor",
+            return_value=object(),
+        ), patch(
+            "magnet_provider.provider_process._serve",
+            new_callable=AsyncMock,
+            side_effect=primary,
+        ), patch.object(
+            loop,
+            "add_signal_handler",
+        ), patch.object(
+            loop,
+            "remove_signal_handler",
+            side_effect=remove_handler,
+        ), patch("magnet_provider.provider_process._event") as event:
+            with self.assertRaises(RuntimeError) as raised:
+                await _run_provider(
+                    Path("/unused"),
+                    maximum_shutdown_drain_seconds=330,
+                )
+
+        self.assertIs(raised.exception, primary)
+        self.assertLess(events.index("endpoint_join"), events.index("interpreter_close"))
+        first_signal_removal = next(
+            index
+            for index, value in enumerate(events)
+            if value.startswith("signal_remove:")
+        )
+        for cleanup in (
+            "endpoint_join",
+            "server_close",
+            "interpreter_close",
+            "runner_close",
+            "provider_join",
+        ):
+            self.assertLess(events.index(cleanup), first_signal_removal)
+        event.assert_called_once_with("cleanup_failed")
+
+
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
         analysis_started = asyncio.Event()
@@ -1013,6 +1200,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         status_path=status_path,
                         stop_event=stop,
                         pace=AsyncMock(return_value=True),
+                        cleanup_failure_reported=asyncio.Event(),
                     )
                 )
                 await analysis_started.wait()
@@ -1025,38 +1213,80 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status_path.read_bytes(), b"stopping\n")
 
     async def test_cutoff_closes_owners_then_joins_admission(self) -> None:
+        events: list[str] = []
         interrupted = asyncio.Event()
+        server_close_started = asyncio.Event()
+        release_server_close = asyncio.Event()
 
         async def admission(**_kwargs: object) -> int:
             await interrupted.wait()
+            events.append("admission_joined")
             return 1
 
-        runner = _CloseOwner(interrupted)
-        server_http = _CloseOwner()
-        interpreter_http = _CloseOwner()
+        server_http = _TrackedCloseOwner(
+            "server",
+            events=events,
+            close_started=server_close_started,
+            close_release=release_server_close,
+            fail=True,
+        )
+        interpreter_http = _TrackedCloseOwner(
+            "interpreter",
+            events=events,
+            fail=True,
+        )
+        runner = _TrackedCloseOwner(
+            "runner",
+            events=events,
+            closed_event=interrupted,
+        )
         stop = asyncio.Event()
         stop.set()
+        cleanup_failure_reported = asyncio.Event()
+
+        def record_event(name: str, **_fields: str) -> None:
+            events.append(f"event:{name}")
         with tempfile.TemporaryDirectory() as directory:
             with patch(
                 "magnet_provider.provider_process._admit_serially",
                 admission,
-            ):
-                exit_code = await _serve(
-                    authority=_authority(),
-                    provider_client=object(),  # type: ignore[arg-type]
-                    analysis_processor=object(),  # type: ignore[arg-type]
-                    runner_owner=runner,  # type: ignore[arg-type]
-                    server_http=server_http,  # type: ignore[arg-type]
-                    interpreter_http=interpreter_http,  # type: ignore[arg-type]
-                    config=_process_config(drain_timeout=0.001),
-                    status_path=Path(directory) / "status",
-                    stop_event=stop,
-                    pace=AsyncMock(),
+            ), patch(
+                "magnet_provider.provider_process._event",
+                side_effect=record_event,
+            ) as event:
+                serving = asyncio.create_task(
+                    _serve(
+                        authority=_authority(),
+                        provider_client=object(),  # type: ignore[arg-type]
+                        analysis_processor=object(),  # type: ignore[arg-type]
+                        runner_owner=runner,  # type: ignore[arg-type]
+                        server_http=server_http,  # type: ignore[arg-type]
+                        interpreter_http=interpreter_http,  # type: ignore[arg-type]
+                        config=_process_config(drain_timeout=0.001),
+                        status_path=Path(directory) / "status",
+                        stop_event=stop,
+                        pace=AsyncMock(),
+                        cleanup_failure_reported=cleanup_failure_reported,
+                    )
                 )
+                await server_close_started.wait()
+                self.assertFalse(interpreter_http.closed)
+                self.assertFalse(runner.closed)
+                release_server_close.set()
+                exit_code = await serving
         self.assertEqual(exit_code, 1)
         self.assertTrue(runner.closed)
         self.assertTrue(server_http.closed)
         self.assertTrue(interpreter_http.closed)
+        self.assertTrue(cleanup_failure_reported.is_set())
+        self.assertLess(events.index("server_close"), events.index("interpreter_close"))
+        self.assertLess(events.index("server_close"), events.index("runner_close"))
+        self.assertLess(events.index("event:cleanup_failed"), events.index("runner_close"))
+        self.assertLess(events.index("runner_close"), events.index("admission_joined"))
+        self.assertEqual(
+            [call.args[0] for call in event.call_args_list],
+            ["shutdown_forced", "cleanup_failed"],
+        )
 
 
 class _FeedClient:
@@ -1090,6 +1320,75 @@ class _CloseOwner:
         self.closed = True
         if self._closed_event is not None:
             self._closed_event.set()
+
+
+class _TrackedCloseOwner:
+    def __init__(
+        self,
+        name: str,
+        *,
+        events: list[str] | None = None,
+        closed_event: asyncio.Event | None = None,
+        close_started: asyncio.Event | None = None,
+        close_release: asyncio.Event | None = None,
+        fail: bool = False,
+    ) -> None:
+        self._name = name
+        self._events = events
+        self._closed_event = closed_event
+        self._close_started = close_started
+        self._close_release = close_release
+        self._fail = fail
+        self.closed = False
+
+    async def aclose(self) -> None:
+        if self._close_started is not None:
+            self._close_started.set()
+        if self._close_release is not None:
+            await self._close_release.wait()
+        self.closed = True
+        if self._events is not None:
+            self._events.append(f"{self._name}_close")
+        if self._closed_event is not None:
+            self._closed_event.set()
+        if self._fail:
+            raise RuntimeError("private close failure")
+
+
+class _TrackedEndpointOwner:
+    endpoints: tuple[object, ...] = ()
+
+    def __init__(self, events: list[str], *, fail: bool = False) -> None:
+        self._events = events
+        self._fail = fail
+
+    async def join_response_releases(self) -> None:
+        self._events.append("endpoint_join")
+        if self._fail:
+            raise RuntimeError("private endpoint cleanup failure")
+
+
+class _TrackedProviderClient:
+    def __init__(self, events: list[str], *, fail: bool = False) -> None:
+        self._events = events
+        self._fail = fail
+
+    async def join_response_cleanup(self) -> None:
+        self._events.append("provider_join")
+        if self._fail:
+            raise RuntimeError("private provider cleanup failure")
+
+
+class _CloseFailingTransport(httpx.AsyncBaseTransport):
+    def __init__(self) -> None:
+        self.requests = 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        self.requests += 1
+        return httpx.Response(200, request=request)
+
+    async def aclose(self) -> None:
+        raise RuntimeError("private transport close failure")
 
 
 class _ReadyProcessor:

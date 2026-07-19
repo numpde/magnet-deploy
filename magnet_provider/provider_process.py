@@ -159,6 +159,66 @@ class _StartupValidationError(RuntimeError):
         super().__init__("provider startup validation failed")
 
 
+def _report_cleanup_failure(reported: asyncio.Event) -> None:
+    """Publish the first cleanup failure before later cleanup can block."""
+
+    if not reported.is_set():
+        reported.set()
+        _event("cleanup_failed")
+
+
+async def _attempt_cleanup(
+    operation: Awaitable[None],
+    *,
+    failure_reported: asyncio.Event,
+) -> None:
+    """Retain an ordinary cleanup failure while allowing later cleanup."""
+
+    try:
+        await operation
+    except Exception:
+        _report_cleanup_failure(failure_reported)
+
+
+async def _close_clients_and_runner(
+    server_http: httpx.AsyncClient,
+    interpreter_http: httpx.AsyncClient | None = None,
+    runner_owner: E01RunnerBootOwner | None = None,
+    *,
+    failure_reported: asyncio.Event,
+) -> None:
+    """Close the delivery channel before interrupting local result producers.
+
+    The pinned HTTPX client enters its closed state before transport teardown,
+    so even a failed teardown blocks later sends through this client. Mutation
+    requests already handed to the transport remain uncertain and are still
+    handled by the controller's reconciliation rules. A close failure is
+    evidence to report, but must not strand later owners.
+    """
+
+    await _attempt_cleanup(
+        server_http.aclose(),
+        failure_reported=failure_reported,
+    )
+    local_closes = []
+    if interpreter_http is not None:
+        local_closes.append(
+            _attempt_cleanup(
+                interpreter_http.aclose(),
+                failure_reported=failure_reported,
+            )
+        )
+    if runner_owner is not None:
+        local_closes.append(
+            _attempt_cleanup(
+                runner_owner.aclose(),
+                failure_reported=failure_reported,
+            )
+        )
+    if local_closes:
+        await asyncio.gather(*local_closes)
+
+
 async def _run_provider(
     config_path: Path,
     *,
@@ -171,15 +231,21 @@ async def _run_provider(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     server_http = _open_server_http_client(config)
-    interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    interpreter_http: httpx.AsyncClient | None = None
     interpreter_endpoints: OpenAIChatEndpoints | None = None
     runner_owner: E01RunnerBootOwner | None = None
     provider_client: ProviderHttpClient | None = None
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
-    for handled_signal in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(handled_signal, stop_event.set)
+    installed_signal_handlers: list[signal.Signals] = []
+    # Inner interruption and final teardown share one monotonic evidence bit,
+    # so the first reporter publishes before later cleanup can block.
+    cleanup_failure_reported = asyncio.Event()
     try:
+        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+        for handled_signal in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(handled_signal, stop_event.set)
+            installed_signal_handlers.append(handled_signal)
         interpreter_endpoints, provider_client = _construct_startup_adapters(
             config,
             credential,
@@ -207,31 +273,35 @@ async def _run_provider(
             status_path=_STATUS_PATH,
             stop_event=stop_event,
             pace=_paced_wait,
+            cleanup_failure_reported=cleanup_failure_reported,
         )
     finally:
-        for handled_signal in (signal.SIGINT, signal.SIGTERM):
-            loop.remove_signal_handler(handled_signal)
-        cleanup_results: list[object] = []
         if interpreter_endpoints is not None:
             # Endpoint releases still use the injected client transport;
             # prove them terminal before declaring that owner closed.
-            await interpreter_endpoints.join_response_releases()
-        # Startup failures after client construction still close every owner.
-        cleanup_results.extend(
-            await asyncio.gather(
-                server_http.aclose(),
-                interpreter_http.aclose(),
-                *(() if runner_owner is None else (runner_owner.aclose(),)),
-                return_exceptions=True,
+            await _attempt_cleanup(
+                interpreter_endpoints.join_response_releases(),
+                failure_reported=cleanup_failure_reported,
             )
+        await _close_clients_and_runner(
+            server_http,
+            interpreter_http,
+            runner_owner,
+            failure_reported=cleanup_failure_reported,
         )
         if provider_client is not None:
+            await _attempt_cleanup(
+                provider_client.join_response_cleanup(),
+                failure_reported=cleanup_failure_reported,
+            )
+        # Repeated signals remain idempotent stop requests throughout cleanup;
+        # Docker's outer stop fence, not a second signal, owns hard preemption.
+        for handled_signal in reversed(installed_signal_handlers):
             try:
-                await provider_client.join_response_cleanup()
+                loop.remove_signal_handler(handled_signal)
             except Exception:
-                cleanup_results.append(RuntimeError("response cleanup failed"))
-    if any(isinstance(result, BaseException) for result in cleanup_results):
-        _event("cleanup_failed")
+                _report_cleanup_failure(cleanup_failure_reported)
+    if cleanup_failure_reported.is_set():
         return 1
     return exit_code
 
@@ -248,8 +318,10 @@ async def _validate_startup(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     server_http = _open_server_http_client(config)
-    interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    interpreter_http: httpx.AsyncClient | None = None
+    cleanup_failure_reported = asyncio.Event()
     try:
+        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
         _construct_startup_adapters(
             config,
             credential,
@@ -257,8 +329,12 @@ async def _validate_startup(
             interpreter_http=interpreter_http,
         )
     finally:
-        await asyncio.gather(server_http.aclose(), interpreter_http.aclose())
-    return 0
+        await _close_clients_and_runner(
+            server_http,
+            interpreter_http,
+            failure_reported=cleanup_failure_reported,
+        )
+    return 1 if cleanup_failure_reported.is_set() else 0
 
 
 def _load_startup_authority(
@@ -361,8 +437,9 @@ async def _serve(
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,
+    cleanup_failure_reported: asyncio.Event,
 ) -> int:
-    """Race admission with stop, then drain or interrupt through owners."""
+    """Drain admission or interrupt it while retaining cleanup evidence."""
 
     admission = asyncio.create_task(
         _admit_serially(
@@ -397,14 +474,11 @@ async def _serve(
             except TimeoutError:
                 forced = True
                 _event("shutdown_forced")
-                # Closing resource owners interrupts work at boundaries that
-                # can still return controller evidence. Raw task cancellation
-                # would bypass those typed reconciliation paths.
-                await asyncio.gather(
-                    server_http.aclose(),
-                    interpreter_http.aclose(),
-                    runner_owner.aclose(),
-                    return_exceptions=True,
+                await _close_clients_and_runner(
+                    server_http,
+                    interpreter_http,
+                    runner_owner,
+                    failure_reported=cleanup_failure_reported,
                 )
                 await _join_task(admission)
         else:
@@ -419,11 +493,11 @@ async def _serve(
         await _join_task(stop_waiter)
         if not admission.done():
             stop_event.set()
-            await asyncio.gather(
-                server_http.aclose(),
-                interpreter_http.aclose(),
-                runner_owner.aclose(),
-                return_exceptions=True,
+            await _close_clients_and_runner(
+                server_http,
+                interpreter_http,
+                runner_owner,
+                failure_reported=cleanup_failure_reported,
             )
             await _join_task(admission)
 
