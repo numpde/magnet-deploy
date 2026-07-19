@@ -735,9 +735,11 @@
         <p>
           Same-host <code>dev-local</code> uses an explicit overlay that trusts
           only the edge's public CA and maps <code>nmr.localhost</code> to the
-          Docker host gateway. Cross-host <code>dev</code> and <code>web</code>
-          deployments use the ordinary target and publicly trusted HTTPS; the
-          provider never joins an API-private network.
+          Docker host gateway. The edge must publish HTTPS on that gateway;
+          its loopback listener alone is unreachable from a bridged container.
+          Cross-host <code>dev</code> and <code>web</code> deployments use the
+          ordinary target and publicly trusted HTTPS. The provider never joins
+          an edge or API-private network.
         </p>
       </div>
     </section>

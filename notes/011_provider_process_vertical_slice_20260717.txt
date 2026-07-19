@@ -177,9 +177,11 @@ For the same-host `dev-local` topology, use the corresponding
 `provider/serve/dev-local/config` and `provider/serve/dev-local/up` targets with
 the edge's public CA certificate. That narrow Compose overlay maps the fixed
 `nmr.localhost` certificate name to Docker's host gateway and mounts only the
-CA. It does not join an API-private network or weaken TLS. Providers on another
-host use the ordinary target with the reachable `dev` or `web` HTTPS origin and
-its publicly trusted certificate.
+CA. The edge must publish its HTTPS listener on that gateway in addition to
+host loopback; a loopback-only listener is not reachable from a bridged
+container. The provider does not join an edge or API-private network and does
+not weaken TLS. Providers on another host use the ordinary target with the
+reachable `dev` or `web` HTTPS origin and its publicly trusted certificate.
 
 `provider/serve/config` is a read-only Compose rendering lane. It requires the
 configured paths to exist but does not parse their document contents.

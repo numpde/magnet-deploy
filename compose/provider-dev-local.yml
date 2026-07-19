@@ -1,8 +1,8 @@
 services:
   provider:
-    # dev-local terminates TLS at the host's loopback edge. Keep the provider
-    # outside API-private networks while routing the certificate's fixed name
-    # to Docker's host gateway.
+    # The edge must publish its HTTPS listener on Docker's host gateway as well
+    # as host loopback. This mapping keeps provider traffic on the same routed
+    # TLS boundary as a remote deployment; it does not grant an API network.
     extra_hosts:
       - "nmr.localhost:host-gateway"
     volumes:

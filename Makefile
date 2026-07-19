@@ -99,6 +99,7 @@ help:
 		'                                A failure after the stop is not rolled back; inspect status, fix the cause, and rerun.' \
 		'  make provider/serve/dev-local/config RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Render the same deployment with the nmr.localhost host mapping and CA mount.' \
+		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \
 		'  make provider/serve/dev-local/up RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Run the normal replacement against the external dev-local HTTPS listener.' \
 		'  make provider/serve/status RUNNER=<runner>' \
