@@ -178,8 +178,12 @@ class RunnerSession:
             self._connection.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
-        self._connection.close()
-        self._executor.shutdown(wait=False)
+        try:
+            abandon_runner_socket(self._connection)
+        finally:
+            # _retired makes every later call a no-op, so executor ownership must
+            # end here even if socket abandonment hits a programming failure.
+            self._executor.shutdown(wait=False)
 
     async def aclose(self) -> None:
         """Retire the stream and join the operation that previously owned it."""
@@ -359,7 +363,7 @@ def open_ready_runner_session(
                 except (FileNotFoundError, ConnectionRefusedError):
                     # Only the bind/listen publication race is retryable. Once
                     # connected, any readiness failure ends this attachment.
-                    connection.close()
+                    abandon_runner_socket(connection)
                     _wait_for_startup_retry(startup_deadline, interrupt_fd)
                     continue
                 validate_ready(
@@ -374,7 +378,7 @@ def open_ready_runner_session(
                 connection.settimeout(None)
                 return connection
             except BaseException:
-                connection.close()
+                abandon_runner_socket(connection)
                 raise
     finally:
         os.close(parent_fd)
@@ -398,10 +402,10 @@ def _exchange_prepared_runner_request(
             interrupt_fd=None,
         )
     except (RunnerSessionClosed, _RunnerSessionTruncated, OSError):
-        connection.close()
+        abandon_runner_socket(connection)
         raise RunnerRequestIndeterminate() from None
     except BaseException:
-        connection.close()
+        abandon_runner_socket(connection)
         raise
 
     try:
@@ -411,9 +415,22 @@ def _exchange_prepared_runner_request(
     except BaseException:
         # A complete response removes transport ambiguity, but any validation
         # failure still poisons the sequential stream.
-        connection.close()
+        abandon_runner_socket(connection)
         raise
     return outcome, response
+
+
+def abandon_runner_socket(connection: socket.socket) -> None:
+    """Relinquish an unusable socket without replacing its operation's outcome.
+
+    Python has already made the socket unusable when OS-level close reports an
+    error, leaving no further resource action for the caller to take.
+    """
+
+    try:
+        connection.close()
+    except OSError:
+        pass
 
 
 def _prepare_runner_request(

@@ -130,7 +130,34 @@ class RunnerSessionMechanicsTests(unittest.TestCase):
                     maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
                 )
 
+
 class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_socket_close_error_cannot_bypass_active_join(self) -> None:
+        owner, runner = socket.socketpair()
+        session = RunnerSession(
+            owner,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=_validate_echo,
+            request_timeout=1,
+        )
+        executor = session._executor
+        connection = _CloseFailingConnection()
+        session._connection = connection  # type: ignore[assignment]
+        operation = asyncio.get_running_loop().create_future()
+        session._active_request = operation  # type: ignore[assignment]
+        try:
+            closing = asyncio.create_task(session.aclose())
+            await asyncio.sleep(0)
+            self.assertFalse(closing.done())
+            operation.set_exception(RuntimeError("test exchange failure"))
+            await closing
+            self.assertEqual(connection.close_calls, 1)
+            with self.assertRaisesRegex(RuntimeError, "cannot schedule"):
+                executor.submit(lambda: None)
+        finally:
+            owner.close()
+            runner.close()
+
     async def test_non_terminal_validator_result_retires_the_session(self) -> None:
         owner, runner = socket.socketpair()
         failures: list[BaseException] = []
@@ -436,6 +463,18 @@ def _validate_echo(response: JsonValue, request: JsonValue) -> RunnerTerminalOut
     if response != request:
         raise RunnerSessionError("response_mismatch")
     return RunnerTerminalOutcome.SUCCEEDED
+
+
+class _CloseFailingConnection:
+    def __init__(self) -> None:
+        self.close_calls = 0
+
+    def shutdown(self, _how: int) -> None:
+        pass
+
+    def close(self) -> None:
+        self.close_calls += 1
+        raise OSError("test socket close failure")
 
 
 if __name__ == "__main__":

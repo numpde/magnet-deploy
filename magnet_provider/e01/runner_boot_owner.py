@@ -19,6 +19,7 @@ from magnet_provider.e01.runner_session import open_ready_runner_session
 from magnet_provider.runner_session import (
     RunnerSessionClosed,
     RunnerTerminalOutcome,
+    abandon_runner_socket,
 )
 
 
@@ -109,11 +110,11 @@ class E01RunnerBootOwner:
                     self._signal_startup_interrupt()
                     await _join_future(operation)
                     if not operation.cancelled() and operation.exception() is None:
-                        operation.result().close()
+                        abandon_runner_socket(operation.result())
                     raise
 
             if self._closed:
-                connection.close()
+                abandon_runner_socket(connection)
                 raise RuntimeError("E01 runner boot owner is closed")
             try:
                 self._runner = E01Runner(
@@ -121,7 +122,7 @@ class E01RunnerBootOwner:
                     request_timeout=self._request_timeout,
                 )
             except BaseException:
-                connection.close()
+                abandon_runner_socket(connection)
                 raise
         except InterruptedError:
             if self._closed:
@@ -129,11 +130,16 @@ class E01RunnerBootOwner:
             raise
         finally:
             self._interrupt_write_fd = None
-            os.close(interrupt_read)
-            os.close(interrupt_write)
-            self._opening = False
-            assert self._opening_done is not None
-            self._opening_done.set()
+            try:
+                os.close(interrupt_read)
+            finally:
+                try:
+                    os.close(interrupt_write)
+                finally:
+                    # A close defect may escape, but it cannot leave aclose
+                    # waiting on startup work that has already stopped.
+                    self._opening = False
+                    opening_done.set()
 
     async def generate(
         self,
@@ -153,8 +159,9 @@ class E01RunnerBootOwner:
         if runner is None:
             raise RuntimeError("E01 runner boot is not ready")
 
+        active_done = asyncio.Event()
         self._active = True
-        self._active_done = asyncio.Event()
+        self._active_done = active_done
         retire = False
         try:
             outcome, response = await runner.generate(
@@ -167,13 +174,20 @@ class E01RunnerBootOwner:
             retire = True
             raise
         finally:
-            if retire or self._closed:
-                await runner.aclose()
-                if self._runner is runner:
-                    self._runner = None
-            self._active = False
-            assert self._active_done is not None
-            self._active_done.set()
+            try:
+                if retire or self._closed:
+                    try:
+                        await runner.aclose()
+                    finally:
+                        # A boot selected for retirement is never reusable,
+                        # including when cleanup exposes an implementation defect.
+                        if self._runner is runner:
+                            self._runner = None
+            finally:
+                # Cleanup must not strand close behind stale coordination state,
+                # even if an unexpected runner implementation defect escapes.
+                self._active = False
+                active_done.set()
 
     async def aclose(self) -> None:
         """Close the owner and synchronously finish every resource handoff."""
@@ -192,16 +206,22 @@ class E01RunnerBootOwner:
         if self._opening and opening_done is not None:
             await opening_done.wait()
 
-        runner = self._runner
-        if runner is not None:
-            await runner.aclose()
-        active_done = self._active_done
-        if self._active and active_done is not None:
-            await active_done.wait()
-        self._runner = None
-        # Every submitted connector has completed before this point, so this is
-        # a non-blocking ownership assertion rather than event-loop work.
-        self._executor.shutdown(wait=True)
+        try:
+            try:
+                runner = self._runner
+                if runner is not None:
+                    await runner.aclose()
+            finally:
+                # Runner cleanup may expose a defect, but the active request
+                # remains owned until its generate task publishes completion.
+                active_done = self._active_done
+                if self._active and active_done is not None:
+                    await active_done.wait()
+                self._runner = None
+        finally:
+            # Every submitted connector has completed before this point, so this
+            # is a non-blocking ownership assertion rather than event-loop work.
+            self._executor.shutdown(wait=True)
 
     def _signal_startup_interrupt(self) -> None:
         interrupt_write = self._interrupt_write_fd
