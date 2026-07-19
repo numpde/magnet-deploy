@@ -99,20 +99,19 @@ resolve_runner_inputs() {
     }
     local inventory_text pair pair_runner pair_target index
     inventory_text="$("$inventory_command")" || return
-    local -a pairs=() pair_runners=() pair_targets=()
+    local -a pair_runners=() pair_targets=()
     local -a runner_choices=() target_choices=()
-    mapfile -t pairs <<< "$inventory_text"
-    for pair in "${pairs[@]}"; do
+    while IFS= read -r pair; do
         [[ "$pair" =~ ^RUNNER=([a-z0-9][a-z0-9_]*)\ TARGET=([a-z0-9][a-z0-9_-]*)$ ]] || {
             operator_input_error 'runner inventory emitted a malformed declaration'
             return
         }
         pair_runners+=("${BASH_REMATCH[1]}")
         pair_targets+=("${BASH_REMATCH[2]}")
-    done
+    done <<< "$inventory_text"
     if [[ "$runner_origin" != 'command line' ]]; then
         declare -A seen_runners=()
-        for index in "${!pairs[@]}"; do
+        for index in "${!pair_runners[@]}"; do
             pair_runner=${pair_runners[index]}
             pair_target=${pair_targets[index]}
             if [[ "$require_target" == 1 && "$target_origin" == 'command line' && \
@@ -133,7 +132,7 @@ resolve_runner_inputs() {
     fi
 
     if [[ "$require_target" == 1 && "$target_origin" != 'command line' ]]; then
-        for index in "${!pairs[@]}"; do
+        for index in "${!pair_runners[@]}"; do
             [[ "$runner_value" != "${pair_runners[index]}" ]] ||
                 target_choices+=("${pair_targets[index]}")
         done
