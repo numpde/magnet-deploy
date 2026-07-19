@@ -11,8 +11,8 @@ override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
 override NMR_API_V1_REVISION := e01f0aaeca400476271805a3e80a02455b575abf
 export TEST_BASE_IMAGE
 
-# Command-line selectors are untrusted Make syntax. Capture their literal values
-# once; runner scripts validate them before using them as path or device keys.
+# Command-line inputs are untrusted Make syntax. Capture their literal values
+# once; operation owners validate them before using them as paths or selectors.
 override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
@@ -23,20 +23,24 @@ override DEV_LOCAL_CA_CERTIFICATE_INPUT := $(value DEV_LOCAL_CA_CERTIFICATE)
 override DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN := $(origin DEV_LOCAL_CA_CERTIFICATE)
 override PROVIDER_DEV_LOCAL := 0
 override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
+override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
+override NMR_API_V1_DIR_INPUT := $(value NMR_API_V1_DIR)
+override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let the raw selectors cross into a recipe environment.
-unexport RUNNER TARGET GPU_DEVICE DEV_LOCAL_CA_CERTIFICATE CONFIG_DIR REPEATS
+unexport RUNNER TARGET GPU_DEVICE DEV_LOCAL_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export DEV_LOCAL_CA_CERTIFICATE_INPUT DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_DEV_LOCAL
-export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_REPEATS_INPUT
+export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT
+export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -55,6 +59,7 @@ help:
 		'  Run provider deployment lanes through one designated non-root account per Docker daemon.' \
 		'  Image builds, provider/serve/up, and both serve/check lanes require a clean committed checkout.' \
 		'  Dependency resolution and image preparation may use the network; default checks do not.' \
+		'  Public commands ask for missing required inputs on a terminal; automation passes them explicitly.' \
 		'' \
 		'Provider runtime secrets (local host operation):' \
 		'  make provider/secrets/prepare' \
@@ -226,18 +231,17 @@ check/e01-runner-inputs:
 # Exporting the pinned Git object makes dirty or newer sibling worktrees
 # irrelevant. Python still runs only in the reviewed networkless container;
 # the interoperability probe imports the pinned signature parser, not the app.
-upstream-contracts/check:
-	@$(MAKE) --no-print-directory upstream-contracts/render UPSTREAM_ACTION=check NMR_API_V1_DIR="$${NMR_API_V1_DIR:-}"
-
-upstream-contracts/write:
-	@$(MAKE) --no-print-directory upstream-contracts/render UPSTREAM_ACTION=write NMR_API_V1_DIR="$${NMR_API_V1_DIR:-}"
-
-upstream-contracts/render: check/test-image
+upstream-contracts/check upstream-contracts/write:
 	@$(NON_ROOT_GUARD); \
-	if [[ "$(UPSTREAM_ACTION)" != check && "$(UPSTREAM_ACTION)" != write ]]; then printf '%s\n' 'UPSTREAM_ACTION must be check or write.' >&2; exit 2; fi; \
-	if [[ -z "$${NMR_API_V1_DIR:-}" || "$${NMR_API_V1_DIR}" != /* ]]; then printf '%s\n' 'NMR_API_V1_DIR must be an absolute checkout path.' >&2; exit 2; fi; \
-	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
+	action='$(@F)'; \
+	. scripts/operator-input.sh; \
+	NMR_API_V1_DIR=''; \
+	resolve_operator_input NMR_API_V1_DIR NMR_API_V1_DIR \
+		"$${NMR_API_V1_DIR_INPUT_ORIGIN:-}" "$${NMR_API_V1_DIR_INPUT:-}"; \
+	if [[ -z "$$NMR_API_V1_DIR" || "$$NMR_API_V1_DIR" != /* ]]; then printf '%s\n' 'NMR_API_V1_DIR must be an absolute checkout path.' >&2; exit 2; fi; \
 	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" cat-file -e '$(NMR_API_V1_REVISION)^{commit}'; \
+	$(MAKE) --no-print-directory check/test-image; \
+	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 	mkdir -p "$$tmp/source" "$$tmp/rendered"; \
 	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" archive --format=tar --output="$$tmp/source.tar" \
 		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas \
@@ -258,7 +262,7 @@ upstream-contracts/render: check/test-image
 		--volume "$$tmp/source:/upstream:ro" --volume "$$tmp/rendered:/rendered" \
 		python-unit-test-runner -P /test-suites/repository/render_upstream_projection.py \
 		--source /upstream --output-parent /rendered --source-revision $(NMR_API_V1_REVISION); \
-	if [[ "$(UPSTREAM_ACTION)" == check ]]; then \
+	if [[ "$$action" == check ]]; then \
 		diff -ru contracts/upstream/nmr_api_v1 "$$tmp/rendered/nmr_api_v1"; \
 	else \
 		stage="contracts/upstream/.nmr_api_v1.tmp.$$$$"; old="contracts/upstream/.nmr_api_v1.old.$$$$"; \
@@ -328,7 +332,11 @@ test/integration:
 
 interpreter/model-behavior:
 	@$(NON_ROOT_GUARD); \
-	config_dir="$${INTERPRETER_CONFIG_DIR_INPUT:-}"; repeats="$${INTERPRETER_REPEATS_INPUT:-1}"; \
+	. scripts/operator-input.sh; \
+	config_dir=''; \
+	resolve_operator_input config_dir CONFIG_DIR \
+		"$${INTERPRETER_CONFIG_DIR_INPUT_ORIGIN:-}" "$${INTERPRETER_CONFIG_DIR_INPUT:-}"; \
+	repeats="$${INTERPRETER_REPEATS_INPUT:-1}"; \
 	if [[ "$$config_dir" != /* || ! -d "$$config_dir" ]]; then \
 		printf '%s\n' 'CONFIG_DIR must be an existing absolute directory.' >&2; exit 2; \
 	fi; \

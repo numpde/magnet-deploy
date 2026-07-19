@@ -3,14 +3,12 @@ set -euo pipefail
 export LC_ALL=C
 
 # Own provider-stack executable identity and one same-host deployment.
-# Make remains the public operator surface; this script owns literal selector
-# validation, single-operator serialization, and bounded Docker effects.
+# Make remains the public operator surface; this script owns action-specific
+# input requirements, single-operator serialization, and bounded Docker effects.
 
 readonly action="${1:-}"
-readonly runner="${RUNNER_INPUT:-}"
-readonly target="${TARGET_INPUT:-}"
 readonly dev_local="${PROVIDER_DEV_LOCAL:-0}"
-readonly dev_local_ca_input="${DEV_LOCAL_CA_CERTIFICATE_INPUT:-}"
+dev_local_ca_input=''
 readonly operator_uid="$(id -u)"
 readonly operator_gid="$(id -g)"
 
@@ -28,18 +26,6 @@ case "$action" in
     *) fail 'deployment action must be provider-build, runner-build, runner-check, check, config, up, status, or down' ;;
 esac
 readonly requires_runner requires_target
-if (( requires_runner )); then
-    [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]] ||
-        fail 'RUNNER must be set on the make command line'
-    [[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] ||
-        fail 'RUNNER must match ^[a-z0-9][a-z0-9_]*$'
-fi
-if (( requires_target )); then
-    [[ "${TARGET_INPUT_ORIGIN:-}" == 'command line' ]] ||
-        fail 'TARGET must be set on the make command line'
-    [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-        fail 'TARGET must match ^[a-z0-9][a-z0-9_-]*$'
-fi
 [[ "$operator_uid" =~ ^[1-9][0-9]*$ && "$operator_gid" =~ ^[1-9][0-9]*$ ]] ||
     fail 'refusing deployment operation as root'
 [[ "$dev_local" == 0 || "$dev_local" == 1 ]] ||
@@ -47,15 +33,31 @@ fi
 if [[ "$dev_local" == 1 ]]; then
     [[ "$action" == config || "$action" == up ]] ||
         fail 'provider dev-local selection is valid only for config or up'
-    [[ "${DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN:-}" == 'command line' ]] ||
-        fail 'DEV_LOCAL_CA_CERTIFICATE must be set on the make command line'
-    [[ "$dev_local_ca_input" == /* ]] ||
-        fail 'DEV_LOCAL_CA_CERTIFICATE must be an absolute path'
 elif [[ "${DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN:-}" == 'command line' ]]; then
     fail 'DEV_LOCAL_CA_CERTIFICATE requires a provider/serve/dev-local target'
 fi
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
+runner=''
+target=''
+if (( requires_runner )); then
+    readonly operator_input="$repo_root/scripts/operator-input.sh"
+    readonly runner_inventory="$repo_root/scripts/list-runner-targets.sh"
+    [[ -f "$operator_input" && ! -L "$operator_input" ]] ||
+        fail "expected a regular non-symlink operator input library: $operator_input"
+    # shellcheck source=scripts/operator-input.sh
+    source "$operator_input"
+    resolve_runner_inputs runner target "$requires_target" "$runner_inventory" || exit $?
+fi
+if [[ "$dev_local" == 1 ]]; then
+    resolve_operator_input \
+        dev_local_ca_input DEV_LOCAL_CA_CERTIFICATE \
+        "${DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN:-}" \
+        "${DEV_LOCAL_CA_CERTIFICATE_INPUT:-}" || exit $?
+    [[ "$dev_local_ca_input" == /* ]] ||
+        fail 'DEV_LOCAL_CA_CERTIFICATE must be an absolute path'
+fi
+readonly runner target dev_local_ca_input
 readonly models_root="$repo_root/models"
 readonly model_root="$models_root/$runner"
 readonly runner_root="$model_root/runner"
@@ -168,6 +170,56 @@ if (( requires_target )); then
 fi
 readonly target_root target_compose runner_dockerfile runner_image_repository runner_image_ref
 
+gpu_device=''
+gpu_required=0
+if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
+    gpu_device=${GPU_DEVICE_INPUT:-}
+fi
+if [[ "$action" =~ ^(runner-check|check|config|up)$ && -n "$target_compose" ]]; then
+    # Compose owns target variable requirements. Inspect its normalized model
+    # instead of encoding target names or scraping implementation YAML.
+    compose_variables="$(
+        timeout --foreground --kill-after=2s 10s \
+            docker compose -f "$shared_compose" -f "$target_compose" \
+                config --variables
+    )" || fail 'could not inspect the selected runner target inputs'
+    read -r variable_name variable_required _ <<< "$compose_variables" ||
+        fail 'Docker Compose returned an empty variable inventory'
+    [[ "$variable_name" == NAME && "$variable_required" == REQUIRED ]] ||
+        fail 'Docker Compose returned an unrecognized variable inventory'
+    while read -r variable_name variable_required _; do
+        if [[ "$variable_name" == GPU_DEVICE && "$variable_required" == true ]]; then
+            gpu_required=1
+            break
+        fi
+    done <<< "$compose_variables"
+fi
+if [[ "$gpu_required" == 1 && "${GPU_DEVICE_INPUT_ORIGIN:-}" != 'command line' ]]; then
+    gpu_choices=()
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        # Enumeration is only a convenience. If it is unavailable or times
+        # out, the operator can still enter the required UUID explicitly.
+        if gpu_inventory="$(
+            timeout --foreground --kill-after=2s 10s \
+                nvidia-smi --query-gpu=uuid --format=csv,noheader 2>/dev/null
+        )"; then
+            while IFS= read -r candidate; do
+                [[ "$candidate" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || continue
+                gpu_choices+=("$candidate")
+            done <<< "$gpu_inventory"
+        fi
+    fi
+    resolve_operator_input \
+        gpu_device GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}" \
+        "${GPU_DEVICE_INPUT:-}" "${gpu_choices[@]}" || exit $?
+fi
+if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' || "$gpu_required" == 1 ]]; then
+    [[ "$gpu_device" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+        fail 'GPU_DEVICE must be one NVIDIA GPU UUID'
+    export GPU_DEVICE="$gpu_device"
+fi
+readonly gpu_device gpu_required
+
 readonly provider_image_repository="magnet-deploy/provider"
 readonly provider_image_ref="${revision:+$provider_image_repository:git-$revision}"
 runner_compose_image_ref="$runner_image_ref"
@@ -187,12 +239,6 @@ readonly checkout_key="$(
 )"
 readonly runner_check_project="magnet-deploy-$checkout_key-runner-$runner-$target-check"
 readonly provider_check_project="magnet-deploy-$checkout_key-provider-$runner-$target-check"
-
-if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
-    [[ "${GPU_DEVICE_INPUT:-}" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
-        fail 'GPU_DEVICE must be one NVIDIA GPU UUID'
-    export GPU_DEVICE="${GPU_DEVICE_INPUT}"
-fi
 
 acquire_runtime_lock() {
     local runtime_directory="/run/user/$operator_uid"

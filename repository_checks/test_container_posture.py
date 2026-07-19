@@ -557,7 +557,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ):
             self.assertNotIn(retired_target, makefile)
         upstream_recipe = makefile.split(
-            "\nupstream-contracts/render: check/test-image\n", 1
+            "\nupstream-contracts/check upstream-contracts/write:\n", 1
         )[1].split("\ne01-closure/check:\n", 1)[0]
         self.assertEqual(upstream_recipe.count("--entrypoint python"), 2)
         self.assertNotIn("--build", upstream_recipe)
@@ -610,8 +610,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("--tag \"$(TEST_BASE_IMAGE)\"", base_build)
         self.assertIn("test/contract:", makefile)
         self.assertIn("test/integration:", makefile)
-        self.assertIn("upstream-contracts/check:", makefile)
-        self.assertIn("upstream-contracts/write:", makefile)
+        self.assertIn(
+            "upstream-contracts/check upstream-contracts/write:",
+            makefile,
+        )
         self.assertIn("NMR_API_V1_DIR must be an absolute checkout path", makefile)
         self.assertIn("git -C \"$$NMR_API_V1_DIR\" archive", makefile)
         self.assertEqual(makefile.count("GIT_NO_REPLACE_OBJECTS=1 git -C"), 2)
@@ -649,7 +651,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "check/test-image",
             "check/e01-runner-inputs",
             "check/runner-selector",
-            "upstream-contracts/render",
         }
         self.assertEqual(
             help_targets | {"help"},

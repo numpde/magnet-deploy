@@ -2,8 +2,6 @@
 set -euo pipefail
 
 readonly action="${1:-}"
-readonly runner="${RUNNER_INPUT:-}"
-readonly target="${TARGET_INPUT:-}"
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -12,14 +10,20 @@ fail() {
 
 [[ "$action" == check || "$action" == write || "$action" == upgrade ]] ||
     fail 'runner lock action must be check, write, or upgrade'
-[[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]] || fail 'RUNNER must be set on the make command line'
-[[ "${TARGET_INPUT_ORIGIN:-}" == 'command line' ]] || fail 'TARGET must be set on the make command line'
-[[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] || fail 'RUNNER must match ^[a-z0-9][a-z0-9_]*$'
-[[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail 'TARGET must match ^[a-z0-9][a-z0-9_-]*$'
 [[ "$(id -u)" =~ ^[1-9][0-9]*$ && "$(id -g)" =~ ^[1-9][0-9]*$ ]] ||
     fail 'refusing runner lock resolution as root'
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
+readonly operator_input="$repo_root/scripts/operator-input.sh"
+readonly runner_inventory="$repo_root/scripts/list-runner-targets.sh"
+[[ -f "$operator_input" && ! -L "$operator_input" ]] ||
+    fail "expected a regular non-symlink operator input library: $operator_input"
+# shellcheck source=scripts/operator-input.sh
+source "$operator_input"
+runner=''
+target=''
+resolve_runner_inputs runner target 1 "$runner_inventory" || exit $?
+readonly runner target
 read -r repo_digest _ < <(printf '%s' "$repo_root" | sha256sum)
 readonly checkout_key="${repo_digest:0:12}"
 readonly models_root="$repo_root/models"
