@@ -49,7 +49,6 @@ from magnet_provider.controller import (
     ProviderProtocolFailure,
     ReconciliationEvidence,
     RunAuthority,
-    RunOneDeliveryPolicy,
     SelectionNotAdmitted,
     SelectedJob,
     StaleSelection,
@@ -196,11 +195,6 @@ async def _run_provider(
         )
         exit_code = await _serve(
             authority=authority,
-            delivery_policy=RunOneDeliveryPolicy(
-                maximum_input_read_deliveries=1,
-                maximum_start_deliveries=1,
-                maximum_terminal_deliveries=1,
-            ),
             provider_client=provider_client,
             analysis_processor=processor,
             runner_owner=runner_owner,
@@ -348,7 +342,6 @@ def _open_server_http_client(config: ProviderProcessConfig) -> httpx.AsyncClient
 async def _serve(
     *,
     authority: RunAuthority,
-    delivery_policy: RunOneDeliveryPolicy,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
     runner_owner: E01RunnerBootOwner,
@@ -364,7 +357,6 @@ async def _serve(
     admission = asyncio.create_task(
         _admit_serially(
             authority=authority,
-            delivery_policy=delivery_policy,
             provider_client=provider_client,
             analysis_processor=analysis_processor,
             page_size=config.feed_page_size,
@@ -429,7 +421,6 @@ async def _serve(
 async def _admit_serially(
     *,
     authority: RunAuthority,
-    delivery_policy: RunOneDeliveryPolicy,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
     page_size: int,
@@ -450,6 +441,7 @@ async def _admit_serially(
             pace=pace,
         ):
             return 0
+        feed_unavailable = False
         while not stop_event.is_set():
             traversal = traverse_job_feed(
                 authority.generation,
@@ -457,18 +449,37 @@ async def _admit_serially(
                 maximum_pages=maximum_pages,
                 provider_client=provider_client,
             )
+            first_feed_outcome = True
             async for feed_outcome in traversal:
                 if stop_event.is_set():
                     return 0
+                if (
+                    first_feed_outcome
+                    and feed_unavailable
+                    and type(feed_outcome)
+                    not in {JobFeedUnavailable, ProviderProtocolFailure}
+                ):
+                    # A fresh feed read is the process root's single recovery
+                    # probe for Server A. Controller calls may recover sooner,
+                    # but they do not acquire a second health-publication seam.
+                    _publish_if_running(status_path, "ready", stop_event)
+                    feed_unavailable = False
+                first_feed_outcome = False
                 match feed_outcome:
                     case JobFeedExhausted():
+                        if feed_unavailable:
+                            # The selected-Job path already paced this outage.
+                            # Start a fresh traversal now so only a new Server A
+                            # response can restore readiness.
+                            break
                         if await pace(stop_event, poll_interval):
                             return 0
                         break
                     case JobFeedPageBudgetReached():
                         return await _hold(status_path, feed_outcome, stop_event)
                     case JobFeedUnavailable():
-                        if not await _transient(
+                        feed_unavailable = True
+                        if not await _wait_after_unavailability(
                             status_path,
                             "unready:server_a",
                             "job_feed_unavailable",
@@ -478,13 +489,14 @@ async def _admit_serially(
                         ):
                             return 0
                         break
-                    case ProviderProtocolFailure():
-                        raise FatalRunError("provider_feed_protocol_failure")
+                    case ProviderProtocolFailure(reason=reason):
+                        raise FatalRunError(
+                            f"provider_feed_protocol_failure:{reason.value}"
+                        )
                     case SelectedJob():
                         action = await _run_selected_job(
                             feed_outcome,
                             authority=authority,
-                            delivery_policy=delivery_policy,
                             provider_client=provider_client,
                             analysis_processor=analysis_processor,
                             status_path=status_path,
@@ -492,7 +504,12 @@ async def _admit_serially(
                             poll_interval=poll_interval,
                             pace=pace,
                         )
-                        if action is not None:
+                        if type(action) in {
+                            InputReadUnavailable,
+                            StartNotDelivered,
+                        }:
+                            feed_unavailable = True
+                        elif action is not None:
                             return action
                     case _:
                         raise FatalRunError("unexpected_job_feed_outcome")
@@ -523,20 +540,18 @@ async def _run_selected_job(
     selection: SelectedJob,
     *,
     authority: RunAuthority,
-    delivery_policy: RunOneDeliveryPolicy,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
     status_path: Path,
     stop_event: asyncio.Event,
     poll_interval: float,
     pace: _Pace,
-) -> int | None:
+) -> int | None | InputReadUnavailable | StartNotDelivered:
     while not stop_event.is_set():
         try:
             outcome = await run_one(
                 selection,
                 authority=authority,
-                delivery_policy=delivery_policy,
                 provider_client=provider_client,
                 analysis_processor=analysis_processor,
             )
@@ -553,8 +568,9 @@ async def _run_selected_job(
                 | AttemptFailReceipt()
                 | ExistingTerminal()
                 | StaleSelection()
-                | SelectionNotAdmitted()
             ):
+                return None
+            case SelectionNotAdmitted():
                 return None
             case AnalysisProcessorUnavailable():
                 _publish_if_running(status_path, "unready:runner", stop_event)
@@ -570,7 +586,7 @@ async def _run_selected_job(
                 ):
                     return 0
             case InputReadUnavailable() | StartNotDelivered():
-                if not await _transient(
+                if not await _wait_after_unavailability(
                     status_path,
                     "unready:server_a",
                     "server_a_unavailable",
@@ -579,7 +595,7 @@ async def _run_selected_job(
                     pace,
                 ):
                     return 0
-                return None
+                return outcome
             case ExistingInProgress() | StartConflict():
                 return await _hold(status_path, outcome, stop_event)
             case (
@@ -625,7 +641,7 @@ async def _wait_for_processor_ready(
     return False
 
 
-async def _transient(
+async def _wait_after_unavailability(
     status_path: Path,
     status: str,
     event_code: str,
@@ -637,7 +653,6 @@ async def _transient(
     _event(event_code)
     if await pace(stop_event, poll_interval):
         return False
-    _publish_if_running(status_path, "ready", stop_event)
     return True
 
 

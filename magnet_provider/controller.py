@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -140,16 +139,6 @@ class RunAuthority:
 
     def __post_init__(self) -> None:
         _validate_authority(self)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class RunOneDeliveryPolicy:
-    maximum_input_read_deliveries: int
-    maximum_start_deliveries: int
-    maximum_terminal_deliveries: int
-
-    def __post_init__(self) -> None:
-        _validate_delivery_policy(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -414,6 +403,7 @@ class ExecutionAttemptCommitCertainty(Enum):
 
 class ProviderProtocolFailureReason(Enum):
     INVALID_SUCCESS_ENVELOPE = "invalid_success_envelope"
+    UNEXPECTED_RESPONSE = "unexpected_response"
     BAD_REQUEST = "bad_request"
     AUTHENTICATION_FAILED = "authentication_failed"
     AUTHORIZATION_DENIED = "authorization_denied"
@@ -612,52 +602,14 @@ class _ProgressReportingError(RuntimeError):
     """The injected provider effect raised or returned outside its contract."""
 
 
-async def _deliver_mutation(
-    delivery: Callable[
-        [],
-        Awaitable[
-            _ProviderDelivery
-            | ExecutionAttemptUnavailable
-            | ProviderProtocolFailure
-        ],
-    ],
-    *,
-    maximum_deliveries: int,
-) -> tuple[
-    _ProviderDelivery | ExecutionAttemptUnavailable | ProviderProtocolFailure,
-    ExecutionAttemptCommitCertainty,
-]:
-    """Redeliver one immutable command and retain prior commit uncertainty."""
-
-    prior_certainty = ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-    for delivery_index in range(maximum_deliveries):
-        outcome = await delivery()
-        if type(outcome) is not ExecutionAttemptUnavailable:
-            return outcome, prior_certainty
-        combined_certainty = prior_certainty
-        if (
-            outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        ):
-            combined_certainty = ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        if delivery_index + 1 == maximum_deliveries:
-            # Return the accumulated fact, not merely the final delivery's
-            # certainty: one ambiguous mutation can never become uncommitted.
-            return ExecutionAttemptUnavailable(combined_certainty), prior_certainty
-        prior_certainty = combined_certainty
-    raise AssertionError("positive maximum_deliveries was not enforced")
-
-
 def _terminal_delivery_reconciliation_reason(
     outcome: (
         ExecutionAttemptUnavailable
         | ExecutionAttemptNotFound
         | ExecutionAttemptConflict
     ),
-    *,
-    prior_commit_certainty: ExecutionAttemptCommitCertainty,
 ) -> TerminalReconciliationReason:
-    """Classify terminal delivery facts without erasing prior ambiguity."""
+    """Classify one terminal delivery without erasing its ambiguity."""
 
     if type(outcome) is ExecutionAttemptUnavailable:
         return (
@@ -667,12 +619,7 @@ def _terminal_delivery_reconciliation_reason(
             else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
         )
     if type(outcome) is ExecutionAttemptNotFound:
-        return (
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-            if prior_commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            else TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
-        )
+        return TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
     if type(outcome) is ExecutionAttemptConflict:
         return TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
     raise AssertionError("terminal delivery fact type was not closed")
@@ -700,23 +647,26 @@ async def run_one(
     selection: SelectedJob,
     *,
     authority: RunAuthority,
-    delivery_policy: RunOneDeliveryPolicy,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
 ) -> _RunOneOutcome:
-    """Run one admitted Job through bounded Server A lifecycle deliveries."""
+    """Run one Job with at most one Server A request per lifecycle phase.
+
+    The process root may later replay a phase only when this call proves that
+    no mutation could have committed. Commit-possible outcomes remain explicit
+    reconciliation facts instead of entering an implicit transport retry loop.
+    """
 
     operation = _run_one_lifecycle(
         selection,
         authority=authority,
-        delivery_policy=delivery_policy,
         provider_client=provider_client,
         analysis_processor=analysis_processor,
     )
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and reconciliation evidence through this frame.
-    del selection, authority, delivery_policy
+    del selection, authority
     del provider_client, analysis_processor
     try:
         return await operation
@@ -738,7 +688,6 @@ async def _run_one_lifecycle(
     selection: SelectedJob,
     *,
     authority: RunAuthority,
-    delivery_policy: RunOneDeliveryPolicy,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
 ) -> _RunOneOutcome:
@@ -748,9 +697,6 @@ async def _run_one_lifecycle(
         raise FatalRunError("selection_type")
     if type(authority) is not RunAuthority:
         raise FatalRunError("authority_type")
-    if type(delivery_policy) is not RunOneDeliveryPolicy:
-        raise FatalRunError("delivery_policy_type")
-
     feed = selection.input_facts
     selected_analysis_kind = selection.analysis_kind_ref
     generation = authority.generation
@@ -763,11 +709,6 @@ async def _run_one_lifecycle(
     result_schema_id = authority.output_expectation.result_schema_id
     maximum_result_bytes = authority.output_expectation.maximum_result_bytes
     allowed_failure_codes = authority.output_expectation.allowed_failure_codes
-    maximum_input_read_deliveries = (
-        delivery_policy.maximum_input_read_deliveries
-    )
-    maximum_start_deliveries = delivery_policy.maximum_start_deliveries
-    maximum_terminal_deliveries = delivery_policy.maximum_terminal_deliveries
     if not run_generation_admits(generation, created_at=selection.created_at):
         return SelectionNotAdmitted("created_at_outside_generation")
     if selected_analysis_kind != analysis_kind_ref:
@@ -784,24 +725,19 @@ async def _run_one_lifecycle(
         job_ref=feed.job_ref,
         input_fingerprint=feed.input_fingerprint,
     )
-    # Reads cannot commit lifecycle state, so a later authoritative outcome
-    # resolves earlier unavailability without mutation-ambiguity history.
-    for delivery_index in range(maximum_input_read_deliveries):
-        try:
-            input_read_outcome = await provider_client.read_job_input(
-                job_ref=feed.job_ref,
-                analysis_kind_ref=analysis_kind_ref,
-            )
-        except Exception:
-            raise FatalRunError("provider_input_delivery_exception") from None
-        if type(input_read_outcome) is ProviderProtocolFailure:
-            raise FatalRunError(
-                f"provider_input_delivery:{input_read_outcome.reason.value}"
-            ) from None
-        if type(input_read_outcome) is not JobInputReadUnavailable:
-            break
-        if delivery_index + 1 == maximum_input_read_deliveries:
-            return InputReadUnavailable(attempt_key)
+    try:
+        input_read_outcome = await provider_client.read_job_input(
+            job_ref=feed.job_ref,
+            analysis_kind_ref=analysis_kind_ref,
+        )
+    except Exception:
+        raise FatalRunError("provider_input_delivery_exception") from None
+    if type(input_read_outcome) is ProviderProtocolFailure:
+        raise FatalRunError(
+            f"provider_input_delivery:{input_read_outcome.reason.value}"
+        ) from None
+    if type(input_read_outcome) is JobInputReadUnavailable:
+        return InputReadUnavailable(attempt_key)
     if type(input_read_outcome) is ProviderJobNotFound:
         return StaleSelection("input_read")
     try:
@@ -830,13 +766,8 @@ async def _run_one_lifecycle(
         provider_ref=provider_ref,
         provider_attempt_key=attempt_key,
     )
-    # Retain one logical command across retries. A concrete adapter may refresh
-    # per-delivery authentication, but it must not rebuild or alter these bytes.
     try:
-        start_outcome, prior_start_certainty = await _deliver_mutation(
-            lambda: provider_client.start_attempt(start_command),
-            maximum_deliveries=maximum_start_deliveries,
-        )
+        start_outcome = await provider_client.start_attempt(start_command)
     except Exception:
         raise FatalRunError(
             "provider_start_delivery_exception",
@@ -849,11 +780,6 @@ async def _run_one_lifecycle(
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
             start_reconciliation = InvalidStartResponseEvidence(attempt_key)
-        elif (
-            prior_start_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        ):
-            start_reconciliation = StartReconciliationNeeded(attempt_key)
         raise FatalRunError(
             f"provider_start_delivery:{start_outcome.reason.value}",
             reconciliation=start_reconciliation,
@@ -954,9 +880,8 @@ async def _run_one_lifecycle(
             "sha256:" + sha256(complete_command.canonical_body).hexdigest()
         )
         try:
-            complete_outcome, prior_terminal_certainty = await _deliver_mutation(
-                lambda: provider_client.complete_attempt(complete_command),
-                maximum_deliveries=maximum_terminal_deliveries,
+            complete_outcome = await provider_client.complete_attempt(
+                complete_command
             )
         except Exception:
             raise FatalRunError(
@@ -979,16 +904,6 @@ async def _run_one_lifecycle(
                     start_receipt.execution_attempt_ref,
                     terminal_command_sha256,
                 )
-            elif (
-                prior_terminal_certainty
-                is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            ):
-                complete_reconciliation = CompleteReconciliationNeeded(
-                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                    provider_attempt_key=attempt_key,
-                    execution_attempt_ref=start_receipt.execution_attempt_ref,
-                    terminal_command_sha256=terminal_command_sha256,
-                )
             raise FatalRunError(
                 f"provider_complete_delivery:{complete_outcome.reason.value}",
                 reconciliation=complete_reconciliation,
@@ -1000,7 +915,6 @@ async def _run_one_lifecycle(
         ):
             terminal_reason = _terminal_delivery_reconciliation_reason(
                 complete_outcome,
-                prior_commit_certainty=prior_terminal_certainty,
             )
             # Reconciliation retains only the command digest, never the
             # prepared result body.
@@ -1066,10 +980,7 @@ async def _run_one_lifecycle(
         "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
     try:
-        fail_outcome, prior_terminal_certainty = await _deliver_mutation(
-            lambda: provider_client.fail_attempt(fail_command),
-            maximum_deliveries=maximum_terminal_deliveries,
-        )
+        fail_outcome = await provider_client.fail_attempt(fail_command)
     except Exception:
         raise FatalRunError(
             "provider_fail_delivery_exception",
@@ -1091,16 +1002,6 @@ async def _run_one_lifecycle(
                 start_receipt.execution_attempt_ref,
                 terminal_command_sha256,
             )
-        elif (
-            prior_terminal_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        ):
-            fail_reconciliation = FailReconciliationNeeded(
-                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            )
         raise FatalRunError(
             f"provider_fail_delivery:{fail_outcome.reason.value}",
             reconciliation=fail_reconciliation,
@@ -1112,7 +1013,6 @@ async def _run_one_lifecycle(
     ):
         terminal_reason = _terminal_delivery_reconciliation_reason(
             fail_outcome,
-            prior_commit_certainty=prior_terminal_certainty,
         )
         # Reconciliation retains only the command digest, never the prepared
         # failure body.
@@ -1171,26 +1071,6 @@ def _validate_authority(value: object) -> None:
         raise ControllerValueError("run_generation_type")
     if type(value.output_expectation) is not AnalysisOutputExpectation:
         raise ControllerValueError("output_expectation_type")
-
-
-def _validate_delivery_policy(value: object) -> None:
-    if type(value) is not RunOneDeliveryPolicy:
-        raise ControllerValueError("delivery_policy_type")
-    if (
-        type(value.maximum_input_read_deliveries) is not int
-        or value.maximum_input_read_deliveries < 1
-    ):
-        raise ControllerValueError("maximum_input_read_deliveries")
-    if (
-        type(value.maximum_start_deliveries) is not int
-        or value.maximum_start_deliveries < 1
-    ):
-        raise ControllerValueError("maximum_start_deliveries")
-    if (
-        type(value.maximum_terminal_deliveries) is not int
-        or value.maximum_terminal_deliveries < 1
-    ):
-        raise ControllerValueError("maximum_terminal_deliveries")
 
 
 def _validate_output_expectation(value: object) -> None:

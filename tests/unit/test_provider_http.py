@@ -302,10 +302,19 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 ),
             ),
-            (_problem_response(404), JobFeedUnavailable()),
+            (
+                _problem_response(404),
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                ),
+            ),
             (
                 httpx.Response(401, stream=_BytesStream((b"{}",))),
-                JobFeedUnavailable(),
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                ),
             ),
             (_problem_response(503), JobFeedUnavailable()),
         )
@@ -373,29 +382,36 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_maps_only_exact_identity_bound_problem_facts(self) -> None:
         cases = (
-            (404, _problem_response(404), ProviderJobNotFound),
-            (409, _problem_response(409), ExecutionAttemptConflict),
-            (503, _problem_response(503), ExecutionAttemptUnavailable),
+            (404, _problem_response(404), ProviderJobNotFound()),
+            (409, _problem_response(409), ExecutionAttemptConflict()),
+            (
+                503,
+                _problem_response(503),
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+            ),
             (
                 404,
                 _problem_response(404, request_id_header="request:other"),
-                ExecutionAttemptUnavailable,
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                ),
             ),
             (
                 409,
                 httpx.Response(409, stream=_BytesStream((b"{}",))),
-                ExecutionAttemptUnavailable,
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                ),
             ),
         )
-        for status, response, expected_type in cases:
-            with self.subTest(status=status, expected_type=expected_type.__name__):
+        for status, response, expected in cases:
+            with self.subTest(status=status, expected=type(expected).__name__):
                 outcome = await _start_with_response(response)
-                self.assertIs(type(outcome), expected_type)
-                if type(outcome) is ExecutionAttemptUnavailable:
-                    self.assertIs(
-                        outcome.commit_certainty,
-                        ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
-                    )
+                self.assertEqual(outcome, expected)
 
     async def test_read_maps_auth_failure_and_route_not_found(self) -> None:
         cases = (

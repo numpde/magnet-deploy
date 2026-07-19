@@ -64,7 +64,6 @@ from magnet_provider.controller import (
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     RunAuthority,
-    RunOneDeliveryPolicy,
     SelectedJob,
     StartConflict,
     StartNotDelivered,
@@ -248,19 +247,6 @@ def _selection() -> SelectedJob:
         ),
         analysis_kind_ref=ANALYSIS_KIND_REF,
         created_at=CREATED_AT,
-    )
-
-
-def _delivery_policy(
-    *,
-    maximum_input_read_deliveries: int = 1,
-    maximum_start_deliveries: int = 1,
-    maximum_terminal_deliveries: int = 1,
-) -> RunOneDeliveryPolicy:
-    return RunOneDeliveryPolicy(
-        maximum_input_read_deliveries=maximum_input_read_deliveries,
-        maximum_start_deliveries=maximum_start_deliveries,
-        maximum_terminal_deliveries=maximum_terminal_deliveries,
     )
 
 
@@ -466,11 +452,9 @@ class _ProtocolFailureOnStart(_ProtocolScript):
         calls: list[str],
         *,
         commit_certainty: ExecutionAttemptCommitCertainty,
-        prior_commit_possible: bool = False,
     ) -> None:
         super().__init__(calls)
         self._commit_certainty = commit_certainty
-        self._prior_commit_possible = prior_commit_possible
 
     async def start_attempt(
         self,
@@ -479,10 +463,6 @@ class _ProtocolFailureOnStart(_ProtocolScript):
     ) -> bytes | ExecutionAttemptUnavailable | ProviderProtocolFailure:
         self._calls.append("attempt.start")
         self.start_commands.append(command)
-        if self._prior_commit_possible and len(self.start_commands) == 1:
-            return ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            )
         return ProviderProtocolFailure(
             ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
             self._commit_certainty,
@@ -506,7 +486,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 operation = run_one(
                     _selection(),
                     authority=_authority(),
-                    delivery_policy=_delivery_policy(),
                     provider_client=client,
                     analysis_processor=ReadinessProcessor(
                         calls,
@@ -548,7 +527,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await run_one(
                 _selection(),
                 authority=_authority(),
-                delivery_policy=_delivery_policy(maximum_start_deliveries=3),
                 provider_client=client,
                 analysis_processor=processor,
             )
@@ -580,7 +558,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 for name in (
                     "selection",
                     "authority",
-                    "delivery_policy",
                     "analysis_processor",
                     "provider_client",
                     "job_input",
@@ -602,34 +579,26 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_protocol_failure_preserves_mutation_evidence(
         self,
     ) -> None:
-        for current_commit_possible, prior_commit_possible, evidence_type in (
-            (False, False, type(None)),
-            (False, True, StartReconciliationNeeded),
-            (True, False, InvalidStartResponseEvidence),
+        for commit_possible, evidence_type in (
+            (False, type(None)),
+            (True, InvalidStartResponseEvidence),
         ):
             with self.subTest(
-                current_commit_possible=current_commit_possible,
-                prior_commit_possible=prior_commit_possible,
+                commit_possible=commit_possible,
             ):
                 calls: list[str] = []
                 client = _ProtocolFailureOnStart(
                     calls,
                     commit_certainty=(
                         ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                        if current_commit_possible
+                        if commit_possible
                         else ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
                     ),
-                    prior_commit_possible=prior_commit_possible,
                 )
                 with self.assertRaises(FatalRunError) as raised:
                     await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(
-                            maximum_start_deliveries=(
-                                2 if prior_commit_possible else 1
-                            )
-                        ),
                         provider_client=client,
                         analysis_processor=_AnalysisScript(
                             calls,
@@ -645,51 +614,38 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(type(caught.reconciliation), evidence_type)
                 self.assertIsNone(caught.__cause__)
                 self.assertIsNone(caught.__context__)
-                self.assertEqual(
-                    calls,
-                    ["input.read", "attempt.start"]
-                    + (["attempt.start"] if prior_commit_possible else []),
-                )
+                self.assertEqual(calls, ["input.read", "attempt.start"])
 
     async def test_unavailable_start_closes_by_commit_certainty(self) -> None:
         cases = (
             (
-                (
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                ),
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 StartNotDelivered,
             ),
             (
-                (
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                ),
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 StartReconciliationNeeded,
             ),
         )
-        for certainties, expected_type in cases:
-            with self.subTest(
-                certainties=tuple(certainty.value for certainty in certainties)
-            ):
+        for certainty, expected_type in cases:
+            with self.subTest(certainty=certainty.value):
                 calls: list[str] = []
-                start_outcomes = tuple(
-                    ExecutionAttemptUnavailable(certainty)
-                    for certainty in certainties
+                start_outcome = ExecutionAttemptUnavailable(certainty)
+                client = _ProtocolScript(
+                    calls,
+                    start_outcomes=(start_outcome,),
                 )
-                client = _ProtocolScript(calls, start_outcomes=start_outcomes)
                 processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
                 result = await run_one(
                     _selection(),
                     authority=_authority(),
-                    delivery_policy=_delivery_policy(maximum_start_deliveries=2),
                     provider_client=client,
                     analysis_processor=processor,
                 )
 
                 self.assertEqual(
-                    tuple(field.name for field in fields(start_outcomes[0])),
+                    tuple(field.name for field in fields(start_outcome)),
                     ("commit_certainty",),
                 )
                 self.assertIs(type(result), expected_type)
@@ -701,11 +657,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     result.provider_attempt_key,
                     client.start_command.provider_attempt_key,  # type: ignore[union-attr]
                 )
-                self.assertIs(client.start_commands[0], client.start_commands[1])
-                self.assertEqual(
-                    calls,
-                    ["input.read", "attempt.start", "attempt.start"],
-                )
+                self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
@@ -731,7 +683,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 result = await run_one(
                     _selection(),
                     authority=_authority(),
-                    delivery_policy=_delivery_policy(),
                     provider_client=client,
                     analysis_processor=processor,
                 )
@@ -754,76 +705,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
 
-    async def test_uncertain_start_retry_accepts_authoritative_resolution(self) -> None:
-        cases = (
-            (_start_response(replayed=True), ExistingInProgress),
-            (ProviderJobNotFound(), StaleSelection),
-            (ExecutionAttemptConflict(), StartConflict),
-        )
-        for authoritative_outcome, expected_type in cases:
-            with self.subTest(outcome_type=type(authoritative_outcome).__name__):
-                calls: list[str] = []
-                client = _ProtocolScript(
-                    calls,
-                    start_outcomes=(
-                        ExecutionAttemptUnavailable(
-                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                        ),
-                        authoritative_outcome,
-                    ),
-                )
-                processor = _AnalysisScript(calls, AnalysisIndeterminate())
-
-                result = await run_one(
-                    _selection(),
-                    authority=_authority(),
-                    delivery_policy=_delivery_policy(maximum_start_deliveries=2),
-                    provider_client=client,
-                    analysis_processor=processor,
-                )
-
-                self.assertIs(type(result), expected_type)
-                if type(result) is StaleSelection:
-                    self.assertEqual(result.stage, "start")
-                self.assertEqual(
-                    calls,
-                    ["input.read", "attempt.start", "attempt.start"],
-                )
-                self.assertEqual(processor.requests, [])
-                self.assertIsNone(client.complete_command)
-                self.assertIsNone(client.fail_command)
-
-    async def test_uncertain_start_retry_opens_fresh_analysis_once(self) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(
-            calls,
-            start_outcomes=(
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                _start_response(),
-            ),
-        )
-        processor = _AnalysisScript(calls, AnalysisIndeterminate())
-
-        result = await run_one(
-            _selection(),
-            authority=_authority(),
-            delivery_policy=_delivery_policy(maximum_start_deliveries=2),
-            provider_client=client,
-            analysis_processor=processor,
-        )
-
-        self.assertIs(type(result), AnalysisReconciliationNeeded)
-        self.assertEqual(len(processor.requests), 1)
-        self.assertIs(client.start_commands[0], client.start_commands[1])
-        self.assertEqual(
-            calls,
-            ["input.read", "attempt.start", "attempt.start", "analysis.process"],
-        )
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
-
     async def test_missing_provider_job_closes_as_stale_at_input_read(self) -> None:
         calls: list[str] = []
         client_outcome = ProviderJobNotFound()
@@ -833,7 +714,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         result = await run_one(
             _selection(),
             authority=_authority(),
-            delivery_policy=_delivery_policy(),
             provider_client=client,
             analysis_processor=processor,
         )
@@ -846,22 +726,21 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_input_read_unavailability_retries_to_exact_exhaustion(self) -> None:
+    async def test_input_read_unavailability_returns_one_retryable_fact(self) -> None:
         calls: list[str] = []
-        client_outcomes = (JobInputReadUnavailable(), JobInputReadUnavailable())
-        client = _ProtocolScript(calls, input_read_outcomes=client_outcomes)
+        client_outcome = JobInputReadUnavailable()
+        client = _ProtocolScript(calls, input_read_outcomes=(client_outcome,))
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
         authority = _authority()
 
         result = await run_one(
             _selection(),
             authority=authority,
-            delivery_policy=_delivery_policy(maximum_input_read_deliveries=2),
             provider_client=client,
             analysis_processor=processor,
         )
 
-        self.assertEqual(fields(client_outcomes[0]), ())
+        self.assertEqual(fields(client_outcome), ())
         self.assertIs(type(result), InputReadUnavailable)
         self.assertEqual(
             tuple(field.name for field in fields(result)),
@@ -878,7 +757,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 input_fingerprint=INPUT_FINGERPRINT,
             ),
         )
-        self.assertEqual(calls, ["input.read", "input.read"])
+        self.assertEqual(calls, ["input.read"])
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.start_command)
         self.assertIsNone(client.complete_command)
@@ -905,9 +784,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await run_one(
                 _selection(),
                 authority=_authority(),
-                delivery_policy=_delivery_policy(
-                    maximum_input_read_deliveries=3
-                ),
                 provider_client=client,
                 analysis_processor=processor,
             )
@@ -939,73 +815,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_input_read_unavailability_retries_to_valid_input(self) -> None:
-        calls: list[str] = []
-        unavailable = JobInputReadUnavailable()
-        client = _ProtocolScript(
-            calls,
-            input_read_outcomes=(unavailable, _input_response()),
-            start_outcomes=(ProviderJobNotFound(),),
-        )
-        processor = _AnalysisScript(calls, AnalysisIndeterminate())
-
-        result = await run_one(
-            _selection(),
-            authority=_authority(),
-            delivery_policy=_delivery_policy(maximum_input_read_deliveries=2),
-            provider_client=client,
-            analysis_processor=processor,
-        )
-
-        self.assertEqual(result, StaleSelection("start"))
-        self.assertEqual(calls, ["input.read", "input.read", "attempt.start"])
-        self.assertIsNotNone(client.start_command)
-        self.assertEqual(processor.requests, [])
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
-
-    async def test_delivery_policy_rejects_invalid_limits_and_carriers(self) -> None:
-        for maximum in (True, 0, 1.0):
-            with self.subTest(maximum=maximum):
-                with self.assertRaises(ControllerValueError) as caught:
-                    _delivery_policy(  # type: ignore[arg-type]
-                        maximum_input_read_deliveries=maximum
-                    )
-                self.assertEqual(
-                    caught.exception.reason,
-                    "maximum_input_read_deliveries",
-                )
-                with self.assertRaises(ControllerValueError) as caught:
-                    _delivery_policy(  # type: ignore[arg-type]
-                        maximum_start_deliveries=maximum
-                    )
-                self.assertEqual(
-                    caught.exception.reason,
-                    "maximum_start_deliveries",
-                )
-                with self.assertRaises(ControllerValueError) as caught:
-                    _delivery_policy(  # type: ignore[arg-type]
-                        maximum_terminal_deliveries=maximum
-                    )
-                self.assertEqual(
-                    caught.exception.reason,
-                    "maximum_terminal_deliveries",
-                )
-
-        calls: list[str] = []
-        client = _ProtocolScript(calls)
-        processor = _AnalysisScript(calls, AnalysisIndeterminate())
-        with self.assertRaises(FatalRunError) as caught:
-            await run_one(
-                _selection(),
-                authority=_authority(),
-                delivery_policy=object(),  # type: ignore[arg-type]
-                provider_client=client,
-                analysis_processor=processor,
-            )
-        self.assertEqual(caught.exception.reason, "delivery_policy_type")
-        self.assertEqual(calls, [])
-
     async def test_processor_kind_is_checked_before_provider_io(self) -> None:
         for processor_kind, reason in (
             (object(), "processor_analysis_kind_ref"),
@@ -1021,7 +830,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -1053,9 +861,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(
-                            maximum_input_read_deliveries=3
-                        ),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -1105,7 +910,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         result = await run_one(
             _selection(),
             authority=_authority(),
-            delivery_policy=_delivery_policy(),
             provider_client=client,
             analysis_processor=processor,
         )
@@ -1151,7 +955,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await run_one(
                 _selection(),
                 authority=_authority(),
-                delivery_policy=_delivery_policy(),
                 provider_client=client,
                 analysis_processor=FailingProcessor(),
             )
@@ -1251,7 +1054,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             result = await run_one(
                 _selection(),
                 authority=authority,
-                delivery_policy=_delivery_policy(),
                 provider_client=client,
                 analysis_processor=processor,
             )
@@ -1329,7 +1131,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         result = await run_one(
             _selection(),
             authority=authority,
-            delivery_policy=_delivery_policy(),
             provider_client=client,
             analysis_processor=processor,
         )
@@ -1455,7 +1256,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     result = await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -1550,9 +1350,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(
-                            maximum_terminal_deliveries=3
-                        ),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -1610,163 +1407,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertIsNone(client.complete_command)
 
-    async def test_terminal_retry_reuses_exact_command_to_matching_replay(self) -> None:
-        cases = (
-            (
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                "attempt.complete",
-                _complete_response(replayed=True),
-            ),
-            (
-                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
-                "attempt.fail",
-                _fail_response(replayed=True),
-            ),
-        )
-        unavailable = ExecutionAttemptUnavailable(
-            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        )
-        for analysis_outcome, terminal_call, replay_response in cases:
-            with self.subTest(terminal_call=terminal_call):
-                calls: list[str] = []
-                terminal_outcomes = (unavailable, replay_response)
-                if terminal_call == "attempt.complete":
-                    client = _ProtocolScript(
-                        calls,
-                        complete_outcomes=terminal_outcomes,
-                    )
-                else:
-                    client = _ProtocolScript(
-                        calls,
-                        fail_outcomes=terminal_outcomes,
-                    )
-                processor = _AnalysisScript(calls, analysis_outcome)
-
-                result = await run_one(
-                    _selection(),
-                    authority=_authority(),
-                    delivery_policy=_delivery_policy(
-                        maximum_terminal_deliveries=2
-                    ),
-                    provider_client=client,
-                    analysis_processor=processor,
-                )
-
-                self.assertIs(
-                    type(result),
-                    AttemptCompleteReceipt
-                    if terminal_call == "attempt.complete"
-                    else AttemptFailReceipt,
-                )
-                self.assertTrue(result.replayed)
-                terminal_commands = (
-                    client.complete_commands
-                    if terminal_call == "attempt.complete"
-                    else client.fail_commands
-                )
-                self.assertEqual(len(terminal_commands), 2)
-                self.assertIs(terminal_commands[0], terminal_commands[1])
-                self.assertEqual(
-                    calls,
-                    [
-                        "input.read",
-                        "attempt.start",
-                        "analysis.process",
-                        terminal_call,
-                        terminal_call,
-                    ],
-                )
-                if terminal_call == "attempt.complete":
-                    self.assertEqual(client.fail_commands, [])
-                else:
-                    self.assertEqual(client.complete_commands, [])
-
-    async def test_terminal_retry_closes_with_monotonic_certainty(self) -> None:
-        unavailable_proven = ExecutionAttemptUnavailable(
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-        )
-        unavailable_possible = ExecutionAttemptUnavailable(
-            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        )
-        scripts = (
-            (
-                (unavailable_proven, unavailable_proven),
-                TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-            ),
-            (
-                (unavailable_possible, unavailable_proven),
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-            ),
-            (
-                (unavailable_possible, ExecutionAttemptNotFound()),
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-            ),
-            (
-                (unavailable_possible, ExecutionAttemptConflict()),
-                TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-            ),
-        )
-        intents = (
-            (
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                CompleteReconciliationNeeded,
-                "attempt.complete",
-            ),
-            (
-                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
-                FailReconciliationNeeded,
-                "attempt.fail",
-            ),
-        )
-        for analysis_outcome, result_type, terminal_call in intents:
-            for terminal_outcomes, expected_reason in scripts:
-                with self.subTest(
-                    intent=result_type.__name__,
-                    reason=expected_reason.value,
-                ):
-                    calls: list[str] = []
-                    if result_type is CompleteReconciliationNeeded:
-                        client = _ProtocolScript(
-                            calls,
-                            complete_outcomes=terminal_outcomes,
-                        )
-                    else:
-                        client = _ProtocolScript(
-                            calls,
-                            fail_outcomes=terminal_outcomes,
-                        )
-                    processor = _AnalysisScript(calls, analysis_outcome)
-
-                    result = await run_one(
-                        _selection(),
-                        authority=_authority(),
-                        delivery_policy=_delivery_policy(
-                            maximum_terminal_deliveries=2
-                        ),
-                        provider_client=client,
-                        analysis_processor=processor,
-                    )
-
-                    self.assertIs(type(result), result_type)
-                    self.assertIs(result.reason, expected_reason)
-                    terminal_commands = (
-                        client.complete_commands
-                        if result_type is CompleteReconciliationNeeded
-                        else client.fail_commands
-                    )
-                    self.assertEqual(len(terminal_commands), 2)
-                    self.assertIs(terminal_commands[0], terminal_commands[1])
-                    self.assertEqual(
-                        calls,
-                        [
-                            "input.read",
-                            "attempt.start",
-                            "analysis.process",
-                            terminal_call,
-                            terminal_call,
-                        ],
-                    )
-
     def test_terminal_reconciliation_reason_is_closed(self) -> None:
         for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
             with self.subTest(result_type=result_type.__name__):
@@ -1806,7 +1446,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=authority,
-                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -1834,7 +1473,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await run_one(
                 _selection(),
                 authority=_authority(),
-                delivery_policy=_delivery_policy(),
                 provider_client=client,
                 analysis_processor=processor,
             )
@@ -1863,7 +1501,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await run_one(
                 _selection(),
                 authority=_authority(),
-                delivery_policy=_delivery_policy(),
                 provider_client=client,
                 analysis_processor=processor,
             )
@@ -1924,7 +1561,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             result = await run_one(
                 _selection(),
                 authority=_authority(),
-                delivery_policy=_delivery_policy(),
                 provider_client=client,
                 analysis_processor=ProgressingProcessor(
                     calls,
@@ -2032,7 +1668,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     result = await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(),
                         provider_client=ProgressClient(calls),
                         analysis_processor=ProgressingProcessor(
                             calls,
@@ -2079,7 +1714,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(),
                         provider_client=_ProtocolScript(
                             calls,
                             progress_outcomes=(progress_outcome,),
@@ -2123,7 +1757,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 result = await run_one(
                     _selection(),
                     authority=_authority(),
-                    delivery_policy=_delivery_policy(),
                     provider_client=client,
                     analysis_processor=processor,
                 )
@@ -2190,12 +1823,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls: list[str] = []
                 client = _ProtocolScript(
                     calls,
-                    start_outcomes=(
-                        ExecutionAttemptUnavailable(
-                            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-                        ),
-                        start_response,
-                    ),
+                    start_outcomes=(start_response,),
                 )
                 processor = _AnalysisScript(
                     calls,
@@ -2206,7 +1834,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(maximum_start_deliveries=2),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -2258,7 +1885,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(found_run_one)
                 self.assertEqual(
                     calls,
-                    ["input.read", "attempt.start", "attempt.start"],
+                    ["input.read", "attempt.start"],
                 )
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.complete_command)
@@ -2297,7 +1924,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )
@@ -2438,7 +2064,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await run_one(
                         _selection(),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(),
                         provider_client=client,
                         analysis_processor=processor,
                     )

@@ -130,6 +130,10 @@ _PROBLEM_PROFILES = {
     ),
 }
 _INPUT_PROBLEM_STATUSES = frozenset({400, 413, 414, 431})
+# These are the only operational server failures declared by every pinned
+# provider route. Other statuses or malformed problem responses are contract
+# drift, not evidence that replaying the same request will become valid.
+_RETRYABLE_SERVER_STATUSES = frozenset({500, 503})
 
 
 class ProviderHttpClient:
@@ -221,7 +225,7 @@ class ProviderHttpClient:
                 analysis_kind_ref=analysis_kind_ref,
                 limit=limit,
             )
-        if status >= 500:
+        if status in _RETRYABLE_SERVER_STATUSES:
             return JobFeedUnavailable()
         valid_problem = _is_valid_problem(status, headers, body)
         failure_reason = (
@@ -232,7 +236,10 @@ class ProviderHttpClient:
                 failure_reason,
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
             )
-        return JobFeedUnavailable()
+        return ProviderProtocolFailure(
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+        )
 
     async def read_job_input(
         self,
@@ -271,7 +278,7 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 )
             return body
-        if status >= 500:
+        if status in _RETRYABLE_SERVER_STATUSES:
             return JobInputReadUnavailable()
         valid_problem = _is_valid_problem(status, headers, body)
         if status == 404 and valid_problem:
@@ -284,7 +291,10 @@ class ProviderHttpClient:
                 failure_reason,
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
             )
-        return JobInputReadUnavailable()
+        return ProviderProtocolFailure(
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+        )
 
     async def start_attempt(
         self,
@@ -425,7 +435,7 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 )
             return response_body
-        if status >= 500:
+        if status in _RETRYABLE_SERVER_STATUSES:
             return ExecutionAttemptUnavailable(
                 ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             )
@@ -442,8 +452,9 @@ class ProviderHttpClient:
                 failure_reason,
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
             )
-        return ExecutionAttemptUnavailable(
-            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        return ProviderProtocolFailure(
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
         )
 
     def _signed_request(

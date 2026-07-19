@@ -319,6 +319,14 @@ class ProtocolProjectionTests(unittest.TestCase):
             self.assertIn(431, document["problem_statuses"])
             self.assertIn(500, document["problem_statuses"])
             self.assertIn(503, document["problem_statuses"])
+            self.assertEqual(
+                {
+                    status
+                    for status in document["problem_statuses"]
+                    if status >= 500
+                },
+                provider_http._RETRYABLE_SERVER_STATUSES,
+            )
             self.assertTrue(
                 {
                     status

@@ -30,7 +30,6 @@ from magnet_provider.controller import (
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     RunAuthority,
-    RunOneDeliveryPolicy,
     SelectedJob,
     SelectionNotAdmitted,
     StartConflict,
@@ -43,7 +42,7 @@ from magnet_provider.e01.processor import (
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
 )
-from magnet_provider.job_feed import JobFeedPage
+from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import (
     _StartupValidationError,
@@ -541,7 +540,6 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             exit_code = await _run_selected_job(
                 _selection("job:first"),
                 authority=_authority(),
-                delivery_policy=_delivery_policy(),
                 provider_client=object(),  # type: ignore[arg-type]
                 analysis_processor=StopDuringReadiness(),  # type: ignore[arg-type]
                 status_path=Path("/unused"),
@@ -555,7 +553,12 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_server_transient_continues_the_retained_traversal(self) -> None:
         first, second = _selection("job:first"), _selection("job:second")
-        provider = _FeedClient((JobFeedPage((first, second), None),))
+        provider = _FeedClient(
+            (
+                JobFeedPage((first, second), None),
+                JobFeedPage((), None),
+            )
+        )
         stop = asyncio.Event()
         pace_count = 0
 
@@ -570,13 +573,20 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         scripted_run = AsyncMock(
             side_effect=(
                 InputReadUnavailable("attempt"),
-                SelectionNotAdmitted("analysis_kind_mismatch"),
+                StaleSelection("input_read"),
             )
         )
+        statuses: list[str] = []
         with tempfile.TemporaryDirectory() as directory:
-            with patch(
-                "magnet_provider.provider_process.run_one",
-                scripted_run,
+            with (
+                patch(
+                    "magnet_provider.provider_process.run_one",
+                    scripted_run,
+                ),
+                patch(
+                    "magnet_provider.provider_process._publish_status",
+                    side_effect=lambda _path, value: statuses.append(value),
+                ),
             ):
                 exit_code = await _admit_serially(
                     **_admission_arguments(
@@ -587,8 +597,40 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
         self.assertEqual(exit_code, 0)
-        self.assertEqual(provider.reads, 1)
+        self.assertEqual(provider.reads, 2)
         self.assertEqual(scripted_run.await_count, 2)
+        self.assertEqual(statuses, ["ready", "unready:server_a", "ready"])
+
+    async def test_feed_recovery_is_observed_before_ready_is_restored(self) -> None:
+        provider = _FeedClient((JobFeedUnavailable(), JobFeedPage((), None)))
+        stop = asyncio.Event()
+        pace_count = 0
+
+        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+            nonlocal pace_count
+            pace_count += 1
+            if pace_count == 2:
+                stop.set()
+                return True
+            return False
+
+        statuses: list[str] = []
+        with patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=lambda _path, value: statuses.append(value),
+        ):
+            exit_code = await _admit_serially(
+                **_admission_arguments(
+                    provider,
+                    stop,
+                    Path("/unused"),
+                    pace,
+                )
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(provider.reads, 2)
+        self.assertEqual(statuses, ["ready", "unready:server_a", "ready"])
 
     async def test_page_budget_holds_capacity_without_restarting(self) -> None:
         selection = _selection("job:first")
@@ -700,7 +742,6 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     result = await _run_selected_job(
                         _selection("job:first"),
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(),
                         provider_client=object(),  # type: ignore[arg-type]
                         analysis_processor=object(),  # type: ignore[arg-type]
                         status_path=Path("/unused"),
@@ -743,7 +784,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             logs.records[-1].getMessage(),
             "provider_event=fatal_run "
-            "failure_reason=provider_feed_protocol_failure",
+            "failure_reason=provider_feed_protocol_failure:authentication_failed",
         )
 
     async def test_status_failure_does_not_attempt_a_repair_write(self) -> None:
@@ -796,7 +837,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 serving = asyncio.create_task(
                     _serve(
                         authority=_authority(),
-                        delivery_policy=_delivery_policy(),
                         provider_client=provider,  # type: ignore[arg-type]
                         analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
                         runner_owner=_CloseOwner(),  # type: ignore[arg-type]
@@ -836,7 +876,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             ):
                 exit_code = await _serve(
                     authority=_authority(),
-                    delivery_policy=_delivery_policy(),
                     provider_client=object(),  # type: ignore[arg-type]
                     analysis_processor=object(),  # type: ignore[arg-type]
                     runner_owner=runner,  # type: ignore[arg-type]
@@ -904,14 +943,6 @@ def _authority() -> RunAuthority:
     )
 
 
-def _delivery_policy() -> RunOneDeliveryPolicy:
-    return RunOneDeliveryPolicy(
-        maximum_input_read_deliveries=1,
-        maximum_start_deliveries=1,
-        maximum_terminal_deliveries=1,
-    )
-
-
 def _selection(job_ref: str) -> SelectedJob:
     return SelectedJob(
         input_facts=AdmittedFeedInputFacts(
@@ -935,7 +966,6 @@ def _admission_arguments(
 ) -> dict[str, object]:
     return {
         "authority": _authority(),
-        "delivery_policy": _delivery_policy(),
         "provider_client": provider,
         "analysis_processor": (
             _ReadyProcessor()
