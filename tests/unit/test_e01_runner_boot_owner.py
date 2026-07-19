@@ -114,6 +114,40 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(server.accepted_boots, 2)
             self.assertEqual(server.failures, [])
 
+    async def test_replaces_cached_boot_if_its_idle_peer_already_closed(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = os.path.join(directory, "runner.sock")
+            server = _ScriptedBootServer(
+                socket_path,
+                ((), (RunnerTerminalOutcome.SUCCEEDED,)),
+            )
+            server.start()
+            self.assertTrue(await asyncio.to_thread(server.published.wait, 1))
+            owner = E01RunnerBootOwner(
+                socket_path=socket_path,
+                startup_timeout=2,
+                request_timeout=1,
+            )
+            try:
+                await owner.ensure_ready()
+                self.assertTrue(
+                    await asyncio.to_thread(server.idle_boot_closed.wait, 1)
+                )
+                await owner.ensure_ready()
+                outcome, _ = await owner.generate(
+                    client_input=_client_input(),
+                    provider_attempt_key="boot-owner-test",
+                )
+                self.assertIs(outcome, RunnerTerminalOutcome.SUCCEEDED)
+            finally:
+                await owner.aclose()
+                server.join()
+
+            self.assertEqual(server.accepted_boots, 2)
+            self.assertEqual(server.failures, [])
+
     async def test_refuses_hidden_queueing_during_generation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "runner.sock")
@@ -278,6 +312,7 @@ class _ScriptedBootServer:
         self._socket_path = socket_path
         self._boots = boots
         self.published = threading.Event()
+        self.idle_boot_closed = threading.Event()
         self.accepted_boots = 0
         self.failures: list[BaseException] = []
         self._thread = threading.Thread(target=self._serve, daemon=True)
@@ -304,6 +339,10 @@ class _ScriptedBootServer:
                             connection,
                             {"schema_id": READY_SCHEMA_ID},
                         )
+                        if not outcomes:
+                            connection.close()
+                            self.idle_boot_closed.set()
+                            continue
                         for outcome in outcomes:
                             request = validate_generate_request(
                                 receive_document(connection)

@@ -132,6 +132,48 @@ class RunnerSessionMechanicsTests(unittest.TestCase):
 
 
 class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_idle_observation_rejects_only_known_bad_sessions(self) -> None:
+        owner, runner = socket.socketpair()
+        session = RunnerSession(
+            owner,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=_validate_echo,
+            request_timeout=1,
+        )
+        try:
+            self.assertFalse(session.retire_if_idle_peer_closed())
+        finally:
+            await session.aclose()
+            runner.close()
+
+        owner, runner = socket.socketpair()
+        session = RunnerSession(
+            owner,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=_validate_echo,
+            request_timeout=1,
+        )
+        runner.close()
+        self.assertTrue(session.retire_if_idle_peer_closed())
+        self.assertEqual(owner.fileno(), -1)
+        await session.aclose()
+
+        owner, runner = socket.socketpair()
+        session = RunnerSession(
+            owner,
+            maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
+            validate_response=_validate_echo,
+            request_timeout=1,
+        )
+        try:
+            runner.sendall(b"unexpected")
+            with self.assertRaisesRegex(RunnerSessionError, "unexpected_idle_data"):
+                session.retire_if_idle_peer_closed()
+            self.assertEqual(owner.fileno(), -1)
+        finally:
+            await session.aclose()
+            runner.close()
+
     async def test_socket_close_error_cannot_bypass_active_join(self) -> None:
         owner, runner = socket.socketpair()
         session = RunnerSession(

@@ -74,8 +74,14 @@ class E01RunnerBootOwner:
             raise RuntimeError("E01 runner attachment is already in progress")
         if self._active:
             raise RuntimeError("E01 runner generation is active")
-        if self._runner is not None:
-            return
+        runner = self._runner
+        if runner is not None:
+            if not runner.retire_if_idle_peer_closed():
+                return
+            # The session has already retired the observably closed stream.
+            # Clear the attachment and use the bounded replacement path.
+            if self._runner is runner:
+                self._runner = None
 
         opening_done = asyncio.Event()
         # Acquire the wakeup channel before publishing an opening operation.

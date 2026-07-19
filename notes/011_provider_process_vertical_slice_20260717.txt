@@ -117,6 +117,8 @@ One-Job lifecycle
     owner. In particular, its processor readiness check stays immediately
     before the start mutation. The outer loop classifies the returned fact; it
     does not reproduce lifecycle phases.
+    Cached runner sessions retire on an already-observable idle EOF before this
+    mutation without claiming that the peer cannot fail after the observation.
 
 Analysis semantics
     The generic controller sees `ProviderAnalysisProcessor`. E01 remains behind

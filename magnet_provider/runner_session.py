@@ -113,6 +113,36 @@ class RunnerSession:
         ] | None = None
         self._retired = False
 
+    def retire_if_idle_peer_closed(self) -> bool:
+        """Retire an idle stream only when the kernel already exposes closure.
+
+        This non-consuming observation is deliberately weaker than a liveness
+        check: false means only that EOF is not currently visible. True means
+        the session has already been retired. Any peer data between requests
+        violates the serial protocol instead of becoming an accidental prefix
+        of the next response.
+        """
+
+        if self._active_request is not None:
+            raise RuntimeError("runner session has an active request")
+        if self._retired:
+            return True
+        try:
+            pending = self._connection.recv(
+                1,
+                socket.MSG_PEEK | socket.MSG_DONTWAIT,
+            )
+        except BlockingIOError:
+            return False
+        except OSError:
+            self.retire()
+            raise RunnerSessionError("idle_observation_failed") from None
+        if pending:
+            self.retire()
+            raise RunnerSessionError("unexpected_idle_data")
+        self.retire()
+        return True
+
     async def exchange(
         self,
         request: JsonValue,
