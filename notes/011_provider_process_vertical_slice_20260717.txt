@@ -157,6 +157,14 @@ Deployment lifetime
     creating a shared lock file on first use would add unsafe ownership and
     replacement semantics.
 
+    The current startup preflight is advisory. It proves that the replacement
+    image can parse and construct from the image tags and bind-mounted paths
+    observed by the temporary validation container. Builds do not share the
+    deployment lock, and Compose resolves those mutable tags and paths again
+    when it creates the replacement. Exact-candidate validation would require
+    immutable image IDs and one private runtime-file snapshot shared by
+    validation and launch; that stronger guarantee is deliberately deferred.
+
 
 Operator sequence and effect state
 ----------------------------------
@@ -212,7 +220,7 @@ there is no pool, scheduler, per-Job task registry, or speculative prefetch.
 The shape is deliberately direct:
 
     load and validate startup inputs
-    construct clients, runner owner, processor, authority, and policy
+    construct clients, runner owner, processor, and authority
     attach to a loaded runner, then publish ready
     until stop or a terminal process state:
         create one bounded feed traversal
@@ -236,9 +244,10 @@ deployment configures a five-second interval; each wait is independently and
 uniformly jittered from four through six seconds. This keeps the average
 pickup delay small without synchronizing providers or permitting an immediate
 retry. Pacing is not a retry framework and never wraps mutation delivery. The
-first production delivery policy remains one input read, one start, and one
-terminal submission; any future mutation retry needs controller-owned delay,
-deadline, and commit-ambiguity semantics.
+controller sends at most one input read, one start, and one terminal submission
+per invocation. The process root may later revisit a candidate only after an
+outcome proves that no mutation could have committed. Any future mutation retry
+needs explicit delay, deadline, idempotency, and commit-ambiguity semantics.
 
 
 Closed decision table
@@ -251,20 +260,25 @@ The existing typed facts decide the outer action once:
     complete/fail receipt, ExistingTerminal, continue the same traversal
     StaleSelection, SelectionNotAdmitted
 
-    InputReadUnavailable, StartNotDelivered  publish unready:server_a,
-                                              pace, publish ready, then
-                                              continue the same traversal
+    InputReadUnavailable, StartNotDelivered  publish unready:server_a, pace,
+                                              continue the same traversal, and
+                                              retain unready until the next
+                                              fresh feed response
 
     AnalysisProcessorUnavailable             publish unready:runner, pace,
-                                              publish ready, then retry the
-                                              same selected Job
+                                              wait for observed runner
+                                              readiness, then retry the same
+                                              selected Job
 
     JobFeedUnavailable                       publish unready:server_a, end the
-                                              traversal, pace, publish ready,
-                                              then start a fresh traversal
+                                              traversal, pace, then retain
+                                              unready until a fresh feed
+                                              response succeeds
 
-    JobFeedExhausted                         remain ready, pace, then start a
-                                              fresh traversal
+    JobFeedExhausted                         normally remain ready and pace;
+                                              after selected-Job Server A
+                                              unavailability, remain unready
+                                              and start a fresh traversal now
 
     JobFeedPageBudgetReached                 publish unready:feed_capacity and
                                               stop admission until shutdown;

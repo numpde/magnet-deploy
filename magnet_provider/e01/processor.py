@@ -99,7 +99,7 @@ class E01Generator(Protocol):
 
 
 class E01InterpretationCapability:
-    """Own the hot-loaded E01 prompt and authoritative typed constructor."""
+    """Own the per-interpretation E01 prompt and typed constructor."""
 
     @property
     def interpreter_prompt_path(self) -> Path:

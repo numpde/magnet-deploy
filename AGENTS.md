@@ -10,8 +10,9 @@ Scope: this repository except where a deeper `AGENTS.md` overrides it.
 - Add a file, target, dependency, container, or interface only with its first
   real consumer.
 - Preserve unrelated dirty-worktree changes. Stage and commit explicit paths.
-- Never commit credentials, private keys, prompts/responses, raw proprietary
-  scientific data, or unreviewed model artifacts.
+- Reviewed product prompt templates are code and may be committed. Never commit
+  credentials, private keys, captured user prompts or model responses, raw
+  proprietary scientific data, or unreviewed model artifacts.
 
 ## Verification
 

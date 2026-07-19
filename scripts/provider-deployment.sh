@@ -494,8 +494,9 @@ case "$action" in
         require_current_runner_image
         require_current_provider_image
         require_owned_deployment_project "$runner_image_repository:"
-        # Exercise the replacement image's exact mounted-file parsers and
-        # constructors before taking the currently healthy process down.
+        # Exercise the replacement image's mounted-file parsers and constructors
+        # before taking the currently healthy process down. This is advisory:
+        # mutable image tags and bind paths are resolved again at replacement.
         compose_deployment 60s run --rm --no-deps --no-TTY provider \
             validate-startup /run/config/magnet-provider/provider.toml \
             --maximum-shutdown-drain-seconds \

@@ -27,6 +27,6 @@ include = [
 namespaces = true
 
 [tool.setuptools.package-data]
-# Prompts are code-owned policy but remain ordinary files so a mounted update
-# takes effect on the next interpretation without restarting the provider.
+# Prompts are code-owned policy but remain ordinary files. The interpreter
+# rereads their in-container paths for each interpretation instead of caching.
 magnet_provider = ["prompts/*.md", "e01/prompts/*.md"]
