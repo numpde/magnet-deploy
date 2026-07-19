@@ -15,14 +15,13 @@ fail() {
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly operator_input="$repo_root/scripts/operator-input.sh"
-readonly runner_inventory="$repo_root/scripts/list-runner-targets.sh"
 [[ -f "$operator_input" && ! -L "$operator_input" ]] ||
     fail "expected a regular non-symlink operator input library: $operator_input"
 # shellcheck source=scripts/operator-input.sh
 source "$operator_input"
 runner=''
 target=''
-resolve_runner_inputs runner target 1 "$runner_inventory" || exit $?
+resolve_runner_inputs runner target 1 || exit $?
 readonly runner target
 read -r repo_digest _ < <(printf '%s' "$repo_root" | sha256sum)
 readonly checkout_key="${repo_digest:0:12}"

@@ -61,9 +61,9 @@ resolve_operator_input() {
 }
 
 resolve_runner_inputs() {
-    [[ $# -eq 4 ]] || return 2
+    [[ $# -eq 3 ]] || return 2
     local -n resolved_runner=$1 resolved_target=$2
-    local require_target=$3 inventory_command=$4
+    local require_target=$3
     [[ "$require_target" == 0 || "$require_target" == 1 ]] || return 2
 
     local runner_origin=${RUNNER_INPUT_ORIGIN:-}
@@ -91,6 +91,8 @@ resolve_runner_inputs() {
         return
     fi
 
+    local inventory_command
+    inventory_command="$(dirname -- "${BASH_SOURCE[0]}")/list-runner-targets.sh"
     [[ -f "$inventory_command" && ! -L "$inventory_command" && -x "$inventory_command" ]] || {
         operator_input_error "expected an executable non-symlink runner inventory: $inventory_command"
         return

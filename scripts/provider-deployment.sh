@@ -57,12 +57,11 @@ runner=''
 target=''
 if (( requires_runner )); then
     readonly operator_input="$repo_root/scripts/operator-input.sh"
-    readonly runner_inventory="$repo_root/scripts/list-runner-targets.sh"
     [[ -f "$operator_input" && ! -L "$operator_input" ]] ||
         fail "expected a regular non-symlink operator input library: $operator_input"
     # shellcheck source=scripts/operator-input.sh
     source "$operator_input"
-    resolve_runner_inputs runner target "$requires_target" "$runner_inventory" || exit $?
+    resolve_runner_inputs runner target "$requires_target" || exit $?
 fi
 if [[ "$dev_local" == 1 ]]; then
     resolve_operator_input \
