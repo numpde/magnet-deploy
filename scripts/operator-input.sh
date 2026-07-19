@@ -65,10 +65,6 @@ resolve_runner_inputs() {
     local -n resolved_runner=$1 resolved_target=$2
     local require_target=$3 inventory_command=$4
     [[ "$require_target" == 0 || "$require_target" == 1 ]] || return 2
-    [[ -f "$inventory_command" && ! -L "$inventory_command" && -x "$inventory_command" ]] || {
-        operator_input_error "expected an executable non-symlink runner inventory: $inventory_command"
-        return
-    }
 
     local runner_origin=${RUNNER_INPUT_ORIGIN:-}
     local target_origin=${TARGET_INPUT_ORIGIN:-}
@@ -95,6 +91,10 @@ resolve_runner_inputs() {
         return
     fi
 
+    [[ -f "$inventory_command" && ! -L "$inventory_command" && -x "$inventory_command" ]] || {
+        operator_input_error "expected an executable non-symlink runner inventory: $inventory_command"
+        return
+    }
     local inventory_text pair pair_runner pair_target index
     inventory_text="$("$inventory_command")" || return
     local -a pairs=() pair_runners=() pair_targets=()

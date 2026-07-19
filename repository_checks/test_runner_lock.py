@@ -502,7 +502,6 @@ def _fixture_repo(root: Path, *, initial_lock: bytes) -> tuple[Path, Path]:
         REVIEWED_ROOT / "scripts/operator-input.sh",
         root / "scripts/operator-input.sh",
     )
-    shutil.copy2(RUNNER_LIST, root / "scripts/list-runner-targets.sh")
     compiler = root / "containers/runner-lock/seed-and-compile.sh"
     compiler.parent.mkdir(parents=True)
     shutil.copy2(

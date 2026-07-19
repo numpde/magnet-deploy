@@ -27,14 +27,16 @@ override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
 override NMR_API_V1_DIR_INPUT := $(value NMR_API_V1_DIR)
 override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
+override MAGNET_DIR_INPUT := $(value MAGNET_DIR)
 # GNU Make auto-exports command-line variables and expands recursive values in
-# the process. Never let the raw selectors cross into a recipe environment.
-unexport RUNNER TARGET GPU_DEVICE DEV_LOCAL_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR
+# the process. Never let raw operator inputs cross into a recipe environment.
+unexport RUNNER TARGET GPU_DEVICE DEV_LOCAL_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR MAGNET_DIR
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
 export DEV_LOCAL_CA_CERTIFICATE_INPUT DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_DEV_LOCAL
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
+export MAGNET_DIR_INPUT
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
@@ -273,11 +275,8 @@ upstream-contracts/check upstream-contracts/write:
 
 # This external-sibling projection is intentionally outside `make check`: a
 # deploy checkout does not imply that the research checkout is present.
-e01-closure/check:
-	@MAGNET_DIR="$${MAGNET_DIR:-$${HOME}/repos/magnet}" models/e_01_jvae_nmrexp/render_magnet_closure.sh --check
-
-e01-closure/write:
-	@MAGNET_DIR="$${MAGNET_DIR:-$${HOME}/repos/magnet}" models/e_01_jvae_nmrexp/render_magnet_closure.sh --write
+e01-closure/check e01-closure/write:
+	@MAGNET_DIR="$${MAGNET_DIR_INPUT}" models/e_01_jvae_nmrexp/render_magnet_closure.sh "--$(@F)"
 
 check/container-posture test/unit test/contract test/integration: check/test-image
 

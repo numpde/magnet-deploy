@@ -558,7 +558,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertNotIn(retired_target, makefile)
         upstream_recipe = makefile.split(
             "\nupstream-contracts/check upstream-contracts/write:\n", 1
-        )[1].split("\ne01-closure/check:\n", 1)[0]
+        )[1].split("\ne01-closure/check e01-closure/write:\n", 1)[0]
         self.assertEqual(upstream_recipe.count("--entrypoint python"), 2)
         self.assertNotIn("--build", upstream_recipe)
         self.assertNotIn("/test-suites/repository/run_unittest.py", makefile)
