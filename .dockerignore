@@ -57,7 +57,7 @@ scripts/*
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh
 !scripts/provider-secrets.sh
-!scripts/resolve-image-revision.sh
+!scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
 !models/

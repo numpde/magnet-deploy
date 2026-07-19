@@ -59,8 +59,8 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
-    def test_image_revision_resolver_returns_one_exact_local_identity(self) -> None:
-        resolver = REVIEWED_ROOT / "scripts/resolve-image-revision.sh"
+    def test_image_identity_resolver_returns_one_exact_local_identity(self) -> None:
+        resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
         image_id = f"sha256:{'1' * 64}"
         revision = "2" * 40
         environment = os.environ.copy() | {
@@ -81,8 +81,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(result.stdout, f"{image_id}\n")
         self.assertEqual(result.stderr, "")
 
-    def test_image_revision_resolver_explains_unselectable_images(self) -> None:
-        resolver = REVIEWED_ROOT / "scripts/resolve-image-revision.sh"
+    def test_image_identity_resolver_explains_unselectable_images(self) -> None:
+        resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
         reference = "magnet-deploy/provider:git-test"
         revision = "2" * 40
         base_environment = os.environ.copy() | {
@@ -125,6 +125,30 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 for diagnostic in diagnostics:
                     self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def test_runner_image_selection_requires_its_target_label(self) -> None:
+        resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
+        reference = "magnet-deploy/runner:git-test-cpu-x86_64"
+        revision = "2" * 40
+        environment = os.environ.copy() | {
+            "PATH": f"/test-tools:{os.environ['PATH']}",
+            "FAKE_DOCKER_IMAGE_ID": f"sha256:{'1' * 64}",
+            "FAKE_DOCKER_IMAGE_REVISION": revision,
+            "FAKE_DOCKER_RUNNER_TARGET": "cuda13-x86_64",
+        }
+
+        result = subprocess.run(
+            [str(resolver), "runner", reference, revision, "cpu-x86_64"],
+            env=environment,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("requires target cpu-x86_64", result.stderr)
+        self.assertIn("records cuda13-x86_64", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_dev_local_trust_requires_the_explicit_operator_lane(self) -> None:
         script = REVIEWED_ROOT / "scripts/provider-deployment.sh"
@@ -449,8 +473,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "\nselect_exact_stack_images() {\n", 1
         )[1].split("\n}\n", 1)[0]
         self.assertLess(
-            stack_selection.index('"$image_revision_resolver" runner'),
-            stack_selection.index('"$image_revision_resolver" provider'),
+            stack_selection.index('"$image_identity_resolver" runner'),
+            stack_selection.index('"$image_identity_resolver" provider'),
         )
         provider_build = runtime.split("\n    provider-build)\n", 1)[1].split(
             "\n        ;;", 1
@@ -458,7 +482,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertLess(
             provider_build.index("docker build --pull"),
             provider_build.index(
-                'require_built_image_revision provider "$provider_image_ref"'
+                'require_built_image_identity provider "$provider_image_ref"'
             ),
         )
         self.assertNotIn("RUNNER_TARGET", provider_build)
@@ -472,7 +496,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertLess(
             runner_build.index('--build-arg "RUNNER_TARGET=$target"'),
             runner_build.index(
-                'require_built_image_revision runner "$runner_image_ref"'
+                'require_built_image_identity runner "$runner_image_ref"'
             ),
         )
         self.assertNotIn("mutable image tags", up_branch)

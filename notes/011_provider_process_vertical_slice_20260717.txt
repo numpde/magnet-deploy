@@ -540,6 +540,8 @@ mutation.
 
 The first provider service has no automatic restart. Fatal configuration,
 protocol, or cleanup failure must remain visibly exited until operator action.
+After inspecting and correcting the cause, the operator reruns the same ordinary
+or dev-local `up` lane; that lane revalidates the complete replacement boundary.
 
 The process atomically replaces one bounded, single-line status record on
 private container tmpfs. Failure to publish is fatal; continuing behind stale
@@ -550,9 +552,12 @@ and accepts only `ready`. Keep that codec private in the process module until
 Docker health becomes its second production consumer; if extraction is then
 useful, move the codec as one complete concern.
 
-Operator `status` reports container existence, running state, and exit code
-first, then the lifecycle record only for a running provider. A retained health
-result must never disguise an exited process.
+Operator `status` captures one Docker snapshot and reports each container's
+exact identity, image revision, runner target where applicable, state, checkout,
+and Docker status text, including the exit code for an exited container, before
+reading the lifecycle record from the provider selected by that same snapshot.
+A retained health result must never disguise an exited process, and a second
+Docker query must not silently select a different process.
 
 
 First implementation shape

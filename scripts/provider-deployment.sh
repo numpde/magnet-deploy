@@ -81,7 +81,7 @@ readonly runner_input_check="$runner_root/check-inputs.sh"
 readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_dev_local_compose="$repo_root/compose/provider-dev-local.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
-readonly image_revision_resolver="$repo_root/scripts/resolve-image-revision.sh"
+readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly provider_dockerfile="$repo_root/containers/provider/Dockerfile"
 readonly provider_config="$repo_root/config/provider.toml"
 readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
@@ -137,9 +137,9 @@ if (( requires_runner )); then
     fi
 fi
 if [[ "$action" =~ ^(provider-build|runner-build|runner-check|check|up)$ ]]; then
-    require_repository_file "$image_revision_resolver"
-    [[ -x "$image_revision_resolver" ]] ||
-        fail "image revision resolver must be executable: $image_revision_resolver"
+    require_repository_file "$image_identity_resolver"
+    [[ -x "$image_identity_resolver" ]] ||
+        fail "image identity resolver must be executable: $image_identity_resolver"
 fi
 if [[ "$action" == provider-build ]]; then
     require_repository_file "$provider_dockerfile"
@@ -350,25 +350,52 @@ compose_provider_check() {
 }
 
 deployment_status() {
-    run_bounded 60s docker ps -a \
-        --filter "label=com.docker.compose.project=$deployment_project" \
-        --format '{{.Label "com.docker.compose.service"}}\t{{.Image}}\t{{.State}}\t{{.Status}}'
-    local provider_container_ids
-    if ! provider_container_ids="$(
-        run_bounded 60s docker ps \
+    local container_snapshot
+    if ! container_snapshot="$(
+        run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.project=$deployment_project" \
-            --filter 'label=com.docker.compose.service=provider' \
-            --format '{{.ID}}'
+            --format 'service={{.Label "com.docker.compose.service"}}\tid={{.ID}}\timage={{.Image}}\trevision={{.Label "org.opencontainers.image.revision"}}\ttarget={{.Label "io.magnet.runner.target"}}\tstate={{.State}}\tstatus={{.Status}}\tcheckout={{.Label "com.docker.compose.project.working_dir"}}'
     )"; then
-        fail 'Cannot complete provider status: container state was shown, but Docker could not identify running provider containers for lifecycle reporting.'
-    elif [[ -z "$provider_container_ids" ]]; then
+        fail "Cannot complete provider status: Docker could not inspect deployment project $deployment_project."
+    fi
+    local -a running_provider_ids=()
+    local row service_field id_field image_field revision_field target_field
+    local state_field status_field checkout_field extra
+    if [[ -n "$container_snapshot" ]]; then
+        while IFS= read -r row; do
+            IFS=$'\t' read -r service_field id_field image_field revision_field \
+                target_field state_field status_field checkout_field extra <<< "$row"
+            [[ "$service_field" == service=* && \
+                "$id_field" =~ ^id=[0-9a-f]{64}$ && \
+                "$image_field" == image=* && \
+                "$revision_field" == revision=* && \
+                "$target_field" == target=* && \
+                "$state_field" == state=* && \
+                "$status_field" == status=* && \
+                "$checkout_field" == checkout=* && -z "${extra:-}" ]] ||
+                fail "Cannot complete provider status: Docker returned an unrecognized container record for $deployment_project."
+            for field in "$service_field" "$image_field" "$revision_field" \
+                "$target_field" "$state_field" "$status_field" "$checkout_field"; do
+                [[ "$field" != *[[:cntrl:]]* ]] ||
+                    fail "Cannot complete provider status: Docker returned an unsafe container record for $deployment_project."
+            done
+            if [[ "$service_field" == service=provider && \
+                "$state_field" == state=running ]]; then
+                running_provider_ids+=("${id_field#id=}")
+            fi
+        done <<< "$container_snapshot"
+    fi
+    [[ -z "$container_snapshot" ]] || printf '%s\n' "$container_snapshot"
+
+    if (( ${#running_provider_ids[@]} == 0 )); then
         printf '%s\n' 'provider lifecycle record unavailable: no running provider container'
-    elif [[ "$provider_container_ids" == *$'\n'* ]]; then
+    elif (( ${#running_provider_ids[@]} > 1 )); then
         printf '%s\n' 'provider lifecycle record unavailable: multiple running provider containers'
     else
-        if ! run_bounded 30s docker exec "$provider_container_ids" \
+        if ! run_bounded 30s docker exec "${running_provider_ids[0]}" \
             python -P -m magnet_provider.provider_process status; then
-            printf '%s\n' 'provider lifecycle record unavailable'
+            printf '%s\n' \
+                'provider lifecycle record unavailable: the provider was running in the captured Docker snapshot, but its record could not be read'
         fi
     fi
 }
@@ -388,6 +415,8 @@ require_owned_deployment_project() {
     mapfile -t entries < <(printf '%s' "$observed")
     local runner_count=0
     local provider_count=0
+    local replacement_problem=''
+    local replacement_recovery="Remove the same-checkout project before retrying: make provider/serve/down RUNNER=$runner"
     local entry service working_directory extra
     for entry in "${entries[@]}"; do
         IFS=$'\t' read -r service working_directory extra <<< "$entry"
@@ -399,20 +428,26 @@ require_owned_deployment_project() {
             case "$service" in
                 runner)
                     ((runner_count += 1))
-                    (( runner_count == 1 )) ||
-                        fail "deployment project contains multiple runner containers: $deployment_project"
+                    if (( runner_count > 1 )) && [[ -z "$replacement_problem" ]]; then
+                        replacement_problem="deployment project contains multiple runner containers: $deployment_project"
+                    fi
                     ;;
                 provider)
                     ((provider_count += 1))
-                    (( provider_count == 1 )) ||
-                        fail "deployment project contains multiple provider containers: $deployment_project"
+                    if (( provider_count > 1 )) && [[ -z "$replacement_problem" ]]; then
+                        replacement_problem="deployment project contains multiple provider containers: $deployment_project"
+                    fi
                     ;;
                 *)
-                    fail "Cannot replace $deployment_project: it contains a container outside the current provider and runner services."
+                    [[ -n "$replacement_problem" ]] ||
+                        replacement_problem="Cannot replace $deployment_project: it contains a container outside the current provider and runner services."
                     ;;
             esac
         fi
     done
+    if [[ "$required_posture" == replacement-safe && -n "$replacement_problem" ]]; then
+        fail "$replacement_problem" "$replacement_recovery"
+    fi
 }
 
 require_running_service_image() {
@@ -447,20 +482,22 @@ require_clean_checkout() {
         fail 'image and serving operations require a clean committed checkout'
 }
 
-require_built_image_revision() {
+require_built_image_identity() {
     local role=$1 reference=$2
-    if ! "$image_revision_resolver" "$role" "$reference" "$revision" >/dev/null; then
+    local -a selection=("$role" "$reference" "$revision")
+    [[ "$role" != runner ]] || selection+=("$target")
+    if ! "$image_identity_resolver" "${selection[@]}" >/dev/null; then
         fail \
-            "Cannot complete $role image build: the build completed, so local tag $reference may have changed, but its exact image identity and source revision could not be confirmed."
+            "Cannot complete $role image build: the build completed, so local tag $reference may have changed, but its exact image identity and recorded build provenance could not be confirmed."
     fi
 }
 
 select_exact_stack_images() {
     runner_compose_image_ref="$(
-        "$image_revision_resolver" runner "$runner_image_ref" "$revision"
+        "$image_identity_resolver" runner "$runner_image_ref" "$revision" "$target"
     )"
     provider_compose_image_ref="$(
-        "$image_revision_resolver" provider "$provider_image_ref" "$revision"
+        "$image_identity_resolver" provider "$provider_image_ref" "$revision"
     )"
 }
 
@@ -472,7 +509,7 @@ case "$action" in
             --file "$provider_dockerfile" \
             --tag "$provider_image_ref" \
             "$repo_root"
-        require_built_image_revision provider "$provider_image_ref"
+        require_built_image_identity provider "$provider_image_ref"
         printf 'built %s\n' "$provider_image_ref"
         ;;
     runner-build)
@@ -484,7 +521,7 @@ case "$action" in
             --file "$runner_dockerfile" \
             --tag "$runner_image_ref" \
             "$repo_root"
-        require_built_image_revision runner "$runner_image_ref"
+        require_built_image_identity runner "$runner_image_ref"
         printf 'built %s\n' "$runner_image_ref"
         ;;
     runner-check)
@@ -493,7 +530,7 @@ case "$action" in
         # generic runtime only requires and invokes that local proof boundary.
         "$runner_input_check"
         runner_compose_image_ref="$(
-            "$image_revision_resolver" runner "$runner_image_ref" "$revision"
+            "$image_identity_resolver" runner "$runner_image_ref" "$revision" "$target"
         )"
         # The check project is checkout/runner/target scoped and always torn
         # down. It cannot replace or share the stable production project.
@@ -501,6 +538,12 @@ case "$action" in
             local status=$?
             trap - EXIT
             set +e
+            if (( status != 0 )); then
+                # This fixture-only lane may retain bounded runner output before
+                # teardown; it preserves otherwise-detached execution evidence.
+                compose_runner_check 60s ps -a >&2 || true
+                compose_runner_check 60s logs --no-color --tail 80 runner >&2 || true
+            fi
             if ! compose_runner_check 2m down --volumes --remove-orphans \
                 >/dev/null 2>&1; then
                 printf 'Warning: could not remove runner check project %s; check containers or volumes may remain.\n' \
@@ -546,7 +589,7 @@ case "$action" in
                     # Only the fixture and provider are governed by this lane's
                     # content-free logging contract. Preserve their bounded facts
                     # before teardown; copied model code is deliberately excluded.
-                    compose_provider_check 60s ps >&2 || true
+                    compose_provider_check 60s ps -a >&2 || true
                     compose_provider_check 60s logs --no-color --tail 80 \
                         fixture provider >&2 || true
                 fi
@@ -684,6 +727,10 @@ case "$action" in
             --wait-timeout "$provider_startup_wait_seconds" \
             --no-deps --no-build --pull never --remove-orphans \
             --force-recreate provider; then
+            # Preserve bounded evidence from the failed replacement before a
+            # later retry can replace the container and its immediate context.
+            compose_deployment 60s ps -a >&2 || true
+            compose_deployment 60s logs --no-color --tail 80 provider >&2 || true
             fail \
                 'Cannot complete provider replacement: the runner was reconciled and its exact image verified, but provider startup did not complete successfully.' \
                 "The provider's current state is uncertain." \

@@ -63,6 +63,7 @@ RUN test -z "$(find /opt/e01 -xdev ! -type d ! -type f -print -quit)" \
 ARG SOURCE_REVISION
 RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$'
 LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
+LABEL io.magnet.runner.target="$RUNNER_TARGET"
 
 ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \

@@ -95,22 +95,23 @@ help:
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build and label the selected runner image from the same commit.' \
 		'  make provider/serve/config RUNNER=<runner> TARGET=<target>' \
-		'                                Require the local config and secret paths; print the complete Compose configuration.' \
-		'                                Does not parse document contents or change runtime state.' \
+		'                                Require local config and secret paths; render the Compose configuration.' \
+		'                                This preview does not select exact image IDs, parse documents, or change runtime state.' \
 		'                                Start with: cp config/provider.toml.example config/provider.toml' \
 		'  make provider/serve/up RUNNER=<runner> TARGET=<target>' \
 		'                                Select exact local provider/runner image IDs and validate current startup inputs.' \
 		'                                Then reconcile that runner, start that provider, and verify both running image IDs.' \
-		'                                Runner startup is bounded by 45s; provider readiness is bounded by 120s.' \
+		'                                Runner startup and provider readiness each have bounded waits.' \
 		'                                Health proves process/runner readiness, not NMR API or interpreter reachability.' \
-		'                                A failure after the stop is not rolled back; inspect status, fix the cause, and rerun.' \
+		'                                The provider does not auto-restart after exit or host reboot.' \
+		'                                Inspect, fix, then rerun the same ordinary or dev-local up lane.' \
 		'  make provider/serve/dev-local/config RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Render the same deployment with the nmr.localhost host mapping and CA mount.' \
 		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \
 		'  make provider/serve/dev-local/up RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Run the normal replacement against the external dev-local HTTPS listener.' \
 		'  make provider/serve/status RUNNER=<runner>' \
-		'                                Show provider and runner container state, then the live provider lifecycle record.' \
+		'                                Show image revision/target, container state, checkout, then the live lifecycle record.' \
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
 		'  make provider/serve/check RUNNER=<runner> TARGET=<target>' \
 		'                                Complete one Job through the production images in an isolated temporary project.' \

@@ -100,6 +100,8 @@ grep -q '^FROM ' "$dockerfile" || fail "runner image has no base: $dockerfile"
     fail "runner image bases must be digest-pinned: $dockerfile"
 [[ "$(grep -Fxc 'ARG RUNNER_TARGET' "$dockerfile")" == 1 ]] ||
     fail "runner image must declare one RUNNER_TARGET selector: $dockerfile"
+[[ "$(grep -Fxc 'LABEL io.magnet.runner.target="$RUNNER_TARGET"' "$dockerfile")" == 1 ]] ||
+    fail "runner image must record its selected RUNNER_TARGET: $dockerfile"
 expected_lock_copy="COPY models/${model_root##*/}/runner/targets/\${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock"
 actual_lock_copies=$(grep -E '^COPY models/.*/runner/targets/.*/requirements\.lock /tmp/requirements\.lock$' "$dockerfile" || true)
 [[ "$actual_lock_copies" == "$expected_lock_copy" ]] ||
