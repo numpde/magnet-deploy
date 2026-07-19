@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import AsyncExitStack
 from collections.abc import Iterator
 from dataclasses import dataclass
 import json
@@ -416,16 +417,20 @@ async def _run(config_dir: Path, repeats: int) -> int:
             await asyncio.sleep(delay)
         next_request_start = monotonic() + _MIN_REQUEST_START_INTERVAL_SECONDS
 
-    async with httpx.AsyncClient(
-        event_hooks={"request": [pace_request]},
-        trust_env=False,
-    ) as client:
-        endpoints = load_openai_chat_endpoints(
+    async with AsyncExitStack() as stack:
+        client = await stack.enter_async_context(
+            httpx.AsyncClient(
+                event_hooks={"request": [pace_request]},
+                trust_env=False,
+            )
+        )
+        endpoint_owner = load_openai_chat_endpoints(
             config_dir,
             http_client=client,
             turn_timeout_seconds=_TURN_TIMEOUT_SECONDS,
         )
-        for endpoint in endpoints:
+        stack.push_async_callback(endpoint_owner.join_response_releases)
+        for endpoint in endpoint_owner.endpoints:
             endpoint_check = await _check_endpoint(endpoint)
             endpoint_checks += 1
             check_passed = endpoint_check.transport_failure is None

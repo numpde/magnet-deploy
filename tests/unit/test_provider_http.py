@@ -601,6 +601,33 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
+    async def test_oversized_response_cleanup_retries_the_raw_stream(self) -> None:
+        stream = _HangingCloseStream((b"x" * 1_000_000,))
+        response = httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            stream=stream,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: response),
+            trust_env=False,
+        ) as http_client:
+            client = _client(http_client, http_io_timeout_seconds=0.01)
+            outcome = await asyncio.wait_for(
+                client.start_attempt(_start_command()),
+                timeout=0.2,
+            )
+            await asyncio.wait_for(client.join_response_cleanup(), timeout=0.2)
+
+        self.assertEqual(
+            outcome,
+            ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ),
+        )
+        self.assertEqual(stream.close_calls, 2)
+        self.assertTrue(stream.second_close_finished.is_set())
+
     async def test_read_timeout_cannot_hang_in_response_close(self) -> None:
         response = httpx.Response(
             200,

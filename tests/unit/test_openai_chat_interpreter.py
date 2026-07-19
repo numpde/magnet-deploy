@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
 import tempfile
+import traceback
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -11,6 +15,7 @@ import httpx
 
 from magnet_provider.interpreter import InterpreterTransportError
 from magnet_provider.openai_chat_interpreter import (
+    OpenAIChatEndpoints,
     load_openai_chat_endpoints,
 )
 
@@ -49,11 +54,12 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(
                 transport=httpx.MockTransport(handle)
             ) as client:
-                endpoints = load_openai_chat_endpoints(
+                endpoint_owner = load_openai_chat_endpoints(
                     directory,
                     http_client=client,
                     turn_timeout_seconds=10,
                 )
+                endpoints = endpoint_owner.endpoints
                 turn = await endpoints[0].call(
                     [
                         {"role": "system", "content": "generic"},
@@ -118,7 +124,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     directory,
                     http_client=client,
                     turn_timeout_seconds=10,
-                )[0]
+                ).endpoints[0]
                 turn = await endpoint.call(
                     [{"role": "system", "content": "generic"}]
                 )
@@ -190,7 +196,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                             directory,
                             http_client=client,
                             turn_timeout_seconds=10,
-                        )[0]
+                        ).endpoints[0]
                         with patch(
                             "magnet_provider.openai_chat_interpreter.asyncio.sleep",
                             new=AsyncMock(),
@@ -218,6 +224,188 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(requests, len(responses))
                 self.assertEqual(sleep.await_count, len(responses) - 1)
+
+    async def test_turn_timeout_does_not_wait_for_response_cleanup(self) -> None:
+        stream = _HangingReadAndCloseStream()
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, stream=stream)
+
+        async with _loaded_endpoints(handle, turn_timeout=0.01) as endpoint_owner:
+            call = asyncio.create_task(
+                endpoint_owner.endpoints[0].call(
+                    [{"role": "system", "content": "generic"}]
+                )
+            )
+            try:
+                done, _pending = await asyncio.wait({call}, timeout=0.2)
+                self.assertIn(
+                    call,
+                    done,
+                    "turn cancellation waited for response cleanup",
+                )
+                with self.assertRaises(InterpreterTransportError) as raised:
+                    await call
+                self.assertEqual(raised.exception.reason, "endpoint_unavailable")
+                self.assertTrue(stream.close_started.is_set())
+            finally:
+                if not call.done():
+                    call.cancel()
+                await asyncio.gather(call, return_exceptions=True)
+
+    async def test_close_error_cannot_replace_primary_read_failure(self) -> None:
+        requests = 0
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            nonlocal requests
+            requests += 1
+            return httpx.Response(200, stream=_FailingReadAndCloseStream())
+
+        async with _loaded_endpoints(handle) as endpoint_owner:
+            with patch(
+                "magnet_provider.openai_chat_interpreter.asyncio.sleep",
+                new=AsyncMock(),
+            ):
+                with self.assertRaises(InterpreterTransportError) as raised:
+                    await endpoint_owner.endpoints[0].call(
+                        [{"role": "system", "content": "generic"}]
+                    )
+
+        self.assertEqual(requests, 2)
+        self.assertEqual(raised.exception.reason, "endpoint_unavailable")
+        rendered = "".join(traceback.format_exception(raised.exception))
+        self.assertNotIn("private read failure", rendered)
+        self.assertNotIn("private close failure", rendered)
+
+    async def test_cancellation_cleanup_is_owned_until_client_teardown(self) -> None:
+        stream = _ControlledReadAndCloseStream()
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, stream=stream)
+
+        async with _loaded_endpoints(handle) as endpoint_owner:
+            call = asyncio.create_task(
+                endpoint_owner.endpoints[0].call(
+                    [{"role": "system", "content": "generic"}]
+                )
+            )
+            await asyncio.wait_for(stream.read_started.wait(), timeout=0.2)
+            call.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(call, timeout=0.2)
+            await asyncio.wait_for(stream.close_started.wait(), timeout=0.2)
+            self.assertFalse(stream.close_finished.is_set())
+            stream.release_close.set()
+        self.assertTrue(stream.close_finished.is_set())
+
+    async def test_cancellation_during_failure_cleanup_retains_release(self) -> None:
+        stream = _FailingReadControlledCloseStream()
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, stream=stream)
+
+        async with _loaded_endpoints(handle) as endpoint_owner:
+            call = asyncio.create_task(
+                endpoint_owner.endpoints[0].call(
+                    [{"role": "system", "content": "generic"}]
+                )
+            )
+            await asyncio.wait_for(stream.close_started.wait(), timeout=0.2)
+            call.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(call, timeout=0.2)
+            self.assertFalse(stream.close_finished.is_set())
+            stream.release_close.set()
+        self.assertTrue(stream.close_finished.is_set())
+
+    async def test_response_close_failure_retries_and_releases_raw_stream(
+        self,
+    ) -> None:
+        body = json.dumps(
+            _completion("submit_interpretation", {"value": 7})
+        ).encode("utf-8")
+        streams = [_FailsFirstCloseStream(body), _FailsFirstCloseStream(body)]
+        requests = 0
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            nonlocal requests
+            stream = streams[requests]
+            requests += 1
+            return httpx.Response(200, stream=stream)
+
+        async with _loaded_endpoints(handle) as endpoint_owner:
+            with patch(
+                "magnet_provider.openai_chat_interpreter.asyncio.sleep",
+                new=AsyncMock(),
+            ):
+                with self.assertRaises(InterpreterTransportError) as raised:
+                    await endpoint_owner.endpoints[0].call(
+                        [{"role": "system", "content": "generic"}]
+                    )
+
+        self.assertEqual(requests, 2)
+        self.assertEqual(raised.exception.reason, "endpoint_unavailable")
+        self.assertEqual([stream.close_calls for stream in streams], [2, 2])
+        self.assertTrue(all(stream.released for stream in streams))
+
+    async def test_non_retryable_status_survives_close_failure(self) -> None:
+        stream = _FailsFirstCloseStream(b"")
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(400, stream=stream)
+
+        async with _loaded_endpoints(handle) as endpoint_owner:
+            with self.assertRaises(InterpreterTransportError) as raised:
+                await endpoint_owner.endpoints[0].call(
+                    [{"role": "system", "content": "generic"}]
+                )
+
+        self.assertEqual(raised.exception.reason, "http_400")
+        self.assertEqual(stream.close_calls, 2)
+        self.assertTrue(stream.released)
+
+    async def test_unexpected_stream_failure_is_not_endpoint_fallback(self) -> None:
+        requests = 0
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            nonlocal requests
+            requests += 1
+            return httpx.Response(200, stream=_BrokenStream())
+
+        async with _loaded_endpoints(handle) as endpoint_owner:
+            with self.assertRaisesRegex(RuntimeError, "broken stream adapter"):
+                await endpoint_owner.endpoints[0].call(
+                    [{"role": "system", "content": "generic"}]
+                )
+
+        self.assertEqual(requests, 1)
+
+    async def test_invalid_content_encoding_uses_endpoint_fallback(self) -> None:
+        requests = 0
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            nonlocal requests
+            requests += 1
+            return httpx.Response(
+                200,
+                headers={"content-encoding": "gzip"},
+                content=b"not a gzip stream",
+            )
+
+        async with _loaded_endpoints(handle) as endpoint_owner:
+            with patch(
+                "magnet_provider.openai_chat_interpreter.asyncio.sleep",
+                new=AsyncMock(),
+            ):
+                with self.assertRaises(InterpreterTransportError) as raised:
+                    await endpoint_owner.endpoints[0].call(
+                        [{"role": "system", "content": "generic"}]
+                    )
+
+        self.assertEqual(requests, 2)
+        self.assertEqual(raised.exception.reason, "endpoint_unavailable")
+        rendered = "".join(traceback.format_exception(raised.exception))
+        self.assertNotIn("not a gzip stream", rendered)
 
     async def test_rejects_unknown_reasoning_effort(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -314,6 +502,99 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
 
                 path.write_bytes(b"#" * (1024 * 1024))
                 assert_rejected()
+
+
+@asynccontextmanager
+async def _loaded_endpoints(
+    handler: Callable[[httpx.Request], Awaitable[httpx.Response]],
+    *,
+    turn_timeout: float = 10,
+) -> AsyncIterator[OpenAIChatEndpoints]:
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        directory = Path(temporary_directory)
+        _write_config(directory / "10-only.toml")
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler)
+        ) as client:
+            endpoint_owner = load_openai_chat_endpoints(
+                directory,
+                http_client=client,
+                turn_timeout_seconds=turn_timeout,
+            )
+            try:
+                yield endpoint_owner
+            finally:
+                await endpoint_owner.join_response_releases()
+
+
+class _HangingReadAndCloseStream(httpx.AsyncByteStream):
+    def __init__(self) -> None:
+        self.close_started = asyncio.Event()
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        await asyncio.Future()
+        yield b"unreachable"
+
+    async def aclose(self) -> None:
+        self.close_started.set()
+        await asyncio.Future()
+
+
+class _FailingReadAndCloseStream(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        raise httpx.ReadError("private read failure")
+        yield b"unreachable"
+
+    async def aclose(self) -> None:
+        raise RuntimeError("private close failure")
+
+
+class _ControlledReadAndCloseStream(httpx.AsyncByteStream):
+    def __init__(self) -> None:
+        self.read_started = asyncio.Event()
+        self.close_started = asyncio.Event()
+        self.release_close = asyncio.Event()
+        self.close_finished = asyncio.Event()
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        self.read_started.set()
+        await asyncio.Future()
+        yield b"unreachable"
+
+    async def aclose(self) -> None:
+        self.close_started.set()
+        try:
+            await self.release_close.wait()
+        finally:
+            self.close_finished.set()
+
+
+class _FailingReadControlledCloseStream(_ControlledReadAndCloseStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        raise httpx.ReadError("private read failure")
+        yield b"unreachable"
+
+
+class _FailsFirstCloseStream(httpx.AsyncByteStream):
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+        self.close_calls = 0
+        self.released = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self._body
+
+    async def aclose(self) -> None:
+        self.close_calls += 1
+        if self.close_calls == 1:
+            raise RuntimeError("private close failure")
+        self.released = True
+
+
+class _BrokenStream(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        raise RuntimeError("broken stream adapter")
+        yield b"unreachable"
 
 
 def _write_config(

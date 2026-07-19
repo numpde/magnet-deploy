@@ -46,6 +46,7 @@ from magnet_provider.controller import (
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
 )
+from magnet_provider.http_response import best_effort_release_response
 from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
 from magnet_provider.job_feed import (
     MAX_JOB_FEED_RESPONSE_BYTES,
@@ -561,26 +562,36 @@ class ProviderHttpClient:
             # response still owns a pool connection. Retain its cleanup task
             # until the original delivery deadline bounds it.
             if response is not None:
-                cleanup = asyncio.create_task(
-                    _best_effort_close_response(response, deadline=deadline),
-                    name="provider-response-cleanup",
-                )
-                self._response_cleanup_tasks.add(cleanup)
-                cleanup.add_done_callback(self._response_cleanup_tasks.discard)
+                self._schedule_response_cleanup(response, deadline=deadline)
             raise
         except BaseException:
             if response is not None:
-                await _best_effort_close_response(response, deadline=deadline)
+                cleanup = self._schedule_response_cleanup(
+                    response,
+                    deadline=deadline,
+                )
+                await asyncio.shield(cleanup)
             raise
         assert response is not None
         # A successfully read response is not delivered until its stream has
         # been released. Close failures therefore remain delivery failures.
-        async with asyncio.timeout_at(deadline):
-            await response.aclose()
+        try:
+            async with asyncio.timeout_at(deadline):
+                await response.aclose()
+        except asyncio.CancelledError:
+            self._schedule_response_cleanup(response, deadline=deadline)
+            raise
+        except BaseException:
+            cleanup = self._schedule_response_cleanup(
+                response,
+                deadline=deadline,
+            )
+            await asyncio.shield(cleanup)
+            raise
         return response.status_code, response.headers, body
 
     async def join_response_cleanup(self) -> None:
-        """Join response releases created when a caller was interrupted.
+        """Join retained response releases before the process exits.
 
         The composition root closes the injected HTTP client. This narrower
         seam only proves that every cleanup task retained by this adapter has
@@ -590,24 +601,19 @@ class ProviderHttpClient:
         while self._response_cleanup_tasks:
             await asyncio.gather(*tuple(self._response_cleanup_tasks))
 
-
-async def _best_effort_close_response(
-    response: httpx.Response,
-    *,
-    deadline: float,
-) -> None:
-    """Release a failed response without replacing its primary outcome."""
-
-    try:
-        async with asyncio.timeout_at(deadline):
-            # Response.aclose() marks the response closed before awaiting this
-            # stream. If cancellation interrupted that await, retrying the
-            # response method would be a no-op and strand the pool connection.
-            await response.stream.aclose()
-    except Exception:
-        # Cleanup neither outlives the delivery deadline nor replaces its
-        # failure. A caller cancellation remains a BaseException and still wins.
-        pass
+    def _schedule_response_cleanup(
+        self,
+        response: httpx.Response,
+        *,
+        deadline: float,
+    ) -> asyncio.Task[None]:
+        cleanup = asyncio.create_task(
+            best_effort_release_response(response, deadline=deadline),
+            name="provider-response-cleanup",
+        )
+        self._response_cleanup_tasks.add(cleanup)
+        cleanup.add_done_callback(self._response_cleanup_tasks.discard)
+        return cleanup
 
 
 async def _read_at_most(response: httpx.Response, maximum_bytes: int) -> bytes:

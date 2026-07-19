@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from magnet_provider.http_response import best_effort_release_response
 from magnet_provider.interpreter import (
     MAX_INTERPRETER_ENDPOINTS,
     InterpreterEndpoint,
@@ -83,12 +84,33 @@ class _EndpointConfig:
     reasoning_effort: str | None
 
 
+class OpenAIChatEndpoints:
+    """Ordered generic endpoints plus the response releases they initiate."""
+
+    __slots__ = ("_pending_response_releases", "endpoints")
+
+    def __init__(
+        self,
+        endpoints: tuple[InterpreterEndpoint, ...],
+        pending_response_releases: set[asyncio.Task[None]],
+    ) -> None:
+        self.endpoints = endpoints
+        self._pending_response_releases = pending_response_releases
+
+    async def join_response_releases(self) -> None:
+        """Prove every scheduled response release has reached a terminal state."""
+
+        while self._pending_response_releases:
+            await asyncio.gather(*tuple(self._pending_response_releases))
+
+
 class _OpenAIChatCall:
     __slots__ = (
         "_api_key",
         "_http_client",
         "_model",
         "_reasoning_effort",
+        "_pending_response_releases",
         "_turn_timeout_seconds",
         "_url",
     )
@@ -98,12 +120,14 @@ class _OpenAIChatCall:
         config: _EndpointConfig,
         *,
         http_client: httpx.AsyncClient,
+        pending_response_releases: set[asyncio.Task[None]],
         turn_timeout_seconds: float,
     ) -> None:
         self._api_key = config.api_key
         self._http_client = http_client
         self._model = config.model
         self._reasoning_effort = config.reasoning_effort
+        self._pending_response_releases = pending_response_releases
         self._turn_timeout_seconds = turn_timeout_seconds
         self._url = config.url
 
@@ -117,12 +141,18 @@ class _OpenAIChatCall:
         }
         if self._reasoning_effort is not None:
             request_body["reasoning_effort"] = self._reasoning_effort
+        deadline = (
+            asyncio.get_running_loop().time() + self._turn_timeout_seconds
+        )
         try:
-            async with asyncio.timeout(self._turn_timeout_seconds):
+            async with asyncio.timeout_at(deadline):
                 for attempt in range(_MAX_HTTP_ATTEMPTS):
                     final_attempt = attempt + 1 == _MAX_HTTP_ATTEMPTS
                     try:
-                        status, response_body = await self._post_once(request_body)
+                        status, response_body = await self._post_once(
+                            request_body,
+                            deadline=deadline,
+                        )
                     except httpx.TransportError:
                         if final_attempt:
                             raise
@@ -152,6 +182,8 @@ class _OpenAIChatCall:
     async def _post_once(
         self,
         body: dict[str, object],
+        *,
+        deadline: float,
     ) -> tuple[int, bytes | None]:
         request = self._http_client.build_request(
             "POST",
@@ -162,14 +194,81 @@ class _OpenAIChatCall:
             # Client per-phase defaults would add a hidden, shorter timeout.
             timeout=None,
         )
-        response = await self._http_client.send(request, stream=True)
+        response: httpx.Response | None = None
         try:
+            response = await self._http_client.send(request, stream=True)
             status = response.status_code
             if status != 200:
-                return status, b""
-            return status, await _read_bounded_response(response)
-        finally:
+                response_body: bytes | None = b""
+            else:
+                response_body = await _read_bounded_response(response)
+        except asyncio.CancelledError:
+            if response is not None:
+                self._schedule_response_release(response, deadline=deadline)
+            raise
+        except (httpx.TransportError, httpx.DecodingError):
+            if response is not None:
+                release = self._schedule_response_release(
+                    response,
+                    deadline=deadline,
+                )
+                await asyncio.shield(release)
+            raise httpx.TransportError("response delivery failed") from None
+        except Exception:
+            if response is not None:
+                release = self._schedule_response_release(
+                    response,
+                    deadline=deadline,
+                )
+                await asyncio.shield(release)
+                if response.is_closed:
+                    # httpx closes after stream exhaustion, before its byte
+                    # iterator declares the body complete. A close exception
+                    # is therefore an incomplete delivery at this boundary,
+                    # not a trustworthy model result followed by housekeeping.
+                    raise httpx.TransportError("response close failed") from None
+            # Do not disguise an adapter or invariant defect as endpoint
+            # unavailability; generic fallback is only for operational errors.
+            raise
+        except BaseException:
+            if response is not None:
+                release = self._schedule_response_release(
+                    response,
+                    deadline=deadline,
+                )
+                await asyncio.shield(release)
+            raise
+
+        try:
+            # The enclosing turn timeout already owns this deadline. A nested
+            # timeout at the same instant would make cancellation ownership
+            # depend on asyncio's internal cancellation-count ordering.
             await response.aclose()
+        except asyncio.CancelledError:
+            self._schedule_response_release(response, deadline=deadline)
+            raise
+        except Exception:
+            # This path is reachable for statuses whose body we deliberately
+            # ignore. Preserve that authoritative status while retrying the
+            # raw stream release in the background.
+            self._schedule_response_release(response, deadline=deadline)
+        return status, response_body
+
+    def _schedule_response_release(
+        self,
+        response: httpx.Response,
+        *,
+        deadline: float,
+    ) -> asyncio.Task[None]:
+        """Release an acquired response without delaying caller cancellation."""
+
+        release = asyncio.create_task(
+            best_effort_release_response(response, deadline=deadline),
+            name="interpreter-response-release",
+        )
+        self._pending_response_releases.add(release)
+        release.add_done_callback(self._pending_response_releases.discard)
+        return release
 
 
 async def _read_bounded_response(response: httpx.Response) -> bytes | None:
@@ -193,7 +292,7 @@ def load_openai_chat_endpoints(
     *,
     http_client: httpx.AsyncClient,
     turn_timeout_seconds: float,
-) -> tuple[InterpreterEndpoint, ...]:
+) -> OpenAIChatEndpoints:
     """Load one ordered endpoint per TOML file from a runtime directory.
 
     Filenames determine fallback order. Their contents are read once at
@@ -221,10 +320,12 @@ def load_openai_chat_endpoints(
 
     configs = tuple(_read_config(path) for path in paths)
     endpoints: list[InterpreterEndpoint] = []
+    pending_response_releases: set[asyncio.Task[None]] = set()
     for config in configs:
         call = _OpenAIChatCall(
             config,
             http_client=http_client,
+            pending_response_releases=pending_response_releases,
             turn_timeout_seconds=timeout,
         )
         try:
@@ -242,7 +343,7 @@ def load_openai_chat_endpoints(
     configuration_ids = [endpoint.configuration_id for endpoint in endpoints]
     if len(set(configuration_ids)) != len(configuration_ids):
         raise ValueError("interpreter configuration IDs must be unique")
-    return tuple(endpoints)
+    return OpenAIChatEndpoints(tuple(endpoints), pending_response_releases)
 
 
 def _read_config(path: Path) -> _EndpointConfig:

@@ -72,8 +72,10 @@ from magnet_provider.job_feed import (
     JobFeedUnavailable,
     traverse_job_feed,
 )
-from magnet_provider.interpreter import InterpreterEndpoint
-from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
+from magnet_provider.openai_chat_interpreter import (
+    OpenAIChatEndpoints,
+    load_openai_chat_endpoints,
+)
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.startup_documents import (
     ProviderProcessConfig,
@@ -170,6 +172,7 @@ async def _run_provider(
     )
     server_http = _open_server_http_client(config)
     interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    interpreter_endpoints: OpenAIChatEndpoints | None = None
     runner_owner: E01RunnerBootOwner | None = None
     provider_client: ProviderHttpClient | None = None
     stop_event = asyncio.Event()
@@ -177,7 +180,7 @@ async def _run_provider(
     for handled_signal in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(handled_signal, stop_event.set)
     try:
-        endpoints, provider_client = _construct_startup_adapters(
+        interpreter_endpoints, provider_client = _construct_startup_adapters(
             config,
             credential,
             server_http=server_http,
@@ -189,7 +192,7 @@ async def _run_provider(
             request_timeout=config.runner_request_timeout,
         )
         processor = E01AnalysisProcessor(
-            interpreter_endpoints=endpoints,
+            interpreter_endpoints=interpreter_endpoints.endpoints,
             interpretation_timeout_seconds=config.interpretation_timeout,
             generator=runner_owner,
         )
@@ -208,12 +211,19 @@ async def _run_provider(
     finally:
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
             loop.remove_signal_handler(handled_signal)
+        cleanup_results: list[object] = []
+        if interpreter_endpoints is not None:
+            # Endpoint releases still use the injected client transport;
+            # prove them terminal before declaring that owner closed.
+            await interpreter_endpoints.join_response_releases()
         # Startup failures after client construction still close every owner.
-        cleanup_results = await asyncio.gather(
-            server_http.aclose(),
-            interpreter_http.aclose(),
-            *(() if runner_owner is None else (runner_owner.aclose(),)),
-            return_exceptions=True,
+        cleanup_results.extend(
+            await asyncio.gather(
+                server_http.aclose(),
+                interpreter_http.aclose(),
+                *(() if runner_owner is None else (runner_owner.aclose(),)),
+                return_exceptions=True,
+            )
         )
         if provider_client is not None:
             try:
@@ -297,7 +307,7 @@ def _construct_startup_adapters(
     *,
     server_http: httpx.AsyncClient,
     interpreter_http: httpx.AsyncClient,
-) -> tuple[tuple[InterpreterEndpoint, ...], ProviderHttpClient]:
+) -> tuple[OpenAIChatEndpoints, ProviderHttpClient]:
     """Validate endpoint files and construct adapters without network requests."""
 
     try:
