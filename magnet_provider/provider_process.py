@@ -813,6 +813,7 @@ async def _hold(
                 if value is not None:
                     facts[name] = value
             if type(outcome) in (
+                AnalysisReconciliationNeeded,
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             ):

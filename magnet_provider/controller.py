@@ -310,12 +310,27 @@ class FailReconciliationNeeded:
         _validate_terminal_evidence_fields(self)
 
 
-@dataclass(frozen=True, slots=True)
+class AnalysisReconciliationReason(Enum):
+    """Why a started attempt lacks an authoritative analysis decision."""
+
+    INDETERMINATE = "analysis_indeterminate"
+    PROGRESS_REPORTING_FAILURE = "progress_reporting_failure"
+    PROCESSOR_EXCEPTION = "analysis_processor_exception"
+    RESULT_SCHEMA_NOT_ALLOWED = "analysis_result_schema_not_allowed"
+    RESULT_TOO_LARGE = "analysis_result_too_large"
+    INVALID_OUTCOME_TYPE = "analysis_outcome_type"
+    FAILURE_CODE_NOT_ALLOWED = "analysis_failure_code_not_allowed"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AnalysisReconciliationNeeded:
+    reason: AnalysisReconciliationReason
     provider_attempt_key: str
     execution_attempt_ref: str
 
     def __post_init__(self) -> None:
+        if type(self.reason) is not AnalysisReconciliationReason:
+            raise ControllerValueError("analysis_reconciliation_reason")
         _require_attempt_key(self.provider_attempt_key)
         _require_execution_attempt_ref(self.execution_attempt_ref)
 
@@ -870,10 +885,16 @@ async def _run_one_lifecycle(
     )
 
     request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)
-    analysis_reconciliation = AnalysisReconciliationNeeded(
-        provider_attempt_key=attempt_key,
-        execution_attempt_ref=start_receipt.execution_attempt_ref,
-    )
+
+    def analysis_reconciliation(
+        reason: AnalysisReconciliationReason,
+    ) -> AnalysisReconciliationNeeded:
+        return AnalysisReconciliationNeeded(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+        )
+
     try:
         # Attempt identity and the observational effect exist only after fresh
         # admission. Passing them separately keeps AnalysisRequest as verified
@@ -887,27 +908,33 @@ async def _run_one_lifecycle(
             ),
         )
     except _ProgressReportingError:
+        reason = AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE
         raise FatalRunError(
-            "progress_reporting_failure",
-            reconciliation=analysis_reconciliation,
+            reason.value,
+            reconciliation=analysis_reconciliation(reason),
         ) from None
     except Exception:
+        reason = AnalysisReconciliationReason.PROCESSOR_EXCEPTION
         raise FatalRunError(
-            "analysis_processor_exception",
-            reconciliation=analysis_reconciliation,
+            reason.value,
+            reconciliation=analysis_reconciliation(reason),
         ) from None
     if type(outcome) is AnalysisIndeterminate:
-        return analysis_reconciliation
+        return analysis_reconciliation(
+            AnalysisReconciliationReason.INDETERMINATE
+        )
     if type(outcome) is AnalysisSucceeded:
         if outcome.result_schema_id != result_schema_id:
+            reason = AnalysisReconciliationReason.RESULT_SCHEMA_NOT_ALLOWED
             raise FatalRunError(
-                "analysis_result_schema_not_allowed",
-                reconciliation=analysis_reconciliation,
+                reason.value,
+                reconciliation=analysis_reconciliation(reason),
             )
         if len(outcome.canonical_result) > maximum_result_bytes:
+            reason = AnalysisReconciliationReason.RESULT_TOO_LARGE
             raise FatalRunError(
-                "analysis_result_too_large",
-                reconciliation=analysis_reconciliation,
+                reason.value,
+                reconciliation=analysis_reconciliation(reason),
             )
 
         # Authority already proved this schema/size pair fits the exact
@@ -1002,16 +1029,18 @@ async def _run_one_lifecycle(
         return complete_receipt
 
     if type(outcome) is not AnalysisFailed:
+        reason = AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
         raise FatalRunError(
-            "analysis_outcome_type",
-            reconciliation=analysis_reconciliation,
+            reason.value,
+            reconciliation=analysis_reconciliation(reason),
         )
     failure_code = outcome.failure_code
     failure_message = outcome.failure_message
     if failure_code not in allowed_failure_codes:
+        reason = AnalysisReconciliationReason.FAILURE_CODE_NOT_ALLOWED
         raise FatalRunError(
-            "analysis_failure_code_not_allowed",
-            reconciliation=analysis_reconciliation,
+            reason.value,
+            reconciliation=analysis_reconciliation(reason),
         )
 
     fail_command = prepare_attempt_fail(

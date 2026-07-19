@@ -391,10 +391,10 @@ Reconciliation operator
     In-progress replay, conflict, commit ambiguity, a terminal protocol failure
     after attempt start, protocol drift after a possible mutation, and
     `AnalysisIndeterminate` are not proof of analysis failure. Preserve the
-    controller's typed evidence through the hold decision, including a closed
-    protocol-failure reason when one exists; emit it once with bounded
-    correlation identifiers, and stop admission without serializing the
-    validated remote document.
+    controller's typed evidence through the hold decision. Emit the exact closed
+    analysis, terminal-delivery, and protocol-failure reasons that exist, plus
+    bounded correlation identifiers, then stop admission without serializing a
+    validated remote document or arbitrary exception text.
 
 Deployment operator
     Startup rejection or an exception escaping the composed process lifetime

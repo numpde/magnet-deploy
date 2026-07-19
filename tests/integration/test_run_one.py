@@ -40,6 +40,7 @@ from magnet_provider.controller import (
     AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
+    AnalysisReconciliationReason,
     AnalysisRequest,
     AnalysisSucceeded,
     ControllerValueError,
@@ -916,6 +917,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(tuple(fields(outcome)), ())
         self.assertIs(type(result), AnalysisReconciliationNeeded)
+        self.assertIs(
+            result.reason,
+            AnalysisReconciliationReason.INDETERMINATE,
+        )
         self.assertEqual(
             result.provider_attempt_key,
             client.start_command.provider_attempt_key,  # type: ignore[union-attr]
@@ -967,6 +972,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             caught.reconciliation,
             AnalysisReconciliationNeeded(
+                reason=AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
                 provider_attempt_key=(
                     client.start_command.provider_attempt_key  # type: ignore[union-attr]
                 ),
@@ -1525,6 +1531,19 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "terminal_protocol_failure_reason",
                 )
 
+    def test_analysis_reconciliation_reason_is_closed(self) -> None:
+        with self.assertRaises(ControllerValueError) as caught:
+            AnalysisReconciliationNeeded(
+                reason="analysis_indeterminate",  # type: ignore[arg-type]
+                provider_attempt_key="magnet-provider.v1:" + "1" * 64,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            )
+
+        self.assertEqual(
+            caught.exception.reason,
+            "analysis_reconciliation_reason",
+        )
+
     async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:
         cases = (
             (
@@ -1557,6 +1576,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     type(caught.exception.reconciliation),
                     AnalysisReconciliationNeeded,
                 )
+                self.assertIs(
+                    caught.exception.reconciliation.reason,
+                    AnalysisReconciliationReason(reason),
+                )
                 self.assertEqual(
                     calls,
                     ["input.read", "attempt.start", "analysis.process"],
@@ -1583,6 +1606,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(
             type(caught.exception.reconciliation),
             AnalysisReconciliationNeeded,
+        )
+        self.assertIs(
+            caught.exception.reconciliation.reason,
+            AnalysisReconciliationReason.INVALID_OUTCOME_TYPE,
         )
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.complete_command)
@@ -1618,6 +1645,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(
             type(caught.reconciliation),
             AnalysisReconciliationNeeded,
+        )
+        self.assertIs(
+            caught.reconciliation.reason,
+            AnalysisReconciliationReason.FAILURE_CODE_NOT_ALLOWED,
         )
         self.assertEqual(
             caught.reconciliation.execution_attempt_ref,
@@ -1833,6 +1864,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsInstance(
                     raised.exception.reconciliation,
                     AnalysisReconciliationNeeded,
+                )
+                self.assertIs(
+                    raised.exception.reconciliation.reason,
+                    AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE,
                 )
                 self.assertIsNone(raised.exception.__cause__)
                 self.assertIsNone(raised.exception.__context__)

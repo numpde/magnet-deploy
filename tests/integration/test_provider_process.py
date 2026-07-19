@@ -25,6 +25,8 @@ from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.controller import (
     AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
+    AnalysisReconciliationNeeded,
+    AnalysisReconciliationReason,
     CompleteReconciliationNeeded,
     ExecutionAttemptCommitCertainty,
     ExistingInProgress,
@@ -877,6 +879,24 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "provider_event=reconciliation_required "
                 "provider_attempt_key=attempt reconciliation_stage=start "
                 "reconciliation_evidence=required",
+            ),
+            (
+                FatalRunError(
+                    "input_bearing_detail",
+                    reconciliation=AnalysisReconciliationNeeded(
+                        reason=AnalysisReconciliationReason.INDETERMINATE,
+                        provider_attempt_key="attempt",
+                        execution_attempt_ref=(
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                    ),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=analysis "
+                "reconciliation_evidence=required "
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
+                "reconciliation_reason=analysis_indeterminate",
             ),
             (
                 FatalRunError(
