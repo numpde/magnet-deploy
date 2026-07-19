@@ -9,7 +9,6 @@ readonly source_manifest="$runner_root/magnet-closure.sha256"
 readonly artifacts="$runner_root/checkpoint-artifacts.sha256"
 readonly build_lock="$runner_root/build-requirements.lock"
 readonly targets_root="$runner_root/targets"
-readonly expected_artifacts_sha256=c5b260495d97e6e47a06e916c9cc39f8c23130635ca83b5e7d826dce59012996
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -72,8 +71,9 @@ for target_root in "${target_roots[@]}"; do
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
         fail "generated input must be non-executable: $path"
 done
-[[ "$(sha256sum "$artifacts")" == "$expected_artifacts_sha256  $artifacts" ]] ||
-    fail 'checkpoint artifact manifest differs from its reviewed identity'
+# The closure checker binds the generated source manifest, the reviewed
+# artifact manifest, and every derived context. Check those identities first.
+"$model_root/render_magnet_closure.sh" --check-installed
 
 cd "$model_root"
 sha256sum --check --strict --quiet "$source_manifest"
@@ -86,15 +86,9 @@ sed -E 's/^[0-9a-f]{64}  //' "$source_manifest" > "$tmp/source-paths"
 cmp "$tmp/expected-source-paths" "$tmp/source-paths"
 
 sed -E 's/^[0-9a-f]{64}  //' "$artifacts" > "$tmp/artifact-paths"
-[[ "$(wc -l < "$tmp/artifact-paths")" == 6 ]] ||
-    fail 'checkpoint manifest must bind six artifacts'
 sort -o "$tmp/artifact-paths" "$tmp/artifact-paths"
 [[ -z "$(comm -23 "$tmp/artifact-paths" "$tmp/source-paths")" ]] ||
     fail 'checkpoint artifact is outside the source closure'
-
-# This local-only mode shares the writer's exact path projection. Default
-# checks therefore catch any admitted provider/runner leaf, not only Magnet.
-"$model_root/render_magnet_closure.sh" --check-installed
 
 while IFS= read -r line; do
     for target_root in "${target_roots[@]}"; do

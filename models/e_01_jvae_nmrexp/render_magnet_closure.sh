@@ -35,6 +35,16 @@ die() {
     exit 2
 }
 
+check_artifact_manifest_identity() {
+    local digest
+
+    [[ -f "$ARTIFACTS" && ! -L "$ARTIFACTS" ]] ||
+        die "not a regular checkpoint artifact manifest: $ARTIFACTS"
+    digest=$(sha256sum "$ARTIFACTS")
+    [[ ${digest%% *} == "$EXPECTED_ARTIFACTS_SHA256" ]] ||
+        die "checkpoint artifact manifest differs from its reviewed identity"
+}
+
 [[ $# -eq 1 ]] || die "usage: $0 --check|--write|--check-contexts|--check-installed"
 readonly ACTION=$1
 [[ "$ACTION" == --check || "$ACTION" == --write || \
@@ -238,6 +248,7 @@ if [[ "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]]; then
         source_manifest_digest=$(sha256sum "$SOURCE_MANIFEST")
         [[ ${source_manifest_digest%% *} == "$EXPECTED_SOURCE_MANIFEST_SHA256" ]] ||
             die "source manifest differs from its reviewed identity"
+        check_artifact_manifest_identity
     fi
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -256,11 +267,7 @@ readonly MAGNET_DIR
 [[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
 git -C "$MAGNET_DIR" rev-parse --git-dir >/dev/null 2>&1 ||
     die "not a Git checkout: $MAGNET_DIR"
-[[ -f "$ARTIFACTS" && ! -L "$ARTIFACTS" ]] ||
-    die "not a regular checkpoint artifact manifest: $ARTIFACTS"
-artifacts_digest=$(sha256sum "$ARTIFACTS")
-[[ ${artifacts_digest%% *} == "$EXPECTED_ARTIFACTS_SHA256" ]] ||
-    die "checkpoint artifact manifest differs from its reviewed identity"
+check_artifact_manifest_identity
 git_object cat-file -e "$REVISION^{commit}"
 
 render_source_manifest() {
