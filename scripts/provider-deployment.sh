@@ -195,7 +195,8 @@ if (( composes_target_runtime )); then
     # instead of encoding target names or scraping implementation YAML.
     compose_variables="$(
         timeout --foreground --kill-after=2s 10s \
-            docker compose -f "$shared_compose" -f "$target_compose" \
+            docker compose --project-directory "$repo_root" \
+                -f "$shared_compose" -f "$target_compose" \
                 config --variables
     )" || fail 'could not inspect the selected runner target inputs'
     read -r variable_name variable_required _ <<< "$compose_variables" ||

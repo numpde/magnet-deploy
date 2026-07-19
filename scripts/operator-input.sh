@@ -65,8 +65,10 @@ resolve_runner_inputs() {
     local -n resolved_runner=$1 resolved_target=$2
     local require_target=$3 inventory_command=$4
     [[ "$require_target" == 0 || "$require_target" == 1 ]] || return 2
-    [[ -f "$inventory_command" && ! -L "$inventory_command" && -x "$inventory_command" ]] ||
-        return 2
+    [[ -f "$inventory_command" && ! -L "$inventory_command" && -x "$inventory_command" ]] || {
+        operator_input_error "expected an executable non-symlink runner inventory: $inventory_command"
+        return
+    }
 
     local runner_origin=${RUNNER_INPUT_ORIGIN:-}
     local target_origin=${TARGET_INPUT_ORIGIN:-}
@@ -93,17 +95,24 @@ resolve_runner_inputs() {
         return
     fi
 
-    local inventory_text pair pair_runner pair_target
+    local inventory_text pair pair_runner pair_target index
     inventory_text="$("$inventory_command")" || return
-    local -a pairs=() runner_choices=() target_choices=()
+    local -a pairs=() pair_runners=() pair_targets=()
+    local -a runner_choices=() target_choices=()
     mapfile -t pairs <<< "$inventory_text"
+    for pair in "${pairs[@]}"; do
+        [[ "$pair" =~ ^RUNNER=([a-z0-9][a-z0-9_]*)\ TARGET=([a-z0-9][a-z0-9_-]*)$ ]] || {
+            operator_input_error 'runner inventory emitted a malformed declaration'
+            return
+        }
+        pair_runners+=("${BASH_REMATCH[1]}")
+        pair_targets+=("${BASH_REMATCH[2]}")
+    done
     if [[ "$runner_origin" != 'command line' ]]; then
         declare -A seen_runners=()
-        for pair in "${pairs[@]}"; do
-            [[ "$pair" =~ ^RUNNER=([a-z0-9][a-z0-9_]*)\ TARGET=([a-z0-9][a-z0-9_-]*)$ ]] ||
-                return 2
-            pair_runner=${BASH_REMATCH[1]}
-            pair_target=${BASH_REMATCH[2]}
+        for index in "${!pairs[@]}"; do
+            pair_runner=${pair_runners[index]}
+            pair_target=${pair_targets[index]}
             if [[ "$require_target" == 1 && "$target_origin" == 'command line' && \
                 "$target_value" != "$pair_target" ]]; then
                 continue
@@ -122,11 +131,9 @@ resolve_runner_inputs() {
     fi
 
     if [[ "$require_target" == 1 && "$target_origin" != 'command line' ]]; then
-        for pair in "${pairs[@]}"; do
-            [[ "$pair" =~ ^RUNNER=([a-z0-9][a-z0-9_]*)\ TARGET=([a-z0-9][a-z0-9_-]*)$ ]] ||
-                return 2
-            [[ "$runner_value" != "${BASH_REMATCH[1]}" ]] ||
-                target_choices+=("${BASH_REMATCH[2]}")
+        for index in "${!pairs[@]}"; do
+            [[ "$runner_value" != "${pair_runners[index]}" ]] ||
+                target_choices+=("${pair_targets[index]}")
         done
         ((${#target_choices[@]} > 0)) || {
             operator_input_error "no declared target matches RUNNER=$runner_value"
