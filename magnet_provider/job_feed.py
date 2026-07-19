@@ -37,7 +37,13 @@ _SERVER_UTC_TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?Z",
     re.ASCII,
 )
-_PAGE_FIELDS = {"analysis_kind_ref", "jobs", "next_cursor", "schema_id"}
+_PAGE_FIELDS = {
+    "analysis_kind_ref",
+    "has_provider_execution_attempt",
+    "jobs",
+    "next_cursor",
+    "schema_id",
+}
 _ITEM_FIELDS = {
     "analysis_kind_ref",
     "created_at",
@@ -72,18 +78,29 @@ class JobFeedExhausted:
 class JobFeedPageBudgetReached:
     """A continuation remains after the explicit page budget was consumed."""
 
+    has_provider_execution_attempt: bool
+
+    def __post_init__(self) -> None:
+        _require_has_provider_execution_attempt(
+            self.has_provider_execution_attempt
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class JobFeedUnavailable:
     """The read-only feed could not produce an authoritative page."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class JobFeedPage:
+    has_provider_execution_attempt: bool
     jobs: tuple[SelectedJob, ...]
     next_cursor: str | None
 
     def __post_init__(self) -> None:
+        _require_has_provider_execution_attempt(
+            self.has_provider_execution_attempt
+        )
         if type(self.jobs) is not tuple or any(
             type(job) is not SelectedJob for job in self.jobs
         ):
@@ -104,6 +121,7 @@ class ProviderJobFeedClient(Protocol):
         self,
         *,
         analysis_kind_ref: str,
+        has_provider_execution_attempt: bool,
         limit: int,
         cursor: str | None,
     ) -> JobFeedPage | JobFeedUnavailable | ProviderProtocolFailure: ...
@@ -121,6 +139,7 @@ JobFeedTraversalOutcome: TypeAlias = (
 async def traverse_job_feed(
     generation: RunGenerationIdentity,
     *,
+    has_provider_execution_attempt: bool,
     page_limit: int,
     maximum_pages: int,
     provider_client: ProviderJobFeedClient,
@@ -134,6 +153,7 @@ async def traverse_job_feed(
 
     if type(generation) is not RunGenerationIdentity:
         raise TypeError("generation must be an exact RunGenerationIdentity")
+    _require_has_provider_execution_attempt(has_provider_execution_attempt)
     _require_limit(page_limit)
     if type(maximum_pages) is not int or maximum_pages < 1:
         raise JobFeedError("invalid_maximum_pages")
@@ -141,6 +161,7 @@ async def traverse_job_feed(
     # alternate structural adapters must not receive an undeliverable query.
     render_job_feed_query(
         analysis_kind_ref=generation.analysis_kind_ref,
+        has_provider_execution_attempt=has_provider_execution_attempt,
         limit=page_limit,
     )
 
@@ -149,6 +170,7 @@ async def traverse_job_feed(
     for _ in range(maximum_pages):
         outcome = await provider_client.read_job_feed_page(
             analysis_kind_ref=generation.analysis_kind_ref,
+            has_provider_execution_attempt=has_provider_execution_attempt,
             limit=page_limit,
             cursor=cursor,
         )
@@ -160,6 +182,7 @@ async def traverse_job_feed(
         _validate_page_for_scan(
             outcome,
             generation=generation,
+            has_provider_execution_attempt=has_provider_execution_attempt,
             page_limit=page_limit,
             previous_last_key=previous_last_key,
         )
@@ -183,22 +206,30 @@ async def traverse_job_feed(
 
     # Every terminal page returned above, so consuming the loop necessarily
     # leaves an undiscovered continuation rather than proving an empty feed.
-    yield JobFeedPageBudgetReached()
+    yield JobFeedPageBudgetReached(
+        has_provider_execution_attempt=has_provider_execution_attempt
+    )
 
 
 def render_job_feed_query(
     *,
     analysis_kind_ref: str,
+    has_provider_execution_attempt: bool,
     limit: int,
     cursor: str | None = None,
 ) -> bytes:
     """Render the sole signed query spelling used for one feed delivery."""
 
     _require_analysis_kind_ref(analysis_kind_ref)
+    _require_has_provider_execution_attempt(has_provider_execution_attempt)
     _require_limit(limit)
     _require_optional_cursor(cursor)
     fields = [
         ("analysis_kind_ref", analysis_kind_ref),
+        (
+            "has_provider_execution_attempt",
+            "true" if has_provider_execution_attempt else "false",
+        ),
         ("limit", str(limit)),
     ]
     if cursor is not None:
@@ -215,11 +246,13 @@ def parse_job_feed_page(
     response_bytes: bytes,
     *,
     analysis_kind_ref: str,
+    has_provider_execution_attempt: bool,
     limit: int,
 ) -> JobFeedPage:
     """Parse and bind one complete canonical page before scan policy sees it."""
 
     _require_analysis_kind_ref(analysis_kind_ref)
+    _require_has_provider_execution_attempt(has_provider_execution_attempt)
     _require_limit(limit)
     if type(response_bytes) is not bytes:
         raise JobFeedError("response_type")
@@ -235,6 +268,12 @@ def parse_job_feed_page(
         raise JobFeedError("wrong_response_schema_id")
     if document["analysis_kind_ref"] != analysis_kind_ref:
         raise JobFeedError("analysis_kind_ref_mismatch")
+    if (
+        type(document["has_provider_execution_attempt"]) is not bool
+        or document["has_provider_execution_attempt"]
+        is not has_provider_execution_attempt
+    ):
+        raise JobFeedError("has_provider_execution_attempt_mismatch")
 
     raw_jobs = document["jobs"]
     if type(raw_jobs) is not list:
@@ -250,10 +289,15 @@ def parse_job_feed_page(
     if next_cursor is not None:
         render_job_feed_query(
             analysis_kind_ref=analysis_kind_ref,
+            has_provider_execution_attempt=has_provider_execution_attempt,
             limit=limit,
             cursor=next_cursor,
         )
-    return JobFeedPage(jobs=jobs, next_cursor=next_cursor)
+    return JobFeedPage(
+        has_provider_execution_attempt=has_provider_execution_attempt,
+        jobs=jobs,
+        next_cursor=next_cursor,
+    )
 
 
 def _parse_job(value: object, *, analysis_kind_ref: str) -> SelectedJob:
@@ -306,6 +350,7 @@ def _validate_page_for_scan(
     page: JobFeedPage,
     *,
     generation: RunGenerationIdentity,
+    has_provider_execution_attempt: bool,
     page_limit: int,
     previous_last_key: _JobFeedOrderKey | None,
 ) -> None:
@@ -314,6 +359,8 @@ def _validate_page_for_scan(
     # including fakes, without duplicating the wire parser.
     if len(page.jobs) > page_limit:
         raise JobFeedError("too_many_jobs")
+    if page.has_provider_execution_attempt is not has_provider_execution_attempt:
+        raise JobFeedError("has_provider_execution_attempt_mismatch")
     if any(
         job.analysis_kind_ref != generation.analysis_kind_ref
         for job in page.jobs
@@ -331,6 +378,7 @@ def _validate_page_for_scan(
     if page.next_cursor is not None:
         render_job_feed_query(
             analysis_kind_ref=generation.analysis_kind_ref,
+            has_provider_execution_attempt=has_provider_execution_attempt,
             limit=page_limit,
             cursor=page.next_cursor,
         )
@@ -354,6 +402,11 @@ def _job_feed_order_key_precedes(
 def _require_analysis_kind_ref(value: object) -> None:
     if not is_analysis_kind_ref(value):
         raise JobFeedError("invalid_analysis_kind_ref")
+
+
+def _require_has_provider_execution_attempt(value: object) -> None:
+    if type(value) is not bool:
+        raise JobFeedError("invalid_has_provider_execution_attempt")
 
 
 def _require_limit(value: object) -> None:

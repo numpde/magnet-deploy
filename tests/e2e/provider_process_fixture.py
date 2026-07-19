@@ -18,7 +18,7 @@ from pathlib import Path
 import socket
 import ssl
 import threading
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import certifi
 from cryptography import x509
@@ -189,19 +189,14 @@ def _write(path: Path, content: bytes, *, mode: int = 0o644) -> None:
 
 class _State:
     def __init__(self) -> None:
-        source_text = _SOURCE_PATH.read_text(encoding="utf-8")
-        self.input = canonical_json_bytes(
-            {
-                "schema_id": JOB_INPUT_SCHEMA_ID,
-                "specification": {
-                    "contract_ref": "magnet.e01.freeform.v1",
-                    "text": source_text,
-                },
-            }
-        )
+        self.input = _SOURCE_PATH.read_bytes()
+        if not self.input:
+            raise ValueError("source fixture must be non-empty UTF-8 text")
+        self.input.decode("utf-8", errors="strict")
         self.input_fingerprint = "sha256:" + sha256(self.input).hexdigest()
         self.provider_attempt_key: str | None = None
         self.progress_phases: list[AttemptProgressPhase] = []
+        self.feed_views: list[bool] = []
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -213,7 +208,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._require_signature(body=False)
             target = urlsplit(self.path)
             if target.path == "/provider/v1/jobs":
-                self._send_json(self._feed())
+                self._send_json(self._feed(target.query))
                 return
             if unquote(target.path) == f"/provider/v1/jobs/{_JOB_REF}/input":
                 self._send_json(self._input())
@@ -297,10 +292,33 @@ class _Handler(BaseHTTPRequestHandler):
         # of both terminal output and retained Docker logs.
         return
 
-    def _feed(self) -> dict[str, object]:
+    def _feed(self, raw_query: str) -> dict[str, object]:
+        fields = parse_qsl(raw_query, keep_blank_values=True, strict_parsing=True)
+        if len(fields) != 3 or len(dict(fields)) != 3:
+            raise ValueError("invalid_feed_query_shape")
+        query = dict(fields)
+        if (
+            query.get("analysis_kind_ref") != E01_ANALYSIS_KIND_REF
+            or query.get("limit") != "10"
+            or query.get("has_provider_execution_attempt") not in {"true", "false"}
+        ):
+            raise ValueError("invalid_feed_query_value")
+        has_provider_execution_attempt = (
+            query["has_provider_execution_attempt"] == "true"
+        )
         state = self.server.state
+        expected_initial_views = (True, False)
+        if len(state.feed_views) < len(expected_initial_views):
+            expected_view = expected_initial_views[len(state.feed_views)]
+            if has_provider_execution_attempt is not expected_view:
+                raise ValueError("invalid_initial_feed_view_order")
+        state.feed_views.append(has_provider_execution_attempt)
+        job_is_visible = (
+            state.provider_attempt_key is not None
+        ) is has_provider_execution_attempt
         return {
             "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
+            "has_provider_execution_attempt": has_provider_execution_attempt,
             "jobs": [
                 {
                     "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
@@ -310,7 +328,7 @@ class _Handler(BaseHTTPRequestHandler):
                     "input_schema_id": JOB_INPUT_SCHEMA_ID,
                     "job_ref": _JOB_REF,
                 }
-            ],
+            ] if job_is_visible else [],
             "next_cursor": None,
             "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
         }

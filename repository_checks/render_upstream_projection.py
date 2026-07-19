@@ -183,6 +183,7 @@ def _route_fact(
         document,
         request_schema_id=request_schema_id,
     )
+    query_parameters = _query_parameters(document)
     response_content_type, response_cache_control = _success_response_facts(
         document,
         response_schema_id=response_schema_id,
@@ -212,6 +213,7 @@ def _route_fact(
         "max_response_body_bytes": maximum_response_body,
         "method": method,
         "problem_statuses": problem_statuses,
+        "query_parameters": query_parameters,
         "raw_path": raw_path,
         "request_content_type": request_content_type,
         "request_schema_id": request_schema_id,
@@ -221,6 +223,42 @@ def _route_fact(
         "response_schema_id": response_schema_id,
         "route_name": route_name,
     }
+
+
+def _query_parameters(operation: dict[str, object]) -> list[dict[str, object]]:
+    """Retain query spelling, requiredness, and schemas used in signed targets."""
+
+    parameters = operation.get("parameters", [])
+    if type(parameters) is not list:
+        raise ValueError("upstream query parameter policy has drifted")
+    projected: list[dict[str, object]] = []
+    names: set[str] = set()
+    for parameter in parameters:
+        if type(parameter) is not dict:
+            raise ValueError("upstream query parameter policy has drifted")
+        if parameter.get("in") != "query":
+            continue
+        name = parameter.get("name")
+        required = parameter.get("required")
+        schema = parameter.get("schema")
+        if (
+            type(name) is not str
+            or not name
+            or type(required) is not bool
+            or type(schema) is not dict
+        ):
+            raise ValueError("upstream query parameter policy has drifted")
+        if name in names:
+            raise ValueError("upstream query parameter policy has drifted")
+        names.add(name)
+        projected.append(
+            {
+                "name": name,
+                "required": required,
+                "schema": schema,
+            }
+        )
+    return projected
 
 
 def _request_content_type(

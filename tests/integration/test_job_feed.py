@@ -66,6 +66,7 @@ class JobFeedHttpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 outcome
                 async for outcome in traverse_job_feed(
                     _generation(),
+                    has_provider_execution_attempt=False,
                     page_limit=2,
                     maximum_pages=2,
                     provider_client=provider,
@@ -78,7 +79,7 @@ class JobFeedHttpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 SelectedJob(
                     input_facts=AdmittedFeedInputFacts(
                         job_ref=job_ref,
-                        input_schema_id="nmr.job.specification.v1",
+                        input_schema_id="nmr.job.specification.text.v1",
                         input_fingerprint="sha256:" + "a" * 64,
                         input_byte_length=123,
                     ),
@@ -95,9 +96,13 @@ class JobFeedHttpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [request.url.raw_path for request in requests],
             [
-                b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks&limit=2",
                 (
                     b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks"
+                    b"&has_provider_execution_attempt=false&limit=2"
+                ),
+                (
+                    b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks"
+                    b"&has_provider_execution_attempt=false"
                     b"&limit=2&cursor=page_two"
                 ),
             ],
@@ -128,7 +133,7 @@ def _job(job_ref: str, created_at: str) -> dict[str, object]:
         "created_at": created_at,
         "input_byte_length": 123,
         "input_fingerprint": "sha256:" + "a" * 64,
-        "input_schema_id": "nmr.job.specification.v1",
+        "input_schema_id": "nmr.job.specification.text.v1",
         "job_ref": job_ref,
     }
 
@@ -141,6 +146,7 @@ def _page(
     return canonical_json_bytes(
         {
             "analysis_kind_ref": ANALYSIS_KIND_REF,
+            "has_provider_execution_attempt": False,
             "jobs": jobs,
             "next_cursor": next_cursor,
             "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,

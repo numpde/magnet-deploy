@@ -189,11 +189,13 @@ class ProviderHttpClient:
         self,
         *,
         analysis_kind_ref: str,
+        has_provider_execution_attempt: bool,
         limit: int,
         cursor: str | None,
     ) -> JobFeedPage | JobFeedUnavailable | ProviderProtocolFailure:
         query = render_job_feed_query(
             analysis_kind_ref=analysis_kind_ref,
+            has_provider_execution_attempt=has_provider_execution_attempt,
             limit=limit,
             cursor=cursor,
         )
@@ -223,6 +225,7 @@ class ProviderHttpClient:
             return parse_job_feed_page(
                 body,
                 analysis_kind_ref=analysis_kind_ref,
+                has_provider_execution_attempt=has_provider_execution_attempt,
                 limit=limit,
             )
         if status in _RETRYABLE_SERVER_STATUSES:

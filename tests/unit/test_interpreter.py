@@ -39,7 +39,7 @@ from magnet_provider.interpreter import (
     InterpreterUnavailable,
     interpret,
 )
-from magnet_provider.job_input import VerifiedCanonicalJobInput
+from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
     RunnerTerminalOutcome,
@@ -286,20 +286,14 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "invalid runner readiness"):
             await processor.ensure_ready()
 
-    async def test_invalid_provider_envelope_stops_before_interpretation(self) -> None:
+    async def test_e01_rejected_text_stops_before_interpretation(self) -> None:
         call = _ScriptedEndpointCall()
         generator = _RecordingGenerator()
-        invalid_input = canonical_json_bytes(
-            {
-                "schema_id": "nmr.job.specification.v1",
-                "specification": {},
-            }
-        )
 
         processor = _processor(_endpoint("only", call), generator)
         progress = _RecordingProgress()
         outcome = await processor.process(
-            _request(invalid_input),
+            _request("private\rinput"),
             progress=progress,
         )
 
@@ -702,24 +696,17 @@ def _unknown_turn(call_id: str) -> InterpreterTurn:
     return _assistant_turn("unknown", {}, call_id=call_id)
 
 
-def _request(canonical_input: bytes | None = None) -> AnalysisRequest:
-    if canonical_input is None:
-        canonical_input = canonical_json_bytes(
-            {
-                "schema_id": "nmr.job.specification.v1",
-                "specification": {
-                    "contract_ref": "magnet.e01.freeform.v1",
-                    "text": _source_text(),
-                },
-            }
-        )
+def _request(specification_text: str | None = None) -> AnalysisRequest:
+    if specification_text is None:
+        specification_text = _source_text()
+    exact_bytes = specification_text.encode("utf-8")
     return AnalysisRequest(
         provider_attempt_key="e01-test-attempt",
-        job_input=VerifiedCanonicalJobInput(
+        job_input=VerifiedJobInput(
             job_ref="job:interpreter-test",
-            input_fingerprint="sha256:" + sha256(canonical_input).hexdigest(),
-            input_byte_length=len(canonical_input),
-            canonical_input=canonical_input,
+            input_fingerprint="sha256:" + sha256(exact_bytes).hexdigest(),
+            input_byte_length=len(exact_bytes),
+            specification_text=specification_text,
         ),
     )
 

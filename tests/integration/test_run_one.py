@@ -76,7 +76,7 @@ from magnet_provider.job_input import (
     JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
     JOB_INPUT_SCHEMA_ID,
     AdmittedFeedInputFacts,
-    VerifiedCanonicalJobInput,
+    VerifiedJobInput,
 )
 from magnet_provider.run_generation import (
     CreatedAtWindow,
@@ -93,13 +93,9 @@ FAILURE_CODE = "model_output_invalid"
 FAILURE_MESSAGE = "Model output did not satisfy the release contract."
 RESULT_SCHEMA_ID = "test.provider.analysis_result.v1"
 CREATED_AT = datetime(2026, 7, 13, 12, 0, tzinfo=UTC)
-CANONICAL_INPUT = canonical_json_bytes(
-    {
-        "freeform_text": "private scientific input",
-        "schema_id": JOB_INPUT_SCHEMA_ID,
-    }
-)
-INPUT_FINGERPRINT = "sha256:" + sha256(CANONICAL_INPUT).hexdigest()
+JOB_INPUT_TEXT = "private scientific input"
+JOB_INPUT_BYTES = JOB_INPUT_TEXT.encode("utf-8")
+INPUT_FINGERPRINT = "sha256:" + sha256(JOB_INPUT_BYTES).hexdigest()
 CANONICAL_RESULT = canonical_json_bytes({"observation": "opaque generic result"})
 RESULT_FINGERPRINT = "sha256:" + sha256(CANONICAL_RESULT).hexdigest()
 ANALYSIS_RESULT_REF = "analysis_result:sha256:" + sha256(
@@ -116,8 +112,8 @@ ANALYSIS_RESULT_REF = "analysis_result:sha256:" + sha256(
 def _input_response() -> bytes:
     return canonical_json_bytes(
         {
-            "canonical_input_base64": b64encode(CANONICAL_INPUT).decode("ascii"),
-            "input_byte_length": len(CANONICAL_INPUT),
+            "canonical_input_base64": b64encode(JOB_INPUT_BYTES).decode("ascii"),
+            "input_byte_length": len(JOB_INPUT_BYTES),
             "input_fingerprint": INPUT_FINGERPRINT,
             "input_schema_id": JOB_INPUT_SCHEMA_ID,
             "job_ref": JOB_REF,
@@ -243,7 +239,7 @@ def _selection() -> SelectedJob:
             job_ref=JOB_REF,
             input_schema_id=JOB_INPUT_SCHEMA_ID,
             input_fingerprint=INPUT_FINGERPRINT,
-            input_byte_length=len(CANONICAL_INPUT),
+            input_byte_length=len(JOB_INPUT_BYTES),
         ),
         analysis_kind_ref=ANALYSIS_KIND_REF,
         created_at=CREATED_AT,
@@ -565,9 +561,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     self.assertNotIn(name, retained_locals)
                 for retained in retained_locals.values():
-                    self.assertIsNot(type(retained), VerifiedCanonicalJobInput)
+                    self.assertIsNot(type(retained), VerifiedJobInput)
                     if type(retained) is bytes:
                         self.assertNotIn(b"private", retained)
+                    if type(retained) is str:
+                        self.assertNotIn("private", retained)
             traceback = traceback.tb_next
         self.assertTrue(found_run_one)
         self.assertEqual(calls, ["input.read", "attempt.start"])
@@ -891,6 +889,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         for retained in retained_locals.values():
                             if type(retained) is bytes:
                                 self.assertNotIn(b"private", retained)
+                            if type(retained) is str:
+                                self.assertNotIn("private", retained)
                     traceback = traceback.tb_next
                 self.assertTrue(found_run_one)
                 self.assertEqual(calls, ["input.read"])
@@ -992,9 +992,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     self.assertNotIn(name, retained_locals)
                 for retained in retained_locals.values():
-                    self.assertIsNot(type(retained), VerifiedCanonicalJobInput)
+                    self.assertIsNot(type(retained), VerifiedJobInput)
                     if type(retained) is bytes:
                         self.assertNotIn(b"private", retained)
+                    if type(retained) is str:
+                        self.assertNotIn("private", retained)
             traceback = traceback.tb_next
         self.assertTrue(found_run_one)
         self.assertEqual(
@@ -1087,7 +1089,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ("provider_attempt_key", "job_input"),
         )
         self.assertEqual(request.provider_attempt_key, expected_attempt_key)
-        self.assertEqual(request.job_input.canonical_input, CANONICAL_INPUT)
+        self.assertEqual(request.job_input.specification_text, JOB_INPUT_TEXT)
         self.assertIsNotNone(client.fail_command)
         self.assertEqual(
             client.fail_command.canonical_body,  # type: ignore[union-attr]
@@ -1878,9 +1880,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         ):
                             self.assertNotIn(name, retained_locals)
                         for retained in retained_locals.values():
-                            self.assertIsNot(type(retained), VerifiedCanonicalJobInput)
+                            self.assertIsNot(type(retained), VerifiedJobInput)
                             if type(retained) is bytes:
                                 self.assertNotIn(b"private", retained)
+                            if type(retained) is str:
+                                self.assertNotIn("private", retained)
                     traceback = traceback.tb_next
                 self.assertTrue(found_run_one)
                 self.assertEqual(

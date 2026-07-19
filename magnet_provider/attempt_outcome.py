@@ -36,10 +36,6 @@ MAX_ATTEMPT_FAIL_RESPONSE_BYTES = 65_536
 _ANALYSIS_RESULT_REF = re.compile(r"analysis_result:sha256:[0-9a-f]{64}", re.ASCII)
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _FAILURE_CODE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
-_FORBIDDEN_SCHEMA_ID_CHARACTER = re.compile(
-    r"[\x00-\x1f\x7f-\x9f\u00ad\u061c\u200b-\u200f"
-    r"\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]"
-)
 _SERVER_UTC_TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?Z",
     re.ASCII,
@@ -232,8 +228,7 @@ def require_result_schema_id(value: object) -> str:
         type(value) is not str
         or not value
         or len(value) > MAX_RESULT_SCHEMA_ID_CHARS
-        or value != value.strip()
-        or _FORBIDDEN_SCHEMA_ID_CHARACTER.search(value) is not None
+        or "\0" in value
     ):
         raise AttemptOutcomeError("invalid_result_schema_id")
     try:

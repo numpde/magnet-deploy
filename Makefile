@@ -8,7 +8,7 @@ override TEST_COMPOSE_FILE := compose/test.yml
 override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
-override NMR_API_V1_REVISION := e01f0aaeca400476271805a3e80a02455b575abf
+override NMR_API_V1_REVISION := f57ca1e34f157a345cc0e27e0d1461b5c13a86b4
 export TEST_BASE_IMAGE
 
 # Command-line inputs are untrusted Make syntax. Capture their literal values

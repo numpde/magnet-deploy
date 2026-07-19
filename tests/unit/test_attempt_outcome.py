@@ -171,10 +171,23 @@ class PreparedAttemptCompleteTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.reason, "invalid_result_schema_id")
 
+    def test_result_schema_id_is_preserved_as_opaque_text(self) -> None:
+        schema_id = " \tprovider.result.v1\n "
+        command = prepare_attempt_complete(
+            execution_attempt_ref=EXECUTION_REF,
+            result_schema_id=schema_id,
+            canonical_result=b"result",
+        )
+        self.assertEqual(command.result_schema_id, schema_id)
+        self.assertIn(
+            b'"result_schema_id":" \\tprovider.result.v1\\n "',
+            command.canonical_body,
+        )
+
     def test_rejects_invalid_fields_and_body(self) -> None:
         cases = (
             ({"execution_attempt_ref": "bad"}, "invalid_execution_attempt_ref"),
-            ({"result_schema_id": " hidden "}, "invalid_result_schema_id"),
+            ({"result_schema_id": "hidden\0value"}, "invalid_result_schema_id"),
             ({"canonical_result": b""}, "invalid_canonical_result"),
             ({"canonical_result": bytearray(b"x")}, "invalid_canonical_result"),
         )

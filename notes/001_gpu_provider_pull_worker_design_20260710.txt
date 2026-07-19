@@ -1,7 +1,8 @@
 GPU provider pull-runtime design
 ================================
 
-Status: implementation specification; production gates remain explicit
+Status: historical; superseded by notes/000_analysis_lifecycle.html and
+notes/011_provider_process_vertical_slice_20260717.txt
 Date: 2026-07-10
 
 

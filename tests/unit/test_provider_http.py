@@ -64,11 +64,13 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             client = _client(http_client)
             first = await client.read_job_feed_page(
                 analysis_kind_ref="mol_from_1h_peaks",
+                has_provider_execution_attempt=False,
                 limit=17,
                 cursor=None,
             )
             continued = await client.read_job_feed_page(
                 analysis_kind_ref="mol_from_1h_peaks",
+                has_provider_execution_attempt=False,
                 limit=17,
                 cursor="opaque_-cursor",
             )
@@ -80,11 +82,11 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             [
                 (
                     b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks"
-                    b"&limit=17"
+                    b"&has_provider_execution_attempt=false&limit=17"
                 ),
                 (
                     b"/provider/v1/jobs?analysis_kind_ref=mol_from_1h_peaks"
-                    b"&limit=17"
+                    b"&has_provider_execution_attempt=false&limit=17"
                     b"&cursor=opaque_-cursor"
                 ),
             ],
@@ -328,6 +330,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 ) as http_client:
                     outcome = await _client(http_client).read_job_feed_page(
                         analysis_kind_ref="mol_from_1h_peaks",
+                        has_provider_execution_attempt=False,
                         limit=1,
                         cursor=None,
                     )
@@ -346,6 +349,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         ) as http_client:
             outcome = await _client(http_client).read_job_feed_page(
                 analysis_kind_ref="mol_from_1h_peaks",
+                has_provider_execution_attempt=False,
                 limit=1,
                 cursor=None,
             )
@@ -375,6 +379,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(JobFeedError) as caught:
                 await _client(http_client).read_job_feed_page(
                     analysis_kind_ref="mol_from_1h_peaks",
+                    has_provider_execution_attempt=False,
                     limit=1,
                     cursor=None,
                 )
@@ -810,6 +815,7 @@ def _feed_body(
     return canonical_json_bytes(
         {
             "analysis_kind_ref": analysis_kind_ref,
+            "has_provider_execution_attempt": False,
             "jobs": [] if jobs is None else jobs,
             "next_cursor": next_cursor,
             "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,

@@ -35,7 +35,7 @@ def _job(
         "created_at": created_at,
         "input_byte_length": 123,
         "input_fingerprint": "sha256:" + "a" * 64,
-        "input_schema_id": "nmr.job.specification.v1",
+        "input_schema_id": "nmr.job.specification.text.v1",
         "job_ref": job_ref,
     }
     value.update(changes)
@@ -50,6 +50,7 @@ def _page(
 ) -> bytes:
     value: dict[str, object] = {
         "analysis_kind_ref": ANALYSIS_KIND_REF,
+        "has_provider_execution_attempt": False,
         "jobs": jobs,
         "next_cursor": next_cursor,
         "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
@@ -63,20 +64,26 @@ class JobFeedQueryTests(unittest.TestCase):
         self.assertEqual(
             render_job_feed_query(
                 analysis_kind_ref=ANALYSIS_KIND_REF,
+                has_provider_execution_attempt=True,
                 limit=100,
                 cursor="opaque_-cursor",
             ),
             (
-                b"analysis_kind_ref=mol_from_1h_peaks&limit=100"
+                b"analysis_kind_ref=mol_from_1h_peaks"
+                b"&has_provider_execution_attempt=true&limit=100"
                 b"&cursor=opaque_-cursor"
             ),
         )
         self.assertEqual(
             render_job_feed_query(
                 analysis_kind_ref=ANALYSIS_KIND_REF,
+                has_provider_execution_attempt=False,
                 limit=1,
             ),
-            b"analysis_kind_ref=mol_from_1h_peaks&limit=1",
+            (
+                b"analysis_kind_ref=mol_from_1h_peaks"
+                b"&has_provider_execution_attempt=false&limit=1"
+            ),
         )
 
     def test_rejects_invalid_fields_and_oversize_full_query(self) -> None:
@@ -88,6 +95,14 @@ class JobFeedQueryTests(unittest.TestCase):
             (
                 {"analysis_kind_ref": ANALYSIS_KIND_REF, "limit": True},
                 "invalid_limit",
+            ),
+            (
+                {
+                    "analysis_kind_ref": ANALYSIS_KIND_REF,
+                    "has_provider_execution_attempt": 1,
+                    "limit": 1,
+                },
+                "invalid_has_provider_execution_attempt",
             ),
             (
                 {"analysis_kind_ref": ANALYSIS_KIND_REF, "limit": 101},
@@ -112,6 +127,10 @@ class JobFeedQueryTests(unittest.TestCase):
         )
         for arguments, reason in cases:
             with self.subTest(reason=reason):
+                arguments = {
+                    "has_provider_execution_attempt": False,
+                    **arguments,
+                }
                 with self.assertRaises(JobFeedError) as caught:
                     render_job_feed_query(**arguments)  # type: ignore[arg-type]
                 self.assertEqual(caught.exception.reason, reason)
@@ -129,6 +148,7 @@ class JobFeedPageTests(unittest.TestCase):
                 next_cursor="opaque_-cursor",
             ),
             analysis_kind_ref=ANALYSIS_KIND_REF,
+            has_provider_execution_attempt=False,
             limit=3,
         )
 
@@ -151,6 +171,10 @@ class JobFeedPageTests(unittest.TestCase):
             (
                 _page([valid_job], analysis_kind_ref="other"),
                 "analysis_kind_ref_mismatch",
+            ),
+            (
+                _page([valid_job], has_provider_execution_attempt=True),
+                "has_provider_execution_attempt_mismatch",
             ),
             (
                 _page([valid_job], extra="field"),
@@ -202,6 +226,7 @@ class JobFeedPageTests(unittest.TestCase):
                     parse_job_feed_page(
                         raw,
                         analysis_kind_ref=ANALYSIS_KIND_REF,
+                        has_provider_execution_attempt=False,
                         limit=3,
                     )
                 self.assertEqual(caught.exception.reason, reason)
@@ -238,6 +263,7 @@ class JobFeedPageTests(unittest.TestCase):
                     parse_job_feed_page(
                         raw,
                         analysis_kind_ref=ANALYSIS_KIND_REF,
+                        has_provider_execution_attempt=False,
                         limit=2,
                     )
                 self.assertEqual(caught.exception.reason, reason)
@@ -251,6 +277,7 @@ class JobFeedPageTests(unittest.TestCase):
             parse_job_feed_page(
                 _page(jobs),
                 analysis_kind_ref=ANALYSIS_KIND_REF,
+                has_provider_execution_attempt=False,
                 limit=1,
             )
         self.assertEqual(caught.exception.reason, "too_many_jobs")
@@ -259,6 +286,7 @@ class JobFeedPageTests(unittest.TestCase):
             parse_job_feed_page(
                 b"x" * (MAX_JOB_FEED_RESPONSE_BYTES + 1),
                 analysis_kind_ref=ANALYSIS_KIND_REF,
+                has_provider_execution_attempt=False,
                 limit=1,
             )
         self.assertEqual(caught.exception.reason, "response_too_large")
@@ -267,6 +295,7 @@ class JobFeedPageTests(unittest.TestCase):
         analysis_kind_ref = "a" * 128
         query_without_cursor = render_job_feed_query(
             analysis_kind_ref=analysis_kind_ref,
+            has_provider_execution_attempt=False,
             limit=MAX_JOB_FEED_PAGE_ITEMS,
         )
         cursor_length = MAX_JOB_FEED_QUERY_BYTES - len(query_without_cursor) - len(
@@ -293,6 +322,7 @@ class JobFeedPageTests(unittest.TestCase):
         page = parse_job_feed_page(
             raw,
             analysis_kind_ref=analysis_kind_ref,
+            has_provider_execution_attempt=False,
             limit=MAX_JOB_FEED_PAGE_ITEMS,
         )
         self.assertEqual(len(page.jobs), MAX_JOB_FEED_PAGE_ITEMS)
@@ -310,15 +340,19 @@ class JobFeedTraversalTests(unittest.IsolatedAsyncioTestCase):
         client = _FeedScript((first, second))
         traversal = traverse_job_feed(
             _generation(),
+            has_provider_execution_attempt=False,
             page_limit=1,
             maximum_pages=2,
             provider_client=client,
         )
 
         self.assertEqual(await anext(traversal), first.jobs[0])
-        self.assertEqual(client.calls, [(ANALYSIS_KIND_REF, 1, None)])
+        self.assertEqual(client.calls, [(ANALYSIS_KIND_REF, False, 1, None)])
         self.assertEqual(await anext(traversal), second.jobs[0])
-        self.assertEqual(client.calls[-1], (ANALYSIS_KIND_REF, 1, "page_two"))
+        self.assertEqual(
+            client.calls[-1],
+            (ANALYSIS_KIND_REF, False, 1, "page_two"),
+        )
         self.assertIs(type(await anext(traversal)), JobFeedExhausted)
         with self.assertRaises(StopAsyncIteration):
             await anext(traversal)
@@ -343,8 +377,8 @@ class JobFeedTraversalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             client.calls,
             [
-                (ANALYSIS_KIND_REF, 2, None),
-                (ANALYSIS_KIND_REF, 2, "page_two"),
+                (ANALYSIS_KIND_REF, False, 2, None),
+                (ANALYSIS_KIND_REF, False, 2, "page_two"),
             ],
         )
 
@@ -382,6 +416,24 @@ class JobFeedTraversalTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(outcomes[:-1], list(page.jobs))
         self.assertIs(type(outcomes[1]), JobFeedPageBudgetReached)
+        self.assertIs(outcomes[1].has_provider_execution_attempt, False)
+
+    async def test_rejects_page_from_a_different_provider_attempt_view(self) -> None:
+        client = _FeedScript(
+            (
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(),
+                    next_cursor=None,
+                ),
+            )
+        )
+        with self.assertRaises(JobFeedError) as caught:
+            await _traverse(client)
+        self.assertEqual(
+            caught.exception.reason,
+            "has_provider_execution_attempt_mismatch",
+        )
 
     async def test_rejects_cross_page_order_before_selection(self) -> None:
         first = _parsed_page(
@@ -428,6 +480,7 @@ async def _traverse(
         outcome
         async for outcome in traverse_job_feed(
             _generation() if generation is None else generation,
+            has_provider_execution_attempt=False,
             page_limit=page_limit,
             maximum_pages=maximum_pages,
             provider_client=client,
@@ -443,6 +496,7 @@ def _parsed_page(
     return parse_job_feed_page(
         _page(jobs, next_cursor=next_cursor),
         analysis_kind_ref=ANALYSIS_KIND_REF,
+        has_provider_execution_attempt=False,
         limit=max(1, len(jobs)),
     )
 
@@ -468,16 +522,24 @@ class _FeedScript:
         outcomes: tuple[JobFeedPage | JobFeedUnavailable, ...],
     ) -> None:
         self._outcomes = iter(outcomes)
-        self.calls: list[tuple[str, int, str | None]] = []
+        self.calls: list[tuple[str, bool, int, str | None]] = []
 
     async def read_job_feed_page(
         self,
         *,
         analysis_kind_ref: str,
+        has_provider_execution_attempt: bool,
         limit: int,
         cursor: str | None,
     ) -> JobFeedPage | JobFeedUnavailable:
-        self.calls.append((analysis_kind_ref, limit, cursor))
+        self.calls.append(
+            (
+                analysis_kind_ref,
+                has_provider_execution_attempt,
+                limit,
+                cursor,
+            )
+        )
         return next(self._outcomes)
 
 

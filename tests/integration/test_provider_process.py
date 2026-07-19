@@ -19,11 +19,13 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.controller import (
     AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
     ExecutionAttemptCommitCertainty,
     ExistingInProgress,
+    ExistingTerminal,
     FatalRunError,
     InputReadUnavailable,
     InvalidStartResponseEvidence,
@@ -429,7 +431,20 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_retains_one_traversal_across_terminal_candidates(self) -> None:
         first, second = _selection("job:first"), _selection("job:second")
-        provider = _FeedClient((JobFeedPage((first, second), None),))
+        provider = _FeedClient(
+            (
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(first, second),
+                    next_cursor=None,
+                ),
+                JobFeedPage(
+                    has_provider_execution_attempt=False,
+                    jobs=(),
+                    next_cursor=None,
+                ),
+            )
+        )
         stop = asyncio.Event()
         pace_calls: list[float] = []
 
@@ -454,13 +469,26 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     **_admission_arguments(provider, stop, status, pace)
                 )
         self.assertEqual(exit_code, 0)
-        self.assertEqual(provider.reads, 1)
+        self.assertEqual(provider.views, [True, False])
         self.assertEqual(scripted_run.await_count, 2)
         self.assertEqual(pace_calls, [5.0])
 
     async def test_runner_unavailability_waits_for_recovery_before_retry(self) -> None:
         selection = _selection("job:first")
-        provider = _FeedClient((JobFeedPage((selection,), None),))
+        provider = _FeedClient(
+            (
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(selection,),
+                    next_cursor=None,
+                ),
+                JobFeedPage(
+                    has_provider_execution_attempt=False,
+                    jobs=(),
+                    next_cursor=None,
+                ),
+            )
+        )
         processor = _ReadyProcessor((True, False, True))
         stop = asyncio.Event()
         pace_count = 0
@@ -555,8 +583,21 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         first, second = _selection("job:first"), _selection("job:second")
         provider = _FeedClient(
             (
-                JobFeedPage((first, second), None),
-                JobFeedPage((), None),
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(first, second),
+                    next_cursor=None,
+                ),
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(),
+                    next_cursor=None,
+                ),
+                JobFeedPage(
+                    has_provider_execution_attempt=False,
+                    jobs=(),
+                    next_cursor=None,
+                ),
             )
         )
         stop = asyncio.Event()
@@ -597,12 +638,26 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
         self.assertEqual(exit_code, 0)
-        self.assertEqual(provider.reads, 2)
+        self.assertEqual(provider.views, [True, True, False])
         self.assertEqual(scripted_run.await_count, 2)
         self.assertEqual(statuses, ["ready", "unready:server_a", "ready"])
 
     async def test_feed_recovery_is_observed_before_ready_is_restored(self) -> None:
-        provider = _FeedClient((JobFeedUnavailable(), JobFeedPage((), None)))
+        provider = _FeedClient(
+            (
+                JobFeedUnavailable(),
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(),
+                    next_cursor=None,
+                ),
+                JobFeedPage(
+                    has_provider_execution_attempt=False,
+                    jobs=(),
+                    next_cursor=None,
+                ),
+            )
+        )
         stop = asyncio.Event()
         pace_count = 0
 
@@ -629,12 +684,20 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(provider.reads, 2)
+        self.assertEqual(provider.views, [True, True, False])
         self.assertEqual(statuses, ["ready", "unready:server_a", "ready"])
 
     async def test_page_budget_holds_capacity_without_restarting(self) -> None:
         selection = _selection("job:first")
-        provider = _FeedClient((JobFeedPage((selection,), "page_two"),))
+        provider = _FeedClient(
+            (
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(selection,),
+                    next_cursor="page_two",
+                ),
+            )
+        )
         stop = asyncio.Event()
         statuses: list[str] = []
 
@@ -674,7 +737,63 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(statuses, ["ready", "unready:feed_capacity"])
         self.assertEqual(
             [record.getMessage() for record in logs.records],
-            ["provider_event=feed_capacity_reached"],
+            [
+                "provider_event=feed_capacity_reached "
+                "has_provider_execution_attempt=true"
+            ],
+        )
+
+    async def test_hold_evidence_survives_status_publication_failure(self) -> None:
+        selection = _selection("job:first")
+        provider = _FeedClient(
+            (
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(selection,),
+                    next_cursor="page_two",
+                ),
+            )
+        )
+        arguments = _admission_arguments(
+            provider,
+            asyncio.Event(),
+            Path("/unused"),
+            AsyncMock(),
+        )
+        arguments["maximum_pages"] = 1
+
+        def publish(_path: Path, value: str) -> None:
+            if value != "ready":
+                raise _StatusPublishError()
+
+        with (
+            self.assertLogs(
+                "magnet_provider.provider_process",
+                level="INFO",
+            ) as logs,
+            patch(
+                "magnet_provider.provider_process.run_one",
+                AsyncMock(
+                    return_value=SelectionNotAdmitted(
+                        "analysis_kind_mismatch"
+                    )
+                ),
+            ),
+            patch(
+                "magnet_provider.provider_process._publish_status",
+                side_effect=publish,
+            ),
+        ):
+            exit_code = await _admit_serially(**arguments)  # type: ignore[arg-type]
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            [
+                "provider_event=feed_capacity_reached "
+                "has_provider_execution_attempt=true",
+                "provider_event=status_publish_failed",
+            ],
         )
 
     async def test_closed_hold_outcomes_publish_once_and_stop_admission(self) -> None:
@@ -757,6 +876,46 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     logs.records[0].getMessage(),
                 )
 
+    async def test_terminal_replay_reports_safe_evidence_and_continues(self) -> None:
+        execution_attempt_ref = "execution_attempt:sha256:" + "0" * 64
+        outcome = ExistingTerminal(
+            AttemptStartReceipt(
+                provider_attempt_key="attempt",
+                execution_attempt_ref=execution_attempt_ref,
+                started_at=datetime(2026, 7, 17, tzinfo=UTC),
+                disposition=StartDisposition.REPLAYED_SUCCEEDED,
+            )
+        )
+        with (
+            self.assertLogs(
+                "magnet_provider.provider_process",
+                level="INFO",
+            ) as logs,
+            patch(
+                "magnet_provider.provider_process.run_one",
+                AsyncMock(return_value=outcome),
+            ),
+        ):
+            result = await _run_selected_job(
+                _selection("job:first"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=object(),  # type: ignore[arg-type]
+                status_path=Path("/unused"),
+                stop_event=asyncio.Event(),
+                poll_interval=5,
+                pace=AsyncMock(),
+            )
+
+        self.assertIsNone(result)
+        self.assertEqual(
+            logs.records[0].getMessage(),
+            "provider_event=attempt_terminal_replayed job_ref=job:first "
+            "provider_attempt_key=attempt "
+            f"execution_attempt_ref={execution_attempt_ref} "
+            "disposition=replayed_succeeded",
+        )
+
     async def test_feed_protocol_failure_is_fatal_without_pacing(self) -> None:
         failure = ProviderProtocolFailure(
             ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
@@ -811,7 +970,15 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         stopping_published = asyncio.Event()
         stop = asyncio.Event()
         selection = _selection("job:draining")
-        provider = _FeedClient((JobFeedPage((selection,), None),))
+        provider = _FeedClient(
+            (
+                JobFeedPage(
+                    has_provider_execution_attempt=True,
+                    jobs=(selection,),
+                    next_cursor=None,
+                ),
+            )
+        )
 
         async def run_selected(*_args: object, **_kwargs: object) -> object:
             analysis_started.set()
@@ -896,10 +1063,22 @@ class _FeedClient:
     def __init__(self, pages: tuple[object, ...]) -> None:
         self._pages = iter(pages)
         self.reads = 0
+        self.views: list[bool] = []
 
-    async def read_job_feed_page(self, **_kwargs: object) -> object:
+    async def read_job_feed_page(self, **kwargs: object) -> object:
         self.reads += 1
-        return next(self._pages)
+        view = kwargs["has_provider_execution_attempt"]
+        assert type(view) is bool
+        self.views.append(view)
+        page = next(self._pages)
+        if type(page) is JobFeedPage:
+            self.assert_view(page, view)
+        return page
+
+    @staticmethod
+    def assert_view(page: JobFeedPage, requested: bool) -> None:
+        if page.has_provider_execution_attempt is not requested:
+            raise AssertionError("fake feed page does not match requested view")
 
 
 class _CloseOwner:
@@ -947,7 +1126,7 @@ def _selection(job_ref: str) -> SelectedJob:
     return SelectedJob(
         input_facts=AdmittedFeedInputFacts(
             job_ref=job_ref,
-            input_schema_id="nmr.job.specification.v1",
+            input_schema_id="nmr.job.specification.text.v1",
             input_fingerprint="sha256:" + "a" * 64,
             input_byte_length=10,
         ),

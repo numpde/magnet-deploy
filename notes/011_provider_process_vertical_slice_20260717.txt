@@ -35,7 +35,10 @@ Current, implemented boundaries:
   HTTP and projects its transport outcomes into the provider ports.
 - `~/repos/magnet-deploy/magnet_provider/job_feed.py` owns query rendering,
   page validation, cursor progression, cross-page ordering, generation-window
-  filtering, and bounded traversal.
+  filtering, provider-attempt-view binding, and bounded traversal.
+- `~/repos/magnet-deploy/magnet_provider/job_input.py` binds feed identity to
+  the input-read response and exact UTF-8 specification text. It does not
+  apply E01 meaning or normalize the text.
 - `~/repos/magnet-deploy/magnet_provider/controller.py` owns one selected Job
   from authoritative input read through attempt start and exactly one terminal
   delivery or reconciliation outcome.
@@ -239,8 +242,9 @@ The shape is deliberately direct:
     load and validate startup inputs
     construct clients, runner owner, processor, and authority
     attach to a loaded runner, then publish ready
+    exhaust the provider-attempted Job view once
     until stop or a terminal process state:
-        create one bounded feed traversal
+        create one bounded never-attempted Job traversal
         for each yielded fact:
             selected Job -> run_one(...), then classify its outcome
             traversal terminal -> classify it and end this traversal
@@ -250,11 +254,16 @@ The shape is deliberately direct:
     if forced, interrupt it by closing its resource owners
     classify what completed, join resources, and exit truthfully
 
-The loop consumes the same traversal after a completed, failed, stale, or
-unadmitted candidate. This is required because Server A retains terminal Jobs;
-restarting at the first page after each terminal replay could starve older
-submitted work. Feed exhaustion ends only the current traversal. No-work is a
-healthy state, so the process remains `ready` while it waits to traverse again.
+The initial attempted-Job traversal lets the current generation replay its
+existing keys or admit a Job previously attempted only by an older generation.
+Only clean exhaustion switches immediately to the never-attempted view;
+unavailability retries the attempted view, and capacity exhaustion holds. The
+process does not alternate views or retain a local terminal cache.
+
+Within either view, the loop consumes the same traversal after a completed,
+failed, stale, or unadmitted candidate. Restarting at the first page after each
+terminal replay could starve older submitted work. No-work is healthy, so the
+process remains `ready` while it waits to traverse again.
 
 Pacing is one interruptible wait owned by the process root. The first
 deployment configures a five-second interval; each wait is independently and
@@ -292,10 +301,13 @@ The existing typed facts decide the outer action once:
                                               unready until a fresh feed
                                               response succeeds
 
-    JobFeedExhausted                         normally remain ready and pace;
+    JobFeedExhausted                         after a clean initial attempted
+                                              traversal, switch immediately to
+                                              never-attempted polling;
+                                              otherwise remain ready and pace;
                                               after selected-Job Server A
                                               unavailability, remain unready
-                                              and start a fresh traversal now
+                                              and restart the same view now
 
     JobFeedPageBudgetReached                 publish unready:feed_capacity and
                                               stop admission until shutdown;
@@ -456,7 +468,7 @@ PEM file. `magnet-deploy` validates the artifact locally and derives the
 `Ed25519PrivateKey` used by `ProviderHttpClient`.
 
 The compatibility projection is pinned in `~/repos/magnet-deploy/Makefile` at
-`e01f0aaeca400476271805a3e80a02455b575abf`, the newest reviewed commit that
+`f57ca1e34f157a345cc0e27e0d1461b5c13a86b4`, the reviewed commit that
 changes the consumed contract sources. The renderer projects consumed route
 facts from the sibling's published provider OpenAPI and copies the exact schemas
 from that Git object. It never reads uncommitted sibling files. The Makefile pin
@@ -637,6 +649,12 @@ type, or deployment file without its first real consumer.
 Decisions still required before production
 ------------------------------------------
 
+- Startup attempted-view reconciliation is not crash recovery. Cancelled Jobs
+  are absent from both feed views, an existing in-progress attempt does not
+  reveal whether local work or terminal intent existed, and exact terminal
+  commands are lost on process failure. A durable active-attempt journal and
+  the published Attempt-read operation must arrive together before production
+  may claim restart/cancellation recovery.
 - Measure and choose the production runner request and interpreter deadlines.
   The example's 300-second runner, 60-second assistant-turn, and 240-second
   whole-interpretation values are operational starting points, not measured

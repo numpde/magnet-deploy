@@ -623,8 +623,8 @@
           </div>
           <ol class="flow">
             <li><strong>Admit selection.</strong> Bind the selected Job to immutable run authority and the processor’s declared analysis kind.</li>
-            <li><strong>Read input.</strong> Fetch and verify canonical input bytes against retained feed facts.</li>
-            <li><strong>Start attempt.</strong> Prepare one stable attempt key and one immutable start command; bounded retries preserve commit uncertainty.</li>
+            <li><strong>Read input.</strong> Bind exact UTF-8 specification text to the retained feed identity, byte length, and fingerprint without normalization.</li>
+            <li><strong>Start attempt.</strong> Prepare one stable attempt key and deliver one immutable start command; ambiguous commitment becomes an explicit hold.</li>
             <li><strong>Delegate exactly once.</strong> Call <a href="../magnet_provider/controller.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress attempt, with a reporter bound to that attempt rather than embedded in its input.</li>
             <li><strong>Report coarse progress.</strong> The capability uses the generic <a href="../magnet_provider/attempt_progress.py"><code>preparing</code>/<code>running</code></a> vocabulary; delivery is signed and operator-visible but cannot replace the analysis outcome.</li>
             <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then deliver exact complete/fail bytes or return a reconciliation fact.</li>
@@ -659,7 +659,7 @@
         <h3>Why the narrow runner proof remains</h3>
         <p>
           The runner probe is not the recurring provider process. It exercises the
-          canonical E01 envelope parser, generic interpretation dispatch,
+          E01-specific text admission, generic interpretation dispatch,
           <a href="../magnet_provider/e01/processor.py">processor</a>, boot owner,
           and real worker, but injects a deterministic interpreter callable and
           does not contact Server A or execute <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>.
@@ -944,11 +944,11 @@
 
       <ol class="flow target">
         <li><strong>Runtime composition → supervisor.</strong> Start one supervisor with the reviewed socket path, worker command, device, and termination limits. The supervisor publishes the private endpoint.</li>
-        <li><strong>Provider controller → Server A.</strong> Discover an admitted Job, verify its canonical input against feed facts, and derive the stable provider attempt key.</li>
+        <li><strong>Provider controller → Server A.</strong> On process start, traverse provider-attempted Jobs once; after clean exhaustion, poll never-attempted Jobs. For each candidate, bind exact UTF-8 specification text to feed facts and derive the stable provider attempt key.</li>
         <li><strong>Controller → analysis processor.</strong> At the last reversible gate before attempt admission, require bounded processor readiness. For E01, the boot owner connects under one startup deadline; the supervisor accepts and removes the endpoint name, starts the worker, and the worker loads the component before emitting readiness. Timeout leaves the candidate unadmitted and retryable; readiness drift remains fatal.</li>
         <li><strong>Provider controller → Server A.</strong> Only after readiness succeeds, start the execution attempt. This ordering is owned inside <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>, not by the outer admission loop.</li>
-        <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedCanonicalJobInput</code></a>. Generic code stops interpreting content here.</li>
-        <li><strong>E01 processor: classify input.</strong> Extract bounded source text from the canonical upstream envelope through the <a href="../magnet_provider/e01/provider_input.py">E01 input parser</a>. Bad envelope or wrong contract becomes an exact analysis failure, not a runner call.</li>
+        <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedJobInput</code></a>. Generic code preserves the text but stops interpreting it here.</li>
+        <li><strong>E01 processor: admit input.</strong> Apply E01's narrower size and control-character policy through <a href="../magnet_provider/e01/provider_input.py">E01 input admission</a>. Rejected text becomes an exact analysis failure, not an interpreter or runner call.</li>
         <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> uses the ordered <a href="../magnet_provider/openai_chat_interpreter.py">Chat Completions endpoints</a>, preserving rejected assistant turns for at most two conversational repairs per endpoint. The <a href="../magnet_provider/e01/processor.py">E01 capability</a> supplies its code-owned prompt, read from its in-container file at the start of each interpretation, constructs the existing typed input, and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
         <li><strong>E01 runner: project request.</strong> The <a href="../magnet_provider/e01/runner.py">typed runner owner</a> combines the existing <code>Client1HNmrInput</code> with its derived seed, fixed decode policy, and serial request id. The shared <a href="../magnet_provider/e01/runner_session.py">wire validator</a> checks the resulting command.</li>
         <li><strong>Provider ↔ worker.</strong> The <a href="../magnet_provider/runner_session.py">generic session owner</a> sends one bounded canonical-JSON frame and requires the configured E01 validator to accept one exact correlated response. The supervisor remains off the data path.</li>
@@ -1125,21 +1125,21 @@
           <tbody>
             <tr>
               <td>Server A client → generic controller</td>
-              <td><a href="../magnet_provider/job_input.py"><code>VerifiedCanonicalJobInput</code></a></td>
-              <td>Canonical bytes already bound to the selected feed identity; content still opaque to generic code</td>
+              <td><a href="../magnet_provider/job_input.py"><code>VerifiedJobInput</code></a></td>
+              <td>Exact UTF-8 specification text already bound to the selected feed identity; meaning remains opaque to generic code</td>
               <td><span class="tag current">implemented</span></td>
             </tr>
             <tr>
               <td>Generic controller → E01 processor</td>
               <td><a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a></td>
-              <td>Provider attempt identity plus the verified canonical input</td>
+              <td>Provider attempt identity plus the verified specification text</td>
               <td><span class="tag current">protocol implemented</span></td>
             </tr>
             <tr>
-              <td>E01 envelope parser → interpreter</td>
+              <td>E01 input admission → interpreter</td>
               <td><a href="../magnet_provider/e01/provider_input.py">validated source text</a></td>
-              <td>Bounded text from the exact E01 provider contract</td>
-              <td><span class="tag current">parser implemented</span></td>
+              <td>Exact text accepted by E01's narrower size and control policy</td>
+              <td><span class="tag current">admission implemented</span></td>
             </tr>
             <tr>
               <td>Interpreter → E01 processor</td>
@@ -1284,7 +1284,7 @@
             <li><a href="../magnet_provider/controller.py"><code>magnet_provider/controller.py</code></a> — lifecycle values, protocols, and <code>run_one(...)</code></li>
             <li><a href="../magnet_provider/provider_http.py"><code>magnet_provider/provider_http.py</code></a> — signed Server A delivery adapter</li>
             <li><a href="../magnet_provider/job_feed.py"><code>magnet_provider/job_feed.py</code></a> — bounded discovery and cursor progression</li>
-            <li><a href="../magnet_provider/job_input.py"><code>magnet_provider/job_input.py</code></a> — verified canonical Job input</li>
+            <li><a href="../magnet_provider/job_input.py"><code>magnet_provider/job_input.py</code></a> — feed-bound exact UTF-8 Job input</li>
             <li><a href="../magnet_provider/interpreter.py"><code>magnet_provider/interpreter.py</code></a> — generic tool conversation and fallback</li>
             <li><a href="../magnet_provider/openai_chat_interpreter.py"><code>magnet_provider/openai_chat_interpreter.py</code></a> — configured Chat Completions transport</li>
           </ul>
@@ -1293,7 +1293,7 @@
           <h3>E01 analysis and serving boundary</h3>
           <ul class="boundary-list">
             <li><a href="../magnet_provider/e01/processor.py"><code>magnet_provider/e01/processor.py</code></a> — interpretation admission, runner outcome mapping, and result construction</li>
-            <li><a href="../magnet_provider/e01/provider_input.py"><code>magnet_provider/e01/provider_input.py</code></a> — exact E01 freeform envelope</li>
+            <li><a href="../magnet_provider/e01/provider_input.py"><code>magnet_provider/e01/provider_input.py</code></a> — E01-specific text admission</li>
             <li><a href="../magnet_provider/runner_session.py"><code>magnet_provider/runner_session.py</code></a> — generic attachment, framing, async ownership, terminal outcomes, and uncertainty</li>
             <li><a href="../magnet_provider/owner_session_endpoint.py"><code>magnet_provider/owner_session_endpoint.py</code></a> — private filesystem endpoint trust</li>
             <li><a href="../magnet_provider/e01/runner.py"><code>magnet_provider/e01/runner.py</code></a> — typed projection, correlation, settings, and boot-reuse policy</li>

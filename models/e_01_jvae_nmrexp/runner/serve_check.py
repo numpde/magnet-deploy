@@ -10,23 +10,19 @@ from time import monotonic
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
-from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.controller import (
     AnalysisRequest,
     AnalysisSucceeded,
 )
 from magnet_provider.e01.processor import E01AnalysisProcessor
-from magnet_provider.e01.provider_input import PROVIDER_INPUT_CONTRACT_REF
 from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
     InterpreterToolInvocation,
     InterpreterTurn,
 )
-from magnet_provider.job_input import (
-    JOB_INPUT_SCHEMA_ID,
-    VerifiedCanonicalJobInput,
-)
+from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.runner_session import RunnerTerminalOutcome
 
 
@@ -112,11 +108,21 @@ async def _check() -> None:
                     interpreter_call,
                 ),
             ),
+            interpretation_timeout_seconds=30,
             generator=owner,
         )
-        result = await processor.process(_analysis_request())
+        progress = _RecordingProgress()
+        result = await processor.process(
+            _analysis_request(),
+            progress=progress,
+        )
         if type(result) is not AnalysisSucceeded:
             raise AssertionError("production composition did not return success")
+        if progress.phases != [
+            AttemptProgressPhase.PREPARING,
+            AttemptProgressPhase.RUNNING,
+        ]:
+            raise AssertionError("processor progress phases drifted")
     finally:
         # Closing the provider owner is the production shutdown signal. The
         # host check subsequently requires the supervisor's owner-loss status.
@@ -124,24 +130,24 @@ async def _check() -> None:
 
 
 def _analysis_request() -> AnalysisRequest:
-    canonical_input = canonical_json_bytes(
-        {
-            "schema_id": JOB_INPUT_SCHEMA_ID,
-            "specification": {
-                "contract_ref": PROVIDER_INPUT_CONTRACT_REF,
-                "text": _SOURCE_TEXT,
-            },
-        }
-    )
+    exact_input = _SOURCE_TEXT.encode("utf-8")
     return AnalysisRequest(
         provider_attempt_key="serve-check-succeeded",
-        job_input=VerifiedCanonicalJobInput(
+        job_input=VerifiedJobInput(
             job_ref="job:serve-check",
-            input_fingerprint="sha256:" + sha256(canonical_input).hexdigest(),
-            input_byte_length=len(canonical_input),
-            canonical_input=canonical_input,
+            input_fingerprint="sha256:" + sha256(exact_input).hexdigest(),
+            input_byte_length=len(exact_input),
+            specification_text=_SOURCE_TEXT,
         ),
     )
+
+
+class _RecordingProgress:
+    def __init__(self) -> None:
+        self.phases: list[AttemptProgressPhase] = []
+
+    async def report(self, phase: AttemptProgressPhase) -> None:
+        self.phases.append(phase)
 
 
 def main() -> None:

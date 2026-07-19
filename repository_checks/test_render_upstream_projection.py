@@ -72,6 +72,7 @@ class RouteProjectionTests(unittest.TestCase):
                 "max_response_body_bytes": 65536,
                 "method": "POST",
                 "problem_statuses": [400, 503],
+                "query_parameters": [],
                 "raw_path": "/provider/v1/execution-attempts/start",
                 "request_content_type": "application/json",
                 "request_schema_id": _REQUEST_SCHEMA_ID,

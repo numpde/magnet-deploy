@@ -442,9 +442,14 @@ async def _admit_serially(
         ):
             return 0
         feed_unavailable = False
+        # Traverse Jobs with prior provider attempts once so current-generation
+        # keys replay or are admitted before steady never-attempted polling.
+        # Only a clean exhaustion proves it is safe to switch views.
+        has_provider_execution_attempt = True
         while not stop_event.is_set():
             traversal = traverse_job_feed(
                 authority.generation,
+                has_provider_execution_attempt=has_provider_execution_attempt,
                 page_limit=page_size,
                 maximum_pages=maximum_pages,
                 provider_client=provider_client,
@@ -471,6 +476,9 @@ async def _admit_serially(
                             # The selected-Job path already paced this outage.
                             # Start a fresh traversal now so only a new Server A
                             # response can restore readiness.
+                            break
+                        if has_provider_execution_attempt:
+                            has_provider_execution_attempt = False
                             break
                         if await pace(stop_event, poll_interval):
                             return 0
@@ -563,12 +571,16 @@ async def _run_selected_job(
             # mutation-ambiguous run into an unactionable fatal process.
             return await _hold(status_path, error.reconciliation, stop_event)
         match outcome:
-            case (
-                AttemptCompleteReceipt()
-                | AttemptFailReceipt()
-                | ExistingTerminal()
-                | StaleSelection()
-            ):
+            case AttemptCompleteReceipt() | AttemptFailReceipt() | StaleSelection():
+                return None
+            case ExistingTerminal(start_receipt=receipt):
+                _event(
+                    "attempt_terminal_replayed",
+                    job_ref=selection.input_facts.job_ref,
+                    provider_attempt_key=receipt.provider_attempt_key,
+                    execution_attempt_ref=receipt.execution_attempt_ref,
+                    disposition=receipt.disposition.value,
+                )
                 return None
             case SelectionNotAdmitted():
                 return None
@@ -673,10 +685,16 @@ async def _hold(
     stop_event: asyncio.Event,
 ) -> int:
     match outcome:
-        case JobFeedPageBudgetReached():
+        case JobFeedPageBudgetReached(
+            has_provider_execution_attempt=has_provider_execution_attempt
+        ):
             status = "unready:feed_capacity"
             event_code = "feed_capacity_reached"
-            facts = {}
+            facts = {
+                "has_provider_execution_attempt": (
+                    "true" if has_provider_execution_attempt else "false"
+                )
+            }
         case ExistingInProgress(
             provider_attempt_key=attempt_key,
             execution_attempt_ref=execution_attempt_ref,
@@ -719,8 +737,10 @@ async def _hold(
                 facts["reconciliation_reason"] = outcome.reason
         case _:
             raise FatalRunError("unexpected_hold_outcome")
-    _publish_if_running(status_path, status, stop_event)
+    # The diagnostic remains available even when replacing the health-facing
+    # status file fails.
     _event(event_code, **facts)
+    _publish_if_running(status_path, status, stop_event)
     await stop_event.wait()
     return 1
 

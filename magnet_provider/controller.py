@@ -58,7 +58,7 @@ from magnet_provider.attempt_start import (
 from magnet_provider.job_input import (
     AdmittedFeedInputFacts,
     JobInputError,
-    VerifiedCanonicalJobInput,
+    VerifiedJobInput,
     parse_job_input_read_response,
 )
 from magnet_provider.run_generation import (
@@ -144,7 +144,7 @@ class RunAuthority:
 @dataclass(frozen=True, slots=True)
 class AnalysisRequest:
     provider_attempt_key: str
-    job_input: VerifiedCanonicalJobInput
+    job_input: VerifiedJobInput
 
     def __post_init__(self) -> None:
         _validate_analysis_request(self)
@@ -1096,7 +1096,7 @@ def _validate_analysis_request(value: object) -> None:
     if type(value) is not AnalysisRequest:
         raise ControllerValueError("analysis_request_type")
     _require_attempt_key(value.provider_attempt_key)
-    if type(value.job_input) is not VerifiedCanonicalJobInput:
+    if type(value.job_input) is not VerifiedJobInput:
         raise ControllerValueError("verified_job_input_type")
 
 

@@ -23,7 +23,7 @@ from magnet_provider.attempt_progress import (
 )
 from magnet_provider.e01.provider_input import (
     ProviderInputError,
-    parse_provider_freeform_input,
+    admit_provider_input,
 )
 from magnet_provider.interpreter import (
     InterpretationResult,
@@ -169,8 +169,8 @@ class E01AnalysisProcessor:
             raise TypeError("request must be an AnalysisRequest")
         await progress.report(AttemptProgressPhase.PREPARING)
         try:
-            source_text = parse_provider_freeform_input(
-                request.job_input.canonical_input
+            source_text = admit_provider_input(
+                request.job_input.specification_text
             )
         except ProviderInputError:
             return AnalysisFailed(

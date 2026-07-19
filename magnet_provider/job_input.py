@@ -15,13 +15,12 @@ from magnet_provider.canonical_json import (
 from magnet_provider.resource_ref import is_job_ref
 
 
-JOB_INPUT_SCHEMA_ID = "nmr.job.specification.v1"
+JOB_INPUT_SCHEMA_ID = "nmr.job.specification.text.v1"
 JOB_INPUT_READ_RESPONSE_SCHEMA_ID = "nmr.provider.job_input.read.response.v1"
-# Server A's pinned public Job-create request is capped at 65,536 bytes. The
-# stored canonical specification is only part of that request, so this distinct
-# transport ceiling admits every possible stored input without applying the
-# provider's narrower freeform policy before attempt start.
-MAX_CANONICAL_JOB_INPUT_BYTES = 65_536
+# Server A preserves at most 65,536 bytes of exact UTF-8 specification text.
+# This transport boundary admits that complete contract before the provider's
+# narrower, analysis-specific policy runs after attempt start.
+MAX_JOB_SPECIFICATION_BYTES = 65_536
 # Published response ceiling for the consumed input-read route.
 MAX_JOB_INPUT_READ_RESPONSE_BYTES = 131_072
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
@@ -51,37 +50,35 @@ class AdmittedFeedInputFacts:
 
 
 @dataclass(frozen=True, slots=True)
-class VerifiedCanonicalJobInput:
+class VerifiedJobInput:
     job_ref: str
     input_fingerprint: str
     input_byte_length: int
-    canonical_input: bytes
+    specification_text: str
 
     def __post_init__(self) -> None:
         _require_job_ref(self.job_ref)
         _require_fingerprint(self.input_fingerprint)
         _require_input_byte_length(self.input_byte_length)
-        if type(self.canonical_input) is not bytes:
-            raise JobInputError("canonical_input_type")
-        if len(self.canonical_input) != self.input_byte_length:
-            raise JobInputError("canonical_input_byte_length_mismatch")
-        measured = "sha256:" + sha256(self.canonical_input).hexdigest()
-        if measured != self.input_fingerprint:
-            raise JobInputError("canonical_input_fingerprint_mismatch")
+        if type(self.specification_text) is not str:
+            raise JobInputError("specification_text_type")
         try:
-            document = parse_canonical_json_bytes(self.canonical_input)
-        except CanonicalJsonDecodeError:
-            raise JobInputError("invalid_canonical_input") from None
-        if type(document) is not dict or document.get("schema_id") != JOB_INPUT_SCHEMA_ID:
-            raise JobInputError("canonical_input_schema_id_mismatch")
+            exact_bytes = self.specification_text.encode("utf-8", errors="strict")
+        except UnicodeEncodeError:
+            raise JobInputError("specification_text_not_utf8") from None
+        if len(exact_bytes) != self.input_byte_length:
+            raise JobInputError("specification_text_byte_length_mismatch")
+        measured = "sha256:" + sha256(exact_bytes).hexdigest()
+        if measured != self.input_fingerprint:
+            raise JobInputError("specification_text_fingerprint_mismatch")
 
 
 def parse_job_input_read_response(
     response_bytes: bytes,
     *,
     feed: AdmittedFeedInputFacts,
-) -> VerifiedCanonicalJobInput:
-    """Bind one input-read response to feed facts and its decoded bytes.
+) -> VerifiedJobInput:
+    """Bind one input-read response to feed facts and its exact UTF-8 text.
 
     This intentionally stops before provider freeform validation. The
     controller derives and starts the deterministic attempt from verified
@@ -132,28 +129,26 @@ def parse_job_input_read_response(
     if type(encoded) is not str or not encoded or _BASE64.fullmatch(encoded) is None:
         raise JobInputError("invalid_canonical_input_base64")
     try:
-        canonical_input = b64decode(encoded, validate=True)
+        exact_input = b64decode(encoded, validate=True)
     except (Base64Error, ValueError):
         raise JobInputError("invalid_canonical_input_base64") from None
-    if b64encode(canonical_input).decode("ascii") != encoded:
+    if b64encode(exact_input).decode("ascii") != encoded:
         raise JobInputError("noncanonical_input_base64")
-    if len(canonical_input) != input_byte_length:
+    if len(exact_input) != input_byte_length:
         raise JobInputError("decoded_input_byte_length_mismatch")
-    measured_fingerprint = "sha256:" + sha256(canonical_input).hexdigest()
+    measured_fingerprint = "sha256:" + sha256(exact_input).hexdigest()
     if measured_fingerprint != input_fingerprint:
         raise JobInputError("decoded_input_fingerprint_mismatch")
 
     try:
-        input_document = parse_canonical_json_bytes(canonical_input)
-    except CanonicalJsonDecodeError:
-        raise JobInputError("invalid_canonical_input") from None
-    if type(input_document) is not dict or input_document.get("schema_id") != input_schema_id:
-        raise JobInputError("decoded_input_schema_id_mismatch")
-    return VerifiedCanonicalJobInput(
+        specification_text = exact_input.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        raise JobInputError("decoded_input_not_utf8") from None
+    return VerifiedJobInput(
         job_ref=job_ref,
         input_fingerprint=input_fingerprint,
         input_byte_length=input_byte_length,
-        canonical_input=canonical_input,
+        specification_text=specification_text,
     )
 
 
@@ -176,6 +171,6 @@ def _require_input_byte_length(value: object) -> None:
     if (
         type(value) is not int
         or value < 1
-        or value > MAX_CANONICAL_JOB_INPUT_BYTES
+        or value > MAX_JOB_SPECIFICATION_BYTES
     ):
         raise JobInputError("invalid_input_byte_length")

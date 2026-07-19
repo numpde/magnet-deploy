@@ -1,68 +1,41 @@
-"""E01 freeform provider-input parsing and bounds."""
+"""E01-specific admission of verified Job specification text."""
 
 from __future__ import annotations
 
 import unicodedata
 
-from magnet_provider.canonical_json import (
-    CanonicalJsonDecodeError,
-    parse_canonical_json_bytes,
-)
-from magnet_provider.job_input import JOB_INPUT_SCHEMA_ID
 
-
-PROVIDER_INPUT_CONTRACT_REF = "magnet.e01.freeform.v1"
 MAX_PROVIDER_INPUT_TEXT_BYTES = 16_384
-# Canonical JSON leaves UTF-8 unescaped, but every accepted one-byte quote,
-# backslash, LF, or HT may occupy two JSON bytes. The fixed empty envelope is
-# 108 bytes, so this is the exact worst-case bound before parsing untrusted data.
-MAX_CANONICAL_PROVIDER_INPUT_BYTES = 32_876
 
 
 class ProviderInputError(ValueError):
-    """Canonical input bytes do not satisfy the provider's freeform contract."""
+    """Verified specification text does not satisfy E01's input policy."""
 
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(f"provider input rejected: {reason}")
 
 
-def parse_provider_freeform_input(canonical_bytes: bytes) -> str:
-    """Return validated source text without retaining its envelope bytes.
+def admit_provider_input(specification_text: str) -> str:
+    """Admit exact specification text under E01's narrower input policy.
 
     The upstream protocol boundary separately proves feed metadata, input-read
-    metadata, and measured bytes agree; this parser owns only payload meaning.
+    metadata, measured bytes, and UTF-8 agree. This function owns only E01's
+    narrower size and control-character policy.
     """
 
-    if type(canonical_bytes) is not bytes:
-        raise ProviderInputError("input_type")
-    if len(canonical_bytes) > MAX_CANONICAL_PROVIDER_INPUT_BYTES:
-        raise ProviderInputError("input_too_large")
-
-    try:
-        document = parse_canonical_json_bytes(canonical_bytes)
-    except CanonicalJsonDecodeError:
-        raise ProviderInputError("invalid_canonical_json") from None
-    if type(document) is not dict or set(document) != {"schema_id", "specification"}:
-        raise ProviderInputError("invalid_envelope_shape")
-    if document["schema_id"] != JOB_INPUT_SCHEMA_ID:
-        raise ProviderInputError("unsupported_schema_id")
-    specification = document["specification"]
-    if type(specification) is not dict or set(specification) != {"contract_ref", "text"}:
-        raise ProviderInputError("invalid_specification_shape")
-    if specification["contract_ref"] != PROVIDER_INPUT_CONTRACT_REF:
-        raise ProviderInputError("unsupported_contract_ref")
-    text = specification["text"]
-    _require_freeform_text(text)
-    return text
+    _require_freeform_text(specification_text)
+    return specification_text
 
 
 def _require_freeform_text(text: object) -> None:
     if type(text) is not str or not text:
         raise ProviderInputError("invalid_text")
-    # The canonical JSON parser has already established valid UTF-8 scalar
-    # text; this layer owns only the E01 byte budget and admitted controls.
-    if len(text.encode("utf-8")) > MAX_PROVIDER_INPUT_TEXT_BYTES:
+    try:
+        byte_length = len(text.encode("utf-8", errors="strict"))
+    except UnicodeEncodeError:
+        raise ProviderInputError("invalid_text") from None
+    if byte_length > MAX_PROVIDER_INPUT_TEXT_BYTES:
         raise ProviderInputError("text_too_large")
     if any(
         character == "\x00"
