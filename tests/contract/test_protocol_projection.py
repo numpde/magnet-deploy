@@ -321,13 +321,15 @@ class ProtocolProjectionTests(unittest.TestCase):
             self.assertIn(431, document["problem_statuses"])
             self.assertIn(500, document["problem_statuses"])
             self.assertIn(503, document["problem_statuses"])
-            self.assertEqual(
+            # Traefik can synthesize 502/504 without an API problem document.
+            # Every API-owned server problem must still enter the same runtime
+            # availability channel; that channel may contain edge-only statuses.
+            self.assertTrue(
                 {
                     status
                     for status in document["problem_statuses"]
                     if status >= 500
-                },
-                provider_http._RETRYABLE_SERVER_STATUSES,
+                }.issubset(provider_http._UNAVAILABLE_RESPONSE_STATUSES)
             )
             self.assertTrue(
                 {
