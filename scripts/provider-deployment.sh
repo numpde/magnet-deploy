@@ -184,6 +184,15 @@ if (( requires_target )); then
 fi
 readonly target_root target_compose runner_dockerfile runner_image_repository runner_image_ref
 
+if [[ "$action" =~ ^(config|up)$ ]]; then
+    require_repository_file "$provider_config"
+    require_repository_file "$signing_credential"
+    [[ -d "$interpreter_config" && ! -L "$interpreter_config" ]] ||
+        fail "expected a non-symlink interpreter configuration directory: $interpreter_config"
+    [[ "$(realpath -e -- "$interpreter_config")" == "$repo_root"/* ]] ||
+        fail "interpreter configuration escapes the repository: $interpreter_config"
+fi
+
 gpu_device=''
 gpu_required=0
 if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
@@ -242,15 +251,6 @@ readonly provider_image_repository="magnet-deploy/provider"
 readonly provider_image_ref="${revision:+$provider_image_repository:git-$revision}"
 runner_compose_image_ref="$runner_image_ref"
 provider_compose_image_ref="$provider_image_ref"
-
-if [[ "$action" =~ ^(config|up)$ ]]; then
-    require_repository_file "$provider_config"
-    require_repository_file "$signing_credential"
-    [[ -d "$interpreter_config" && ! -L "$interpreter_config" ]] ||
-        fail "expected a non-symlink interpreter configuration directory: $interpreter_config"
-    [[ "$(realpath -e -- "$interpreter_config")" == "$repo_root"/* ]] ||
-        fail "interpreter configuration escapes the repository: $interpreter_config"
-fi
 
 readonly checkout_key="$(
     printf '%s' "$repo_root" | sha256sum | cut -c1-12
@@ -353,15 +353,20 @@ deployment_status() {
     run_bounded 60s docker ps -a \
         --filter "label=com.docker.compose.project=$deployment_project" \
         --format '{{.Label "com.docker.compose.service"}}\t{{.Image}}\t{{.State}}\t{{.Status}}'
-    local provider_container
-    provider_container="$(
+    local provider_container_ids
+    if ! provider_container_ids="$(
         run_bounded 60s docker ps \
             --filter "label=com.docker.compose.project=$deployment_project" \
             --filter 'label=com.docker.compose.service=provider' \
             --format '{{.ID}}'
-    )"
-    if [[ -n "$provider_container" && "$provider_container" != *$'\n'* ]]; then
-        if ! run_bounded 30s docker exec "$provider_container" \
+    )"; then
+        fail 'Cannot complete provider status: container state was shown, but Docker could not identify running provider containers for lifecycle reporting.'
+    elif [[ -z "$provider_container_ids" ]]; then
+        printf '%s\n' 'provider lifecycle record unavailable: no running provider container'
+    elif [[ "$provider_container_ids" == *$'\n'* ]]; then
+        printf '%s\n' 'provider lifecycle record unavailable: multiple running provider containers'
+    else
+        if ! run_bounded 30s docker exec "$provider_container_ids" \
             python -P -m magnet_provider.provider_process status; then
             printf '%s\n' 'provider lifecycle record unavailable'
         fi
@@ -369,6 +374,9 @@ deployment_status() {
 }
 
 require_owned_deployment_project() {
+    local required_posture=$1
+    [[ "$required_posture" == replacement-safe || "$required_posture" == ownership-only ]] ||
+        fail 'deployment project inspection requires replacement-safe or ownership-only'
     local observed
     observed="$(
         run_bounded 60s docker ps -a \
@@ -385,47 +393,66 @@ require_owned_deployment_project() {
         IFS=$'\t' read -r service working_directory extra <<< "$entry"
         [[ -n "$service" && -n "$working_directory" && -z "${extra:-}" ]] ||
             fail "deployment project contains an invalid service record: $deployment_project"
-        case "$service" in
-            runner)
-                ((runner_count += 1))
-                (( runner_count == 1 )) ||
-                    fail "deployment project contains multiple runner containers: $deployment_project"
-                ;;
-            provider)
-                ((provider_count += 1))
-                (( provider_count == 1 )) ||
-                    fail "deployment project contains multiple provider containers: $deployment_project"
-                ;;
-            *)
-                fail "Cannot operate on $deployment_project: it contains a container outside the provider and runner services."
-                ;;
-        esac
         [[ "$working_directory" == "$repo_root" ]] ||
             fail "Cannot operate on $deployment_project: its $service container belongs to another checkout."
+        if [[ "$required_posture" == replacement-safe ]]; then
+            case "$service" in
+                runner)
+                    ((runner_count += 1))
+                    (( runner_count == 1 )) ||
+                        fail "deployment project contains multiple runner containers: $deployment_project"
+                    ;;
+                provider)
+                    ((provider_count += 1))
+                    (( provider_count == 1 )) ||
+                        fail "deployment project contains multiple provider containers: $deployment_project"
+                    ;;
+                *)
+                    fail "Cannot replace $deployment_project: it contains a container outside the current provider and runner services."
+                    ;;
+            esac
+        fi
     done
 }
 
 require_running_service_image() {
     local service=$1
     local expected_image_id=$2
-    local container_id observed_image_id
+    local effect_state=$3
+    local container_id observed_image_id reason
 
-    container_id="$(compose_deployment 60s ps -q "$service")" ||
-        fail "Cannot verify provider replacement: Compose could not inspect the running $service service."
-    [[ "$container_id" =~ ^[0-9a-f]{12,64}$ ]] ||
-        fail "Cannot verify provider replacement: Compose did not report exactly one running $service container."
-    observed_image_id="$(
+    if ! container_id="$(compose_deployment 60s ps -q "$service")"; then
+        reason="Compose could not inspect the running $service service."
+    elif [[ ! "$container_id" =~ ^[0-9a-f]{12,64}$ ]]; then
+        reason="Compose did not report exactly one running $service container."
+    elif ! observed_image_id="$(
         run_bounded 60s docker inspect --format '{{.Image}}' "$container_id"
-    )" || fail "Cannot verify provider replacement: Docker could not inspect the running $service container."
-    [[ "$observed_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
-        fail "Cannot verify provider replacement: Docker returned a malformed image identity for the running $service container."
-    [[ "$observed_image_id" == "$expected_image_id" ]] ||
-        fail "Cannot verify provider replacement: $service is running $observed_image_id, but this operation selected $expected_image_id."
+    )"; then
+        reason="Docker could not inspect the running $service container."
+    elif [[ ! "$observed_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        reason="Docker returned a malformed image identity for the running $service container."
+    elif [[ "$observed_image_id" != "$expected_image_id" ]]; then
+        reason="$service is running $observed_image_id, but this operation selected $expected_image_id."
+    else
+        return 0
+    fi
+    fail \
+        "Cannot verify provider replacement: $reason" \
+        "$effect_state" \
+        "Inspect with: make provider/serve/status RUNNER=$runner"
 }
 
 require_clean_checkout() {
     [[ -z "$(git -C "$repo_root" status --porcelain=v1 --untracked-files=all)" ]] ||
         fail 'image and serving operations require a clean committed checkout'
+}
+
+require_built_image_revision() {
+    local role=$1 reference=$2
+    if ! "$image_revision_resolver" "$role" "$reference" "$revision" >/dev/null; then
+        fail \
+            "Cannot complete $role image build: the build completed, so local tag $reference may have changed, but its exact image identity and source revision could not be confirmed."
+    fi
 }
 
 select_exact_stack_images() {
@@ -445,7 +472,7 @@ case "$action" in
             --file "$provider_dockerfile" \
             --tag "$provider_image_ref" \
             "$repo_root"
-        "$image_revision_resolver" provider "$provider_image_ref" "$revision" >/dev/null
+        require_built_image_revision provider "$provider_image_ref"
         printf 'built %s\n' "$provider_image_ref"
         ;;
     runner-build)
@@ -457,7 +484,7 @@ case "$action" in
             --file "$runner_dockerfile" \
             --tag "$runner_image_ref" \
             "$repo_root"
-        "$image_revision_resolver" runner "$runner_image_ref" "$revision" >/dev/null
+        require_built_image_revision runner "$runner_image_ref"
         printf 'built %s\n' "$runner_image_ref"
         ;;
     runner-check)
@@ -473,7 +500,12 @@ case "$action" in
         cleanup_failed_check() {
             local status=$?
             trap - EXIT
-            compose_runner_check 2m down --volumes --remove-orphans >/dev/null 2>&1 || true
+            set +e
+            if ! compose_runner_check 2m down --volumes --remove-orphans \
+                >/dev/null 2>&1; then
+                printf 'Warning: could not remove runner check project %s; check containers or volumes may remain.\n' \
+                    "$runner_check_project" >&2
+            fi
             exit "$status"
         }
         trap cleanup_failed_check EXIT
@@ -485,7 +517,11 @@ case "$action" in
         [[ -n "$runner_container" && "$runner_container" != *$'\n'* ]] ||
             fail 'check project did not create exactly one runner container'
         compose_runner_check 10m run --rm --no-deps --no-TTY provider-check
-        runner_exit_status="$(run_bounded 30s docker wait "$runner_container")"
+        if ! runner_exit_status="$(run_bounded 30s docker wait "$runner_container")"; then
+            fail \
+                'Cannot complete runner check: the provider probe completed, but the runner terminal status was not observed within 30 seconds.' \
+                'Cleanup will be attempted.'
+        fi
         [[ "$runner_exit_status" == 72 ]] ||
             fail "runner did not classify provider owner loss: status $runner_exit_status"
         # Success includes bounded teardown. The EXIT trap is only a
@@ -504,17 +540,26 @@ case "$action" in
         cleanup_provider_check() {
             local status=$?
             trap - EXIT
-            if (( status != 0 && provider_check_configured )); then
-                # Only the fixture and provider are governed by this lane's
-                # content-free logging contract. Preserve their bounded facts
-                # before teardown; copied model code is deliberately excluded.
-                compose_provider_check 60s ps >&2 || true
-                compose_provider_check 60s logs --no-color --tail 80 \
-                    fixture provider >&2 || true
+            set +e
+            if (( provider_check_configured )); then
+                if (( status != 0 )); then
+                    # Only the fixture and provider are governed by this lane's
+                    # content-free logging contract. Preserve their bounded facts
+                    # before teardown; copied model code is deliberately excluded.
+                    compose_provider_check 60s ps >&2 || true
+                    compose_provider_check 60s logs --no-color --tail 80 \
+                        fixture provider >&2 || true
+                fi
+                if ! compose_provider_check 11m down --volumes --remove-orphans \
+                    >/dev/null 2>&1; then
+                    printf 'Warning: could not remove provider check project %s; check containers or volumes may remain.\n' \
+                        "$provider_check_project" >&2
+                fi
             fi
-            compose_provider_check 11m down --volumes --remove-orphans \
-                >/dev/null 2>&1 || true
-            rm -rf -- "$fixture_directory"
+            if ! rm -rf -- "$fixture_directory"; then
+                printf 'Warning: could not remove provider-check fixture directory %s; it may still contain check-only credentials.\n' \
+                    "$fixture_directory" >&2
+            fi
             exit "$status"
         }
         trap cleanup_provider_check EXIT
@@ -568,7 +613,11 @@ case "$action" in
                 fail 'provider check did not create exactly one container per service'
         done
 
-        fixture_status="$(run_bounded 10m docker wait "$fixture_container")"
+        if ! fixture_status="$(run_bounded 10m docker wait "$fixture_container")"; then
+            fail \
+                "Cannot complete provider check: the peer terminal status was not observed within 10 minutes." \
+                'Cleanup will be attempted.'
+        fi
         [[ "$fixture_status" == 0 ]] ||
             fail "provider check peer exited with status $fixture_status"
 
@@ -576,10 +625,18 @@ case "$action" in
         # The runner supervisor then reports the already-defined owner-loss
         # status instead of becoming an unobserved orphan.
         compose_provider_check 11m stop provider
-        provider_status="$(run_bounded 30s docker wait "$provider_container")"
+        if ! provider_status="$(run_bounded 30s docker wait "$provider_container")"; then
+            fail \
+                'Cannot complete provider check: the provider stop command completed, but its terminal status was not observed within 30 seconds.' \
+                'Cleanup will be attempted.'
+        fi
         [[ "$provider_status" == 0 ]] ||
             fail "provider process exited with status $provider_status"
-        runner_status="$(run_bounded 45s docker wait "$runner_container")"
+        if ! runner_status="$(run_bounded 45s docker wait "$runner_container")"; then
+            fail \
+                'Cannot complete provider check: the provider exited successfully, but the runner owner-loss terminal status was not observed within 45 seconds.' \
+                'Cleanup will be attempted.'
+        fi
         [[ "$runner_status" == 72 ]] ||
             fail "runner did not classify provider owner loss: status $runner_status"
 
@@ -594,7 +651,7 @@ case "$action" in
     up)
         require_clean_checkout
         select_exact_stack_images
-        require_owned_deployment_project
+        require_owned_deployment_project replacement-safe
         # Exercise the replacement image's mounted-file parsers and constructors
         # from the exact image selected above. Mounted operator inputs remain
         # live; the replacement process validates them again at startup.
@@ -602,7 +659,7 @@ case "$action" in
             validate-startup /run/config/magnet-provider/provider.toml \
             --maximum-shutdown-drain-seconds \
             "$provider_maximum_shutdown_drain_seconds"; then
-            fail 'Cannot begin provider replacement: the selected provider image rejected the current startup inputs. No existing provider was stopped.'
+            fail 'Cannot begin provider replacement: startup validation with the selected provider image failed. No existing provider was stopped.'
         fi
         if ! compose_deployment 11m stop provider; then
             fail \
@@ -616,21 +673,25 @@ case "$action" in
             --wait-timeout "$runner_startup_wait_seconds" \
             --no-deps --no-build --pull never --remove-orphans runner; then
             fail \
-                'Cannot continue provider replacement: the provider was stopped, but the selected runner did not reach running state.' \
+                'Cannot continue provider replacement: the stop step completed, but the selected runner did not reach running state.' \
                 'Runner replacement may be partial.' \
                 "Inspect with: make provider/serve/status RUNNER=$runner"
         fi
+        require_running_service_image \
+            runner "$runner_compose_image_ref" \
+            'Runner reconciliation reported success after the stop step; provider startup was not attempted.'
         if ! compose_deployment 3m up -d --wait \
             --wait-timeout "$provider_startup_wait_seconds" \
             --no-deps --no-build --pull never --remove-orphans \
             --force-recreate provider; then
             fail \
-                'Cannot complete provider replacement: the runner was reconciled, but the selected provider did not become healthy.' \
-                'The provider may be running, unhealthy, or exited.' \
+                'Cannot complete provider replacement: the runner was reconciled and its exact image verified, but provider startup did not complete successfully.' \
+                "The provider's current state is uncertain." \
                 "Inspect with: make provider/serve/status RUNNER=$runner"
         fi
-        require_running_service_image runner "$runner_compose_image_ref"
-        require_running_service_image provider "$provider_compose_image_ref"
+        require_running_service_image \
+            provider "$provider_compose_image_ref" \
+            'The exact runner was verified before provider startup, which reported success, so the deployment may already be active.'
         printf 'provider deployment ready: provider=%s runner=%s\n' \
             "$provider_compose_image_ref" "$runner_compose_image_ref"
         ;;
@@ -638,7 +699,11 @@ case "$action" in
         deployment_status
         ;;
     down)
-        require_owned_deployment_project
-        compose_down
+        require_owned_deployment_project ownership-only
+        if ! compose_down; then
+            fail \
+                'Cannot complete provider teardown: Compose failed or timed out while attempting teardown, so provider, runner, and private socket volume state is uncertain.' \
+                "Inspect with: make provider/serve/status RUNNER=$runner"
+        fi
         ;;
 esac

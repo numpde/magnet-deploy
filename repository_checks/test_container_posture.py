@@ -429,17 +429,21 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ):
             self.assertIn(required, runtime)
         up_branch = runtime.split("    up)\n", 1)[1].split("        ;;\n", 1)[0]
+        continued_up_branch = re.sub(r"\\\n[ \t]*", "", up_branch)
         ordered_replacement_facts = (
             "select_exact_stack_images",
-            "require_owned_deployment_project",
+            "require_owned_deployment_project replacement-safe",
             "validate-startup",
             "compose_deployment 11m stop provider",
             "compose_deployment 2m up -d --wait",
+            'require_running_service_image runner "$runner_compose_image_ref"',
             "compose_deployment 3m up -d --wait",
-            "require_running_service_image runner",
-            "require_running_service_image provider",
+            'require_running_service_image provider "$provider_compose_image_ref"',
         )
-        offsets = [up_branch.index(fact) for fact in ordered_replacement_facts]
+        offsets = [
+            continued_up_branch.index(fact)
+            for fact in ordered_replacement_facts
+        ]
         self.assertEqual(offsets, sorted(offsets))
         stack_selection = runtime.split(
             "\nselect_exact_stack_images() {\n", 1
@@ -453,7 +457,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )[0]
         self.assertLess(
             provider_build.index("docker build --pull"),
-            provider_build.index('"$image_revision_resolver" provider'),
+            provider_build.index(
+                'require_built_image_revision provider "$provider_image_ref"'
+            ),
         )
         self.assertNotIn("RUNNER_TARGET", provider_build)
         runner_build = runtime.split("\n    runner-build)\n", 1)[1].split(
@@ -465,12 +471,16 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         self.assertLess(
             runner_build.index('--build-arg "RUNNER_TARGET=$target"'),
-            runner_build.index('"$image_revision_resolver" runner'),
+            runner_build.index(
+                'require_built_image_revision runner "$runner_image_ref"'
+            ),
         )
         self.assertNotIn("mutable image tags", up_branch)
         down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
         self.assertLess(
-            down_branch.index("require_owned_deployment_project"),
+            down_branch.index(
+                "require_owned_deployment_project ownership-only"
+            ),
             down_branch.index("compose_down"),
         )
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)

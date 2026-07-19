@@ -124,7 +124,7 @@ resolve_runner_inputs() {
             fi
         done
         ((${#runner_choices[@]} > 0)) || {
-            operator_input_error 'no declared runner matches the supplied TARGET'
+            operator_input_error "no declared runner matches TARGET=$target_value"
             return
         }
         resolve_operator_input \
