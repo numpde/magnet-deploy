@@ -76,9 +76,13 @@ class E01RunnerBootOwner:
         if self._runner is not None:
             return
 
-        self._opening = True
-        self._opening_done = asyncio.Event()
+        opening_done = asyncio.Event()
+        # Acquire the wakeup channel before publishing an opening operation.
+        # Otherwise descriptor exhaustion would leave close waiting on an
+        # operation that never entered the cleanup block below.
         interrupt_read, interrupt_write = os.pipe2(os.O_CLOEXEC | os.O_NONBLOCK)
+        self._opening = True
+        self._opening_done = opening_done
         self._interrupt_write_fd = interrupt_write
         connection: socket.socket | None = None
         try:

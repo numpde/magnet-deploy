@@ -819,6 +819,20 @@ async def _hold(
                 facts["reconciliation_reason"] = outcome.reason.value
             elif type(outcome) is DriftingFailResponseEvidence:
                 facts["reconciliation_reason"] = outcome.reason
+            if (
+                type(outcome)
+                in (
+                    StartReconciliationNeeded,
+                    CompleteReconciliationNeeded,
+                    FailReconciliationNeeded,
+                )
+                and outcome.protocol_failure_reason is not None
+            ):
+                # Only the closed provider-protocol enum reaches this event;
+                # arbitrary FatalRunError text remains deliberately private.
+                facts["protocol_failure_reason"] = (
+                    outcome.protocol_failure_reason.value
+                )
         case _:
             raise FatalRunError("unexpected_hold_outcome")
     # The diagnostic remains available even when replacing the health-facing

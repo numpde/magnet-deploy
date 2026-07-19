@@ -210,6 +210,21 @@ class AnalysisProcessorUnavailable:
         _require_attempt_key(self.provider_attempt_key)
 
 
+class ProviderProtocolFailureReason(Enum):
+    INVALID_SUCCESS_ENVELOPE = "invalid_success_envelope"
+    UNEXPECTED_RESPONSE = "unexpected_response"
+    BAD_REQUEST = "bad_request"
+    AUTHENTICATION_FAILED = "authentication_failed"
+    AUTHORIZATION_DENIED = "authorization_denied"
+
+
+def _validate_protocol_failure_reason(
+    reason: ProviderProtocolFailureReason | None,
+) -> None:
+    if reason is not None and type(reason) is not ProviderProtocolFailureReason:
+        raise ControllerValueError("provider_protocol_failure_reason")
+
+
 @dataclass(frozen=True, slots=True)
 class StartConflict:
     provider_attempt_key: str
@@ -229,9 +244,11 @@ class StartNotDelivered:
 @dataclass(frozen=True, slots=True)
 class StartReconciliationNeeded:
     provider_attempt_key: str
+    protocol_failure_reason: ProviderProtocolFailureReason | None = None
 
     def __post_init__(self) -> None:
         _require_attempt_key(self.provider_attempt_key)
+        _validate_protocol_failure_reason(self.protocol_failure_reason)
 
 
 class TerminalReconciliationReason(Enum):
@@ -241,16 +258,37 @@ class TerminalReconciliationReason(Enum):
     DELIVERY_COMMIT_POSSIBLE = "delivery_commit_possible"
 
 
+def _validate_terminal_protocol_failure_reason(
+    reason: TerminalReconciliationReason,
+    protocol_failure_reason: ProviderProtocolFailureReason | None,
+) -> None:
+    _validate_protocol_failure_reason(protocol_failure_reason)
+    if (
+        protocol_failure_reason is not None
+        and reason
+        not in {
+            TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+        }
+    ):
+        raise ControllerValueError("terminal_protocol_failure_reason")
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CompleteReconciliationNeeded:
     reason: TerminalReconciliationReason
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
+    protocol_failure_reason: ProviderProtocolFailureReason | None = None
 
     def __post_init__(self) -> None:
         if type(self.reason) is not TerminalReconciliationReason:
             raise ControllerValueError("terminal_reconciliation_reason")
+        _validate_terminal_protocol_failure_reason(
+            self.reason,
+            self.protocol_failure_reason,
+        )
         _validate_terminal_evidence_fields(self)
 
 
@@ -260,10 +298,15 @@ class FailReconciliationNeeded:
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
+    protocol_failure_reason: ProviderProtocolFailureReason | None = None
 
     def __post_init__(self) -> None:
         if type(self.reason) is not TerminalReconciliationReason:
             raise ControllerValueError("terminal_reconciliation_reason")
+        _validate_terminal_protocol_failure_reason(
+            self.reason,
+            self.protocol_failure_reason,
+        )
         _validate_terminal_evidence_fields(self)
 
 
@@ -399,14 +442,6 @@ class JobInputReadUnavailable:
 class ExecutionAttemptCommitCertainty(Enum):
     PROVEN_NOT_COMMITTED = "proven_not_committed"
     COMMIT_POSSIBLE = "commit_possible"
-
-
-class ProviderProtocolFailureReason(Enum):
-    INVALID_SUCCESS_ENVELOPE = "invalid_success_envelope"
-    UNEXPECTED_RESPONSE = "unexpected_response"
-    BAD_REQUEST = "bad_request"
-    AUTHENTICATION_FAILED = "authentication_failed"
-    AUTHORIZATION_DENIED = "authorization_denied"
 
 
 @dataclass(frozen=True, slots=True)
@@ -607,11 +642,15 @@ def _terminal_delivery_reconciliation_reason(
         ExecutionAttemptUnavailable
         | ExecutionAttemptNotFound
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ),
 ) -> TerminalReconciliationReason:
     """Classify one terminal delivery without erasing its ambiguity."""
 
-    if type(outcome) is ExecutionAttemptUnavailable:
+    if type(outcome) in (
+        ExecutionAttemptUnavailable,
+        ProviderProtocolFailure,
+    ):
         return (
             TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
             if outcome.commit_certainty
@@ -779,7 +818,10 @@ async def _run_one_lifecycle(
             start_outcome.commit_certainty
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
-            start_reconciliation = InvalidStartResponseEvidence(attempt_key)
+            start_reconciliation = StartReconciliationNeeded(
+                attempt_key,
+                protocol_failure_reason=start_outcome.reason,
+            )
         raise FatalRunError(
             f"provider_start_delivery:{start_outcome.reason.value}",
             reconciliation=start_reconciliation,
@@ -894,16 +936,17 @@ async def _run_one_lifecycle(
                 ),
             ) from None
         if type(complete_outcome) is ProviderProtocolFailure:
-            complete_reconciliation = None
-            if (
-                complete_outcome.commit_certainty
-                is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            ):
-                complete_reconciliation = InvalidCompleteResponseEvidence(
-                    attempt_key,
-                    start_receipt.execution_attempt_ref,
-                    terminal_command_sha256,
-                )
+            # The closed protocol fact classifies this delivery, while the
+            # started attempt and exact terminal intent still need recovery.
+            complete_reconciliation = CompleteReconciliationNeeded(
+                reason=_terminal_delivery_reconciliation_reason(
+                    complete_outcome
+                ),
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
+                protocol_failure_reason=complete_outcome.reason,
+            )
             raise FatalRunError(
                 f"provider_complete_delivery:{complete_outcome.reason.value}",
                 reconciliation=complete_reconciliation,
@@ -992,16 +1035,13 @@ async def _run_one_lifecycle(
             ),
         ) from None
     if type(fail_outcome) is ProviderProtocolFailure:
-        fail_reconciliation = None
-        if (
-            fail_outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        ):
-            fail_reconciliation = InvalidFailResponseEvidence(
-                attempt_key,
-                start_receipt.execution_attempt_ref,
-                terminal_command_sha256,
-            )
+        fail_reconciliation = FailReconciliationNeeded(
+            reason=_terminal_delivery_reconciliation_reason(fail_outcome),
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+            protocol_failure_reason=fail_outcome.reason,
+        )
         raise FatalRunError(
             f"provider_fail_delivery:{fail_outcome.reason.value}",
             reconciliation=fail_reconciliation,

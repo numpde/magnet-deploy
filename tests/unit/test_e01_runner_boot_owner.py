@@ -7,6 +7,7 @@ import socket
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
@@ -38,6 +39,25 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                         startup_timeout=value,  # type: ignore[arg-type]
                         request_timeout=1,
                     )
+
+    async def test_pipe_acquisition_failure_leaves_owner_idle_and_closable(
+        self,
+    ) -> None:
+        owner = E01RunnerBootOwner(
+            socket_path="/tmp/runner.sock",
+            startup_timeout=1,
+            request_timeout=1,
+        )
+        with patch(
+            "magnet_provider.e01.runner_boot_owner.os.pipe2",
+            side_effect=OSError("too many open files"),
+        ):
+            for _ in range(2):
+                with self.assertRaisesRegex(OSError, "too many open files"):
+                    await owner.ensure_ready()
+
+        await asyncio.wait_for(owner.aclose(), timeout=1)
+        await owner.aclose()
 
     async def test_reuses_one_boot_and_replaces_it_only_for_later_work(
         self,

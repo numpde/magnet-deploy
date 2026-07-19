@@ -326,8 +326,9 @@ The existing typed facts decide the outer action once:
                                               admission until shutdown
 
     ProviderProtocolFailure from feed,       publish unready:fatal and exit
-    JobFeedError, FatalRunError, or an        nonzero after bounded cleanup
-    unexpected internal exception
+    JobFeedError, FatalRunError without       nonzero after bounded cleanup
+    reconciliation, or an unexpected
+    internal exception
 
     stop requested                           publish stopping, cease admission,
                                               and begin bounded shutdown
@@ -387,11 +388,13 @@ Caller progress
     protocol frame, or provider-process status value.
 
 Reconciliation operator
-    In-progress replay, conflict, commit ambiguity, protocol drift after a
-    possible mutation, and `AnalysisIndeterminate` are not proof of analysis
-    failure. Preserve the controller's typed evidence through the hold decision,
-    emit its closed classification and bounded correlation identifiers, and stop
-    admission without serializing the validated remote document.
+    In-progress replay, conflict, commit ambiguity, a terminal protocol failure
+    after attempt start, protocol drift after a possible mutation, and
+    `AnalysisIndeterminate` are not proof of analysis failure. Preserve the
+    controller's typed evidence through the hold decision, including a closed
+    protocol-failure reason when one exists; emit it once with bounded
+    correlation identifiers, and stop admission without serializing the
+    validated remote document.
 
 Deployment operator
     Startup rejection or an exception escaping the composed process lifetime

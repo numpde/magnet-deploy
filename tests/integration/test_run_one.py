@@ -259,7 +259,8 @@ class _ProtocolScript:
                 bytes
                 | ProviderJobNotFound
                 | ExecutionAttemptUnavailable
-                | ExecutionAttemptConflict,
+                | ExecutionAttemptConflict
+                | ProviderProtocolFailure,
                 ...,
             ]
             | None
@@ -269,7 +270,8 @@ class _ProtocolScript:
                 bytes
                 | ExecutionAttemptNotFound
                 | ExecutionAttemptUnavailable
-                | ExecutionAttemptConflict,
+                | ExecutionAttemptConflict
+                | ProviderProtocolFailure,
                 ...,
             ]
             | None
@@ -279,7 +281,8 @@ class _ProtocolScript:
                 bytes
                 | ExecutionAttemptNotFound
                 | ExecutionAttemptUnavailable
-                | ExecutionAttemptConflict,
+                | ExecutionAttemptConflict
+                | ProviderProtocolFailure,
                 ...,
             ]
             | None
@@ -346,6 +349,7 @@ class _ProtocolScript:
         | ProviderJobNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ):
         delivery_index = len(self.start_commands)
         if (
@@ -366,6 +370,7 @@ class _ProtocolScript:
         | ExecutionAttemptNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ):
         delivery_index = len(self.fail_commands)
         if (
@@ -402,6 +407,7 @@ class _ProtocolScript:
         | ExecutionAttemptNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
     ):
         delivery_index = len(self.complete_commands)
         if (
@@ -440,29 +446,6 @@ class _AnalysisScript:
         self._calls.append("analysis.process")
         self.requests.append(request)
         return self._outcome
-
-
-class _ProtocolFailureOnStart(_ProtocolScript):
-    def __init__(
-        self,
-        calls: list[str],
-        *,
-        commit_certainty: ExecutionAttemptCommitCertainty,
-    ) -> None:
-        super().__init__(calls)
-        self._commit_certainty = commit_certainty
-
-    async def start_attempt(
-        self,
-        command: PreparedAttemptStart,
-        /,
-    ) -> bytes | ExecutionAttemptUnavailable | ProviderProtocolFailure:
-        self._calls.append("attempt.start")
-        self.start_commands.append(command)
-        return ProviderProtocolFailure(
-            ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
-            self._commit_certainty,
-        )
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -577,20 +560,26 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_protocol_failure_preserves_mutation_evidence(
         self,
     ) -> None:
-        for commit_possible, evidence_type in (
-            (False, type(None)),
-            (True, InvalidStartResponseEvidence),
+        for failure_reason, certainty, evidence_type in (
+            (
+                ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                type(None),
+            ),
+            (
+                ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
+                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                StartReconciliationNeeded,
+            ),
         ):
             with self.subTest(
-                commit_possible=commit_possible,
+                certainty=certainty.value,
             ):
                 calls: list[str] = []
-                client = _ProtocolFailureOnStart(
+                client = _ProtocolScript(
                     calls,
-                    commit_certainty=(
-                        ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                        if commit_possible
-                        else ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                    start_outcomes=(
+                        ProviderProtocolFailure(failure_reason, certainty),
                     ),
                 )
                 with self.assertRaises(FatalRunError) as raised:
@@ -607,9 +596,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 caught = raised.exception
                 self.assertEqual(
                     caught.reason,
-                    "provider_start_delivery:invalid_success_envelope",
+                    f"provider_start_delivery:{failure_reason.value}",
                 )
                 self.assertIs(type(caught.reconciliation), evidence_type)
+                if type(caught.reconciliation) is StartReconciliationNeeded:
+                    self.assertIs(
+                        caught.reconciliation.protocol_failure_reason,
+                        failure_reason,
+                    )
                 self.assertIsNone(caught.__cause__)
                 self.assertIsNone(caught.__context__)
                 self.assertEqual(calls, ["input.read", "attempt.start"])
@@ -649,8 +643,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(type(result), expected_type)
                 self.assertEqual(
                     tuple(field.name for field in fields(result)),
-                    ("provider_attempt_key",),
+                    (
+                        ("provider_attempt_key", "protocol_failure_reason")
+                        if expected_type is StartReconciliationNeeded
+                        else ("provider_attempt_key",)
+                    ),
                 )
+                if type(result) is StartReconciliationNeeded:
+                    self.assertIsNone(result.protocol_failure_reason)
                 self.assertEqual(
                     result.provider_attempt_key,
                     client.start_command.provider_attempt_key,  # type: ignore[union-attr]
@@ -1234,6 +1234,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "provider_attempt_key",
                     "execution_attempt_ref",
                     "terminal_command_sha256",
+                    "protocol_failure_reason",
                 ),
             )
         for analysis_outcome, result_type, terminal_call in cases:
@@ -1409,6 +1410,89 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertIsNone(client.complete_command)
 
+    async def test_terminal_protocol_failures_retain_cause_and_exact_intent(
+        self,
+    ) -> None:
+        cases = (
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                "complete",
+                CompleteReconciliationNeeded,
+            ),
+            (
+                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                "fail",
+                FailReconciliationNeeded,
+            ),
+        )
+        for analysis_outcome, stage, evidence_type in cases:
+            for certainty, failure_reason in (
+                (
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                ),
+                (
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
+                ),
+            ):
+                with self.subTest(stage=stage, certainty=certainty.value):
+                    calls: list[str] = []
+                    protocol_failure = ProviderProtocolFailure(
+                        failure_reason,
+                        certainty,
+                    )
+                    client = _ProtocolScript(
+                        calls,
+                        complete_outcomes=(protocol_failure,),
+                        fail_outcomes=(protocol_failure,),
+                    )
+
+                    with self.assertRaises(FatalRunError) as raised:
+                        await run_one(
+                            _selection(),
+                            authority=_authority(),
+                            provider_client=client,
+                            analysis_processor=_AnalysisScript(
+                                calls,
+                                analysis_outcome,
+                            ),
+                        )
+
+                    command = (
+                        client.complete_command
+                        if stage == "complete"
+                        else client.fail_command
+                    )
+                    self.assertIsNotNone(command)
+                    evidence = raised.exception.reconciliation
+                    self.assertIs(type(evidence), evidence_type)
+                    self.assertEqual(
+                        evidence.provider_attempt_key,
+                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                    )
+                    self.assertEqual(
+                        evidence.execution_attempt_ref,
+                        EXECUTION_ATTEMPT_REF,
+                    )
+                    self.assertEqual(
+                        evidence.terminal_command_sha256,
+                        "sha256:" + sha256(command.canonical_body).hexdigest(),  # type: ignore[union-attr]
+                    )
+                    self.assertIs(
+                        evidence.reason,
+                        (
+                            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                            if certainty
+                            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                            else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                        ),
+                    )
+                    self.assertIs(
+                        evidence.protocol_failure_reason,
+                        failure_reason,
+                    )
+
     def test_terminal_reconciliation_reason_is_closed(self) -> None:
         for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
             with self.subTest(result_type=result_type.__name__):
@@ -1423,6 +1507,22 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     caught.exception.reason,
                     "terminal_reconciliation_reason",
+                )
+                with self.assertRaises(ControllerValueError) as caught:
+                    result_type(
+                        reason=(
+                            TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
+                        ),
+                        provider_attempt_key="magnet-provider.v1:" + "1" * 64,
+                        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                        terminal_command_sha256="sha256:" + "2" * 64,
+                        protocol_failure_reason=(
+                            ProviderProtocolFailureReason.AUTHENTICATION_FAILED
+                        ),
+                    )
+                self.assertEqual(
+                    caught.exception.reason,
+                    "terminal_protocol_failure_reason",
                 )
 
     async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:

@@ -25,6 +25,7 @@ from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.controller import (
     AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
+    CompleteReconciliationNeeded,
     ExecutionAttemptCommitCertainty,
     ExistingInProgress,
     ExistingTerminal,
@@ -39,6 +40,7 @@ from magnet_provider.controller import (
     StartConflict,
     StartReconciliationNeeded,
     StaleSelection,
+    TerminalReconciliationReason,
 )
 from magnet_provider.e01.processor import (
     E01_ANALYSIS_KIND_REF,
@@ -885,6 +887,32 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "provider_event=reconciliation_required "
                 "provider_attempt_key=attempt reconciliation_stage=start "
                 "reconciliation_evidence=invalid_response",
+            ),
+            (
+                FatalRunError(
+                    "input_bearing_detail",
+                    reconciliation=CompleteReconciliationNeeded(
+                        reason=(
+                            TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                        ),
+                        provider_attempt_key="attempt",
+                        execution_attempt_ref=(
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                        terminal_command_sha256="sha256:" + "1" * 64,
+                        protocol_failure_reason=(
+                            ProviderProtocolFailureReason.AUTHENTICATION_FAILED
+                        ),
+                    ),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=complete "
+                "reconciliation_evidence=required "
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
+                "terminal_command_sha256=sha256:" + "1" * 64 + " "
+                "reconciliation_reason=delivery_proven_not_committed "
+                "protocol_failure_reason=authentication_failed",
             ),
         )
         for scripted_outcome, expected_status, expected_log in cases:
