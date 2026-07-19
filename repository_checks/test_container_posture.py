@@ -417,6 +417,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         self.assertIn('local runtime_directory="/run/user/$operator_uid"', runtime)
         for required in (
+            'readonly provider_image_repository="magnet-deploy/provider"',
             'readonly provider_startup_wait_seconds=120',
             'readonly runner_startup_wait_seconds=45',
             '--wait-timeout "$provider_startup_wait_seconds"',
@@ -429,8 +430,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertIn(required, runtime)
         up_branch = runtime.split("    up)\n", 1)[1].split("        ;;\n", 1)[0]
         ordered_replacement_facts = (
-            '"$image_revision_resolver" runner',
-            '"$image_revision_resolver" provider',
+            "select_exact_stack_images",
             "require_owned_deployment_project",
             "validate-startup",
             "compose_deployment 11m stop provider",
@@ -441,6 +441,20 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         offsets = [up_branch.index(fact) for fact in ordered_replacement_facts]
         self.assertEqual(offsets, sorted(offsets))
+        stack_selection = runtime.split(
+            "\nselect_exact_stack_images() {\n", 1
+        )[1].split("\n}\n", 1)[0]
+        self.assertLess(
+            stack_selection.index('"$image_revision_resolver" runner'),
+            stack_selection.index('"$image_revision_resolver" provider'),
+        )
+        provider_build = runtime.split("\n    provider-build)\n", 1)[1].split(
+            "\n        ;;", 1
+        )[0]
+        self.assertLess(
+            provider_build.index("docker build --pull"),
+            provider_build.index('"$image_revision_resolver" provider'),
+        )
         self.assertNotIn("mutable image tags", up_branch)
         down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
         self.assertLess(
@@ -551,14 +565,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "$(TEST_COMPOSE_CMD) build python-unit-test-runner",
             image_recipe,
         )
-        provider_image_build = makefile.split(
-            "\nprovider/image/build:\n", 1
-        )[1].split("\n\n", 1)[0]
         self.assertIn(
-            'scripts/resolve-image-revision.sh provider "$$image_ref" "$$revision"',
-            provider_image_build,
+            "provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build",
+            makefile,
         )
-        self.assertNotIn("org.opencontainers.image.revision", provider_image_build)
+        self.assertNotIn("magnet-deploy/provider", makefile)
         for target, suite in (
             ("check/container-posture", "/test-suites/repository"),
             ("test/unit", "/test-suites/unit"),

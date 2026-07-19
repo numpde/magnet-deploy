@@ -2,7 +2,7 @@
 set -euo pipefail
 export LC_ALL=C
 
-# Own one same-host provider deployment and its selected runner component.
+# Own provider-stack executable identity and one same-host deployment.
 # Make remains the public operator surface; this script owns literal selector
 # validation, single-operator serialization, and bounded Docker effects.
 
@@ -19,17 +19,21 @@ fail() {
     exit 2
 }
 
+requires_runner=1
 requires_target=0
 case "$action" in
+    provider-build) requires_runner=0 ;;
     runner-build|runner-check|check|config|up) requires_target=1 ;;
     status|down) ;;
-    *) fail 'deployment action must be runner-build, runner-check, check, config, up, status, or down' ;;
+    *) fail 'deployment action must be provider-build, runner-build, runner-check, check, config, up, status, or down' ;;
 esac
-readonly requires_target
-[[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]] ||
-    fail 'RUNNER must be set on the make command line'
-[[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] ||
-    fail 'RUNNER must match ^[a-z0-9][a-z0-9_]*$'
+readonly requires_runner requires_target
+if (( requires_runner )); then
+    [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]] ||
+        fail 'RUNNER must be set on the make command line'
+    [[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] ||
+        fail 'RUNNER must match ^[a-z0-9][a-z0-9_]*$'
+fi
 if (( requires_target )); then
     [[ "${TARGET_INPUT_ORIGIN:-}" == 'command line' ]] ||
         fail 'TARGET must be set on the make command line'
@@ -62,6 +66,7 @@ readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_dev_local_compose="$repo_root/compose/provider-dev-local.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly image_revision_resolver="$repo_root/scripts/resolve-image-revision.sh"
+readonly provider_dockerfile="$repo_root/containers/provider/Dockerfile"
 readonly provider_config="$repo_root/config/provider.toml"
 readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
 readonly interpreter_config="$repo_root/secrets/openai-chat-completions.d"
@@ -92,31 +97,36 @@ require_repository_file() {
         fail "repository file escapes the checkout: $path"
 }
 
-[[ -d "$models_root" && ! -L "$models_root" ]] ||
-    fail "expected a non-symlink models directory: $models_root"
-[[ "$(realpath -e -- "$models_root")" == "$models_root" ]] ||
-    fail 'models/ must not resolve outside the repository root'
-require_directory "$model_root"
-require_directory "$runner_root"
-require_repository_file "$shared_compose"
-if [[ "$action" == runner-check ]]; then
-    require_repository_file "$shared_check_compose"
+if (( requires_runner )); then
+    [[ -d "$models_root" && ! -L "$models_root" ]] ||
+        fail "expected a non-symlink models directory: $models_root"
+    [[ "$(realpath -e -- "$models_root")" == "$models_root" ]] ||
+        fail 'models/ must not resolve outside the repository root'
+    require_directory "$model_root"
+    require_directory "$runner_root"
+    require_repository_file "$shared_compose"
+    if [[ "$action" == runner-check ]]; then
+        require_repository_file "$shared_check_compose"
+    fi
+    if [[ "$action" =~ ^(runner-check|check)$ ]]; then
+        require_repository_file "$runner_input_check"
+        [[ -x "$runner_input_check" ]] ||
+            fail "runner input check must be executable: $runner_input_check"
+    fi
+    if [[ "$action" == check ]]; then
+        require_repository_file "$provider_check_compose"
+    fi
+    if [[ "$action" =~ ^(check|config|up|status|down)$ ]]; then
+        require_repository_file "$provider_compose"
+    fi
 fi
-if [[ "$action" =~ ^(runner-check|check)$ ]]; then
-    require_repository_file "$runner_input_check"
-    [[ -x "$runner_input_check" ]] ||
-        fail "runner input check must be executable: $runner_input_check"
-fi
-if [[ "$action" == check ]]; then
-    require_repository_file "$provider_check_compose"
-fi
-if [[ "$action" =~ ^(check|config|up|status|down)$ ]]; then
-    require_repository_file "$provider_compose"
-fi
-if [[ "$action" =~ ^(runner-build|runner-check|check|up)$ ]]; then
+if [[ "$action" =~ ^(provider-build|runner-build|runner-check|check|up)$ ]]; then
     require_repository_file "$image_revision_resolver"
     [[ -x "$image_revision_resolver" ]] ||
         fail "image revision resolver must be executable: $image_revision_resolver"
+fi
+if [[ "$action" == provider-build ]]; then
+    require_repository_file "$provider_dockerfile"
 fi
 if [[ "$dev_local" == 1 ]]; then
     require_repository_file "$provider_dev_local_compose"
@@ -131,7 +141,7 @@ fi
 readonly dev_local_ca_certificate
 
 revision=''
-if (( requires_target )); then
+if (( requires_target )) || [[ "$action" == provider-build ]]; then
     revision="$(git -C "$repo_root" rev-parse --verify HEAD)"
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail 'Git HEAD is not one full commit id'
 fi
@@ -354,7 +364,26 @@ require_clean_checkout() {
         fail 'image and serving operations require a clean committed checkout'
 }
 
+select_exact_stack_images() {
+    runner_compose_image_ref="$(
+        "$image_revision_resolver" runner "$runner_image_ref" "$revision"
+    )"
+    provider_compose_image_ref="$(
+        "$image_revision_resolver" provider "$provider_image_ref" "$revision"
+    )"
+}
+
 case "$action" in
+    provider-build)
+        require_clean_checkout
+        run_bounded 10m docker build --pull \
+            --build-arg "SOURCE_REVISION=$revision" \
+            --file "$provider_dockerfile" \
+            --tag "$provider_image_ref" \
+            "$repo_root"
+        "$image_revision_resolver" provider "$provider_image_ref" "$revision" >/dev/null
+        printf 'built %s\n' "$provider_image_ref"
+        ;;
     runner-build)
         require_clean_checkout
         run_bounded 6h docker build --pull \
@@ -402,12 +431,7 @@ case "$action" in
     check)
         require_clean_checkout
         "$runner_input_check"
-        runner_compose_image_ref="$(
-            "$image_revision_resolver" runner "$runner_image_ref" "$revision"
-        )"
-        provider_compose_image_ref="$(
-            "$image_revision_resolver" provider "$provider_image_ref" "$revision"
-        )"
+        select_exact_stack_images
 
         fixture_directory="$(mktemp -d)"
         provider_check_configured=0
@@ -503,12 +527,7 @@ case "$action" in
         ;;
     up)
         require_clean_checkout
-        runner_compose_image_ref="$(
-            "$image_revision_resolver" runner "$runner_image_ref" "$revision"
-        )"
-        provider_compose_image_ref="$(
-            "$image_revision_resolver" provider "$provider_image_ref" "$revision"
-        )"
+        select_exact_stack_images
         require_owned_deployment_project
         # Exercise the replacement image's mounted-file parsers and constructors
         # from the exact image selected above. Mounted operator inputs remain

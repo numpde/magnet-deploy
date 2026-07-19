@@ -9,7 +9,6 @@ override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(T
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
 override NMR_API_V1_REVISION := e01f0aaeca400476271805a3e80a02455b575abf
-override PROVIDER_IMAGE_REPOSITORY := magnet-deploy/provider
 export TEST_BASE_IMAGE
 
 # Command-line selectors are untrusted Make syntax. Capture their literal values
@@ -159,18 +158,6 @@ runner/list:
 provider/secrets/prepare:
 	@scripts/provider-secrets.sh
 
-provider/image/build:
-	@$(NON_ROOT_GUARD); \
-	revision="$$(git rev-parse --verify HEAD)"; \
-	[[ "$$revision" =~ ^[0-9a-f]{40}$$ ]] || { printf '%s\n' 'Git HEAD is not one full commit id.' >&2; exit 2; }; \
-	[[ -z "$$(git status --porcelain=v1 --untracked-files=all)" ]] || { printf '%s\n' 'provider image build requires a clean committed checkout' >&2; exit 2; }; \
-	image_ref="$(PROVIDER_IMAGE_REPOSITORY):git-$$revision"; \
-	timeout --foreground --kill-after=30s 10m docker build --pull \
-		--build-arg "SOURCE_REVISION=$$revision" \
-		--file containers/provider/Dockerfile --tag "$$image_ref" .; \
-	scripts/resolve-image-revision.sh provider "$$image_ref" "$$revision" >/dev/null; \
-	printf 'built %s\n' "$$image_ref"
-
 # Remote test dependencies are acquired only through this explicit operation;
 # its local tag is derived from precisely the Dockerfile and lock inputs.
 test-image/base/build:
@@ -206,6 +193,7 @@ runner/lock/upgrade: override RUNNER_LOCK_ACTION := upgrade
 runner/lock/write runner/lock/check runner/lock/upgrade:
 	@scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"
 
+provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build
 runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build
 runner/serve/check: override PROVIDER_DEPLOYMENT_ACTION := runner-check
 provider/serve/config: override PROVIDER_DEPLOYMENT_ACTION := config
@@ -216,7 +204,7 @@ provider/serve/dev-local/config provider/serve/dev-local/up: override PROVIDER_D
 provider/serve/status: override PROVIDER_DEPLOYMENT_ACTION := status
 provider/serve/check: override PROVIDER_DEPLOYMENT_ACTION := check
 provider/serve/down: override PROVIDER_DEPLOYMENT_ACTION := down
-runner/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/down:
+provider/image/build runner/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/down:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # The composition proof consumes the selected runner's own input check, the
