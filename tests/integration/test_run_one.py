@@ -1982,6 +1982,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(caught.reason, reason)
                 evidence = caught.reconciliation
                 self.assertIs(type(evidence), evidence_type)
+                self.assertEqual(evidence.reason, reason.split(":", 1)[1])
                 self.assertEqual(
                     evidence.provider_attempt_key,
                     client.start_command.provider_attempt_key,  # type: ignore[union-attr]
@@ -1990,7 +1991,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(hasattr(evidence, "response"))
                     self.assertEqual(
                         tuple(field.name for field in fields(evidence)),
-                        ("provider_attempt_key",),
+                        ("reason", "provider_attempt_key"),
                     )
                 else:
                     self.assertIs(type(evidence), DriftingStartResponseEvidence)
@@ -2084,6 +2085,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 evidence = caught.reconciliation
                 self.assertEqual(caught.reason, reason)
                 self.assertIs(type(evidence), evidence_type)
+                self.assertEqual(evidence.reason, reason.split(":", 1)[1])
                 self.assertEqual(
                     evidence.provider_attempt_key,
                     client.start_command.provider_attempt_key,  # type: ignore[union-attr]
@@ -2101,6 +2103,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         tuple(field.name for field in fields(evidence)),
                         (
+                            "reason",
                             "provider_attempt_key",
                             "execution_attempt_ref",
                             "terminal_command_sha256",
@@ -2112,6 +2115,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         tuple(field.name for field in fields(evidence)),
                         (
+                            "reason",
                             "provider_attempt_key",
                             "execution_attempt_ref",
                             "terminal_command_sha256",
@@ -2214,6 +2218,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 evidence = caught.reconciliation
                 self.assertEqual(caught.reason, reason)
                 self.assertIs(type(evidence), evidence_type)
+                self.assertEqual(evidence.reason, reason.split(":", 1)[1])
                 expected_body = canonical_json_bytes(
                     {
                         "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
@@ -2236,6 +2241,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         tuple(field.name for field in fields(evidence)),
                         (
+                            "reason",
                             "provider_attempt_key",
                             "execution_attempt_ref",
                             "terminal_command_sha256",

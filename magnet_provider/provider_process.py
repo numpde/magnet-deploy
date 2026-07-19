@@ -853,14 +853,14 @@ async def _hold(
                 value = getattr(outcome, name, None)
                 if value is not None:
                     facts[name] = value
-            if type(outcome) in (
+            if classification[1] in {"invalid_response", "drifting_response"}:
+                facts["reconciliation_reason"] = outcome.reason
+            elif type(outcome) in (
                 AnalysisReconciliationNeeded,
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             ):
                 facts["reconciliation_reason"] = outcome.reason.value
-            elif type(outcome) is DriftingFailResponseEvidence:
-                facts["reconciliation_reason"] = outcome.reason
             if (
                 type(outcome)
                 in (

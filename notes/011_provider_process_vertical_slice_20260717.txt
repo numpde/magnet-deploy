@@ -400,6 +400,8 @@ Reconciliation operator
     analysis, terminal-delivery, and protocol-failure reasons that exist, plus
     bounded correlation identifiers, then stop admission without serializing a
     validated remote document or arbitrary exception text.
+    Response-rejection reasons remain parser-owned strings: reconciliation
+    bounds and carries them unchanged instead of mirroring their vocabulary.
 
 Deployment operator
     Startup rejection or an exception escaping the composed process lifetime

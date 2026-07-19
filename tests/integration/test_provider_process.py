@@ -29,6 +29,7 @@ from magnet_provider.controller import (
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
     CompleteReconciliationNeeded,
+    DriftingFailResponseEvidence,
     ExecutionAttemptCommitCertainty,
     ExistingInProgress,
     ExistingTerminal,
@@ -936,12 +937,36 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             (
                 FatalRunError(
                     "input_bearing_detail",
-                    reconciliation=InvalidStartResponseEvidence("attempt"),
+                    reconciliation=InvalidStartResponseEvidence(
+                        reason="invalid_response_json",
+                        provider_attempt_key="attempt",
+                    ),
                 ),
                 "held:reconciliation",
                 "provider_event=reconciliation_required "
                 "provider_attempt_key=attempt reconciliation_stage=start "
-                "reconciliation_evidence=invalid_response",
+                "reconciliation_evidence=invalid_response "
+                "reconciliation_reason=invalid_response_json",
+            ),
+            (
+                FatalRunError(
+                    "input_bearing_detail",
+                    reconciliation=DriftingFailResponseEvidence(
+                        reason="failure_message_mismatch",
+                        provider_attempt_key="attempt",
+                        execution_attempt_ref=(
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                        terminal_command_sha256="sha256:" + "1" * 64,
+                    ),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=fail "
+                "reconciliation_evidence=drifting_response "
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
+                "terminal_command_sha256=sha256:" + "1" * 64 + " "
+                "reconciliation_reason=failure_message_mismatch",
             ),
             (
                 FatalRunError(

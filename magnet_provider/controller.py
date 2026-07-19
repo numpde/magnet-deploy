@@ -71,11 +71,7 @@ from magnet_provider.run_generation import (
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
 _STALE_STAGES = {"input_read", "start"}
-_FAIL_DRIFT_REASONS = {
-    "execution_attempt_ref_mismatch",
-    "failure_code_mismatch",
-    "failure_message_mismatch",
-}
+_SAFE_RESPONSE_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
 _LOGGER = logging.getLogger(__name__)
 _ProviderDelivery = TypeVar("_ProviderDelivery")
@@ -335,59 +331,76 @@ class AnalysisReconciliationNeeded:
         _require_execution_attempt_ref(self.execution_attempt_ref)
 
 
-@dataclass(frozen=True, slots=True)
+def _validate_response_reason(reason: object) -> None:
+    """Bound parser diagnostics before retaining them as reconciliation evidence."""
+
+    if type(reason) is not str or _SAFE_RESPONSE_REASON.fullmatch(reason) is None:
+        raise ControllerValueError("response_reconciliation_reason")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class InvalidStartResponseEvidence:
+    reason: str
     provider_attempt_key: str
 
     def __post_init__(self) -> None:
+        _validate_response_reason(self.reason)
         _require_attempt_key(self.provider_attempt_key)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class DriftingStartResponseEvidence:
+    reason: str
     provider_attempt_key: str
     response: ValidatedStartResponse
 
     def __post_init__(self) -> None:
+        _validate_response_reason(self.reason)
         _require_attempt_key(self.provider_attempt_key)
         if type(self.response) is not ValidatedStartResponse:
             raise ControllerValueError("validated_start_response_type")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class InvalidFailResponseEvidence:
+    reason: str
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
 
     def __post_init__(self) -> None:
+        _validate_response_reason(self.reason)
         _validate_terminal_evidence_fields(self)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class InvalidCompleteResponseEvidence:
+    reason: str
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
 
     def __post_init__(self) -> None:
+        _validate_response_reason(self.reason)
         _validate_terminal_evidence_fields(self)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class DriftingCompleteResponseEvidence:
+    reason: str
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
     response: ValidatedCompleteResponse
 
     def __post_init__(self) -> None:
+        _validate_response_reason(self.reason)
         _validate_terminal_evidence_fields(self)
         if type(self.response) is not ValidatedCompleteResponse:
             raise ControllerValueError("validated_complete_response_type")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class DriftingFailResponseEvidence:
     reason: str
     provider_attempt_key: str
@@ -395,8 +408,7 @@ class DriftingFailResponseEvidence:
     terminal_command_sha256: str
 
     def __post_init__(self) -> None:
-        if type(self.reason) is not str or self.reason not in _FAIL_DRIFT_REASONS:
-            raise ControllerValueError("fail_drift_reason")
+        _validate_response_reason(self.reason)
         _validate_terminal_evidence_fields(self)
 
 
@@ -861,12 +873,19 @@ async def _run_one_lifecycle(
     except InvalidStartResponse as exc:
         raise FatalRunError(
             f"invalid_start_response:{exc.reason}",
-            reconciliation=InvalidStartResponseEvidence(attempt_key),
+            reconciliation=InvalidStartResponseEvidence(
+                reason=exc.reason,
+                provider_attempt_key=attempt_key,
+            ),
         ) from None
     except StartResponseDrift as exc:
         raise FatalRunError(
             f"drifting_start_response:{exc.reason}",
-            reconciliation=DriftingStartResponseEvidence(attempt_key, exc.response),
+            reconciliation=DriftingStartResponseEvidence(
+                reason=exc.reason,
+                provider_attempt_key=attempt_key,
+                response=exc.response,
+            ),
         ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
         return ExistingInProgress(
@@ -1003,19 +1022,21 @@ async def _run_one_lifecycle(
             raise FatalRunError(
                 f"invalid_complete_response:{exc.reason}",
                 reconciliation=InvalidCompleteResponseEvidence(
-                    attempt_key,
-                    start_receipt.execution_attempt_ref,
-                    terminal_command_sha256,
+                    reason=exc.reason,
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=start_receipt.execution_attempt_ref,
+                    terminal_command_sha256=terminal_command_sha256,
                 ),
             ) from None
         except CompleteResponseDrift as exc:
             raise FatalRunError(
                 f"drifting_complete_response:{exc.reason}",
                 reconciliation=DriftingCompleteResponseEvidence(
-                    attempt_key,
-                    start_receipt.execution_attempt_ref,
-                    terminal_command_sha256,
-                    exc.response,
+                    reason=exc.reason,
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=start_receipt.execution_attempt_ref,
+                    terminal_command_sha256=terminal_command_sha256,
+                    response=exc.response,
                 ),
             ) from None
         _LOGGER.info(
@@ -1097,19 +1118,20 @@ async def _run_one_lifecycle(
         raise FatalRunError(
             f"invalid_fail_response:{exc.reason}",
             reconciliation=InvalidFailResponseEvidence(
-                attempt_key,
-                start_receipt.execution_attempt_ref,
-                terminal_command_sha256,
+                reason=exc.reason,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
             ),
         ) from None
     except FailResponseDrift as exc:
         raise FatalRunError(
             f"drifting_fail_response:{exc.reason}",
             reconciliation=DriftingFailResponseEvidence(
-                exc.reason,
-                attempt_key,
-                start_receipt.execution_attempt_ref,
-                terminal_command_sha256,
+                reason=exc.reason,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                terminal_command_sha256=terminal_command_sha256,
             ),
         ) from None
     _LOGGER.info(
