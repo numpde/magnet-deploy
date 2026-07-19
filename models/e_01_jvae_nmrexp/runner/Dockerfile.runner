@@ -1,20 +1,27 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 FROM ghcr.io/astral-sh/uv@sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d AS uv
+# CUDA user-space libraries belong to the selected lock; the host contributes
+# only the device and compatible driver. Both targets therefore share one base.
 FROM docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
 
 RUN groupadd --gid 65532 magnet \
     && useradd --uid 65532 --gid 65532 --home-dir /nonexistent \
         --shell /usr/sbin/nologin --no-create-home magnet
-COPY models/e_01_jvae_nmrexp/runner/build-requirements.lock /tmp/build-requirements.lock
-COPY models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/requirements.lock /tmp/requirements.lock
 
-# Antlr 4.9.3 is the lock's sole sdist. Install its exact locked setuptools
-# backend first so the source exception cannot fetch an unconstrained backend.
-# Limit package download parallelism on weak builder links.
-# Keep completed downloads in disposable BuildKit state across transactions;
-# exact hashes remain authoritative while daemon GC owns disk reclamation.
+ARG RUNNER_TARGET
+RUN printf '%s\n' "$RUNNER_TARGET" | grep -Eq '^[a-z0-9][a-z0-9_-]*$'
+COPY models/e_01_jvae_nmrexp/runner/build-requirements.lock /tmp/build-requirements.lock
+COPY models/e_01_jvae_nmrexp/runner/targets/${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock
+
+# The generated target lock owns package indexes as well as exact hashes. The
+# installer must not recreate a target-to-index mapping beside that authority.
+# Antlr 4.9.3 is the lock's sole sdist; its exact build backend is installed
+# first so the source exception cannot fetch an unconstrained backend.
+# Limit package download parallelism on weak builder links. The shared cache
+# reuses hash-verified artifacts across target builds; its lock favors safe
+# reuse over uncommon concurrent CPU/CUDA builds. Daemon GC owns its lifetime.
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
-    --mount=type=cache,id=magnet-deploy-e01-cpu-x86_64-uv,target=/root/.cache/uv,sharing=locked \
+    --mount=type=cache,id=magnet-deploy-e01-runner-uv,target=/root/.cache/uv,sharing=locked \
     export UV_CONCURRENT_DOWNLOADS=2 UV_LINK_MODE=copy; \
     uv pip install \
         --system \
@@ -27,7 +34,6 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
         --system \
         --no-deps \
         --require-hashes \
-        --extra-index-url https://download.pytorch.org/whl/cpu \
         --only-binary=:all: \
         --no-binary=antlr4-python3-runtime \
         --no-build-isolation-package=antlr4-python3-runtime \
@@ -38,12 +44,17 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
 
 WORKDIR /opt/e01
 COPY --chown=0:0 models/e_01_jvae_nmrexp/magnet/ magnet/
-# These directory copies stay narrow because the Dockerfile-specific context
-# policy admits only the reviewed leaves consumed by this image.
 COPY --chown=0:0 magnet_provider/ magnet_provider/
-COPY --chown=0:0 models/e_01_jvae_nmrexp/runner/ runner/
-# The verifier cannot protect startup if it is itself a symlink. Reject the
-# complete copied tree before making that file the image entrypoint.
+# Keep dependency locks out of the runtime tree. The context admits every
+# target lock only so the validated build selector can choose one above.
+COPY --chown=0:0 \
+    models/e_01_jvae_nmrexp/runner/checkpoint-artifacts.sha256 \
+    models/e_01_jvae_nmrexp/runner/magnet-closure.sha256 \
+    models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py \
+    models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh \
+    models/e_01_jvae_nmrexp/runner/serve.sh \
+    models/e_01_jvae_nmrexp/runner/serving_worker.py \
+    runner/
 RUN test -z "$(find /opt/e01 -xdev ! -type d ! -type f -print -quit)" \
     && find /opt/e01 -xdev -type d -exec chmod 0555 {} + \
     && find /opt/e01 -xdev -type f -exec chmod 0444 {} + \

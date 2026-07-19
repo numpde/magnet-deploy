@@ -455,6 +455,18 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             provider_build.index("docker build --pull"),
             provider_build.index('"$image_revision_resolver" provider'),
         )
+        self.assertNotIn("RUNNER_TARGET", provider_build)
+        runner_build = runtime.split("\n    runner-build)\n", 1)[1].split(
+            "\n        ;;", 1
+        )[0]
+        self.assertEqual(
+            runner_build.count('--build-arg "RUNNER_TARGET=$target"'),
+            1,
+        )
+        self.assertLess(
+            runner_build.index('--build-arg "RUNNER_TARGET=$target"'),
+            runner_build.index('"$image_revision_resolver" runner'),
+        )
         self.assertNotIn("mutable image tags", up_branch)
         down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
         self.assertLess(

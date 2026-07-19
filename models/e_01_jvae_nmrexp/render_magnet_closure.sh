@@ -187,8 +187,8 @@ append_context_input() {
 }
 
 render_runner_context_ignore() {
-    local output=$1 target=$2 path
-    shift 2
+    local output=$1 path target
+    shift
     local unsorted="$output.unsorted"
 
     : > "$unsorted"
@@ -202,9 +202,13 @@ render_runner_context_ignore() {
         "${MODEL_CONTEXT_PREFIX}runner/build-requirements.lock" \
         "${MODEL_CONTEXT_PREFIX}runner/checkpoint-artifacts.sha256" \
         "${MODEL_CONTEXT_PREFIX}runner/runner-entrypoint.sh" \
-        "${MODEL_CONTEXT_PREFIX}runner/targets/$target/requirements.lock" \
         "$@"; do
         append_context_input "$unsorted" "$path"
+    done
+    for target in "${TARGETS[@]}"; do
+        append_context_input \
+            "$unsorted" \
+            "${MODEL_CONTEXT_PREFIX}runner/targets/$target/requirements.lock"
     done
     LC_ALL=C sort -u "$unsorted" >> "$output"
     rm "$unsorted"
@@ -220,25 +224,20 @@ check_context_policy() {
     diff -u "$rendered" "$installed"
 }
 
-render_context_policies() {
-    local parent=$1 target
+render_context_policy() {
+    local parent=$1
 
-    for target in "${TARGETS[@]}"; do
-        render_runner_context_ignore \
-            "$parent/$target.Dockerfile.runner.dockerignore" \
-            "$target" \
-            "${RUNTIME_INPUTS[@]}"
-    done
+    render_runner_context_ignore \
+        "$parent/Dockerfile.runner.dockerignore" \
+        "${RUNTIME_INPUTS[@]}"
 }
 
-check_context_policies() {
-    local parent=$1 target
+check_context_policy_installed() {
+    local parent=$1
 
-    for target in "${TARGETS[@]}"; do
-        check_context_policy \
-            "$parent/$target.Dockerfile.runner.dockerignore" \
-            "$TARGETS_ROOT/$target/Dockerfile.runner.dockerignore"
-    done
+    check_context_policy \
+        "$parent/Dockerfile.runner.dockerignore" \
+        "$SCRIPT_DIR/runner/Dockerfile.runner.dockerignore"
 }
 
 if [[ "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]]; then
@@ -252,8 +251,8 @@ if [[ "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]]; then
     fi
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    render_context_policies "$work"
-    check_context_policies "$work"
+    render_context_policy "$work"
+    check_context_policy_installed "$work"
     exit 0
 fi
 
@@ -322,8 +321,8 @@ if [[ "$ACTION" == --check ]]; then
     [[ "$(normalized_git_file_mode "$SOURCE_MANIFEST")" == 100644 ]] ||
         die "source manifest must be non-executable: $SOURCE_MANIFEST"
     diff -u "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-    render_context_policies "$work"
-    check_context_policies "$work"
+    render_context_policy "$work"
+    check_context_policy_installed "$work"
     printf 'e01 closure matches %s\n' "$REVISION"
     exit 0
 fi
@@ -347,12 +346,10 @@ cleanup() {
 trap cleanup EXIT
 
 render "$work" "$candidate"
-render_context_policies "$work"
-context_candidates=()
-for target in "${TARGETS[@]}"; do
-    context_candidates+=("$work/$target.Dockerfile.runner.dockerignore")
-done
-chmod 0644 "$work/magnet-closure.sha256" "${context_candidates[@]}"
+render_context_policy "$work"
+chmod 0644 \
+    "$work/magnet-closure.sha256" \
+    "$work/Dockerfile.runner.dockerignore"
 
 [[ ! -e "$DESTINATION" && ! -L "$DESTINATION" || \
     -d "$DESTINATION" && ! -L "$DESTINATION" ]] || die "invalid destination tree: $DESTINATION"
@@ -378,11 +375,9 @@ mv --no-copy "$candidate" "$DESTINATION"
 # Publish context projections only after their source tree is complete. A hard
 # kill between these renames is visible to --check, never silently permissive.
 mv -f "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-for target in "${TARGETS[@]}"; do
-    mv -f \
-        "$work/$target.Dockerfile.runner.dockerignore" \
-        "$TARGETS_ROOT/$target/Dockerfile.runner.dockerignore"
-done
+mv -f \
+    "$work/Dockerfile.runner.dockerignore" \
+    "$SCRIPT_DIR/runner/Dockerfile.runner.dockerignore"
 # Installation is the commit point. Cleanup may leave OLD behind and fail, but
 # must never replace the complete new tree with an OLD tree deletion has begun.
 old_saved=0

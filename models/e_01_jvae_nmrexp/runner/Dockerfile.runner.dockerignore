@@ -101,3 +101,5 @@
 !models/e_01_jvae_nmrexp/runner/targets/
 !models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/
 !models/e_01_jvae_nmrexp/runner/targets/cpu-x86_64/requirements.lock
+!models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/
+!models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/requirements.lock

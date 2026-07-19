@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ RUNNER_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 PIN_RE = re.compile(r"^([a-z0-9][a-z0-9.-]*)==([^\s\\]+) \\$")
 HASH_RE = re.compile(r"^    --hash=sha256:[0-9a-f]{64}( \\)?$")
+INDEX_DIRECTIVE_RE = re.compile(r"^(--(?:extra-)?index-url) ([^\s]+)$")
 
 
 class RunnerDeclarationTests(unittest.TestCase):
@@ -113,6 +115,7 @@ class RunnerDeclarationTests(unittest.TestCase):
             )
             target_groups = project.get("dependency-groups", {})
             self.assertTrue(target_groups, f"runner has no admitted targets: {runner}")
+            _assert_runner_posture(self, runner_root, runner)
             target_roots = {
                 path.name: path
                 for path in (runner_root / "targets").iterdir()
@@ -403,6 +406,7 @@ def _assert_target_posture(
         '"--python-platform"',
         '"--only-binary", ":all:"',
         '"--no-python-downloads"',
+        '"--emit-index-url"',
     ):
         case.assertIn(required_flag, dockerfile)
     case.assertIn(
@@ -433,10 +437,61 @@ def _assert_target_posture(
     )
 
     lock_text = (target_root / "requirements.lock").read_text(encoding="utf-8")
-    case.assertNotIn("--index-url", lock_text)
+    entrypoints = [
+        line.removeprefix("ENTRYPOINT ")
+        for line in dockerfile.splitlines()
+        if line.startswith("ENTRYPOINT ")
+    ]
+    case.assertEqual(len(entrypoints), 1)
+    renderer_arguments = json.loads(entrypoints[0])
+    case.assertIsInstance(renderer_arguments, list)
+    case.assertTrue(all(type(argument) is str for argument in renderer_arguments))
+    case.assertEqual(renderer_arguments.count("--index-url"), 1)
+    renderer_indexes = []
+    for index, argument in enumerate(renderer_arguments):
+        if argument not in ("--index-url", "--extra-index-url"):
+            continue
+        case.assertLess(index + 1, len(renderer_arguments))
+        renderer_indexes.append(f"{argument} {renderer_arguments[index + 1]}")
+    lock_indexes = [
+        line
+        for line in lock_text.splitlines()
+        if INDEX_DIRECTIVE_RE.fullmatch(line)
+    ]
+    case.assertEqual(lock_indexes, renderer_indexes)
+    case.assertEqual(
+        lock_text.splitlines()[2 : 2 + len(renderer_indexes)],
+        renderer_indexes,
+    )
+    case.assertEqual(lock_text.splitlines()[2 + len(renderer_indexes)], "")
+    case.assertNotIn("--no-emit-index-url", dockerfile)
     case.assertEqual(
         lock_text.splitlines()[1],
         f"#    make runner/lock/write RUNNER={runner} TARGET={target}",
+    )
+
+
+def _assert_runner_posture(
+    case: unittest.TestCase,
+    runner_root: Path,
+    runner: str,
+) -> None:
+    dockerfile_path = runner_root / "Dockerfile.runner"
+    case.assertTrue(dockerfile_path.is_file())
+    case.assertFalse(dockerfile_path.is_symlink())
+    dockerfile = dockerfile_path.read_text(encoding="utf-8")
+    case.assertEqual(dockerfile.count("ARG RUNNER_TARGET"), 1)
+    case.assertEqual(
+        dockerfile.count(
+            f"COPY models/{runner}/runner/targets/"
+            "${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock"
+        ),
+        1,
+    )
+    case.assertNotRegex(dockerfile, r"--(?:extra-)?index-url")
+    case.assertFalse(
+        any((runner_root / "targets").glob("*/Dockerfile.runner*")),
+        "target runtime Dockerfiles duplicate the runner-wide image mechanics",
     )
 
 
@@ -540,6 +595,9 @@ def _locked_requirements(path: Path) -> dict[str, str]:
     locked: dict[str, str] = {}
     index = 0
     while index < len(lines):
+        if INDEX_DIRECTIVE_RE.fullmatch(lines[index]):
+            index += 1
+            continue
         match = PIN_RE.fullmatch(lines[index])
         if match is None:
             raise AssertionError(f"expected exact requirement pin: {lines[index]}")

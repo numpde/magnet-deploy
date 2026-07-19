@@ -34,6 +34,8 @@ for path in \
     "$model_root/magnet_closure.paths" \
     "$model_root/render_magnet_closure.sh" \
     "$build_lock" \
+    "$runner_root/Dockerfile.runner" \
+    "$runner_root/Dockerfile.runner.dockerignore" \
     "$runner_root/runner-entrypoint.sh" \
     "$runner_root/serve-check-input.json" \
     "$runner_root/serve-check.compose.yml" \
@@ -57,19 +59,14 @@ for target_root in "${target_roots[@]}"; do
     target=${target_root##*/}
     [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
         fail "invalid runner target name: $target"
-    for name in Dockerfile.runner Dockerfile.runner.dockerignore \
-        requirements.lock serve.compose.yml; do
+    for name in Dockerfile.lock requirements.lock serve.compose.yml; do
         require_file "$target_root/$name"
     done
 done
-for path in "$source_manifest" "$artifacts"; do
+for path in "$source_manifest" "$artifacts" \
+    "$runner_root/Dockerfile.runner.dockerignore"; do
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
-        fail "generated input must be non-executable: $path"
-done
-for target_root in "${target_roots[@]}"; do
-    path="$target_root/Dockerfile.runner.dockerignore"
-    [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
-        fail "generated input must be non-executable: $path"
+        fail "runner input must be non-executable: $path"
 done
 # The closure checker binds the generated source manifest, the reviewed
 # artifact manifest, and every derived context. Check those identities first.
@@ -97,12 +94,18 @@ while IFS= read -r line; do
     done
 done < "$build_lock"
 
-for target_root in "${target_roots[@]}"; do
-    dockerfile="$target_root/Dockerfile.runner"
-    grep -q '^FROM ' "$dockerfile" || fail "runner image has no base: $dockerfile"
-    [[ -z "$(grep '^FROM ' "$dockerfile" | grep -v '@sha256:' || true)" ]] ||
-        fail "runner image bases must be digest-pinned: $dockerfile"
-done
+dockerfile="$runner_root/Dockerfile.runner"
+grep -q '^FROM ' "$dockerfile" || fail "runner image has no base: $dockerfile"
+[[ -z "$(grep '^FROM ' "$dockerfile" | grep -v '@sha256:' || true)" ]] ||
+    fail "runner image bases must be digest-pinned: $dockerfile"
+[[ "$(grep -Fxc 'ARG RUNNER_TARGET' "$dockerfile")" == 1 ]] ||
+    fail "runner image must declare one RUNNER_TARGET selector: $dockerfile"
+expected_lock_copy="COPY models/${model_root##*/}/runner/targets/\${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock"
+actual_lock_copies=$(grep -E '^COPY models/.*/runner/targets/.*/requirements\.lock /tmp/requirements\.lock$' "$dockerfile" || true)
+[[ "$actual_lock_copies" == "$expected_lock_copy" ]] ||
+    fail "runner image must select exactly one target requirements lock with RUNNER_TARGET: $dockerfile"
+[[ "$(grep -Ec -- '--(extra-)?index-url' "$dockerfile")" == 0 ]] ||
+    fail "runner image must consume package indexes from the generated target lock: $dockerfile"
 
 export RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local
 # Config rendering cannot grant device access. This syntactically valid dummy

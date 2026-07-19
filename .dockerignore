@@ -66,6 +66,8 @@ models/*/*
 !models/*/runner/
 models/*/runner/*
 !models/*/runner/pyproject.toml
+!models/*/runner/Dockerfile.runner
+!models/*/runner/Dockerfile.runner.dockerignore
 !models/*/runner/*.py
 !models/*/runner/*-input.json
 !models/*/runner/*.sha256
@@ -79,8 +81,6 @@ models/*/runner/targets/*
 models/*/runner/targets/*/*
 !models/*/runner/targets/*/Dockerfile.lock
 !models/*/runner/targets/*/Dockerfile.lock.dockerignore
-!models/*/runner/targets/*/Dockerfile.runner
-!models/*/runner/targets/*/Dockerfile.runner.dockerignore
 !models/*/runner/targets/*/requirements.lock
 !models/*/runner/targets/*/serve.compose.yml
 # Provider tests receive only the generated dependency-light semantic leaf,

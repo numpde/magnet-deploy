@@ -64,6 +64,14 @@ The production deployment now consists of:
   drives the production images through an internal-only TLS peer and one real
   checkpoint-backed Job without live credentials or external network access.
 
+The E01 runner has one model-owned runtime image definition at
+`~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/Dockerfile.runner`.
+The runner's `pyproject.toml` and each target's `Dockerfile.lock` own dependency
+intent and target resolution/index policy; the generated requirements lock
+records their exact installer input. The target's Compose overlay separately
+owns device-specific runtime access. This keeps image mechanics shared without
+inventing a second target registry.
+
 This shape does not add a database, durable
 cursor, local queue, worker pool, generic runner registry, service framework,
 or fourth local interpreter process.

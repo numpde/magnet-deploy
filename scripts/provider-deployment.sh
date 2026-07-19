@@ -108,7 +108,7 @@ if (( requires_runner )); then
     if [[ "$action" == runner-check ]]; then
         require_repository_file "$shared_check_compose"
     fi
-    if [[ "$action" =~ ^(runner-check|check)$ ]]; then
+    if [[ "$action" =~ ^(runner-build|runner-check|check)$ ]]; then
         require_repository_file "$runner_input_check"
         [[ -x "$runner_input_check" ]] ||
             fail "runner input check must be executable: $runner_input_check"
@@ -155,7 +155,7 @@ runner_image_ref=''
 if (( requires_target )); then
     target_root="$runner_root/targets/$target"
     target_compose="$target_root/serve.compose.yml"
-    runner_dockerfile="$target_root/Dockerfile.runner"
+    runner_dockerfile="$runner_root/Dockerfile.runner"
     runner_image_repository="magnet-deploy/runner/$runner/$target"
     runner_image_ref="$runner_image_repository:git-$revision"
 fi
@@ -386,7 +386,9 @@ case "$action" in
         ;;
     runner-build)
         require_clean_checkout
+        "$runner_input_check"
         run_bounded 6h docker build --pull \
+            --build-arg "RUNNER_TARGET=$target" \
             --build-arg "SOURCE_REVISION=$revision" \
             --file "$runner_dockerfile" \
             --tag "$runner_image_ref" \
