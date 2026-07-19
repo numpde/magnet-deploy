@@ -157,13 +157,19 @@ Deployment lifetime
     creating a shared lock file on first use would add unsafe ownership and
     replacement semantics.
 
-    The current startup preflight is advisory. It proves that the replacement
-    image can parse and construct from the image tags and bind-mounted paths
-    observed by the temporary validation container. Builds do not share the
-    deployment lock, and Compose resolves those mutable tags and paths again
-    when it creates the replacement. Exact-candidate validation would require
-    immutable image IDs and one private runtime-file snapshot shared by
-    validation and launch; that stronger guarantee is deliberately deferred.
+    `provider/serve/up` resolves both revision-tagged images once to exact local
+    Docker image IDs, after checking their source-revision labels. Preflight,
+    runner reconciliation, provider startup, and the final running-container
+    checks all consume those IDs, so a concurrent retag cannot change the
+    selected executables. Compose's checkout label, rather than an image-name
+    prefix, owns stable-project takeover protection.
+
+    Configuration and secrets remain operator-owned live files; deployment
+    does not copy or persist them as another secret bundle. Preflight is
+    advisory for their current bytes, while the replacement provider's own
+    startup validation is authoritative. A future requirement for immutable
+    configuration rollout should introduce an explicitly versioned operator
+    artifact, not an incidental deployment-time snapshot.
 
 
 Operator sequence and effect state
@@ -193,9 +199,12 @@ reachable `dev` or `web` HTTPS origin and its publicly trusted certificate.
 
 `provider/serve/config` is a read-only Compose rendering lane. It requires the
 configured paths to exist but does not parse their document contents.
-`provider/serve/up` performs that stronger validation inside the candidate
+`provider/serve/up` performs that stronger validation inside the exact selected
 provider image before stopping the current provider. Failure before the stop
-therefore leaves the running deployment unchanged.
+therefore leaves the running deployment unchanged. After the stop, Compose
+preserves an already-running exact runner or reconciles the selected runner ID;
+provider startup uses `--no-deps` so it cannot silently change that decision.
+Success then requires both running containers to report the selected image IDs.
 
 After that stop there is deliberately no invented rollback. A failed Compose
 reconciliation or startup wait may leave the provider unavailable while the
@@ -511,9 +520,9 @@ ordering possible; it cannot turn non-cooperative Python or device cleanup into
 a guaranteed application bound. Raising the unmeasured 330-second starting
 point requires an explicit review against the outer fence.
 Normal teardown stops and waits for the provider before stopping the runner.
-Replacement first runs the intended provider image as the production UID with
-the production read-only mounts to validate local configuration, credentials,
-derived authority, endpoint files, and adapter construction. This check is
+Replacement first runs the selected exact provider image as the production UID
+with the production read-only mounts to validate local configuration,
+credentials, derived authority, endpoint files, and adapter construction. This check is
 runnerless and performs no network requests; runner attachment and service
 reachability remain post-replacement health concerns.
 Validation failure reports only its closed startup stage, not exception text,

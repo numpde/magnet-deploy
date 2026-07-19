@@ -56,6 +56,7 @@ scripts/*
 !scripts/dependency-lock.sh
 !scripts/list-runner-targets.sh
 !scripts/provider-secrets.sh
+!scripts/resolve-image-revision.sh
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
 !models/

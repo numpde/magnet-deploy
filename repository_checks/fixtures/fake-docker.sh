@@ -8,6 +8,16 @@ if [ -n "${FAKE_DOCKER_LOG:-}" ]; then
     printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 fi
 
+if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
+    if [ "${FAKE_DOCKER_IMAGE_INSPECT_STATUS:-0}" -ne 0 ]; then
+        exit "$FAKE_DOCKER_IMAGE_INSPECT_STATUS"
+    fi
+    printf '%s|%s\n' \
+        "${FAKE_DOCKER_IMAGE_ID-sha256:0000000000000000000000000000000000000000000000000000000000000001}" \
+        "${FAKE_DOCKER_IMAGE_REVISION-0000000000000000000000000000000000000002}"
+    exit 0
+fi
+
 case " $* " in
     *" build dependency-lock-renderer "*)
         exit "${FAKE_DOCKER_BUILD_STATUS:-0}"

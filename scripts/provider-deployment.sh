@@ -61,11 +61,13 @@ readonly runner_input_check="$runner_root/check-inputs.sh"
 readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_dev_local_compose="$repo_root/compose/provider-dev-local.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
+readonly image_revision_resolver="$repo_root/scripts/resolve-image-revision.sh"
 readonly provider_config="$repo_root/config/provider.toml"
 readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
 readonly interpreter_config="$repo_root/secrets/openai-chat-completions.d"
 readonly deployment_project="magnet-deploy-provider-$runner"
 readonly provider_stop_grace_seconds=600
+readonly runner_startup_wait_seconds=45
 readonly provider_startup_wait_seconds=120
 # Keep the unmeasured operational starting point closed: operators may lower
 # the configured drain, but raising it requires review against the outer fence.
@@ -82,12 +84,12 @@ require_directory() {
         fail "runner path escapes models/: $path"
 }
 
-require_file() {
+require_repository_file() {
     local path="$1"
     [[ -f "$path" && ! -L "$path" ]] ||
         fail "expected a regular non-symlink file: $path"
     [[ "$(realpath -e -- "$path")" == "$repo_root"/* ]] ||
-        fail "runner file escapes the repository: $path"
+        fail "repository file escapes the checkout: $path"
 }
 
 [[ -d "$models_root" && ! -L "$models_root" ]] ||
@@ -96,23 +98,28 @@ require_file() {
     fail 'models/ must not resolve outside the repository root'
 require_directory "$model_root"
 require_directory "$runner_root"
-require_file "$shared_compose"
+require_repository_file "$shared_compose"
 if [[ "$action" == runner-check ]]; then
-    require_file "$shared_check_compose"
+    require_repository_file "$shared_check_compose"
 fi
 if [[ "$action" =~ ^(runner-check|check)$ ]]; then
-    require_file "$runner_input_check"
+    require_repository_file "$runner_input_check"
     [[ -x "$runner_input_check" ]] ||
         fail "runner input check must be executable: $runner_input_check"
 fi
 if [[ "$action" == check ]]; then
-    require_file "$provider_check_compose"
+    require_repository_file "$provider_check_compose"
 fi
 if [[ "$action" =~ ^(check|config|up|status|down)$ ]]; then
-    require_file "$provider_compose"
+    require_repository_file "$provider_compose"
+fi
+if [[ "$action" =~ ^(runner-build|runner-check|check|up)$ ]]; then
+    require_repository_file "$image_revision_resolver"
+    [[ -x "$image_revision_resolver" ]] ||
+        fail "image revision resolver must be executable: $image_revision_resolver"
 fi
 if [[ "$dev_local" == 1 ]]; then
-    require_file "$provider_dev_local_compose"
+    require_repository_file "$provider_dev_local_compose"
     [[ -f "$dev_local_ca_input" && ! -L "$dev_local_ca_input" ]] ||
         fail "expected a regular non-symlink dev-local CA certificate: $dev_local_ca_input"
 fi
@@ -145,18 +152,20 @@ fi
 if (( requires_target )); then
     require_directory "$runner_root/targets"
     require_directory "$target_root"
-    require_file "$target_compose"
-    require_file "$runner_dockerfile"
-    require_file "$runner_dockerfile.dockerignore"
+    require_repository_file "$target_compose"
+    require_repository_file "$runner_dockerfile"
+    require_repository_file "$runner_dockerfile.dockerignore"
 fi
 readonly target_root target_compose runner_dockerfile runner_image_repository runner_image_ref
 
 readonly provider_image_repository="magnet-deploy/provider"
 readonly provider_image_ref="${revision:+$provider_image_repository:git-$revision}"
+runner_compose_image_ref="$runner_image_ref"
+provider_compose_image_ref="$provider_image_ref"
 
 if [[ "$action" =~ ^(config|up)$ ]]; then
-    require_file "$provider_config"
-    require_file "$signing_credential"
+    require_repository_file "$provider_config"
+    require_repository_file "$signing_credential"
     [[ -d "$interpreter_config" && ! -L "$interpreter_config" ]] ||
         fail "expected a non-symlink interpreter configuration directory: $interpreter_config"
     [[ "$(realpath -e -- "$interpreter_config")" == "$repo_root"/* ]] ||
@@ -208,8 +217,8 @@ run_bounded() {
 compose_deployment() {
     local deadline="$1"
     shift
-    export RUNNER_IMAGE_REF="$runner_image_ref"
-    export PROVIDER_IMAGE_REF="$provider_image_ref"
+    export RUNNER_IMAGE_REF="$runner_compose_image_ref"
+    export PROVIDER_IMAGE_REF="$provider_compose_image_ref"
     export PROVIDER_CONFIG_PATH="$provider_config"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
     export INTERPRETER_CONFIG_PATH="$interpreter_config"
@@ -224,6 +233,7 @@ compose_deployment() {
     fi
     run_bounded "$deadline" \
         docker compose -p "$deployment_project" \
+        --project-directory "$repo_root" \
         "${compose_files[@]}" "$@"
 }
 
@@ -236,7 +246,8 @@ compose_down() {
     export PROVIDER_CONFIG_PATH=/dev/null
     export PROVIDER_SIGNING_CREDENTIAL_PATH=/dev/null
     export INTERPRETER_CONFIG_PATH=/tmp
-    run_bounded 11m docker compose -p "$deployment_project" -f "$shared_compose" \
+    run_bounded 11m docker compose -p "$deployment_project" \
+        --project-directory "$repo_root" -f "$shared_compose" \
         -f "$provider_compose" \
         down --volumes --remove-orphans
 }
@@ -244,9 +255,10 @@ compose_down() {
 compose_runner_check() {
     local deadline="$1"
     shift
-    export RUNNER_IMAGE_REF="$runner_image_ref"
+    export RUNNER_IMAGE_REF="$runner_compose_image_ref"
     run_bounded "$deadline" \
         docker compose -p "$runner_check_project" \
+        --project-directory "$repo_root" \
         -f "$shared_compose" -f "$target_compose" \
         -f "$shared_check_compose" "$@"
 }
@@ -254,10 +266,11 @@ compose_runner_check() {
 compose_provider_check() {
     local deadline="$1"
     shift
-    export RUNNER_IMAGE_REF="$runner_image_ref"
-    export PROVIDER_IMAGE_REF="$provider_image_ref"
+    export RUNNER_IMAGE_REF="$runner_compose_image_ref"
+    export PROVIDER_IMAGE_REF="$provider_compose_image_ref"
     run_bounded "$deadline" \
         docker compose -p "$provider_check_project" \
+        --project-directory "$repo_root" \
         -f "$shared_compose" -f "$target_compose" \
         -f "$provider_compose" -f "$provider_check_compose" "$@"
 }
@@ -282,65 +295,58 @@ deployment_status() {
 }
 
 require_owned_deployment_project() {
-    local runner_image_prefix="$1"
     local observed
     observed="$(
         run_bounded 60s docker ps -a \
             --filter "label=com.docker.compose.project=$deployment_project" \
-            --format '{{.Label "com.docker.compose.service"}}\t{{.Image}}'
+            --format '{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project.working_dir"}}'
     )" || fail "could not inspect deployment project: $deployment_project"
 
     local -a entries=()
     mapfile -t entries < <(printf '%s' "$observed")
     local runner_count=0
     local provider_count=0
-    local entry service image extra
+    local entry service working_directory extra
     for entry in "${entries[@]}"; do
-        IFS=$'\t' read -r service image extra <<< "$entry"
-        [[ -n "$service" && -n "$image" && -z "${extra:-}" ]] ||
+        IFS=$'\t' read -r service working_directory extra <<< "$entry"
+        [[ -n "$service" && -n "$working_directory" && -z "${extra:-}" ]] ||
             fail "deployment project contains an invalid service record: $deployment_project"
         case "$service" in
             runner)
                 ((runner_count += 1))
                 (( runner_count == 1 )) ||
                     fail "deployment project contains multiple runner containers: $deployment_project"
-                [[ "$image" == "$runner_image_prefix"* ]] ||
-                    fail "deployment project contains an unexpected runner image: $image"
                 ;;
             provider)
                 ((provider_count += 1))
                 (( provider_count == 1 )) ||
                     fail "deployment project contains multiple provider containers: $deployment_project"
-                [[ "$image" == "$provider_image_repository:"* ]] ||
-                    fail "deployment project contains an unexpected provider image: $image"
                 ;;
             *)
-                fail "deployment project contains an unknown service: $service"
+                fail "Cannot operate on $deployment_project: it contains a container outside the provider and runner services."
                 ;;
         esac
+        [[ "$working_directory" == "$repo_root" ]] ||
+            fail "Cannot operate on $deployment_project: its $service container belongs to another checkout."
     done
 }
 
-require_current_runner_image() {
-    local observed_revision
-    observed_revision="$(
-        run_bounded 60s docker image inspect \
-            --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
-            "$runner_image_ref"
-    )" || fail "missing local runner image: $runner_image_ref"
-    [[ "$observed_revision" == "$revision" ]] ||
-        fail "runner image revision label does not match Git HEAD: $runner_image_ref"
-}
+require_running_service_image() {
+    local service=$1
+    local expected_image_id=$2
+    local container_id observed_image_id
 
-require_current_provider_image() {
-    local observed_revision
-    observed_revision="$(
-        run_bounded 60s docker image inspect \
-            --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
-            "$provider_image_ref"
-    )" || fail "missing local provider image: $provider_image_ref"
-    [[ "$observed_revision" == "$revision" ]] ||
-        fail "provider image revision label does not match Git HEAD: $provider_image_ref"
+    container_id="$(compose_deployment 60s ps -q "$service")" ||
+        fail "Cannot verify provider replacement: Compose could not inspect the running $service service."
+    [[ "$container_id" =~ ^[0-9a-f]{12,64}$ ]] ||
+        fail "Cannot verify provider replacement: Compose did not report exactly one running $service container."
+    observed_image_id="$(
+        run_bounded 60s docker inspect --format '{{.Image}}' "$container_id"
+    )" || fail "Cannot verify provider replacement: Docker could not inspect the running $service container."
+    [[ "$observed_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+        fail "Cannot verify provider replacement: Docker returned a malformed image identity for the running $service container."
+    [[ "$observed_image_id" == "$expected_image_id" ]] ||
+        fail "Cannot verify provider replacement: $service is running $observed_image_id, but this operation selected $expected_image_id."
 }
 
 require_clean_checkout() {
@@ -356,7 +362,7 @@ case "$action" in
             --file "$runner_dockerfile" \
             --tag "$runner_image_ref" \
             "$repo_root"
-        require_current_runner_image
+        "$image_revision_resolver" runner "$runner_image_ref" "$revision" >/dev/null
         printf 'built %s\n' "$runner_image_ref"
         ;;
     runner-check)
@@ -364,7 +370,9 @@ case "$action" in
         # Model/source/artifact authority belongs to the selected runner. The
         # generic runtime only requires and invokes that local proof boundary.
         "$runner_input_check"
-        require_current_runner_image
+        runner_compose_image_ref="$(
+            "$image_revision_resolver" runner "$runner_image_ref" "$revision"
+        )"
         # The check project is checkout/runner/target scoped and always torn
         # down. It cannot replace or share the stable production project.
         cleanup_failed_check() {
@@ -394,8 +402,12 @@ case "$action" in
     check)
         require_clean_checkout
         "$runner_input_check"
-        require_current_runner_image
-        require_current_provider_image
+        runner_compose_image_ref="$(
+            "$image_revision_resolver" runner "$runner_image_ref" "$revision"
+        )"
+        provider_compose_image_ref="$(
+            "$image_revision_resolver" provider "$provider_image_ref" "$revision"
+        )"
 
         fixture_directory="$(mktemp -d)"
         provider_check_configured=0
@@ -491,30 +503,57 @@ case "$action" in
         ;;
     up)
         require_clean_checkout
-        require_current_runner_image
-        require_current_provider_image
-        require_owned_deployment_project "$runner_image_repository:"
+        runner_compose_image_ref="$(
+            "$image_revision_resolver" runner "$runner_image_ref" "$revision"
+        )"
+        provider_compose_image_ref="$(
+            "$image_revision_resolver" provider "$provider_image_ref" "$revision"
+        )"
+        require_owned_deployment_project
         # Exercise the replacement image's mounted-file parsers and constructors
-        # before taking the currently healthy process down. This is advisory:
-        # mutable image tags and bind paths are resolved again at replacement.
-        compose_deployment 60s run --rm --no-deps --no-TTY provider \
+        # from the exact image selected above. Mounted operator inputs remain
+        # live; the replacement process validates them again at startup.
+        if ! compose_deployment 60s run --rm --no-deps --no-TTY provider \
             validate-startup /run/config/magnet-provider/provider.toml \
             --maximum-shutdown-drain-seconds \
-            "$provider_maximum_shutdown_drain_seconds"
-        # Provider config and credentials are bind-mounted at stable paths and
-        # read only at process start. Stop it under the existing Docker fence,
-        # then give the replacement its independent startup window. The runner
-        # stays up unless normal Compose reconciliation finds that it changed.
-        compose_deployment 11m stop provider
-        compose_deployment 3m up -d --wait \
+            "$provider_maximum_shutdown_drain_seconds"; then
+            fail 'Cannot begin provider replacement: the selected provider image rejected the current startup inputs. No existing provider was stopped.'
+        fi
+        if ! compose_deployment 11m stop provider; then
+            fail \
+                'Cannot continue provider replacement: stopping the current provider failed or timed out, so its final state is uncertain.' \
+                "Inspect with: make provider/serve/status RUNNER=$runner"
+        fi
+        # Compose preserves an already-running exact runner and replaces only a
+        # missing, stopped, or drifted one. Provider startup then cannot mutate
+        # that dependency because it runs with --no-deps.
+        if ! compose_deployment 2m up -d --wait \
+            --wait-timeout "$runner_startup_wait_seconds" \
+            --no-deps --no-build --pull never --remove-orphans runner; then
+            fail \
+                'Cannot continue provider replacement: the provider was stopped, but the selected runner did not reach running state.' \
+                'Runner replacement may be partial.' \
+                "Inspect with: make provider/serve/status RUNNER=$runner"
+        fi
+        if ! compose_deployment 3m up -d --wait \
             --wait-timeout "$provider_startup_wait_seconds" \
-            --no-build --pull never --remove-orphans --force-recreate provider
+            --no-deps --no-build --pull never --remove-orphans \
+            --force-recreate provider; then
+            fail \
+                'Cannot complete provider replacement: the runner was reconciled, but the selected provider did not become healthy.' \
+                'The provider may be running, unhealthy, or exited.' \
+                "Inspect with: make provider/serve/status RUNNER=$runner"
+        fi
+        require_running_service_image runner "$runner_compose_image_ref"
+        require_running_service_image provider "$provider_compose_image_ref"
+        printf 'provider deployment ready: provider=%s runner=%s\n' \
+            "$provider_compose_image_ref" "$runner_compose_image_ref"
         ;;
     status)
         deployment_status
         ;;
     down)
-        require_owned_deployment_project "magnet-deploy/runner/$runner/"
+        require_owned_deployment_project
         compose_down
         ;;
 esac

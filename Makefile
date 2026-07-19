@@ -93,8 +93,9 @@ help:
 		'                                Does not parse document contents or change runtime state.' \
 		'                                Start with: cp config/provider.toml.example config/provider.toml' \
 		'  make provider/serve/up RUNNER=<runner> TARGET=<target>' \
-		'                                Validate the candidate provider inputs before stopping the current provider.' \
-		'                                Then reconcile the runner, start the replacement, and wait up to 120s for readiness.' \
+		'                                Select exact local provider/runner image IDs and validate current startup inputs.' \
+		'                                Then reconcile that runner, start that provider, and verify both running image IDs.' \
+		'                                Runner startup is bounded by 45s; provider readiness is bounded by 120s.' \
 		'                                Health proves process/runner readiness, not NMR API or interpreter reachability.' \
 		'                                A failure after the stop is not rolled back; inspect status, fix the cause, and rerun.' \
 		'  make provider/serve/dev-local/config RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
@@ -167,8 +168,7 @@ provider/image/build:
 	timeout --foreground --kill-after=30s 10m docker build --pull \
 		--build-arg "SOURCE_REVISION=$$revision" \
 		--file containers/provider/Dockerfile --tag "$$image_ref" .; \
-	observed_revision="$$(timeout --foreground --kill-after=30s 60s docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$$image_ref")"; \
-	[[ "$$observed_revision" == "$$revision" ]] || { printf '%s\n' "provider image revision label does not match Git HEAD: $$image_ref" >&2; exit 2; }; \
+	scripts/resolve-image-revision.sh provider "$$image_ref" "$$revision" >/dev/null; \
 	printf 'built %s\n' "$$image_ref"
 
 # Remote test dependencies are acquired only through this explicit operation;

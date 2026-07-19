@@ -59,6 +59,73 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_image_revision_resolver_returns_one_exact_local_identity(self) -> None:
+        resolver = REVIEWED_ROOT / "scripts/resolve-image-revision.sh"
+        image_id = f"sha256:{'1' * 64}"
+        revision = "2" * 40
+        environment = os.environ.copy() | {
+            "PATH": f"/test-tools:{os.environ['PATH']}",
+            "FAKE_DOCKER_IMAGE_ID": image_id,
+            "FAKE_DOCKER_IMAGE_REVISION": revision,
+        }
+
+        result = subprocess.run(
+            [str(resolver), "provider", "magnet-deploy/provider:git-test", revision],
+            env=environment,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{image_id}\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_image_revision_resolver_explains_unselectable_images(self) -> None:
+        resolver = REVIEWED_ROOT / "scripts/resolve-image-revision.sh"
+        reference = "magnet-deploy/provider:git-test"
+        revision = "2" * 40
+        base_environment = os.environ.copy() | {
+            "PATH": f"/test-tools:{os.environ['PATH']}",
+            "FAKE_DOCKER_IMAGE_ID": f"sha256:{'1' * 64}",
+            "FAKE_DOCKER_IMAGE_REVISION": revision,
+        }
+        cases = (
+            (
+                {"FAKE_DOCKER_IMAGE_INSPECT_STATUS": "1"},
+                ("Cannot select the provider image", reference, "not available locally"),
+            ),
+            (
+                {"FAKE_DOCKER_IMAGE_ID": "not-an-image-id"},
+                ("Cannot select the provider image", "malformed image identity"),
+            ),
+            (
+                {"FAKE_DOCKER_IMAGE_REVISION": ""},
+                ("Cannot select the provider image", "revision label is missing or malformed"),
+            ),
+            (
+                {"FAKE_DOCKER_IMAGE_REVISION": "3" * 40},
+                (
+                    "Cannot select the provider image",
+                    f"requires {revision}",
+                    f"records {'3' * 40}",
+                ),
+            ),
+        )
+        for additions, diagnostics in cases:
+            with self.subTest(diagnostics=diagnostics):
+                result = subprocess.run(
+                    [str(resolver), "provider", reference, revision],
+                    env=base_environment | additions,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2)
+                for diagnostic in diagnostics:
+                    self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(result.stdout, "")
+
     def test_dev_local_trust_requires_the_explicit_operator_lane(self) -> None:
         script = REVIEWED_ROOT / "scripts/provider-deployment.sh"
         base_environment = os.environ.copy() | {
@@ -349,20 +416,32 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             runtime,
         )
         self.assertIn('local runtime_directory="/run/user/$operator_uid"', runtime)
-        self.assertIn('readonly provider_startup_wait_seconds=120', runtime)
-        self.assertIn('--wait-timeout "$provider_startup_wait_seconds"', runtime)
-        self.assertIn("--force-recreate provider", runtime)
-        self.assertIn("compose_deployment 11m stop provider", runtime)
-        self.assertIn("compose_deployment 3m up -d --wait", runtime)
+        for required in (
+            'readonly provider_startup_wait_seconds=120',
+            'readonly runner_startup_wait_seconds=45',
+            '--wait-timeout "$provider_startup_wait_seconds"',
+            "--force-recreate provider",
+            'RUNNER_IMAGE_REF="$runner_compose_image_ref"',
+            'PROVIDER_IMAGE_REF="$provider_compose_image_ref"',
+            'com.docker.compose.project.working_dir',
+            '--project-directory "$repo_root"',
+        ):
+            self.assertIn(required, runtime)
         up_branch = runtime.split("    up)\n", 1)[1].split("        ;;\n", 1)[0]
-        self.assertLess(
-            up_branch.index("require_owned_deployment_project"),
-            up_branch.index("validate-startup"),
+        ordered_replacement_facts = (
+            '"$image_revision_resolver" runner',
+            '"$image_revision_resolver" provider',
+            "require_owned_deployment_project",
+            "validate-startup",
+            "compose_deployment 11m stop provider",
+            "compose_deployment 2m up -d --wait",
+            "compose_deployment 3m up -d --wait",
+            "require_running_service_image runner",
+            "require_running_service_image provider",
         )
-        self.assertLess(
-            up_branch.index("validate-startup"),
-            up_branch.index("compose_deployment 11m stop provider"),
-        )
+        offsets = [up_branch.index(fact) for fact in ordered_replacement_facts]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertNotIn("mutable image tags", up_branch)
         down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
         self.assertLess(
             down_branch.index("require_owned_deployment_project"),
@@ -472,6 +551,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "$(TEST_COMPOSE_CMD) build python-unit-test-runner",
             image_recipe,
         )
+        provider_image_build = makefile.split(
+            "\nprovider/image/build:\n", 1
+        )[1].split("\n\n", 1)[0]
+        self.assertIn(
+            'scripts/resolve-image-revision.sh provider "$$image_ref" "$$revision"',
+            provider_image_build,
+        )
+        self.assertNotIn("org.opencontainers.image.revision", provider_image_build)
         for target, suite in (
             ("check/container-posture", "/test-suites/repository"),
             ("test/unit", "/test-suites/unit"),

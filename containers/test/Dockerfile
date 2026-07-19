@@ -53,6 +53,7 @@ COPY --chown=65532:65532 config/provider.toml.example /reviewed-root/config/prov
 COPY --chown=65532:65532 scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh
 COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/list-runner-targets.sh
 COPY --chown=65532:65532 scripts/provider-secrets.sh /reviewed-root/scripts/provider-secrets.sh
+COPY --chown=65532:65532 scripts/resolve-image-revision.sh /reviewed-root/scripts/resolve-image-revision.sh
 COPY --chown=65532:65532 scripts/runner-lock.sh /reviewed-root/scripts/runner-lock.sh
 COPY --chown=65532:65532 scripts/provider-deployment.sh /reviewed-root/scripts/provider-deployment.sh
 COPY --chown=65532:65532 models /reviewed-root/models

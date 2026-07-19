@@ -696,10 +696,11 @@
         <article class="card">
           <div class="card-title"><h3>2. Validate, then replace</h3><span class="tag current">bounded mutation</span></div>
           <p>
-            <code>provider/serve/up</code> validates the candidate provider's
-            mounted documents before stopping the current provider. It then
-            reconciles the selected runner, starts the replacement, and waits
-            for provider-to-runner readiness.
+            <code>provider/serve/up</code> selects exact provider and runner
+            image IDs, then validates the provider's current mounted documents
+            before stopping the current provider. It reconciles the selected
+            runner, starts the replacement, waits for readiness, and verifies
+            that both containers use those selected IDs.
           </p>
         </article>
         <article class="card">
