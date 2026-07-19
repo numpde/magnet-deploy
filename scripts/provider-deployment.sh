@@ -19,13 +19,28 @@ fail() {
 
 requires_runner=1
 requires_target=0
+composes_target_runtime=0
 case "$action" in
     provider-build) requires_runner=0 ;;
-    runner-build|runner-check|check|config|up) requires_target=1 ;;
+    runner-build) requires_target=1 ;;
+    runner-check|check|config|up)
+        requires_target=1
+        composes_target_runtime=1
+        ;;
     status|down) ;;
     *) fail 'deployment action must be provider-build, runner-build, runner-check, check, config, up, status, or down' ;;
 esac
-readonly requires_runner requires_target
+readonly requires_runner requires_target composes_target_runtime
+if (( ! requires_runner )) && [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]]; then
+    fail "RUNNER is not an input to deployment action '$action'"
+fi
+if (( ! requires_target )) && [[ "${TARGET_INPUT_ORIGIN:-}" == 'command line' ]]; then
+    fail "TARGET is not an input to deployment action '$action'"
+fi
+if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]] &&
+    (( ! composes_target_runtime )); then
+    fail "GPU_DEVICE is not an input to deployment action '$action'"
+fi
 [[ "$operator_uid" =~ ^[1-9][0-9]*$ && "$operator_gid" =~ ^[1-9][0-9]*$ ]] ||
     fail 'refusing deployment operation as root'
 [[ "$dev_local" == 0 || "$dev_local" == 1 ]] ||
@@ -175,7 +190,7 @@ gpu_required=0
 if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
     gpu_device=${GPU_DEVICE_INPUT:-}
 fi
-if [[ "$action" =~ ^(runner-check|check|config|up)$ && -n "$target_compose" ]]; then
+if (( composes_target_runtime )); then
     # Compose owns target variable requirements. Inspect its normalized model
     # instead of encoding target names or scraping implementation YAML.
     compose_variables="$(
@@ -193,6 +208,9 @@ if [[ "$action" =~ ^(runner-check|check|config|up)$ && -n "$target_compose" ]]; 
             break
         fi
     done <<< "$compose_variables"
+fi
+if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' && "$gpu_required" == 0 ]]; then
+    fail 'GPU_DEVICE is not used by the selected runner target'
 fi
 if [[ "$gpu_required" == 1 && "${GPU_DEVICE_INPUT_ORIGIN:-}" != 'command line' ]]; then
     gpu_choices=()
