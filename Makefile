@@ -6,10 +6,11 @@ override DOCKER_COMPOSE := docker compose
 override TEST_COMPOSE_PROJECT := magnet-deploy-test
 override TEST_COMPOSE_FILE := compose/test.yml
 override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
+override IMAGE_PLATFORM := linux/amd64
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
 override NMR_API_V1_REVISION := f57ca1e34f157a345cc0e27e0d1461b5c13a86b4
-export TEST_BASE_IMAGE
+export TEST_BASE_IMAGE IMAGE_PLATFORM
 
 # Command-line inputs are untrusted Make syntax. Capture their literal values
 # once; operation owners validate them before using them as paths or selectors.
@@ -42,7 +43,7 @@ export MAGNET_DIR_INPUT
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/image-build-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -91,15 +92,18 @@ help:
 		'  First deployment: prepare config and secrets, build both images, run up, then inspect status.' \
 		'  Current CPU selection: RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'  make provider/image/build' \
-		'                                Build and label the provider image from the clean committed checkout.' \
+		'                                Build the provider from its exact committed image inputs.' \
+		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
-		'                                Build and label the selected runner image from the same commit.' \
+		'                                Build from that runner common manifest plus only the selected target lock.' \
+		'                                Provider-only or other-target changes do not invalidate this runner image.' \
 		'  make provider/serve/config RUNNER=<runner> TARGET=<target>' \
 		'                                Require local config and secret paths; render the Compose configuration.' \
 		'                                This preview does not select exact image IDs, parse documents, or change runtime state.' \
 		'                                Start with: cp config/provider.toml.example config/provider.toml' \
 		'  make provider/serve/up RUNNER=<runner> TARGET=<target>' \
-		'                                Select exact local provider/runner image IDs and validate current startup inputs.' \
+		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
+		'                                and validate current startup inputs.' \
 		'                                Then reconcile that runner, start that provider, and verify both running image IDs.' \
 		'                                Runner startup and provider readiness each have bounded waits.' \
 		'                                Health proves process/runner readiness, not NMR API or interpreter reachability.' \
@@ -111,7 +115,7 @@ help:
 		'  make provider/serve/dev-local/up RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Run the normal replacement against the external dev-local HTTPS listener.' \
 		'  make provider/serve/status RUNNER=<runner>' \
-		'                                Show image revision/target, container state, checkout, then the live lifecycle record.' \
+		'                                Show image input ID, build revision, target, container state, checkout, then lifecycle.' \
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
 		'  make provider/serve/check RUNNER=<runner> TARGET=<target>' \
 		'                                Complete one Job through the production images in an isolated temporary project.' \
@@ -150,11 +154,12 @@ help:
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
 		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
-		'                                Check E01 source plus derived runner hashes/context (default: ~/repos/magnet).' \
+		'                                Check copied E01 source and its source/artifact identities (default: ~/repos/magnet).' \
 		'  make e01-closure/write [MAGNET_DIR=/abs/path]' \
-		'                                Replace E01 source plus derived runner hashes/context (default: ~/repos/magnet).' \
+		'                                Replace copied E01 source and its source identity (default: ~/repos/magnet).' \
 		'' \
 		'Focused checks (included by make check):' \
+		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
 		'  make check/container-posture  Run repository and container-posture checks.' \
 		'  make test/unit                Run installed-package unit tests.' \
 		'  make test/contract            Run installed-package contract tests.' \
@@ -281,6 +286,9 @@ e01-closure/check e01-closure/write:
 
 check/container-posture test/unit test/contract test/integration: check/test-image
 
+check/image-build-inputs:
+	@repository_checks/check-image-build-inputs.sh
+
 check/container-posture:
 	@$(NON_ROOT_GUARD); \
 	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
@@ -359,6 +367,6 @@ interpreter/model-behavior:
 		/test-suites/model_behavior/run_e01_interpreter.py \
 		--config-dir /run/interpreter-config --repeats "$$repeats"
 
-check: check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration
+check: check/e01-runner-inputs check/image-build-inputs check/runner-selector check/container-posture test/unit test/contract test/integration
 
 test: check

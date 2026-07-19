@@ -7,7 +7,7 @@ services:
   provider-check:
     image: magnet-deploy/python-unit-test:local
     pull_policy: never
-    platform: linux/amd64
+    platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
     user: "65532:65532"
     init: true
     network_mode: none

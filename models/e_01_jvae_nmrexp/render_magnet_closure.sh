@@ -15,20 +15,6 @@ readonly DESTINATION="$SCRIPT_DIR/magnet"
 readonly OLD="$DESTINATION.old"
 readonly SOURCE_MANIFEST="$SCRIPT_DIR/runner/magnet-closure.sha256"
 readonly ARTIFACTS="$SCRIPT_DIR/runner/checkpoint-artifacts.sha256"
-readonly TARGETS_ROOT="$SCRIPT_DIR/runner/targets"
-readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-readonly MODEL_CONTEXT_PREFIX="models/e_01_jvae_nmrexp/"
-readonly -a RUNTIME_INPUTS=(
-    magnet_provider/__init__.py
-    magnet_provider/canonical_json.py
-    magnet_provider/owner_session_endpoint.py
-    magnet_provider/runner_session.py
-    magnet_provider/e01/__init__.py
-    magnet_provider/e01/runner_session.py
-    models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
-    models/e_01_jvae_nmrexp/runner/serve.sh
-    models/e_01_jvae_nmrexp/runner/serving_worker.py
-)
 
 die() {
     printf '%s\n' "$*" >&2
@@ -45,28 +31,11 @@ check_artifact_manifest_identity() {
         die "checkpoint artifact manifest differs from its reviewed identity"
 }
 
-[[ $# -eq 1 ]] || die "usage: $0 --check|--write|--check-contexts|--check-installed"
+[[ $# -eq 1 ]] || die "usage: $0 --check|--write|--check-installed"
 readonly ACTION=$1
 [[ "$ACTION" == --check || "$ACTION" == --write || \
-    "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]] ||
+    "$ACTION" == --check-installed ]] ||
     die "unsupported action: $ACTION"
-
-# Target directories are the runner's declaration boundary. Derive every
-# context projection from that inventory so a new target cannot silently miss
-# source admission or drift checking through a second hand-maintained list.
-[[ -d "$TARGETS_ROOT" && ! -L "$TARGETS_ROOT" ]] ||
-    die "not a regular runner targets directory: $TARGETS_ROOT"
-declare -a TARGETS=()
-for target_root in "$TARGETS_ROOT"/*; do
-    [[ -d "$target_root" && ! -L "$target_root" ]] ||
-        die "not a regular runner target directory: $target_root"
-    target=${target_root##*/}
-    [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-        die "invalid runner target name: $target"
-    TARGETS+=("$target")
-done
-((${#TARGETS[@]} > 0)) || die "runner has no targets: $TARGETS_ROOT"
-readonly -a TARGETS
 
 # Lock the stable owning directory so manifest replacement cannot split peers
 # across different lock objects. Checks may coexist; writes exclude all peers.
@@ -163,101 +132,16 @@ tree_manifest() {
     rm "$output.unsorted" "$output.entries"
 }
 
-append_context_path() {
-    local output=$1 path=$2 parent
-
-    printf '!%s\n' "$path" >> "$output"
-    parent=${path%/*}
-    while [[ "$parent" != "$path" ]]; do
-        printf '!%s/\n' "$parent" >> "$output"
-        path=$parent
-        parent=${path%/*}
-    done
-}
-
-append_context_input() {
-    local output=$1 path=$2 source="$REPO_ROOT/$2"
-
-    # Static negated leaves are executable build authority. Validate at the
-    # SSoT that admits them; generated closure leaves are proven by their own
-    # candidate/check lanes and intentionally use append_context_path instead.
-    [[ -f "$source" && ! -L "$source" ]] ||
-        die "not a regular runner context input: $source"
-    append_context_path "$output" "$path"
-}
-
-render_runner_context_ignore() {
-    local output=$1 path target
-    shift
-    local unsorted="$output.unsorted"
-
-    : > "$unsorted"
-    printf '%s\n' '*' > "$output"
-    for path in "${paths[@]}"; do
-        append_context_path "$unsorted" "${MODEL_CONTEXT_PREFIX}magnet/$path"
-    done
-    append_context_path \
-        "$unsorted" "${MODEL_CONTEXT_PREFIX}runner/magnet-closure.sha256"
-    for path in \
-        "${MODEL_CONTEXT_PREFIX}runner/build-requirements.lock" \
-        "${MODEL_CONTEXT_PREFIX}runner/checkpoint-artifacts.sha256" \
-        "${MODEL_CONTEXT_PREFIX}runner/runner-entrypoint.sh" \
-        "$@"; do
-        append_context_input "$unsorted" "$path"
-    done
-    for target in "${TARGETS[@]}"; do
-        append_context_input \
-            "$unsorted" \
-            "${MODEL_CONTEXT_PREFIX}runner/targets/$target/requirements.lock"
-    done
-    LC_ALL=C sort -u "$unsorted" >> "$output"
-    rm "$unsorted"
-}
-
-check_context_policy() {
-    local rendered=$1 installed=$2
-
-    [[ -f "$installed" && ! -L "$installed" ]] ||
-        die "not a regular runner context policy: $installed"
-    [[ "$(normalized_git_file_mode "$installed")" == 100644 ]] ||
-        die "runner context policy must be non-executable: $installed"
-    diff -u "$rendered" "$installed"
-}
-
-render_context_policy() {
-    local parent=$1
-
-    render_runner_context_ignore \
-        "$parent/Dockerfile.runner.dockerignore" \
-        "${RUNTIME_INPUTS[@]}"
-}
-
-check_context_policy_installed() {
-    local parent=$1
-
-    check_context_policy \
-        "$parent/Dockerfile.runner.dockerignore" \
-        "$SCRIPT_DIR/runner/Dockerfile.runner.dockerignore"
-}
-
-if [[ "$ACTION" == --check-contexts || "$ACTION" == --check-installed ]]; then
-    if [[ "$ACTION" == --check-installed ]]; then
-        [[ -f "$SOURCE_MANIFEST" && ! -L "$SOURCE_MANIFEST" ]] ||
-            die "not a regular source manifest: $SOURCE_MANIFEST"
-        source_manifest_digest=$(sha256sum "$SOURCE_MANIFEST")
-        [[ ${source_manifest_digest%% *} == "$EXPECTED_SOURCE_MANIFEST_SHA256" ]] ||
-            die "source manifest differs from its reviewed identity"
-        check_artifact_manifest_identity
-    fi
-    work=$(mktemp -d)
-    trap 'rm -rf "$work"' EXIT
-    render_context_policy "$work"
-    check_context_policy_installed "$work"
+if [[ "$ACTION" == --check-installed ]]; then
+    [[ -f "$SOURCE_MANIFEST" && ! -L "$SOURCE_MANIFEST" ]] ||
+        die "not a regular source manifest: $SOURCE_MANIFEST"
+    source_manifest_digest=$(sha256sum "$SOURCE_MANIFEST")
+    [[ ${source_manifest_digest%% *} == "$EXPECTED_SOURCE_MANIFEST_SHA256" ]] ||
+        die "source manifest differs from its reviewed identity"
+    check_artifact_manifest_identity
     exit 0
 fi
 
-# Context projection is deliberately checkout-independent. Only closure reads
-# need a sibling Git checkout and the reviewed artifact-manifest identity.
 if [[ -z ${MAGNET_DIR:-} ]]; then
     [[ -n ${HOME:-} ]] || die "HOME or MAGNET_DIR is required for closure actions"
     MAGNET_DIR="$HOME/repos/magnet"
@@ -321,8 +205,6 @@ if [[ "$ACTION" == --check ]]; then
     [[ "$(normalized_git_file_mode "$SOURCE_MANIFEST")" == 100644 ]] ||
         die "source manifest must be non-executable: $SOURCE_MANIFEST"
     diff -u "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-    render_context_policy "$work"
-    check_context_policy_installed "$work"
     printf 'e01 closure matches %s\n' "$REVISION"
     exit 0
 fi
@@ -346,10 +228,7 @@ cleanup() {
 trap cleanup EXIT
 
 render "$work" "$candidate"
-render_context_policy "$work"
-chmod 0644 \
-    "$work/magnet-closure.sha256" \
-    "$work/Dockerfile.runner.dockerignore"
+chmod 0644 "$work/magnet-closure.sha256"
 
 [[ ! -e "$DESTINATION" && ! -L "$DESTINATION" || \
     -d "$DESTINATION" && ! -L "$DESTINATION" ]] || die "invalid destination tree: $DESTINATION"
@@ -372,12 +251,7 @@ if [[ -d "$DESTINATION" ]]; then
     old_saved=1
 fi
 mv --no-copy "$candidate" "$DESTINATION"
-# Publish context projections only after their source tree is complete. A hard
-# kill between these renames is visible to --check, never silently permissive.
 mv -f "$work/magnet-closure.sha256" "$SOURCE_MANIFEST"
-mv -f \
-    "$work/Dockerfile.runner.dockerignore" \
-    "$SCRIPT_DIR/runner/Dockerfile.runner.dockerignore"
 # Installation is the commit point. Cleanup may leave OLD behind and fail, but
 # must never replace the complete new tree with an OLD tree deletion has begun.
 old_saved=0

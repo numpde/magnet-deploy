@@ -35,7 +35,7 @@ for path in \
     "$model_root/render_magnet_closure.sh" \
     "$build_lock" \
     "$runner_root/Dockerfile.runner" \
-    "$runner_root/Dockerfile.runner.dockerignore" \
+    "$runner_root/image-inputs.txt" \
     "$runner_root/runner-entrypoint.sh" \
     "$runner_root/serve-check-input.json" \
     "$runner_root/serve-check.compose.yml" \
@@ -64,12 +64,12 @@ for target_root in "${target_roots[@]}"; do
     done
 done
 for path in "$source_manifest" "$artifacts" \
-    "$runner_root/Dockerfile.runner.dockerignore"; do
+    "$runner_root/image-inputs.txt"; do
     [[ "$(normalized_git_file_mode "$path")" == 100644 ]] ||
         fail "runner input must be non-executable: $path"
 done
-# The closure checker binds the generated source manifest, the reviewed
-# artifact manifest, and every derived context. Check those identities first.
+# The closure checker binds the copied source and reviewed artifact manifests.
+# Check those identities before consuming either file list below.
 "$model_root/render_magnet_closure.sh" --check-installed
 
 cd "$model_root"

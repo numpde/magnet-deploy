@@ -1,6 +1,6 @@
 services:
   runner:
-    platform: linux/amd64
+    platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
     environment:
       E01_DEVICE: cuda:0
       NVIDIA_DRIVER_CAPABILITIES: compute,utility

@@ -690,7 +690,11 @@
             Choose one declared <code>RUNNER</code>/<code>TARGET</code> pair,
             prepare the ignored configuration and secret files, grant the
             fixed provider UID only its reviewed access, and build both images
-            from the same clean commit.
+            from a clean committed checkout. Each image is selected by its own
+            declared component-input identity; the exact Docker image ID
+            remains the executable receipt. The recorded Git revision is
+            provenance rather than a requirement that both builds share one
+            commit.
           </p>
         </article>
         <article class="card">

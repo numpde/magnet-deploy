@@ -20,17 +20,26 @@ fail() {
 requires_runner=1
 requires_target=0
 composes_target_runtime=0
+uses_provider_input_identity=0
 case "$action" in
-    provider-build) requires_runner=0 ;;
+    provider-build)
+        requires_runner=0
+        uses_provider_input_identity=1
+        ;;
     runner-build) requires_target=1 ;;
-    runner-check|check|config|up)
+    runner-check)
         requires_target=1
         composes_target_runtime=1
+        ;;
+    check|config|up)
+        requires_target=1
+        composes_target_runtime=1
+        uses_provider_input_identity=1
         ;;
     status|down) ;;
     *) fail 'deployment action must be provider-build, runner-build, runner-check, check, config, up, status, or down' ;;
 esac
-readonly requires_runner requires_target composes_target_runtime
+readonly requires_runner requires_target composes_target_runtime uses_provider_input_identity
 if (( ! requires_runner )) && [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]]; then
     fail "RUNNER is not an input to deployment action '$action'"
 fi
@@ -82,7 +91,7 @@ readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_dev_local_compose="$repo_root/compose/provider-dev-local.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
-readonly provider_dockerfile="$repo_root/containers/provider/Dockerfile"
+readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly provider_config="$repo_root/config/provider.toml"
 readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
 readonly interpreter_config="$repo_root/secrets/openai-chat-completions.d"
@@ -90,6 +99,12 @@ readonly deployment_project="magnet-deploy-provider-$runner"
 readonly provider_stop_grace_seconds=600
 readonly runner_startup_wait_seconds=45
 readonly provider_startup_wait_seconds=120
+# Make owns V1's single deployment platform and exports it to input identity,
+# build, and Compose. Supporting more than one platform requires an explicit
+# operator-facing selection fact; target-name parsing must not invent it.
+readonly image_platform="${IMAGE_PLATFORM:-}"
+[[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] ||
+    fail 'IMAGE_PLATFORM must be supplied by make as a canonical OS/architecture pair'
 # Keep the unmeasured operational starting point closed: operators may lower
 # the configured drain, but raising it requires review against the outer fence.
 readonly provider_maximum_shutdown_drain_seconds=330
@@ -136,13 +151,15 @@ if (( requires_runner )); then
         require_repository_file "$provider_compose"
     fi
 fi
+if [[ "$action" =~ ^(provider-build|runner-build|runner-check|check|config|up)$ ]]; then
+    require_repository_file "$image_build_inputs"
+    [[ -x "$image_build_inputs" ]] ||
+        fail "image build input owner must be executable: $image_build_inputs"
+fi
 if [[ "$action" =~ ^(provider-build|runner-build|runner-check|check|up)$ ]]; then
     require_repository_file "$image_identity_resolver"
     [[ -x "$image_identity_resolver" ]] ||
         fail "image identity resolver must be executable: $image_identity_resolver"
-fi
-if [[ "$action" == provider-build ]]; then
-    require_repository_file "$provider_dockerfile"
 fi
 if [[ "$dev_local" == 1 ]]; then
     require_repository_file "$provider_dev_local_compose"
@@ -157,7 +174,7 @@ fi
 readonly dev_local_ca_certificate
 
 revision=''
-if (( requires_target )) || [[ "$action" == provider-build ]]; then
+if (( requires_target || uses_provider_input_identity )); then
     revision="$(git -C "$repo_root" rev-parse --verify HEAD)"
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail 'Git HEAD is not one full commit id'
 fi
@@ -165,24 +182,27 @@ readonly revision
 
 target_root=''
 target_compose=''
-runner_dockerfile=''
 runner_image_repository=''
+runner_input_id=''
 runner_image_ref=''
 if (( requires_target )); then
     target_root="$runner_root/targets/$target"
     target_compose="$target_root/serve.compose.yml"
-    runner_dockerfile="$runner_root/Dockerfile.runner"
     runner_image_repository="magnet-deploy/runner/$runner/$target"
-    runner_image_ref="$runner_image_repository:git-$revision"
+    if [[ "$action" != runner-build ]]; then
+        runner_input_id="$(
+            "$image_build_inputs" id runner "$revision" "$image_platform" \
+                "$runner" "$target"
+        )"
+        runner_image_ref="$runner_image_repository:inputs-${runner_input_id#sha256:}"
+    fi
 fi
 if (( requires_target )); then
     require_directory "$runner_root/targets"
     require_directory "$target_root"
     require_repository_file "$target_compose"
-    require_repository_file "$runner_dockerfile"
-    require_repository_file "$runner_dockerfile.dockerignore"
 fi
-readonly target_root target_compose runner_dockerfile runner_image_repository runner_image_ref
+readonly target_root target_compose runner_image_repository
 
 if [[ "$action" =~ ^(config|up)$ ]]; then
     require_repository_file "$provider_config"
@@ -248,9 +268,17 @@ fi
 readonly gpu_device gpu_required
 
 readonly provider_image_repository="magnet-deploy/provider"
-readonly provider_image_ref="${revision:+$provider_image_repository:git-$revision}"
+provider_input_id=''
+provider_image_ref=''
+if (( uses_provider_input_identity )) && [[ "$action" != provider-build ]]; then
+    provider_input_id="$(
+        "$image_build_inputs" id provider "$revision" "$image_platform"
+    )"
+    provider_image_ref="$provider_image_repository:inputs-${provider_input_id#sha256:}"
+fi
 runner_compose_image_ref="$runner_image_ref"
 provider_compose_image_ref="$provider_image_ref"
+deployment_compose_snapshot=''
 
 readonly checkout_key="$(
     printf '%s' "$repo_root" | sha256sum | cut -c1-12
@@ -296,14 +324,19 @@ compose_deployment() {
     export PROVIDER_CONFIG_PATH="$provider_config"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
     export INTERPRETER_CONFIG_PATH="$interpreter_config"
-    local -a compose_files=(
-        -f "$shared_compose"
-        -f "$target_compose"
-        -f "$provider_compose"
-    )
-    if [[ "$dev_local" == 1 ]]; then
-        export DEV_LOCAL_CA_CERTIFICATE_PATH="$dev_local_ca_certificate"
-        compose_files+=(-f "$provider_dev_local_compose")
+    local -a compose_files=()
+    if [[ -n "$deployment_compose_snapshot" ]]; then
+        compose_files=(-f "$deployment_compose_snapshot")
+    else
+        compose_files=(
+            -f "$shared_compose"
+            -f "$target_compose"
+            -f "$provider_compose"
+        )
+        if [[ "$dev_local" == 1 ]]; then
+            export DEV_LOCAL_CA_CERTIFICATE_PATH="$dev_local_ca_certificate"
+            compose_files+=(-f "$provider_dev_local_compose")
+        fi
     fi
     run_bounded "$deadline" \
         docker compose -p "$deployment_project" \
@@ -354,27 +387,28 @@ deployment_status() {
     if ! container_snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.project=$deployment_project" \
-            --format 'service={{.Label "com.docker.compose.service"}}\tid={{.ID}}\timage={{.Image}}\trevision={{.Label "org.opencontainers.image.revision"}}\ttarget={{.Label "io.magnet.runner.target"}}\tstate={{.State}}\tstatus={{.Status}}\tcheckout={{.Label "com.docker.compose.project.working_dir"}}'
+            --format 'service={{.Label "com.docker.compose.service"}}\tid={{.ID}}\timage={{.Image}}\tinputs={{.Label "io.magnet.image.input-id"}}\trevision={{.Label "org.opencontainers.image.revision"}}\ttarget={{.Label "io.magnet.runner.target"}}\tstate={{.State}}\tstatus={{.Status}}\tcheckout={{.Label "com.docker.compose.project.working_dir"}}'
     )"; then
         fail "Cannot complete provider status: Docker could not inspect deployment project $deployment_project."
     fi
     local -a running_provider_ids=()
-    local row service_field id_field image_field revision_field target_field
+    local row service_field id_field image_field inputs_field revision_field target_field
     local state_field status_field checkout_field extra
     if [[ -n "$container_snapshot" ]]; then
         while IFS= read -r row; do
-            IFS=$'\t' read -r service_field id_field image_field revision_field \
+            IFS=$'\t' read -r service_field id_field image_field inputs_field revision_field \
                 target_field state_field status_field checkout_field extra <<< "$row"
             [[ "$service_field" == service=* && \
                 "$id_field" =~ ^id=[0-9a-f]{64}$ && \
                 "$image_field" == image=* && \
+                "$inputs_field" == inputs=* && \
                 "$revision_field" == revision=* && \
                 "$target_field" == target=* && \
                 "$state_field" == state=* && \
                 "$status_field" == status=* && \
                 "$checkout_field" == checkout=* && -z "${extra:-}" ]] ||
                 fail "Cannot complete provider status: Docker returned an unrecognized container record for $deployment_project."
-            for field in "$service_field" "$image_field" "$revision_field" \
+            for field in "$service_field" "$image_field" "$inputs_field" "$revision_field" \
                 "$target_field" "$state_field" "$status_field" "$checkout_field"; do
                 [[ "$field" != *[[:cntrl:]]* ]] ||
                     fail "Cannot complete provider status: Docker returned an unsafe container record for $deployment_project."
@@ -477,14 +511,56 @@ require_running_service_image() {
         "Inspect with: make provider/serve/status RUNNER=$runner"
 }
 
-require_clean_checkout() {
-    [[ -z "$(git -C "$repo_root" status --porcelain=v1 --untracked-files=all)" ]] ||
-        fail 'image and serving operations require a clean committed checkout'
+# Return 0 only for the captured clean commit, 1 for observed drift, and 2 when
+# Git cannot establish either fact. Callers distinguish correctable drift from
+# an inspection failure whose checkout state is unknown.
+checkout_matches_captured_revision() {
+    local observed_status observed_revision
+    observed_status="$(
+        git -C "$repo_root" status --porcelain=v1 --untracked-files=all
+    )" || return 2
+    observed_revision="$(
+        git -C "$repo_root" rev-parse --verify HEAD
+    )" || return 2
+    [[ -z "$observed_status" && "$observed_revision" == "$revision" ]]
+}
+
+require_build_checkout() {
+    require_checkout_matches_capture \
+        'Cannot start the image build: the checkout changed after its inputs were selected.' \
+        'Rerun the build from the current clean checkout.' \
+        'Cannot start the image build: Git could not inspect the checkout.'
+}
+
+require_checkout_matches_capture() {
+    local changed_message=$1 recovery=$2 inspect_message=$3 result
+    if checkout_matches_captured_revision; then
+        return
+    else
+        result=$?
+    fi
+    (( result != 2 )) ||
+        fail "$inspect_message"
+    fail "$changed_message" "$recovery"
+}
+
+require_selected_checkout() {
+    require_checkout_matches_capture \
+        'Cannot continue with the selected images: the checkout changed after their inputs were identified.' \
+        'Rerun the operation from the current clean checkout.' \
+        'Cannot continue with the selected images: Git could not inspect the checkout.'
+}
+
+require_captured_checkout() {
+    require_checkout_matches_capture \
+        'Cannot confirm the completed image build: the checkout changed after its inputs were captured.' \
+        'The inputs-tagged image may exist locally; rerun the build from the current clean checkout.' \
+        'Cannot confirm the completed image build: Git could not inspect the checkout; the inputs-tagged image may exist locally.'
 }
 
 require_built_image_identity() {
-    local role=$1 reference=$2
-    local -a selection=("$role" "$reference" "$revision")
+    local role=$1 reference=$2 input_id=$3
+    local -a selection=("$role" "$reference" "$input_id")
     [[ "$role" != runner ]] || selection+=("$target")
     if ! "$image_identity_resolver" "${selection[@]}" >/dev/null; then
         fail \
@@ -494,44 +570,74 @@ require_built_image_identity() {
 
 select_exact_stack_images() {
     runner_compose_image_ref="$(
-        "$image_identity_resolver" runner "$runner_image_ref" "$revision" "$target"
+        "$image_identity_resolver" runner "$runner_image_ref" "$runner_input_id" "$target"
     )"
     provider_compose_image_ref="$(
-        "$image_identity_resolver" provider "$provider_image_ref" "$revision"
+        "$image_identity_resolver" provider "$provider_image_ref" "$provider_input_id"
     )"
 }
 
 case "$action" in
     provider-build)
-        require_clean_checkout
+        require_build_checkout
+        build_context="$(mktemp -d)"
+        trap 'rm -rf "$build_context"' EXIT
+        # The same owner returns the ID while materializing its exact Git blobs;
+        # no worktree file or Docker ignore policy can widen this build.
+        provider_input_id="$(
+            "$image_build_inputs" materialize provider "$revision" \
+                "$image_platform" "$build_context"
+        )"
+        provider_image_ref="$provider_image_repository:inputs-${provider_input_id#sha256:}"
         run_bounded 10m docker build --pull \
+            --platform "$image_platform" \
             --build-arg "SOURCE_REVISION=$revision" \
-            --file "$provider_dockerfile" \
+            --build-arg "IMAGE_INPUT_ID=$provider_input_id" \
+            --file "$build_context/containers/provider/Dockerfile" \
             --tag "$provider_image_ref" \
-            "$repo_root"
-        require_built_image_identity provider "$provider_image_ref"
+            "$build_context"
+        rm -rf "$build_context"
+        trap - EXIT
+        require_captured_checkout
+        require_built_image_identity provider "$provider_image_ref" "$provider_input_id"
         printf 'built %s\n' "$provider_image_ref"
         ;;
     runner-build)
-        require_clean_checkout
+        require_build_checkout
         "$runner_input_check"
+        # The runner proof may inspect a large model closure. Recheck before
+        # capture so a concurrent clean commit cannot trigger a stale build.
+        require_build_checkout
+        build_context="$(mktemp -d)"
+        trap 'rm -rf "$build_context"' EXIT
+        runner_input_id="$(
+            "$image_build_inputs" materialize runner "$revision" \
+                "$image_platform" "$runner" "$target" "$build_context"
+        )"
+        runner_image_ref="$runner_image_repository:inputs-${runner_input_id#sha256:}"
         run_bounded 6h docker build --pull \
+            --platform "$image_platform" \
             --build-arg "RUNNER_TARGET=$target" \
             --build-arg "SOURCE_REVISION=$revision" \
-            --file "$runner_dockerfile" \
+            --build-arg "IMAGE_INPUT_ID=$runner_input_id" \
+            --file "$build_context/models/$runner/runner/Dockerfile.runner" \
             --tag "$runner_image_ref" \
-            "$repo_root"
-        require_built_image_identity runner "$runner_image_ref"
+            "$build_context"
+        rm -rf "$build_context"
+        trap - EXIT
+        require_captured_checkout
+        require_built_image_identity runner "$runner_image_ref" "$runner_input_id"
         printf 'built %s\n' "$runner_image_ref"
         ;;
     runner-check)
-        require_clean_checkout
+        require_selected_checkout
         # Model/source/artifact authority belongs to the selected runner. The
         # generic runtime only requires and invokes that local proof boundary.
         "$runner_input_check"
         runner_compose_image_ref="$(
-            "$image_identity_resolver" runner "$runner_image_ref" "$revision" "$target"
+            "$image_identity_resolver" runner "$runner_image_ref" "$runner_input_id" "$target"
         )"
+        require_selected_checkout
         # The check project is checkout/runner/target scoped and always torn
         # down. It cannot replace or share the stable production project.
         cleanup_failed_check() {
@@ -574,7 +680,7 @@ case "$action" in
         printf 'checked %s\n' "$runner_image_ref"
         ;;
     check)
-        require_clean_checkout
+        require_selected_checkout
         "$runner_input_check"
         select_exact_stack_images
 
@@ -642,6 +748,7 @@ case "$action" in
         export INTERPRETER_CONFIG_PATH="$fixture_directory/openai-chat-completions.d"
         export PROVIDER_CHECK_CA_BUNDLE="$fixture_directory/ca-bundle.pem"
         export PROVIDER_CHECK_FIXTURE_DIRECTORY="$fixture_directory"
+        require_selected_checkout
         provider_check_configured=1
 
         # A stale project could retain containers or the private UDS volume;
@@ -692,9 +799,41 @@ case "$action" in
         compose_deployment 60s config
         ;;
     up)
-        require_clean_checkout
+        require_selected_checkout
         select_exact_stack_images
         require_owned_deployment_project replacement-safe
+        compose_snapshot_directory="$(mktemp -d)"
+        cleanup_deployment_snapshot() {
+            # Cleanup must not replace the deployment failure that triggered
+            # the EXIT trap; an undeleted path is reported as a warning.
+            local status=$?
+            trap - EXIT
+            if ! rm -rf -- "$compose_snapshot_directory"; then
+                printf 'Warning: could not remove deployment composition snapshot %s.\n' \
+                    "$compose_snapshot_directory" >&2
+            fi
+            return "$status"
+        }
+        trap cleanup_deployment_snapshot EXIT
+        chmod 0700 "$compose_snapshot_directory"
+        compose_snapshot="$compose_snapshot_directory/compose.yml"
+        : > "$compose_snapshot"
+        chmod 0600 "$compose_snapshot"
+        # Freeze one fully merged plan before any effect. Exact image IDs and
+        # runtime policy then stay coherent through a potentially long stop;
+        # mounted operator-file contents remain live and are revalidated below.
+        if ! compose_deployment 60s config > "$compose_snapshot"; then
+            fail 'Cannot begin provider replacement: the selected deployment composition could not be rendered. No existing provider was stopped.'
+        fi
+        [[ -s "$compose_snapshot" && -f "$compose_snapshot" && \
+            ! -L "$compose_snapshot" ]] ||
+            fail 'Cannot begin provider replacement: Compose produced no regular deployment composition. No existing provider was stopped.'
+        chmod 0400 "$compose_snapshot"
+        deployment_compose_snapshot="$compose_snapshot"
+        # Rendering reads every source overlay. Recheck afterward so an
+        # operator checkout change fails before validation or runtime effects;
+        # subsequent Compose calls read only the captured plan.
+        require_selected_checkout
         # Exercise the replacement image's mounted-file parsers and constructors
         # from the exact image selected above. Mounted operator inputs remain
         # live; the replacement process validates them again at startup.
@@ -739,6 +878,7 @@ case "$action" in
         require_running_service_image \
             provider "$provider_compose_image_ref" \
             'The exact runner was verified before provider startup, which reported success, so the deployment may already be active.'
+        cleanup_deployment_snapshot
         printf 'provider deployment ready: provider=%s runner=%s\n' \
             "$provider_compose_image_ref" "$runner_compose_image_ref"
         ;;

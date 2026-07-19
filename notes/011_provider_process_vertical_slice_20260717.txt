@@ -157,11 +157,15 @@ Deployment lifetime
 
     An explicit `provider/serve/up` always recreates the provider because its
     stable bind paths hide configuration and credential content changes from
-    Compose. The selected runner is reconciled normally and reloads only when
-    its declared image or composition changed. Replacement is two bounded
-    phases: up to 11 minutes for the old provider's 10-minute Docker stop fence,
-    then up to three minutes for composition and the new 120-second health
-    window. One shorter wrapper cannot honestly cover both lifetimes.
+    Compose. The selected runner container is reconciled normally, so it is
+    replaced only when its image or declared composition changed. Provider
+    replacement nevertheless closes the owner session: the runner reaps that
+    model worker, and the new provider attachment loads a fresh one. Component
+    image reuse therefore saves image preparation, not model load time.
+    Replacement is two bounded phases: up to 11 minutes for the old provider's
+    10-minute Docker stop fence, then up to three minutes for composition and
+    the new 120-second health window. One shorter wrapper cannot honestly cover
+    both lifetimes.
 
     The runtime lock serializes checkouts invoked by one designated non-root
     deployment account. It is not a Docker-daemon-wide lock across OS users.
@@ -170,12 +174,37 @@ Deployment lifetime
     creating a shared lock file on first use would add unsafe ownership and
     replacement semantics.
 
-    `provider/serve/up` resolves both revision-tagged images once to exact local
-    Docker image IDs, after checking their source-revision labels. Preflight,
-    runner reconciliation, provider startup, and the final running-container
-    checks all consume those IDs, so a concurrent retag cannot change the
-    selected executables. Compose's checkout label, rather than an image-name
-    prefix, owns stable-project takeover protection.
+    Provider and runner images have independent component input IDs. Each ID is
+    derived from the exact committed files materialized as that image's build
+    context, plus its role/platform and, for runners, the selected runner and
+    target. The runner's common manifest and the generic target convention add
+    only that target's dependency lock. Shared provider-runner protocol leaves
+    intentionally appear in both input sets. Notes, tests, Compose policy, and
+    another target's lock do not enter an image ID because they do not enter
+    that image.
+
+    V1 has one deployment platform, `linux/amd64`. Make exports that same value
+    to input-ID derivation, Docker build, and Compose. Supporting more than one
+    platform requires an explicit operator-facing selection fact; target-name
+    parsing is not a substitute for that declaration.
+
+    Builds publish local `inputs-<digest>` tags and record the full input ID in
+    `io.magnet.image.input-id`. `org.opencontainers.image.revision` remains
+    truthful build provenance, but is not compatibility authority: an image
+    built at an older commit is reusable when its complete input ID still
+    matches. `provider/serve/up` validates both labels and the runner target,
+    then resolves each tag once to an exact local Docker image ID. Preflight,
+    runner reconciliation, provider startup, and final running-container checks
+    all consume those immutable IDs, so a concurrent retag cannot change the
+    selected executables. Before the first runtime effect, `provider/serve/up`
+    renders the merged Compose model once into an operator-private temporary
+    file and rechecks the clean checkout. Validation and every replacement step
+    consume that captured model, so a checkout change cannot split one
+    replacement across different commands, mounts, devices, or resource policy.
+    The model records mounted paths, not their file contents; startup therefore
+    still reads and validates the live operator configuration and credentials.
+    Compose's checkout label, rather than an image-name prefix, owns
+    stable-project takeover protection.
 
     Configuration and secrets remain operator-owned live files; deployment
     does not copy or persist them as another secret bundle. Preflight is
@@ -192,8 +221,9 @@ Operator sequence and effect state
 
 1. Start from `config/provider.toml.example`, add the ignored interpreter and
    signing files under `secrets/`, and run `make provider/secrets/prepare`.
-2. Build the provider image and one selected runner image from the same clean
-   commit.
+2. From a clean committed checkout, build the provider image and one selected
+   runner image. Their independently derived input IDs allow either image to be
+   reused after unrelated commits.
 3. Run `provider/serve/up` with one explicit `RUNNER`/`TARGET` pair.
 4. Use `provider/serve/status` to observe both containers and, while the
    provider is running, its live lifecycle record.

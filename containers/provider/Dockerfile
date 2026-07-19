@@ -19,8 +19,11 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
     && rm -rf /build
 
 ARG SOURCE_REVISION
-RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$'
+ARG IMAGE_INPUT_ID
+RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
+    && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$'
 LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
+LABEL io.magnet.image.input-id="$IMAGE_INPUT_ID"
 
 ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \

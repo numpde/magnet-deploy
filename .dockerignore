@@ -68,7 +68,6 @@ models/*/*
 models/*/runner/*
 !models/*/runner/pyproject.toml
 !models/*/runner/Dockerfile.runner
-!models/*/runner/Dockerfile.runner.dockerignore
 !models/*/runner/*.py
 !models/*/runner/*-input.json
 !models/*/runner/*.sha256

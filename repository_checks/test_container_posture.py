@@ -62,15 +62,17 @@ class ReviewedSourcePostureTests(unittest.TestCase):
     def test_image_identity_resolver_returns_one_exact_local_identity(self) -> None:
         resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
         image_id = f"sha256:{'1' * 64}"
+        input_id = f"sha256:{'3' * 64}"
         revision = "2" * 40
         environment = os.environ.copy() | {
             "PATH": f"/test-tools:{os.environ['PATH']}",
             "FAKE_DOCKER_IMAGE_ID": image_id,
+            "FAKE_DOCKER_IMAGE_INPUT_ID": input_id,
             "FAKE_DOCKER_IMAGE_REVISION": revision,
         }
 
         result = subprocess.run(
-            [str(resolver), "provider", "magnet-deploy/provider:git-test", revision],
+            [str(resolver), "provider", "magnet-deploy/provider:inputs-test", input_id],
             env=environment,
             check=False,
             capture_output=True,
@@ -83,12 +85,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
     def test_image_identity_resolver_explains_unselectable_images(self) -> None:
         resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
-        reference = "magnet-deploy/provider:git-test"
-        revision = "2" * 40
+        reference = "magnet-deploy/provider:inputs-test"
+        input_id = f"sha256:{'3' * 64}"
         base_environment = os.environ.copy() | {
             "PATH": f"/test-tools:{os.environ['PATH']}",
             "FAKE_DOCKER_IMAGE_ID": f"sha256:{'1' * 64}",
-            "FAKE_DOCKER_IMAGE_REVISION": revision,
+            "FAKE_DOCKER_IMAGE_INPUT_ID": input_id,
+            "FAKE_DOCKER_IMAGE_REVISION": "2" * 40,
         }
         cases = (
             (
@@ -100,22 +103,26 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 ("Cannot select the provider image", "malformed image identity"),
             ),
             (
-                {"FAKE_DOCKER_IMAGE_REVISION": ""},
-                ("Cannot select the provider image", "revision label is missing or malformed"),
+                {"FAKE_DOCKER_IMAGE_INPUT_ID": ""},
+                ("Cannot select the provider image", "image-input label is missing or malformed"),
             ),
             (
-                {"FAKE_DOCKER_IMAGE_REVISION": "3" * 40},
+                {"FAKE_DOCKER_IMAGE_INPUT_ID": f"sha256:{'4' * 64}"},
                 (
                     "Cannot select the provider image",
-                    f"requires {revision}",
-                    f"records {'3' * 40}",
+                    f"requires inputs {input_id}",
+                    f"records sha256:{'4' * 64}",
                 ),
+            ),
+            (
+                {"FAKE_DOCKER_IMAGE_REVISION": ""},
+                ("Cannot select the provider image", "source-revision label is missing or malformed"),
             ),
         )
         for additions, diagnostics in cases:
             with self.subTest(diagnostics=diagnostics):
                 result = subprocess.run(
-                    [str(resolver), "provider", reference, revision],
+                    [str(resolver), "provider", reference, input_id],
                     env=base_environment | additions,
                     check=False,
                     capture_output=True,
@@ -128,17 +135,18 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
     def test_runner_image_selection_requires_its_target_label(self) -> None:
         resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
-        reference = "magnet-deploy/runner:git-test-cpu-x86_64"
-        revision = "2" * 40
+        reference = "magnet-deploy/runner:inputs-test-cpu-x86_64"
+        input_id = f"sha256:{'3' * 64}"
         environment = os.environ.copy() | {
             "PATH": f"/test-tools:{os.environ['PATH']}",
             "FAKE_DOCKER_IMAGE_ID": f"sha256:{'1' * 64}",
-            "FAKE_DOCKER_IMAGE_REVISION": revision,
+            "FAKE_DOCKER_IMAGE_INPUT_ID": input_id,
+            "FAKE_DOCKER_IMAGE_REVISION": "2" * 40,
             "FAKE_DOCKER_RUNNER_TARGET": "cuda13-x86_64",
         }
 
         result = subprocess.run(
-            [str(resolver), "runner", reference, revision, "cpu-x86_64"],
+            [str(resolver), "runner", reference, input_id, "cpu-x86_64"],
             env=environment,
             check=False,
             capture_output=True,
@@ -366,6 +374,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("--require-hashes --only-binary=:all:", dockerfile)
         self.assertIn("USER 65532:65532", dockerfile)
         self.assertIn("magnet_provider.provider_process", dockerfile)
+        self.assertIn('ARG IMAGE_INPUT_ID', dockerfile)
+        self.assertIn('io.magnet.image.input-id="$IMAGE_INPUT_ID"', dockerfile)
         self.assertNotIn("requirements.lock /tmp", dockerfile)
 
         compose = (
@@ -454,6 +464,22 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertIn(required, runtime)
         up_branch = runtime.split("    up)\n", 1)[1].split("        ;;\n", 1)[0]
         continued_up_branch = re.sub(r"\\\n[ \t]*", "", up_branch)
+        first_checkout_check = continued_up_branch.index(
+            "require_selected_checkout"
+        )
+        final_checkout_check = continued_up_branch.rindex("require_selected_checkout")
+        self.assertLess(
+            first_checkout_check,
+            continued_up_branch.index("select_exact_stack_images"),
+        )
+        self.assertLess(
+            continued_up_branch.index("compose_deployment 60s config"),
+            final_checkout_check,
+        )
+        self.assertLess(
+            final_checkout_check,
+            continued_up_branch.index("validate-startup"),
+        )
         ordered_replacement_facts = (
             "select_exact_stack_images",
             "require_owned_deployment_project replacement-safe",
@@ -476,9 +502,26 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             stack_selection.index('"$image_identity_resolver" runner'),
             stack_selection.index('"$image_identity_resolver" provider'),
         )
-        provider_build = runtime.split("\n    provider-build)\n", 1)[1].split(
+        compose_deployment = runtime.split(
+            "\ncompose_deployment() {\n", 1
+        )[1].split("\n}\n", 1)[0]
+        self.assertIn('-f "$deployment_compose_snapshot"', compose_deployment)
+        self.assertLess(
+            continued_up_branch.index(
+                'deployment_compose_snapshot="$compose_snapshot"'
+            ),
+            continued_up_branch.index("validate-startup"),
+        )
+        provider_build = runtime.rsplit("\n    provider-build)\n", 1)[1].split(
             "\n        ;;", 1
         )[0]
+        continued_provider_build = re.sub(r"\\\n[ \t]*", "", provider_build)
+        self.assertLess(
+            continued_provider_build.index(
+                '"$image_build_inputs" materialize provider'
+            ),
+            continued_provider_build.index("docker build --pull"),
+        )
         self.assertLess(
             provider_build.index("docker build --pull"),
             provider_build.index(
@@ -486,13 +529,26 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ),
         )
         self.assertNotIn("RUNNER_TARGET", provider_build)
-        runner_build = runtime.split("\n    runner-build)\n", 1)[1].split(
+        self.assertIn('--build-arg "IMAGE_INPUT_ID=$provider_input_id"', provider_build)
+        self.assertIn('"$build_context"', provider_build)
+        self.assertNotIn('"$repo_root"', provider_build)
+        runner_build = runtime.rsplit("\n    runner-build)\n", 1)[1].split(
             "\n        ;;", 1
         )[0]
+        continued_runner_build = re.sub(r"\\\n[ \t]*", "", runner_build)
         self.assertEqual(
             runner_build.count('--build-arg "RUNNER_TARGET=$target"'),
             1,
         )
+        self.assertLess(
+            continued_runner_build.index(
+                '"$image_build_inputs" materialize runner'
+            ),
+            continued_runner_build.index("docker build --pull"),
+        )
+        self.assertIn('--build-arg "IMAGE_INPUT_ID=$runner_input_id"', runner_build)
+        self.assertIn('"$build_context"', runner_build)
+        self.assertNotIn('"$repo_root"', runner_build)
         self.assertLess(
             runner_build.index('--build-arg "RUNNER_TARGET=$target"'),
             runner_build.index(
