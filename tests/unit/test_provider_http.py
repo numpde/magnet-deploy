@@ -295,7 +295,7 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_feed_maps_only_authoritative_client_rejections(self) -> None:
+    async def test_feed_maps_authoritative_failures_and_unavailability(self) -> None:
         cases = (
             (
                 _problem_response(401),
@@ -318,7 +318,10 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 ),
             ),
-            (_problem_response(503), JobFeedUnavailable()),
+            *(
+                (_unavailable_response(status), JobFeedUnavailable())
+                for status in (500, 502, 503, 504)
+            ),
         )
         for response, expected in cases:
             with self.subTest(status=response.status_code):
@@ -385,16 +388,19 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertEqual(caught.exception.reason, "response_too_large")
 
-    async def test_maps_only_exact_identity_bound_problem_facts(self) -> None:
+    async def test_mutation_maps_problem_facts_and_unavailability(self) -> None:
         cases = (
             (404, _problem_response(404), ProviderJobNotFound()),
             (409, _problem_response(409), ExecutionAttemptConflict()),
-            (
-                503,
-                _problem_response(503),
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
+            *(
+                (
+                    status,
+                    _unavailable_response(status),
+                    ExecutionAttemptUnavailable(
+                        ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                    ),
+                )
+                for status in (500, 502, 503, 504)
             ),
             (
                 404,
@@ -418,7 +424,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 outcome = await _start_with_response(response)
                 self.assertEqual(outcome, expected)
 
-    async def test_read_maps_auth_failure_and_route_not_found(self) -> None:
+    async def test_read_maps_authoritative_and_unavailable_statuses(self) -> None:
         cases = (
             (
                 _problem_response(401),
@@ -428,6 +434,10 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
             (_problem_response(404), ProviderJobNotFound()),
+            *(
+                (_unavailable_response(status), JobInputReadUnavailable())
+                for status in (500, 502, 503, 504)
+            ),
         )
         for response, expected in cases:
             with self.subTest(status=response.status_code):
@@ -923,6 +933,16 @@ def _problem_response(
             "x-request-id": request_id_header,
         },
         stream=_BytesStream((body,)),
+    )
+
+
+def _unavailable_response(status: int) -> httpx.Response:
+    # The deliberately non-contract body proves that availability classification
+    # does not depend on either the API's or the edge's problem-document schema.
+    return httpx.Response(
+        status,
+        headers={"content-type": "application/problem+json"},
+        stream=_BytesStream((b"not an API problem document",)),
     )
 
 

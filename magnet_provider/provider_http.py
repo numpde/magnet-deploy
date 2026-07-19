@@ -131,10 +131,12 @@ _PROBLEM_PROFILES = {
     ),
 }
 _INPUT_PROBLEM_STATUSES = frozenset({400, 413, 414, 431})
-# These are the only operational server failures declared by every pinned
-# provider route. Other statuses or malformed problem responses are contract
-# drift, not evidence that replaying the same request will become valid.
-_RETRYABLE_SERVER_STATUSES = frozenset({500, 503})
+# API-owned 500/503 and edge-owned 502/504 do not supply an authoritative
+# operation result, so the adapter classifies them as unavailable. The edge
+# deliberately replaces upstream failures, so its response body cannot satisfy
+# the API's problem-document contract. Status is sufficient for availability,
+# but never proves that a mutation did not commit before the failure reached it.
+_UNAVAILABLE_RESPONSE_STATUSES = frozenset({500, 502, 503, 504})
 
 
 class ProviderHttpClient:
@@ -229,7 +231,7 @@ class ProviderHttpClient:
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 limit=limit,
             )
-        if status in _RETRYABLE_SERVER_STATUSES:
+        if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return JobFeedUnavailable()
         valid_problem = _is_valid_problem(status, headers, body)
         failure_reason = (
@@ -282,7 +284,7 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 )
             return body
-        if status in _RETRYABLE_SERVER_STATUSES:
+        if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return JobInputReadUnavailable()
         valid_problem = _is_valid_problem(status, headers, body)
         if status == 404 and valid_problem:
@@ -439,7 +441,7 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 )
             return response_body
-        if status in _RETRYABLE_SERVER_STATUSES:
+        if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return ExecutionAttemptUnavailable(
                 ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             )
