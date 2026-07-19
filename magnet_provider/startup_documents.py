@@ -12,6 +12,7 @@ from base64 import b64decode, b64encode
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import math
+from pathlib import Path
 import tomllib
 
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -40,6 +41,16 @@ _CREDENTIAL_BINDINGS = frozenset(
     {
         ("dev", "provider:nmr-core", "credential:dev-nmr-core-ed25519"),
         ("dev", "provider:vendor-a", "credential:dev-vendor-a-ed25519"),
+        (
+            "dev-local",
+            "provider:nmr-core",
+            "credential:dev-local-nmr-core-ed25519",
+        ),
+        (
+            "dev-local",
+            "provider:vendor-a",
+            "credential:dev-local-vendor-a-ed25519",
+        ),
         ("run", "provider:nmr-core", "credential:run-nmr-core-ed25519"),
         ("run", "provider:vendor-a", "credential:run-vendor-a-ed25519"),
     }
@@ -70,6 +81,7 @@ _CREDENTIAL_FIELDS = frozenset(
 class ProviderProcessConfig:
     server_a_origin: str
     server_a_http_timeout: float
+    server_a_tls_ca_certificate_path: Path | None
     generation_id: str
     not_before: datetime
     not_after: datetime | None
@@ -107,7 +119,12 @@ def parse_provider_process_config(
         raise ValueError("provider configuration must be a table")
     if set(document) != _CONFIG_FIELDS or document["schema_id"] != _CONFIG_SCHEMA_ID:
         raise ValueError("provider configuration has an invalid top-level shape")
-    server_a = _table(document, "server_a", {"origin", "http_io_timeout_seconds"})
+    server_a = _table(
+        document,
+        "server_a",
+        {"origin", "http_io_timeout_seconds"},
+        optional_fields=frozenset({"tls_ca_certificate_path"}),
+    )
     generation = _table(
         document,
         "run_generation",
@@ -162,6 +179,10 @@ def parse_provider_process_config(
         server_a_http_timeout=_timeout(
             server_a["http_io_timeout_seconds"],
             "server_a timeout",
+        ),
+        server_a_tls_ca_certificate_path=_optional_absolute_path(
+            server_a.get("tls_ca_certificate_path"),
+            "server_a TLS CA certificate path",
         ),
         generation_id=_text(generation["id"], "generation id"),
         not_before=not_before,
@@ -268,6 +289,15 @@ def _text(value: object, name: str) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise ValueError(f"provider configuration {name} is invalid")
     return value
+
+
+def _optional_absolute_path(value: object, name: str) -> Path | None:
+    if value is None:
+        return None
+    path = Path(_text(value, name))
+    if not path.is_absolute():
+        raise ValueError(f"provider configuration {name} must be absolute")
+    return path
 
 
 def _positive_int(value: object, name: str) -> int:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from base64 import b64encode
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 import stat
@@ -51,6 +52,7 @@ from magnet_provider.provider_process import (
     _event,
     _load_config,
     _load_signing_credential,
+    _open_server_http_client,
     main,
     _publish_status,
     _read_status,
@@ -229,6 +231,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path.write_text(_CONFIG, encoding="utf-8")
             config = _load_config(path, maximum_shutdown_drain_seconds=330)
             self.assertEqual(config.server_a_origin, "https://api.example.test")
+            self.assertIsNone(config.server_a_tls_ca_certificate_path)
             self.assertEqual(config.feed_page_size, 50)
             self.assertEqual(config.runner_startup_timeout, 45.0)
             self.assertEqual(config.interpreter_turn_timeout, 60.0)
@@ -248,11 +251,32 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 datetime(2026, 7, 18, tzinfo=UTC),
             )
 
+            path.write_text(
+                _CONFIG.replace(
+                    'origin = "https://api.example.test"',
+                    'origin = "https://api.example.test"\n'
+                    'tls_ca_certificate_path = "/run/config/server-a-ca.crt"',
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                _load_config(
+                    path,
+                    maximum_shutdown_drain_seconds=330,
+                ).server_a_tls_ca_certificate_path,
+                Path("/run/config/server-a-ca.crt"),
+            )
+
     def test_rejects_unknown_fields_boolean_numbers_and_symlinks(self) -> None:
         changes = (
             _CONFIG + "\nunknown = true\n",
             _CONFIG.replace("page_size = 50", "page_size = true"),
             _CONFIG.replace("poll_interval_seconds = 5", "poll_interval_seconds = 0"),
+            _CONFIG.replace(
+                'origin = "https://api.example.test"',
+                'origin = "https://api.example.test"\n'
+                'tls_ca_certificate_path = "relative-ca.crt"',
+            ),
             _CONFIG.replace(
                 "turn_timeout_seconds = 60\n"
                 "interpretation_timeout_seconds = 240",
@@ -272,6 +296,17 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path.symlink_to(target)
             with self.assertRaises(ValueError):
                 _load_config(path, maximum_shutdown_drain_seconds=330)
+
+    def test_server_a_local_trust_fails_at_its_startup_boundary(self) -> None:
+        config = replace(
+            _process_config(drain_timeout=330),
+            server_a_tls_ca_certificate_path=Path("/missing/local-ca.crt"),
+        )
+
+        with self.assertRaises(_StartupValidationError) as raised:
+            _open_server_http_client(config)
+
+        self.assertEqual(raised.exception.stage, "server_a_tls_trust")
 
     def test_enforces_the_deployment_drain_maximum(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -920,6 +955,7 @@ def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
     return ProviderProcessConfig(
         server_a_origin="https://api.example.test",
         server_a_http_timeout=30,
+        server_a_tls_ca_certificate_path=None,
         generation_id="test-generation",
         not_before=datetime(2026, 7, 17, tzinfo=UTC),
         not_after=None,

@@ -1,0 +1,12 @@
+services:
+  provider:
+    # dev-local terminates TLS at the host's loopback edge. Keep the provider
+    # outside API-private networks while routing the certificate's fixed name
+    # to Docker's host gateway.
+    extra_hosts:
+      - "nmr.localhost:host-gateway"
+    volumes:
+      - type: bind
+        source: "${DEV_LOCAL_CA_CERTIFICATE_PATH:?set DEV_LOCAL_CA_CERTIFICATE_PATH through make}"
+        target: /run/config/magnet-provider/server-a-ca.crt
+        read_only: true

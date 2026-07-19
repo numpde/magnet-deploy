@@ -3,6 +3,9 @@ schema_id = "magnet.provider.process.config.v1"
 [server_a]
 origin = "https://api.example.test"
 http_io_timeout_seconds = 30
+# The dev-local lane mounts its CA at this stable container path. Leave this
+# absent for public certificates verified by the provider image's trust roots.
+# tls_ca_certificate_path = "/run/config/magnet-provider/server-a-ca.crt"
 
 [run_generation]
 # Changing this value deliberately creates a new provider attempt-key domain.

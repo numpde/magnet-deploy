@@ -9,6 +9,8 @@ export LC_ALL=C
 readonly action="${1:-}"
 readonly runner="${RUNNER_INPUT:-}"
 readonly target="${TARGET_INPUT:-}"
+readonly dev_local="${PROVIDER_DEV_LOCAL:-0}"
+readonly dev_local_ca_input="${DEV_LOCAL_CA_CERTIFICATE_INPUT:-}"
 readonly operator_uid="$(id -u)"
 readonly operator_gid="$(id -g)"
 
@@ -36,6 +38,18 @@ if (( requires_target )); then
 fi
 [[ "$operator_uid" =~ ^[1-9][0-9]*$ && "$operator_gid" =~ ^[1-9][0-9]*$ ]] ||
     fail 'refusing deployment operation as root'
+[[ "$dev_local" == 0 || "$dev_local" == 1 ]] ||
+    fail 'provider dev-local selection must be 0 or 1'
+if [[ "$dev_local" == 1 ]]; then
+    [[ "$action" == config || "$action" == up ]] ||
+        fail 'provider dev-local selection is valid only for config or up'
+    [[ "${DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN:-}" == 'command line' ]] ||
+        fail 'DEV_LOCAL_CA_CERTIFICATE must be set on the make command line'
+    [[ "$dev_local_ca_input" == /* ]] ||
+        fail 'DEV_LOCAL_CA_CERTIFICATE must be an absolute path'
+elif [[ "${DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN:-}" == 'command line' ]]; then
+    fail 'DEV_LOCAL_CA_CERTIFICATE requires a provider/serve/dev-local target'
+fi
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly models_root="$repo_root/models"
@@ -45,6 +59,7 @@ readonly shared_compose="$runner_root/serve.compose.yml"
 readonly shared_check_compose="$runner_root/serve-check.compose.yml"
 readonly runner_input_check="$runner_root/check-inputs.sh"
 readonly provider_compose="$repo_root/compose/provider.yml"
+readonly provider_dev_local_compose="$repo_root/compose/provider-dev-local.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_config="$repo_root/config/provider.toml"
 readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
@@ -96,6 +111,17 @@ fi
 if [[ "$action" =~ ^(check|config|up|status|down)$ ]]; then
     require_file "$provider_compose"
 fi
+if [[ "$dev_local" == 1 ]]; then
+    require_file "$provider_dev_local_compose"
+    [[ -f "$dev_local_ca_input" && ! -L "$dev_local_ca_input" ]] ||
+        fail "expected a regular non-symlink dev-local CA certificate: $dev_local_ca_input"
+fi
+
+dev_local_ca_certificate=''
+if [[ "$dev_local" == 1 ]]; then
+    dev_local_ca_certificate="$(realpath -e -- "$dev_local_ca_input")"
+fi
+readonly dev_local_ca_certificate
 
 revision=''
 if (( requires_target )); then
@@ -187,9 +213,18 @@ compose_deployment() {
     export PROVIDER_CONFIG_PATH="$provider_config"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
     export INTERPRETER_CONFIG_PATH="$interpreter_config"
+    local -a compose_files=(
+        -f "$shared_compose"
+        -f "$target_compose"
+        -f "$provider_compose"
+    )
+    if [[ "$dev_local" == 1 ]]; then
+        export DEV_LOCAL_CA_CERTIFICATE_PATH="$dev_local_ca_certificate"
+        compose_files+=(-f "$provider_dev_local_compose")
+    fi
     run_bounded "$deadline" \
         docker compose -p "$deployment_project" \
-        -f "$shared_compose" -f "$target_compose" -f "$provider_compose" "$@"
+        "${compose_files[@]}" "$@"
 }
 
 compose_down() {

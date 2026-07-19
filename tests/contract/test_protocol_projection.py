@@ -51,6 +51,7 @@ from magnet_provider.resource_ref import MAX_JOB_REF_CHARS, MAX_PROVIDER_REF_CHA
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
+REVIEWED_MAKEFILE = Path("/reviewed-root/Makefile")
 PROJECTED_SCHEMA_IDS = {
     "execution_attempt_complete_request.v1.schema.json": (
         ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID
@@ -125,10 +126,15 @@ class ProtocolProjectionTests(unittest.TestCase):
             {"route_facts", "schema_id", "schemas", "source_revision"},
         )
         self.assertEqual(manifest["schema_id"], "magnet.upstream.nmr_api_v1.v1")
-        self.assertEqual(
-            manifest["source_revision"],
-            "e63f2ae9af32cd31dfe2f5408a5ee5a1481ac305",
-        )
+        pin_prefix = "override NMR_API_V1_REVISION := "
+        pins = [
+            line.removeprefix(pin_prefix)
+            for line in REVIEWED_MAKEFILE.read_text(encoding="utf-8").splitlines()
+            if line.startswith(pin_prefix)
+        ]
+        self.assertEqual(len(pins), 1)
+        self.assertRegex(pins[0], r"^[0-9a-f]{40}$")
+        self.assertEqual(manifest["source_revision"], pins[0])
 
         entries = manifest["schemas"]
         self.assertIs(type(entries), list)

@@ -173,6 +173,14 @@ Operator sequence and effect state
 5. Use `provider/serve/down` to remove the provider, runner, and private UDS
    volume. It leaves images, configuration, credentials, and model artifacts.
 
+For the same-host `dev-local` topology, use the corresponding
+`provider/serve/dev-local/config` and `provider/serve/dev-local/up` targets with
+the edge's public CA certificate. That narrow Compose overlay maps the fixed
+`nmr.localhost` certificate name to Docker's host gateway and mounts only the
+CA. It does not join an API-private network or weaken TLS. Providers on another
+host use the ordinary target with the reachable `dev` or `web` HTTPS origin and
+its publicly trusted certificate.
+
 `provider/serve/config` is a read-only Compose rendering lane. It requires the
 configured paths to exist but does not parse their document contents.
 `provider/serve/up` performs that stronger validation inside the candidate
@@ -362,6 +370,7 @@ The tracked example appears only when the process first consumes it. Live
 configuration and secrets mount at fixed paths:
 
     /run/config/magnet-provider/provider.toml
+    /run/config/magnet-provider/server-a-ca.crt       dev-local only
     /run/secrets/magnet-provider/provider.signing.private.json
     /run/secrets/magnet-provider/openai-chat-completions.d/*.toml
     /run/magnet/runner.sock
@@ -369,7 +378,7 @@ configuration and secrets mount at fixed paths:
 
 TOML owns operator policy only:
 
-- Server A origin and HTTP-I/O timeout;
+- Server A origin, HTTP-I/O timeout, and an optional explicit TLS CA path;
 - run generation id and creation window;
 - feed page size, page budget, and polling pace;
 - runner startup and request deadlines;
@@ -384,6 +393,12 @@ deployment facts at their existing owners. CPU/CUDA target and GPU UUID remain
 host deployment selectors. The process root combines the configured generation
 id/window with the credential's provider ref and E01's analysis-kind ref; TOML
 does not get a second copy of either identity.
+
+The optional CA path affects only the dedicated Server A HTTP client. The
+interpreter client retains the image's normal public trust roots. Startup reads
+the CA as a bounded, regular, non-symlink file and constructs the TLS context
+before any network request; unreadable or invalid trust fails candidate
+validation without stopping the current provider.
 
 The first runner startup deadline is 45 seconds. The existing
 `make runner/serve/check` reports provider attach-to-ready time after container
@@ -408,7 +423,7 @@ PEM file. `magnet-deploy` validates the artifact locally and derives the
 `Ed25519PrivateKey` used by `ProviderHttpClient`.
 
 The compatibility projection is pinned in `~/repos/magnet-deploy/Makefile` at
-`e63f2ae9af32cd31dfe2f5408a5ee5a1481ac305`, the newest reviewed commit that
+`e01f0aaeca400476271805a3e80a02455b575abf`, the newest reviewed commit that
 changes the consumed contract sources. The renderer projects consumed route
 facts from the sibling's published provider OpenAPI and copies the exact schemas
 from that Git object. It never reads uncommitted sibling files. The Makefile pin

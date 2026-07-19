@@ -8,7 +8,7 @@ override TEST_COMPOSE_FILE := compose/test.yml
 override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
-override NMR_API_V1_REVISION := e63f2ae9af32cd31dfe2f5408a5ee5a1481ac305
+override NMR_API_V1_REVISION := e01f0aaeca400476271805a3e80a02455b575abf
 override PROVIDER_IMAGE_REPOSITORY := magnet-deploy/provider
 export TEST_BASE_IMAGE
 
@@ -20,18 +20,24 @@ override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
 override GPU_DEVICE_INPUT := $(value GPU_DEVICE)
 override GPU_DEVICE_INPUT_ORIGIN := $(origin GPU_DEVICE)
+override DEV_LOCAL_CA_CERTIFICATE_INPUT := $(value DEV_LOCAL_CA_CERTIFICATE)
+override DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN := $(origin DEV_LOCAL_CA_CERTIFICATE)
+override PROVIDER_DEV_LOCAL := 0
 override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let the raw selectors cross into a recipe environment.
-unexport RUNNER TARGET GPU_DEVICE CONFIG_DIR REPEATS
-export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_REPEATS_INPUT
+unexport RUNNER TARGET GPU_DEVICE DEV_LOCAL_CA_CERTIFICATE CONFIG_DIR REPEATS
+export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
+export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
+export DEV_LOCAL_CA_CERTIFICATE_INPUT DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_DEV_LOCAL
+export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_REPEATS_INPUT
 
 # Docker access as root would hide ownership mistakes that the reviewed lane is
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/status provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check upstream-contracts/render e01-closure/write e01-closure/check check/e01-runner-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -91,6 +97,10 @@ help:
 		'                                Then reconcile the runner, start the replacement, and wait up to 120s for readiness.' \
 		'                                Health proves process/runner readiness, not NMR API or interpreter reachability.' \
 		'                                A failure after the stop is not rolled back; inspect status, fix the cause, and rerun.' \
+		'  make provider/serve/dev-local/config RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
+		'                                Render the same deployment with the nmr.localhost host mapping and CA mount.' \
+		'  make provider/serve/dev-local/up RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
+		'                                Run the normal replacement against the external dev-local HTTPS listener.' \
 		'  make provider/serve/status RUNNER=<runner>' \
 		'                                Show provider and runner container state, then the live provider lifecycle record.' \
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
@@ -199,10 +209,13 @@ runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build
 runner/serve/check: override PROVIDER_DEPLOYMENT_ACTION := runner-check
 provider/serve/config: override PROVIDER_DEPLOYMENT_ACTION := config
 provider/serve/up: override PROVIDER_DEPLOYMENT_ACTION := up
+provider/serve/dev-local/config: override PROVIDER_DEPLOYMENT_ACTION := config
+provider/serve/dev-local/up: override PROVIDER_DEPLOYMENT_ACTION := up
+provider/serve/dev-local/config provider/serve/dev-local/up: override PROVIDER_DEV_LOCAL := 1
 provider/serve/status: override PROVIDER_DEPLOYMENT_ACTION := status
 provider/serve/check: override PROVIDER_DEPLOYMENT_ACTION := check
 provider/serve/down: override PROVIDER_DEPLOYMENT_ACTION := down
-runner/image/build provider/serve/config provider/serve/up provider/serve/status provider/serve/down:
+runner/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/down:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # The composition proof consumes the selected runner's own input check, the

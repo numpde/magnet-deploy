@@ -31,6 +31,7 @@ compose/*
 !compose/lock.yml
 !compose/runner-lock.yml
 !compose/provider.yml
+!compose/provider-dev-local.yml
 !compose/provider-check.yml
 !containers/
 containers/*

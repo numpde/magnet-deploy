@@ -59,6 +59,45 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_dev_local_trust_requires_the_explicit_operator_lane(self) -> None:
+        script = REVIEWED_ROOT / "scripts/provider-deployment.sh"
+        base_environment = os.environ.copy() | {
+            "RUNNER_INPUT": "valid_runner",
+            "TARGET_INPUT": "valid_target",
+            "RUNNER_INPUT_ORIGIN": "command line",
+            "TARGET_INPUT_ORIGIN": "command line",
+        }
+        for name in (
+            "DEV_LOCAL_CA_CERTIFICATE_INPUT",
+            "DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN",
+        ):
+            base_environment.pop(name, None)
+        cases = (
+            (
+                {"PROVIDER_DEV_LOCAL": "1"},
+                "DEV_LOCAL_CA_CERTIFICATE must be set on the make command line",
+            ),
+            (
+                {
+                    "PROVIDER_DEV_LOCAL": "0",
+                    "DEV_LOCAL_CA_CERTIFICATE_INPUT": "/tmp/ca.crt",
+                    "DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN": "command line",
+                },
+                "DEV_LOCAL_CA_CERTIFICATE requires a provider/serve/dev-local target",
+            ),
+        )
+        for additions, diagnostic in cases:
+            with self.subTest(diagnostic=diagnostic):
+                result = subprocess.run(
+                    ["bash", str(script), "config"],
+                    env=base_environment | additions,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(diagnostic, result.stderr)
+
     def test_root_secret_preparation_requires_a_root_owned_checkout(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory) / "checkout"
@@ -271,6 +310,24 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, compose)
 
+        dev_local_compose = (
+            REVIEWED_ROOT / "compose/provider-dev-local.yml"
+        ).read_text(encoding="utf-8")
+        for required in (
+            '"nmr.localhost:host-gateway"',
+            "DEV_LOCAL_CA_CERTIFICATE_PATH",
+            "/run/config/magnet-provider/server-a-ca.crt",
+            "read_only: true",
+        ):
+            self.assertIn(required, dev_local_compose)
+        for forbidden in (
+            "network_mode: host",
+            "nmr_api_edge_dev_local",
+            "/var/run/docker.sock",
+            "privileged:",
+        ):
+            self.assertNotIn(forbidden, dev_local_compose)
+
         check_compose = (
             REVIEWED_ROOT / "compose/provider-check.yml"
         ).read_text(encoding="utf-8")
@@ -380,6 +437,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "provider/image/build:",
             "provider/serve/config:",
             "provider/serve/up:",
+            "provider/serve/dev-local/config:",
+            "provider/serve/dev-local/up:",
             "provider/serve/status:",
             "provider/serve/check:",
             "provider/serve/down:",

@@ -732,6 +732,13 @@
           for the exact effect and recovery model, and use <code>make help</code>
           for current commands and selector examples.
         </p>
+        <p>
+          Same-host <code>dev-local</code> uses an explicit overlay that trusts
+          only the edge's public CA and maps <code>nmr.localhost</code> to the
+          Docker host gateway. Cross-host <code>dev</code> and <code>web</code>
+          deployments use the ordinary target and publicly trusted HTTPS; the
+          provider never joins an API-private network.
+        </p>
       </div>
     </section>
 

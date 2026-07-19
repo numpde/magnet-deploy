@@ -16,6 +16,7 @@ from pathlib import Path
 import random
 import re
 import signal
+import ssl
 import stat
 import sys
 import tempfile
@@ -122,6 +123,7 @@ _HoldOutcome: TypeAlias = (
 )
 _CONFIG_MAX_BYTES = 64 * 1024
 _CREDENTIAL_MAX_BYTES = 16 * 1024
+_CA_CERTIFICATE_MAX_BYTES = 64 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
 )
@@ -145,6 +147,7 @@ class _StartupValidationError(RuntimeError):
     def __init__(self, stage: str) -> None:
         if stage not in {
             "provider_config",
+            "server_a_tls_trust",
             "signing_credential",
             "run_authority",
             "interpreter_endpoints",
@@ -166,7 +169,7 @@ async def _run_provider(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    server_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    server_http = _open_server_http_client(config)
     interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
     runner_owner: E01RunnerBootOwner | None = None
     provider_client: ProviderHttpClient | None = None
@@ -240,7 +243,7 @@ async def _validate_startup(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    server_http = httpx.AsyncClient(timeout=None, trust_env=False)
+    server_http = _open_server_http_client(config)
     interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
     try:
         _construct_startup_adapters(
@@ -323,6 +326,23 @@ def _construct_startup_adapters(
     except (TypeError, ValueError):
         raise _StartupValidationError("provider_client") from None
     return endpoints, provider_client
+
+
+def _open_server_http_client(config: ProviderProcessConfig) -> httpx.AsyncClient:
+    """Keep private Server A trust independent from interpreter endpoint trust."""
+
+    verify: bool | ssl.SSLContext = True
+    ca_path = config.server_a_tls_ca_certificate_path
+    if ca_path is not None:
+        try:
+            raw = _read_regular_file(
+                ca_path,
+                maximum_bytes=_CA_CERTIFICATE_MAX_BYTES,
+            )
+            verify = ssl.create_default_context(cadata=raw.decode("ascii"))
+        except (UnicodeError, ValueError, ssl.SSLError):
+            raise _StartupValidationError("server_a_tls_trust") from None
+    return httpx.AsyncClient(timeout=None, trust_env=False, verify=verify)
 
 
 async def _serve(
