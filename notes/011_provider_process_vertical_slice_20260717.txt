@@ -283,8 +283,13 @@ The existing typed facts decide the outer action once:
 
     fact                                      process action
 
-    complete/fail receipt, ExistingTerminal, continue the same traversal
-    StaleSelection, SelectionNotAdmitted
+    complete/fail receipt                     re-establish processor readiness,
+                                              preserve any independent Server A
+                                              degradation, then continue the
+                                              same traversal
+
+    ExistingTerminal, StaleSelection,         continue the same traversal
+    SelectionNotAdmitted
 
     InputReadUnavailable, StartNotDelivered  publish unready:server_a, pace,
                                               continue the same traversal, and
@@ -621,6 +626,8 @@ framework.
 Prove:
 
 - terminal, stale, and unadmitted candidates continue one retained traversal;
+- a terminal analysis re-establishes processor readiness without erasing an
+  independently known Server A outage;
 - processor unavailability paces and retries the same candidate;
 - feed and Server A transients publish unready, pace, and recover to ready;
 - exhausted traversal remains healthy and starts another traversal;

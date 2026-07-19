@@ -20,8 +20,9 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 
-from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.attempt_outcome import AttemptFailReceipt
 from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
+from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
     AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
@@ -599,7 +600,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processor.readiness_checks, 3)
         self.assertEqual(
             statuses,
-            ["ready", "unready:runner", "unready:runner", "ready"],
+            ["ready", "unready:runner", "ready"],
         )
 
     async def test_stop_during_runner_recovery_does_not_republish_ready(self) -> None:
@@ -631,6 +632,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 authority=_authority(),
                 provider_client=object(),  # type: ignore[arg-type]
                 analysis_processor=StopDuringReadiness(),  # type: ignore[arg-type]
+                processor_available_status="ready",
                 status_path=Path("/unused"),
                 stop_event=stop,
                 poll_interval=5,
@@ -640,7 +642,9 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(statuses, ["unready:runner"])
 
-    async def test_server_transient_continues_the_retained_traversal(self) -> None:
+    async def test_terminal_recheck_preserves_server_outage_until_feed_recovers(
+        self,
+    ) -> None:
         first, second = _selection("job:first"), _selection("job:second")
         provider = _FeedClient(
             (
@@ -663,11 +667,26 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         stop = asyncio.Event()
         pace_count = 0
+        statuses: list[str] = []
+        test_case = self
+
+        class TerminalRecoveryProcessor:
+            def __init__(self) -> None:
+                self.readiness_checks = 0
+
+            async def ensure_ready(self) -> bool:
+                self.readiness_checks += 1
+                if self.readiness_checks == 2:
+                    test_case.assertEqual(statuses[-1], "unready:runner")
+                    return False
+                return True
+
+        processor = TerminalRecoveryProcessor()
 
         async def pace(_stop: asyncio.Event, _interval: float) -> bool:
             nonlocal pace_count
             pace_count += 1
-            if pace_count == 2:
+            if pace_count == 3:
                 stop.set()
                 return True
             return False
@@ -675,10 +694,15 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         scripted_run = AsyncMock(
             side_effect=(
                 InputReadUnavailable("attempt"),
-                StaleSelection("input_read"),
+                AttemptFailReceipt(
+                    execution_attempt_ref=(
+                        "execution_attempt:sha256:" + "2" * 64
+                    ),
+                    committed_at=datetime(2026, 7, 19, tzinfo=UTC),
+                    replayed=False,
+                ),
             )
         )
-        statuses: list[str] = []
         with tempfile.TemporaryDirectory() as directory:
             with (
                 patch(
@@ -696,12 +720,23 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         stop,
                         Path(directory) / "status",
                         pace,
+                        analysis_processor=processor,
                     )
                 )
         self.assertEqual(exit_code, 0)
         self.assertEqual(provider.views, [True, True, False])
         self.assertEqual(scripted_run.await_count, 2)
-        self.assertEqual(statuses, ["ready", "unready:server_a", "ready"])
+        self.assertEqual(processor.readiness_checks, 3)
+        self.assertEqual(
+            statuses,
+            [
+                "ready",
+                "unready:server_a",
+                "unready:runner",
+                "unready:server_a",
+                "ready",
+            ],
+        )
 
     async def test_feed_recovery_is_observed_before_ready_is_restored(self) -> None:
         provider = _FeedClient(
@@ -968,6 +1003,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         authority=_authority(),
                         provider_client=object(),  # type: ignore[arg-type]
                         analysis_processor=object(),  # type: ignore[arg-type]
+                        processor_available_status="ready",
                         status_path=Path("/unused"),
                         stop_event=stop,
                         poll_interval=5,
@@ -1006,6 +1042,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 authority=_authority(),
                 provider_client=object(),  # type: ignore[arg-type]
                 analysis_processor=object(),  # type: ignore[arg-type]
+                processor_available_status="ready",
                 status_path=Path("/unused"),
                 stop_event=asyncio.Event(),
                 poll_interval=5,

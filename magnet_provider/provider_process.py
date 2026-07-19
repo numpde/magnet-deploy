@@ -519,6 +519,8 @@ async def _admit_serially(
     try:
         if not await _wait_for_processor_ready(
             analysis_processor,
+            processor_available_status="ready",
+            last_published_status=None,
             status_path=status_path,
             stop_event=stop_event,
             poll_interval=poll_interval,
@@ -586,11 +588,15 @@ async def _admit_serially(
                             f"provider_feed_protocol_failure:{reason.value}"
                         )
                     case SelectedJob():
+                        processor_available_status = (
+                            "unready:server_a" if feed_unavailable else "ready"
+                        )
                         action = await _run_selected_job(
                             feed_outcome,
                             authority=authority,
                             provider_client=provider_client,
                             analysis_processor=analysis_processor,
+                            processor_available_status=processor_available_status,
                             status_path=status_path,
                             stop_event=stop_event,
                             poll_interval=poll_interval,
@@ -634,6 +640,7 @@ async def _run_selected_job(
     authority: RunAuthority,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
+    processor_available_status: str,
     status_path: Path,
     stop_event: asyncio.Event,
     poll_interval: float,
@@ -655,7 +662,23 @@ async def _run_selected_job(
             # mutation-ambiguous run into an unactionable fatal process.
             return await _hold(status_path, error.reconciliation, stop_event)
         match outcome:
-            case AttemptCompleteReceipt() | AttemptFailReceipt() | StaleSelection():
+            case AttemptCompleteReceipt() | AttemptFailReceipt():
+                # A terminal operation may retire processor capability. Withdraw
+                # ready before revalidation; restore the independently known
+                # Server A status only after the processor is available.
+                _publish_if_running(status_path, "unready:runner", stop_event)
+                if not await _wait_for_processor_ready(
+                    analysis_processor,
+                    processor_available_status=processor_available_status,
+                    last_published_status="unready:runner",
+                    status_path=status_path,
+                    stop_event=stop_event,
+                    poll_interval=poll_interval,
+                    pace=pace,
+                ):
+                    return 0
+                return None
+            case StaleSelection():
                 return None
             case ExistingTerminal(start_receipt=receipt):
                 _event(
@@ -675,6 +698,8 @@ async def _run_selected_job(
                     return 0
                 if not await _wait_for_processor_ready(
                     analysis_processor,
+                    processor_available_status=processor_available_status,
+                    last_published_status="unready:runner",
                     status_path=status_path,
                     stop_event=stop_event,
                     poll_interval=poll_interval,
@@ -709,6 +734,8 @@ async def _run_selected_job(
 async def _wait_for_processor_ready(
     analysis_processor: ProviderAnalysisProcessor,
     *,
+    processor_available_status: str,
+    last_published_status: str | None,
     status_path: Path,
     stop_event: asyncio.Event,
     poll_interval: float,
@@ -716,8 +743,12 @@ async def _wait_for_processor_ready(
 ) -> bool:
     """Own health-facing readiness and recovery pacing.
 
-    ``run_one`` deliberately checks again immediately before attempt-start
-    mutation because capability can disappear after this operational gate.
+    ``processor_available_status`` preserves a degradation already owned by
+    another dependency; processor recovery alone must not claim overall health.
+    ``last_published_status`` suppresses same-state replacements; it is a
+    call-scoped write fact, not an independent health record.
+    ``run_one`` still checks immediately before attempt-start mutation because
+    capability can disappear after this operational gate.
     """
 
     while not stop_event.is_set():
@@ -727,10 +758,20 @@ async def _wait_for_processor_ready(
             raise FatalRunError("analysis_processor_readiness_exception") from None
         if type(processor_ready) is not bool:
             raise FatalRunError("analysis_processor_readiness_result")
+        if stop_event.is_set():
+            return False
+        desired_status = (
+            processor_available_status if processor_ready else "unready:runner"
+        )
+        if desired_status != last_published_status:
+            _publish_if_running(
+                status_path,
+                desired_status,
+                stop_event,
+            )
+            last_published_status = desired_status
         if processor_ready:
-            _publish_if_running(status_path, "ready", stop_event)
-            return not stop_event.is_set()
-        _publish_if_running(status_path, "unready:runner", stop_event)
+            return True
         _event("runner_unavailable")
         if await pace(stop_event, poll_interval):
             return False
