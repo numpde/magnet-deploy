@@ -612,18 +612,19 @@ provider or credential identity and the deployment must not extract a second
 PEM file. `magnet-deploy` validates the artifact locally and derives the
 `Ed25519PrivateKey` used by `ProviderHttpClient`.
 
-The compatibility projection is pinned in `~/repos/magnet-deploy/Makefile` at
-`f57ca1e34f157a345cc0e27e0d1461b5c13a86b4`, the reviewed commit that
-changes the consumed contract sources. The renderer projects consumed route
-facts from the sibling's published provider OpenAPI and copies the exact schemas
-from that Git object. It never reads uncommitted sibling files. The Makefile pin
-and rendered manifest remain the build-time compatibility authorities; runtime
-does not compare revisions.
+The compatibility projection's reviewed sibling revision is owned by
+`~/repos/magnet-deploy/Makefile` and its rendered manifest. The renderer
+projects consumed route facts from the sibling's published provider OpenAPI and
+copies the exact schemas from that Git object. It never reads uncommitted
+sibling files. The Makefile pin and rendered manifest remain the build-time
+compatibility authorities; runtime does not compare revisions.
 
 The relevant sibling authorities are:
 
-- `~/repos/nmr-api-v1/nmr_api/provider/private_signing_v1.py` for the provider
-  credential identity bindings;
+- `~/repos/nmr-api-v1/nmr_api/provider/starter_providers.py` and
+  `~/repos/nmr-api-v1/nmr_api/provider/starter_providers.v1.json` for issued
+  provider credential identity bindings, as materialized in the published
+  private-signing schema;
 - `~/repos/nmr-api-v1/nmr_api/security/private_signing_credential.py` for the
   closed envelope and private/public key coherence;
 - `~/repos/nmr-api-v1/nmr_api/provider/schema_contracts.py` for published

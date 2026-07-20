@@ -39,20 +39,10 @@ _CONFIG_SCHEMA_ID = "magnet.provider.process.config.v1"
 _CREDENTIAL_SCHEMA_ID = "nmr.provider.private_signing_credential.v1"
 _CREDENTIAL_BINDINGS = frozenset(
     {
-        ("dev", "provider:nmr-core", "credential:dev-nmr-core-ed25519"),
-        ("dev", "provider:vendor-a", "credential:dev-vendor-a-ed25519"),
-        (
-            "dev-local",
-            "provider:nmr-core",
-            "credential:dev-local-nmr-core-ed25519",
-        ),
-        (
-            "dev-local",
-            "provider:vendor-a",
-            "credential:dev-local-vendor-a-ed25519",
-        ),
-        ("run", "provider:nmr-core", "credential:run-nmr-core-ed25519"),
-        ("run", "provider:vendor-a", "credential:run-vendor-a-ed25519"),
+        ("dev", "provider:dev", "credential:dev-dev-ed25519"),
+        ("dev-local", "provider:dev", "credential:dev-local-dev-ed25519"),
+        ("run", "provider:fw-a", "credential:run-fw-a-ed25519"),
+        ("run", "provider:proart-a", "credential:run-proart-a-ed25519"),
     }
 )
 _CONFIG_TABLES = frozenset(

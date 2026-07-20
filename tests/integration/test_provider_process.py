@@ -635,10 +635,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             first_key = Ed25519PrivateKey.generate()
             path.write_bytes(_credential(first_key))
             parsed = _load_signing_credential(path)
-            self.assertEqual(parsed.provider_ref, "provider:nmr-core")
+            self.assertEqual(parsed.provider_ref, "provider:fw-a")
             self.assertEqual(
                 parsed.credential_ref,
-                "credential:run-nmr-core-ed25519",
+                "credential:run-fw-a-ed25519",
             )
             self.assertEqual(
                 parsed.private_key.public_key().public_bytes(
@@ -2917,8 +2917,8 @@ def _credential(
     public_source = private_key if public_key is None else public_key
     document = {
         "algorithm": "ed25519",
-        "credential_ref": "credential:run-nmr-core-ed25519",
-        "principal_ref": "provider:nmr-core",
+        "credential_ref": "credential:run-fw-a-ed25519",
+        "principal_ref": "provider:fw-a",
         "private_key_pkcs8_pem": private_key.private_bytes(
             Encoding.PEM,
             PrivateFormat.PKCS8,

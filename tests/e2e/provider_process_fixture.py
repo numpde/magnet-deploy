@@ -71,8 +71,8 @@ def _initialize(output: Path) -> None:
         canonical_json_bytes(
             {
                 "algorithm": "ed25519",
-                "credential_ref": "credential:run-nmr-core-ed25519",
-                "principal_ref": "provider:nmr-core",
+                "credential_ref": "credential:run-fw-a-ed25519",
+                "principal_ref": "provider:fw-a",
                 "private_key_pkcs8_pem": signing_key.private_bytes(
                     serialization.Encoding.PEM,
                     serialization.PrivateFormat.PKCS8,
@@ -379,7 +379,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
                 "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
                 "job_ref": _JOB_REF,
-                "provider_ref": "provider:nmr-core",
+                "provider_ref": "provider:fw-a",
                 "replayed": False,
                 "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID,
                 "started_at": "2026-07-17T01:00:01Z",

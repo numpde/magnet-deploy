@@ -12,7 +12,7 @@ override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run --pull never --rm --no-
 override IMAGE_PLATFORM := linux/amd64
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
-override NMR_API_V1_REVISION := f57ca1e34f157a345cc0e27e0d1461b5c13a86b4
+override NMR_API_V1_REVISION := 77e0cac6ed916b794757d095b9bd13d082cbe98d
 export TEST_BASE_IMAGE IMAGE_PLATFORM
 
 # Command-line inputs are untrusted Make syntax. Capture their literal values
@@ -267,6 +267,8 @@ upstream-contracts/check upstream-contracts/write:
 	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" archive --format=tar --output="$$tmp/source.tar" \
 		$(NMR_API_V1_REVISION) -- nmr_api/provider/schemas \
 		nmr_api/provider/openapi/openapi.v1.json \
+		nmr_api/datetimes.py \
+		nmr_api/request_ids.py \
 		nmr_api/security/_validation.py \
 		nmr_api/security/credential_refs.py \
 		nmr_api/security/principal_refs.py \
