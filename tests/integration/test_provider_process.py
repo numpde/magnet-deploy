@@ -28,9 +28,14 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     AttemptCompleteReceipt,
     AttemptFailReceipt,
+    ValidatedCompleteResponse,
     prepare_attempt_fail,
 )
-from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
+from magnet_provider.attempt_start import (
+    AttemptStartReceipt,
+    StartDisposition,
+    ValidatedStartResponse,
+)
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
     AnalysisOutputExpectation,
@@ -38,7 +43,9 @@ from magnet_provider.controller import (
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
     CompleteReconciliationNeeded,
+    DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
+    DriftingStartResponseEvidence,
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptUnavailable,
     ExistingInProgress,
@@ -46,6 +53,8 @@ from magnet_provider.controller import (
     FailReconciliationNeeded,
     FatalRunError,
     InputReadUnavailable,
+    InvalidCompleteResponseEvidence,
+    InvalidFailResponseEvidence,
     InvalidStartResponseEvidence,
     JobCancelled,
     ProviderProtocolFailure,
@@ -1113,6 +1122,104 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             (
                 FatalRunError(
                     "input_bearing_detail",
+                    reconciliation=DriftingStartResponseEvidence(
+                        reason="job_ref_mismatch",
+                        provider_attempt_key="attempt",
+                        response=ValidatedStartResponse(
+                            execution_attempt_ref=(
+                                "execution_attempt:sha256:" + "0" * 64
+                            ),
+                            job_ref="job:first",
+                            analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+                            provider_ref="provider:nmr-core",
+                            state="in_progress",
+                            started_at=datetime(2026, 7, 17, tzinfo=UTC),
+                            replayed=False,
+                        ),
+                    ),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=start "
+                "reconciliation_evidence=drifting_response "
+                "reconciliation_reason=job_ref_mismatch",
+            ),
+            (
+                FatalRunError(
+                    "input_bearing_detail",
+                    reconciliation=InvalidCompleteResponseEvidence(
+                        reason="invalid_response_json",
+                        provider_attempt_key="attempt",
+                        execution_attempt_ref=(
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                        terminal_command_sha256="sha256:" + "1" * 64,
+                    ),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=complete "
+                "reconciliation_evidence=invalid_response "
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
+                "terminal_command_sha256=sha256:" + "1" * 64 + " "
+                "reconciliation_reason=invalid_response_json",
+            ),
+            (
+                FatalRunError(
+                    "input_bearing_detail",
+                    reconciliation=DriftingCompleteResponseEvidence(
+                        reason="result_fingerprint_mismatch",
+                        provider_attempt_key="attempt",
+                        execution_attempt_ref=(
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                        terminal_command_sha256="sha256:" + "1" * 64,
+                        response=ValidatedCompleteResponse(
+                            execution_attempt_ref=(
+                                "execution_attempt:sha256:" + "0" * 64
+                            ),
+                            analysis_result_ref=(
+                                "analysis_result:sha256:" + "2" * 64
+                            ),
+                            result_schema_id=RESULT_SCHEMA_ID,
+                            result_fingerprint="sha256:" + "3" * 64,
+                            result_byte_length=1,
+                            committed_at=datetime(2026, 7, 17, tzinfo=UTC),
+                            replayed=False,
+                        ),
+                    ),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=complete "
+                "reconciliation_evidence=drifting_response "
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
+                "terminal_command_sha256=sha256:" + "1" * 64 + " "
+                "reconciliation_reason=result_fingerprint_mismatch",
+            ),
+            (
+                FatalRunError(
+                    "input_bearing_detail",
+                    reconciliation=InvalidFailResponseEvidence(
+                        reason="invalid_response_json",
+                        provider_attempt_key="attempt",
+                        execution_attempt_ref=(
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                        terminal_command_sha256="sha256:" + "1" * 64,
+                    ),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=fail "
+                "reconciliation_evidence=invalid_response "
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
+                "terminal_command_sha256=sha256:" + "1" * 64 + " "
+                "reconciliation_reason=invalid_response_json",
+            ),
+            (
+                FatalRunError(
+                    "input_bearing_detail",
                     reconciliation=DriftingFailResponseEvidence(
                         reason="failure_message_mismatch",
                         provider_attempt_key="attempt",
@@ -1155,6 +1262,28 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "terminal_command_sha256=sha256:" + "1" * 64 + " "
                 "reconciliation_reason=delivery_proven_not_committed "
                 "protocol_failure_reason=authentication_failed",
+            ),
+            (
+                FatalRunError(
+                    "input_bearing_detail",
+                    reconciliation=FailReconciliationNeeded(
+                        reason=(
+                            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                        ),
+                        provider_attempt_key="attempt",
+                        execution_attempt_ref=(
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                        terminal_command_sha256="sha256:" + "1" * 64,
+                    ),
+                ),
+                "held:reconciliation",
+                "provider_event=reconciliation_required "
+                "provider_attempt_key=attempt reconciliation_stage=fail "
+                "reconciliation_evidence=required "
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
+                "terminal_command_sha256=sha256:" + "1" * 64 + " "
+                "reconciliation_reason=delivery_commit_possible",
             ),
         )
         for scripted_outcome, expected_status, expected_log in cases:

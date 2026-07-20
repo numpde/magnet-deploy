@@ -22,7 +22,7 @@ import stat
 import sys
 import tempfile
 import time
-from typing import TypeAlias, TypeVar
+from typing import cast, TypeAlias, TypeVar
 
 import httpx
 
@@ -121,18 +121,6 @@ _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
 _OPERATOR_EVENT_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _OPERATOR_FACT_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _OPERATOR_FACT_VALUE = re.compile(r"[A-Za-z0-9._:@/-]{1,256}", re.ASCII)
-_RECONCILIATION_OPERATOR_CLASSIFICATION = {
-    StartReconciliationNeeded: ("start", "required"),
-    AnalysisReconciliationNeeded: ("analysis", "required"),
-    CompleteReconciliationNeeded: ("complete", "required"),
-    FailReconciliationNeeded: ("fail", "required"),
-    InvalidStartResponseEvidence: ("start", "invalid_response"),
-    DriftingStartResponseEvidence: ("start", "drifting_response"),
-    InvalidCompleteResponseEvidence: ("complete", "invalid_response"),
-    DriftingCompleteResponseEvidence: ("complete", "drifting_response"),
-    InvalidFailResponseEvidence: ("fail", "invalid_response"),
-    DriftingFailResponseEvidence: ("fail", "drifting_response"),
-}
 _HoldOutcome: TypeAlias = (
     JobFeedPageBudgetReached
     | ExistingInProgress
@@ -1364,6 +1352,154 @@ def _publish_if_running(
         _publish_status(path, status_value)
 
 
+def _reconciliation_operator_facts(
+    outcome: ReconciliationEvidence,
+) -> dict[str, str]:
+    """Project only the bounded facts owned by the operator event surface.
+
+    Validated response objects and private ``FatalRunError`` details are
+    deliberately excluded. An added evidence type must choose its projection
+    here before the process can report it.
+    """
+
+    protocol_failure_reason: ProviderProtocolFailureReason | None = None
+    match outcome:
+        case StartReconciliationNeeded(
+            provider_attempt_key=attempt_key,
+            protocol_failure_reason=protocol_failure_reason,
+        ) if type(outcome) is StartReconciliationNeeded:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "start",
+                "reconciliation_evidence": "required",
+            }
+        case AnalysisReconciliationNeeded(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+        ) if type(outcome) is AnalysisReconciliationNeeded:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "analysis",
+                "reconciliation_evidence": "required",
+                "execution_attempt_ref": execution_attempt_ref,
+                "reconciliation_reason": reason.value,
+            }
+        case CompleteReconciliationNeeded(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+            protocol_failure_reason=protocol_failure_reason,
+        ) if type(outcome) is CompleteReconciliationNeeded:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "complete",
+                "reconciliation_evidence": "required",
+                "execution_attempt_ref": execution_attempt_ref,
+                "terminal_command_sha256": terminal_command_sha256,
+                "reconciliation_reason": reason.value,
+            }
+        case FailReconciliationNeeded(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+            protocol_failure_reason=protocol_failure_reason,
+        ) if type(outcome) is FailReconciliationNeeded:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "fail",
+                "reconciliation_evidence": "required",
+                "execution_attempt_ref": execution_attempt_ref,
+                "terminal_command_sha256": terminal_command_sha256,
+                "reconciliation_reason": reason.value,
+            }
+        case InvalidStartResponseEvidence(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+        ) if type(outcome) is InvalidStartResponseEvidence:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "start",
+                "reconciliation_evidence": "invalid_response",
+                "reconciliation_reason": reason,
+            }
+        case DriftingStartResponseEvidence(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+        ) if type(outcome) is DriftingStartResponseEvidence:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "start",
+                "reconciliation_evidence": "drifting_response",
+                "reconciliation_reason": reason,
+            }
+        case InvalidCompleteResponseEvidence(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        ) if type(outcome) is InvalidCompleteResponseEvidence:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "complete",
+                "reconciliation_evidence": "invalid_response",
+                "execution_attempt_ref": execution_attempt_ref,
+                "terminal_command_sha256": terminal_command_sha256,
+                "reconciliation_reason": reason,
+            }
+        case DriftingCompleteResponseEvidence(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        ) if type(outcome) is DriftingCompleteResponseEvidence:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "complete",
+                "reconciliation_evidence": "drifting_response",
+                "execution_attempt_ref": execution_attempt_ref,
+                "terminal_command_sha256": terminal_command_sha256,
+                "reconciliation_reason": reason,
+            }
+        case InvalidFailResponseEvidence(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        ) if type(outcome) is InvalidFailResponseEvidence:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "fail",
+                "reconciliation_evidence": "invalid_response",
+                "execution_attempt_ref": execution_attempt_ref,
+                "terminal_command_sha256": terminal_command_sha256,
+                "reconciliation_reason": reason,
+            }
+        case DriftingFailResponseEvidence(
+            reason=reason,
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=terminal_command_sha256,
+        ) if type(outcome) is DriftingFailResponseEvidence:
+            facts = {
+                "provider_attempt_key": attempt_key,
+                "reconciliation_stage": "fail",
+                "reconciliation_evidence": "drifting_response",
+                "execution_attempt_ref": execution_attempt_ref,
+                "terminal_command_sha256": terminal_command_sha256,
+                "reconciliation_reason": reason,
+            }
+        case _:
+            raise FatalRunError("unexpected_reconciliation_evidence")
+    if protocol_failure_reason is not None:
+        # Only this closed enum crosses the operator boundary; arbitrary remote
+        # response or exception text remains private.
+        facts["protocol_failure_reason"] = protocol_failure_reason.value
+    return facts
+
+
 def _report_hold(outcome: _HoldOutcome) -> str:
     """Report one closed hold fact and return its health-facing status."""
 
@@ -1392,49 +1528,12 @@ def _report_hold(outcome: _HoldOutcome) -> str:
             status = "held:attempt_conflict"
             event_code = "attempt_conflict"
             facts = {"provider_attempt_key": attempt_key}
-        case _ if (
-            classification := _RECONCILIATION_OPERATOR_CLASSIFICATION.get(
-                type(outcome)
-            )
-        ) is not None:
+        case _:
             status = "held:reconciliation"
             event_code = "reconciliation_required"
-            facts = {
-                "provider_attempt_key": outcome.provider_attempt_key,
-                "reconciliation_stage": classification[0],
-                "reconciliation_evidence": classification[1],
-            }
-            # These identifiers exist only after their corresponding lifecycle
-            # phase. Each owning controller type validates them before the
-            # process projects them into the operator log.
-            for name in ("execution_attempt_ref", "terminal_command_sha256"):
-                value = getattr(outcome, name, None)
-                if value is not None:
-                    facts[name] = value
-            if classification[1] in {"invalid_response", "drifting_response"}:
-                facts["reconciliation_reason"] = outcome.reason
-            elif type(outcome) in (
-                AnalysisReconciliationNeeded,
-                CompleteReconciliationNeeded,
-                FailReconciliationNeeded,
-            ):
-                facts["reconciliation_reason"] = outcome.reason.value
-            if (
-                type(outcome)
-                in (
-                    StartReconciliationNeeded,
-                    CompleteReconciliationNeeded,
-                    FailReconciliationNeeded,
-                )
-                and outcome.protocol_failure_reason is not None
-            ):
-                # Only the closed provider-protocol enum reaches this event;
-                # arbitrary FatalRunError text remains deliberately private.
-                facts["protocol_failure_reason"] = (
-                    outcome.protocol_failure_reason.value
-                )
-        case _:
-            raise FatalRunError("unexpected_hold_outcome")
+            facts = _reconciliation_operator_facts(
+                cast(ReconciliationEvidence, outcome)
+            )
     # Emit evidence before the status write so its diagnostic survives a local
     # publication failure without introducing a second reporting schema.
     _event(event_code, **facts)
