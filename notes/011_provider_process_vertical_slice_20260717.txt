@@ -487,7 +487,10 @@ to repair or overwrite it through a second status path.
 `unready:terminal_redelivery` means the exact terminal obligation cannot
 presently advance, whether because its private outbox or Server A is
 unavailable. Safe operator events distinguish those causes; status does not
-duplicate that taxonomy or contain command content.
+duplicate that taxonomy or contain command content. Live outbox retries forward
+their typed operation and reason to the process event owner, which reports the
+first exact cause for each of the three bounded retry stages rather than logging
+at polling cadence.
 
 
 Error audiences

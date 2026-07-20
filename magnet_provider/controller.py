@@ -747,8 +747,12 @@ class TerminalIntentRetryStage(Enum):
     RETIREMENT = "retirement"
 
 
+# Store retries forward their existing typed failure so the process owner can
+# publish bounded operator evidence. Delivery has no store failure and uses
+# ``None``; its transport evidence remains owned by the provider adapter.
 _TerminalIntentRetryWait: TypeAlias = Callable[
-    [TerminalIntentRetryStage], Awaitable[bool]
+    [TerminalIntentRetryStage, TerminalIntentUnavailable | None],
+    Awaitable[bool],
 ]
 _TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
 _AttemptObservationAvailability: TypeAlias = Callable[[bool], Awaitable[bool]]
@@ -997,7 +1001,8 @@ async def deliver_retained_terminal_intent(
         provider_client=provider_client,
         prior_delivery_commit_possible=prior_delivery_commit_possible,
         wait_before_redelivery=lambda: wait_before_retry(
-            TerminalIntentRetryStage.DELIVERY
+            TerminalIntentRetryStage.DELIVERY,
+            None,
         ),
     )
     if type(outcome) not in (
@@ -1011,8 +1016,10 @@ async def deliver_retained_terminal_intent(
             terminal_intents.clear(intent)
             return outcome
         except TerminalIntentUnavailable as error:
-            _report_terminal_store_failure(error)
-            if await wait_before_retry(TerminalIntentRetryStage.RETIREMENT):
+            if await wait_before_retry(
+                TerminalIntentRetryStage.RETIREMENT,
+                error,
+            ):
                 continue
             raise FatalRunError(
                 _terminal_store_failure_reason(
@@ -1048,8 +1055,10 @@ async def _retain_and_deliver_terminal_intent(
             )
             break
         except TerminalIntentUnavailable as error:
-            _report_terminal_store_failure(error)
-            if await wait_before_retry(TerminalIntentRetryStage.RETENTION):
+            if await wait_before_retry(
+                TerminalIntentRetryStage.RETENTION,
+                error,
+            ):
                 continue
             raise FatalRunError(
                 _terminal_store_failure_reason(

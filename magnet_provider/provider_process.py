@@ -872,33 +872,39 @@ async def _recover_terminal_intent(
 
     if stop_event.is_set():
         return 0
-    reported_store_failures: set[tuple[str, str]] = set()
-    store_unavailable_status_published = False
+    reported_store_failure_phases: set[str] = set()
+    terminal_redelivery_status_published = False
 
-    def report_store_unavailable(error: TerminalIntentUnavailable) -> None:
-        nonlocal store_unavailable_status_published
-        failure = error.operation, error.reason
-        if failure not in reported_store_failures:
-            reported_store_failures.add(failure)
+    def publish_terminal_redelivery_unready() -> None:
+        nonlocal terminal_redelivery_status_published
+        if terminal_redelivery_status_published:
+            return
+        _publish_if_running(
+            status_path,
+            "unready:terminal_redelivery",
+            stop_event,
+        )
+        terminal_redelivery_status_published = True
+
+    def report_store_unavailable(
+        phase: str,
+        error: TerminalIntentUnavailable,
+    ) -> None:
+        if phase not in reported_store_failure_phases:
             _event(
                 "terminal_intent_store_unavailable",
                 operation=error.operation,
                 reason=error.reason,
             )
-        if not store_unavailable_status_published:
-            store_unavailable_status_published = True
-            _publish_if_running(
-                status_path,
-                "unready:terminal_redelivery",
-                stop_event,
-            )
+            reported_store_failure_phases.add(phase)
+        publish_terminal_redelivery_unready()
 
     while True:
         try:
             terminal_intents.acquire_runtime_ownership()
             break
         except TerminalIntentUnavailable as error:
-            report_store_unavailable(error)
+            report_store_unavailable("claim", error)
             if await pace(stop_event, poll_interval):
                 return 0
         except TerminalIntentError as error:
@@ -912,7 +918,7 @@ async def _recover_terminal_intent(
             intent = terminal_intents.load()
             break
         except TerminalIntentUnavailable as error:
-            report_store_unavailable(error)
+            report_store_unavailable("load", error)
             if await pace(stop_event, poll_interval):
                 return 0
         except TerminalIntentError as error:
@@ -921,7 +927,7 @@ async def _recover_terminal_intent(
                 stop_event,
                 f"terminal_intent_{error.operation}_{error.reason}",
             )
-    if reported_store_failures:
+    if reported_store_failure_phases:
         _event("terminal_intent_store_recovered")
     if intent is None:
         return None
@@ -934,13 +940,14 @@ async def _recover_terminal_intent(
         provider_attempt_key=intent.provider_attempt_key,
         execution_attempt_ref=intent.command.execution_attempt_ref,
     )
-    _publish_if_running(
-        status_path,
-        "unready:terminal_redelivery",
-        stop_event,
-    )
+    publish_terminal_redelivery_unready()
 
-    async def wait_before_retry(stage: TerminalIntentRetryStage) -> bool:
+    async def wait_before_retry(
+        stage: TerminalIntentRetryStage,
+        store_unavailability: TerminalIntentUnavailable | None,
+    ) -> bool:
+        if store_unavailability is not None:
+            report_store_unavailable("retirement", store_unavailability)
         if stage is TerminalIntentRetryStage.RETENTION:
             raise FatalRunError("retained_terminal_intent_missing")
         # Once delivery starts, graceful shutdown gives the exact durable
@@ -1072,24 +1079,35 @@ async def _run_selected_job(
 
     async def wait_before_terminal_retry(
         stage: TerminalIntentRetryStage,
+        store_unavailability: TerminalIntentUnavailable | None,
     ) -> bool:
         nonlocal terminal_retry_error
         try:
+            match stage:
+                case TerminalIntentRetryStage.RETENTION:
+                    event_code = "terminal_retention_unavailable"
+                case TerminalIntentRetryStage.DELIVERY:
+                    event_code = "terminal_delivery_unavailable"
+                case TerminalIntentRetryStage.RETIREMENT:
+                    event_code = "terminal_retirement_unavailable"
             if stage not in announced_terminal_retry_stages:
-                announced_terminal_retry_stages.add(stage)
-                match stage:
-                    case TerminalIntentRetryStage.RETENTION:
-                        event_code = "terminal_retention_unavailable"
-                    case TerminalIntentRetryStage.DELIVERY:
-                        event_code = "terminal_delivery_unavailable"
-                    case TerminalIntentRetryStage.RETIREMENT:
-                        event_code = "terminal_retirement_unavailable"
-                _event(event_code)
-                _publish_if_running(
-                    status_path,
-                    "unready:terminal_redelivery",
-                    stop_event,
+                first_retry_stage = not announced_terminal_retry_stages
+                facts = (
+                    {}
+                    if store_unavailability is None
+                    else {
+                        "operation": store_unavailability.operation,
+                        "reason": store_unavailability.reason,
+                    }
                 )
+                _event(event_code, **facts)
+                announced_terminal_retry_stages.add(stage)
+                if first_retry_stage:
+                    _publish_if_running(
+                        status_path,
+                        "unready:terminal_redelivery",
+                        stop_event,
+                    )
             # Graceful stop drains the active terminal transition: before
             # retention this protects the only local result; afterwards the
             # exact record lets forced cutoff defer safely to a successor.

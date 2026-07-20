@@ -1267,8 +1267,21 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             wait = arguments["wait_before_terminal_retry"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
-            self.assertTrue(await wait(TerminalIntentRetryStage.DELIVERY))
-            self.assertTrue(await wait(TerminalIntentRetryStage.DELIVERY))
+            retention = TerminalIntentUnavailable(
+                "retain", "filesystem_unavailable"
+            )
+            retirement = TerminalIntentUnavailable(
+                "clear", "directory_sync_failed"
+            )
+            for stage, store_unavailability in (
+                (TerminalIntentRetryStage.RETENTION, retention),
+                (TerminalIntentRetryStage.RETENTION, retention),
+                (TerminalIntentRetryStage.DELIVERY, None),
+                (TerminalIntentRetryStage.DELIVERY, None),
+                (TerminalIntentRetryStage.RETIREMENT, retirement),
+                (TerminalIntentRetryStage.RETIREMENT, retirement),
+            ):
+                self.assertTrue(await wait(stage, store_unavailability))
             return AttemptCompleteReceipt(
                 execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
                 analysis_result_ref="analysis_result:sha256:" + "1" * 64,
@@ -1303,8 +1316,23 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             statuses,
             ["unready:terminal_redelivery", "unready:runner", "ready"],
         )
-        self.assertEqual(pace.await_count, 2)
-        event.assert_called_once_with("terminal_delivery_unavailable")
+        self.assertEqual(pace.await_count, 6)
+        self.assertEqual(
+            event.call_args_list,
+            [
+                call(
+                    "terminal_retention_unavailable",
+                    operation="retain",
+                    reason="filesystem_unavailable",
+                ),
+                call("terminal_delivery_unavailable"),
+                call(
+                    "terminal_retirement_unavailable",
+                    operation="clear",
+                    reason="directory_sync_failed",
+                ),
+            ],
+        )
 
     async def test_graceful_stop_does_not_abort_terminal_redelivery(self) -> None:
         stop_event = asyncio.Event()
@@ -1318,7 +1346,9 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
             stop_event.set()
-            self.assertTrue(await wait(TerminalIntentRetryStage.DELIVERY))
+            self.assertTrue(
+                await wait(TerminalIntentRetryStage.DELIVERY, None)
+            )
             return CompleteReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
                 provider_attempt_key="attempt",
@@ -1361,7 +1391,9 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             wait = arguments["wait_before_terminal_retry"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
-            self.assertFalse(await wait(TerminalIntentRetryStage.DELIVERY))
+            self.assertFalse(
+                await wait(TerminalIntentRetryStage.DELIVERY, None)
+            )
             controller_released = True
             return CompleteReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
@@ -1637,6 +1669,18 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         class RetainedStore(_NoTerminalIntents):
             intent: TerminalIntent | None = retained
+            clear_outcomes = iter(
+                (
+                    TerminalIntentUnavailable(
+                        "clear", "directory_sync_failed"
+                    ),
+                    TerminalIntentUnavailable(
+                        "clear", "filesystem_unavailable"
+                    ),
+                    None,
+                )
+            )
+            clear_attempts = 0
 
             def load(self) -> TerminalIntent | None:
                 events.append("terminal_load")
@@ -1645,6 +1689,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             def clear(self, intent: TerminalIntent, /) -> None:
                 if intent != retained:
                     raise AssertionError("recovery cleared a different intent")
+                self.clear_attempts += 1
+                outcome = next(self.clear_outcomes)
+                if outcome is not None:
+                    raise outcome
                 events.append("terminal_clear")
                 self.intent = None
 
@@ -1675,6 +1723,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             events.append("serve")
             return 0
 
+        pace = AsyncMock(return_value=False)
         with patch(
             "magnet_provider.provider_process._load_startup_authority",
             return_value=(
@@ -1715,8 +1764,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._event",
             side_effect=lambda code, **_facts: events.append(f"event:{code}"),
-        ), patch(
+        ) as event, patch(
             "magnet_provider.provider_process._publish_status",
+        ) as publish, patch(
+            "magnet_provider.provider_process._paced_wait",
+            new=pace,
         ):
             exit_code = await _run_provider(
                 Path("/unused"),
@@ -1727,13 +1779,47 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(events.index("terminal_load"), events.index("terminal_send"))
         self.assertLess(events.index("terminal_send"), events.index("terminal_clear"))
         self.assertLess(events.index("terminal_clear"), events.index("interpreter_construct"))
+        self.assertEqual(events.count("terminal_send"), 1)
+        self.assertEqual(terminal_intents.clear_attempts, 3)
+        self.assertEqual(pace.await_count, 2)
         self.assertIn("event:terminal_intent_recovered", events)
         self.assertIn("event:terminal_intent_retired", events)
+        self.assertEqual(
+            [
+                item
+                for item in event.call_args_list
+                if item.args == ("terminal_intent_store_unavailable",)
+            ],
+            [
+                call(
+                    "terminal_intent_store_unavailable",
+                    operation="clear",
+                    reason="directory_sync_failed",
+                )
+            ],
+        )
+        publish.assert_called_once()
+        self.assertEqual(
+            publish.call_args.args[1],
+            "unready:terminal_redelivery",
+        )
+        self.assertLess(
+            events.index("event:terminal_intent_store_unavailable"),
+            events.index("terminal_clear"),
+        )
+        self.assertLess(
+            events.index("terminal_clear"),
+            events.index("event:terminal_intent_retired"),
+        )
+        self.assertLess(
+            events.index("event:terminal_intent_retired"),
+            events.index("interpreter_construct"),
+        )
         self.assertLess(events.index("interpreter_construct"), events.index("serve"))
 
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
-    async def test_terminal_store_reports_changed_causes_and_recovery(self) -> None:
+    async def test_terminal_store_reports_first_cause_per_phase(self) -> None:
         claim_outcomes = iter(
             (
                 TerminalIntentUnavailable("claim", "filesystem_unavailable"),
@@ -1793,11 +1879,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     "terminal_intent_store_unavailable",
                     operation="load",
                     reason="pending_sync_failed",
-                ),
-                call(
-                    "terminal_intent_store_unavailable",
-                    operation="load",
-                    reason="record_unreadable",
                 ),
                 call("terminal_intent_store_recovered"),
             ],
@@ -1915,6 +1996,105 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(
             "fatal_run",
             [call.args[0] for call in event.call_args_list],
+        )
+
+    async def test_forced_retention_retry_reports_proven_not_committed(
+        self,
+    ) -> None:
+        provider_attempt_key = "magnet-provider.v1:" + "a" * 64
+        command = prepare_attempt_fail(
+            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+            failure_code="model_output_invalid",
+            failure_message="Terminal command awaiting durable retention.",
+        )
+
+        reconciliation = FailReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=command.execution_attempt_ref,
+            terminal_command_sha256=(
+                "sha256:" + sha256(command.canonical_body).hexdigest()
+            ),
+        )
+        stop = asyncio.Event()
+        forced = asyncio.Event()
+        pace_calls: list[tuple[asyncio.Event | None, float]] = []
+
+        async def force_cutoff(
+            interrupt: asyncio.Event | None,
+            interval: float,
+        ) -> bool:
+            pace_calls.append((interrupt, interval))
+            forced.set()
+            stop.set()
+            return True
+
+        async def retention_cutoff(
+            _selection: SelectedJob,
+            **arguments: object,
+        ) -> object:
+            wait_before_retry = arguments["wait_before_terminal_retry"]
+            if not callable(wait_before_retry):
+                raise AssertionError("terminal retry callback is not callable")
+            retry = await wait_before_retry(
+                TerminalIntentRetryStage.RETENTION,
+                TerminalIntentUnavailable(
+                    "retain", "filesystem_unavailable"
+                ),
+            )
+            self.assertFalse(retry)
+            raise FatalRunError(
+                "terminal_intent_retention_filesystem_unavailable",
+                reconciliation=reconciliation,
+            )
+
+        statuses: list[str] = []
+        with patch(
+            "magnet_provider.provider_process.run_one",
+            side_effect=retention_cutoff,
+        ), patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=lambda _path, status: statuses.append(status),
+        ), patch("magnet_provider.provider_process._event") as event:
+            result = await _run_selected_job(
+                _selection("job:one"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=object(),  # type: ignore[arg-type]
+                terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
+                processor_available_status="ready",
+                status_path=Path("/unused"),
+                stop_event=stop,
+                forced_shutdown=forced,
+                poll_interval=5,
+                maximum_cancellation_observation_gap=45,
+                pace=force_cutoff,
+            )
+
+        self.assertEqual(result, 1)
+        self.assertEqual(pace_calls, [(None, 5)])
+        self.assertEqual(statuses, ["unready:terminal_redelivery"])
+        self.assertEqual(
+            event.call_args_list,
+            [
+                call(
+                    "terminal_retention_unavailable",
+                    operation="retain",
+                    reason="filesystem_unavailable",
+                ),
+                call(
+                    "reconciliation_required",
+                    provider_attempt_key=provider_attempt_key,
+                    reconciliation_stage="fail",
+                    reconciliation_evidence="required",
+                    execution_attempt_ref=command.execution_attempt_ref,
+                    terminal_command_sha256=(
+                        "sha256:"
+                        + sha256(command.canonical_body).hexdigest()
+                    ),
+                    reconciliation_reason="delivery_proven_not_committed",
+                ),
+            ],
         )
 
     async def test_forced_live_delivery_defers_without_false_reconciliation(
