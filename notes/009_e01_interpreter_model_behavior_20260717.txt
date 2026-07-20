@@ -30,11 +30,12 @@ instructions, and recover through the real correction conversation.
 Fixture authority
 -----------------
 
-One committed fixture under `tests/model_behavior/fixtures/` owns the complete
-evaluation corpus. It contains several named molecules, source provenance, one
-authoritative expected `Client1HNmrInput` value per molecule, and every literal
-model-facing input with its expected behavior. Inputs are never generated or
-mutated at runtime.
+One committed JSON manifest under `tests/model_behavior/fixtures/` owns the
+molecule metadata, source provenance, authoritative expected
+`Client1HNmrInput` values, and expected case behavior. Each case's literal
+model-facing input is a plain-text file in the adjacent
+`e01_interpreter_cases/` directory. The manifest's molecule and case IDs bind
+that file deterministically; inputs are never generated or mutated at runtime.
 
 Molecule identity is hidden evaluator metadata. Model-facing text and review
 hints must not name or otherwise disclose the structure answer.

@@ -1,0 +1,4 @@
+Molecular formula C2H6O. Unassigned 1H NMR, D2O, 400 MHz.
+shift ppm | integral H | multiplicity | J Hz
+3.641 | 2 | not reported | not reported
+1.17 | 3 | not reported | not reported

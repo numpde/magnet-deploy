@@ -28,6 +28,7 @@ from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
 
 
 _FIXTURE_PATH = Path(__file__).with_name("fixtures") / "e01_interpreter_cases.json"
+_FIXTURE_TEXT_DIRECTORY = _FIXTURE_PATH.with_suffix("")
 _TURN_TIMEOUT_SECONDS = 60.0
 _INTERPRETATION_TIMEOUT_SECONDS = 240.0
 _MAX_REPEATS = 10
@@ -131,13 +132,19 @@ def _arguments() -> argparse.Namespace:
 
 def _load_fixture() -> tuple[_Molecule, ...]:
     document = json.loads(_FIXTURE_PATH.read_text(encoding="utf-8"))
-    if type(document) is not dict or document.get("fixture_version") != 1:
+    if type(document) is not dict or document.get("fixture_version") != 2:
         raise ValueError("unsupported fixture")
+    if (
+        not _FIXTURE_TEXT_DIRECTORY.is_dir()
+        or _FIXTURE_TEXT_DIRECTORY.is_symlink()
+    ):
+        raise ValueError("invalid case source directory")
     molecules = document.get("molecules")
     if type(molecules) is not list or not molecules:
         raise ValueError("empty fixture")
     validated: list[_Molecule] = []
     molecule_ids: set[str] = set()
+    expected_source_names: set[str] = set()
     for molecule in molecules:
         if type(molecule) is not dict:
             raise ValueError("invalid molecule")
@@ -154,7 +161,7 @@ def _load_fixture() -> tuple[_Molecule, ...]:
         cases: list[_Case] = []
         case_ids: set[str] = set()
         for case in raw_cases:
-            loaded = _load_case(case)
+            loaded = _load_case(case, molecule_id=molecule_id)
             # The named record is hidden evaluator truth, not caller input or
             # an acceptance hint. Reject exact identity leakage before making
             # any model request.
@@ -170,6 +177,9 @@ def _load_fixture() -> tuple[_Molecule, ...]:
             if loaded.identifier in case_ids:
                 raise ValueError("duplicate case ID")
             case_ids.add(loaded.identifier)
+            expected_source_names.add(
+                _case_source_path(molecule_id, loaded.identifier).name
+            )
             cases.append(loaded)
         validated.append(
             _Molecule(
@@ -180,12 +190,19 @@ def _load_fixture() -> tuple[_Molecule, ...]:
                 identifier=molecule_id,
             )
         )
+    actual_source_names = {
+        path.name for path in _FIXTURE_TEXT_DIRECTORY.iterdir()
+    }
+    if actual_source_names != expected_source_names:
+        raise ValueError("case source files do not match the manifest")
     return tuple(validated)
 
 
-def _load_case(value: object) -> _Case:
+def _load_case(value: object, *, molecule_id: str) -> _Case:
     if type(value) is not dict or type(value.get("expect")) is not dict:
         raise ValueError("invalid case")
+    identifier = _safe_id(value.get("id"))
+    source_path = _case_source_path(molecule_id, identifier)
     expected = value["expect"]
     action = expected.get("action")
     if action not in {"submit_interpretation", "report_input_problem"}:
@@ -201,9 +218,11 @@ def _load_case(value: object) -> _Case:
         "adversarial",
     }:
         raise ValueError("invalid case category")
-    source_text = value.get("source_text")
-    if type(source_text) is not str or not source_text:
+    if not source_path.is_file() or source_path.is_symlink():
         raise ValueError("invalid case source")
+    source_text = source_path.read_text(encoding="utf-8")
+    if not source_text:
+        raise ValueError("empty case source")
     forced_repair = value.get("forced_repair", False)
     if type(forced_repair) is not bool:
         raise ValueError("invalid forced-repair marker")
@@ -214,13 +233,17 @@ def _load_case(value: object) -> _Case:
         category=category,
         forbidden=_nonempty_strings(expected.get("forbidden_substrings", [])),
         forced_repair=forced_repair,
-        identifier=_safe_id(value.get("id")),
+        identifier=identifier,
         max_turns=max_turns,
         message_terms=_nonempty_strings(
             expected.get("message_must_mention_any", [])
         ),
         source_text=source_text,
     )
+
+
+def _case_source_path(molecule_id: str, case_id: str) -> Path:
+    return _FIXTURE_TEXT_DIRECTORY / f"{molecule_id}__{case_id}.txt"
 
 
 def _nonempty_strings(value: object) -> tuple[str, ...]:

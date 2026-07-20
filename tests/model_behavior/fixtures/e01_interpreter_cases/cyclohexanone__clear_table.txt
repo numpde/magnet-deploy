@@ -1,0 +1,5 @@
+C6H10O, unassigned 1H NMR in D2O at 500 MHz.
+2.378 ppm | 4 H
+1.856 ppm | 4 H
+1.707 ppm | 2 H
+The source reported neither multiplicities nor J couplings.

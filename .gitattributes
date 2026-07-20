@@ -1,0 +1,2 @@
+# These files are literal model inputs; copied terminal whitespace is data.
+tests/model_behavior/fixtures/e01_interpreter_cases/*.txt whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

@@ -1,0 +1,1 @@
+A sample with molecular formula CH2Cl2 was measured by 1H NMR in CDCl3 at 300.1 MHz, but the peak list was not supplied.

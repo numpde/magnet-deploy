@@ -1,0 +1,3 @@
+```data
+formula=C6H10O; nucleus=1H; solvent=D2O; MHz='500'; peaks=[('2.378','4H'),('1.856','4H'),('1.707','2H')]; mult/J=unreported
+```

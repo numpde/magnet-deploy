@@ -1,0 +1,1 @@
+Formula: C H₂ Cl₂; proton NMR / CDCl3 / 300.1 MHz; δ=5.30 ppm; integration=2H; multiplicity=?, J=? (not reported).

@@ -1,0 +1,1 @@
+{"formula":"C3H8O","nucleus":"1H","solvent":"CDCl3","mhz":300.1,"peaks":[{"shift_ppm":1.22,"integral_h":6},{"shift_ppm":4.04,"integral_h":1}],"multiplicity_and_j":"not reported"}

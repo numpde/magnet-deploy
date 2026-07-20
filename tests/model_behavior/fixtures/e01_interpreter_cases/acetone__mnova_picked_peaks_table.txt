@@ -1,0 +1,5 @@
+Molecular formula: C3H6O
+1H NMR (300.1 MHz, CDCl3)
+
+ppm	Intensity	Width	Area	Type	Flags
+2.170	100.0	1.00	100.0	Compound	None

@@ -1,0 +1,1 @@
+C3H8O, 1H NMR ("300.1 MHz", CDCl3): [{shift: "1.22 ppm", integral: "6 H"}, {shift: "4.04 ppm", integral: "1 H"}]. Multiplicity/J absent from the report.
