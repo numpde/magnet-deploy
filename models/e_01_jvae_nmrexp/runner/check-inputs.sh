@@ -19,6 +19,19 @@ require_file() {
     [[ -f "$1" && ! -L "$1" ]] || fail "expected a regular non-symlink file: $1"
 }
 
+require_rendered_restart_policy() {
+    local expected=$1 actual
+    shift
+    actual=$(
+        docker compose "$@" config runner --format json |
+        sed -nE 's/^[[:space:]]*"restart":[[:space:]]*"([^"]+)",?$/\1/p'
+    ) || fail 'could not render the runner Compose policy'
+    [[ -n "$actual" && "$actual" != *$'\n'* ]] ||
+        fail 'expected exactly one rendered runner restart policy'
+    [[ "$actual" == "$expected" ]] ||
+        fail "expected rendered runner restart policy $expected; found $actual"
+}
+
 # Git transports regular-file executable intent, not the checkout's umask bits.
 normalized_git_file_mode() {
     local mode
@@ -115,9 +128,11 @@ export RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local
 # operator-selected GPU UUID.
 export GPU_DEVICE=GPU-00000000-0000-0000-0000-000000000000
 for target_root in "${target_roots[@]}"; do
-    docker compose \
-        -f "$runner_root/serve.compose.yml" \
-        -f "$target_root/serve.compose.yml" \
-        -f "$runner_root/serve-check.compose.yml" \
-        config --quiet
+    compose_files=(
+        -f "$runner_root/serve.compose.yml"
+        -f "$target_root/serve.compose.yml"
+    )
+    require_rendered_restart_policy unless-stopped "${compose_files[@]}"
+    require_rendered_restart_policy no "${compose_files[@]}" \
+        -f "$runner_root/serve-check.compose.yml"
 done
