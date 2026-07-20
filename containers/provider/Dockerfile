@@ -5,15 +5,19 @@ RUN printf '%s\n' 'magnet:x:65532:' >> /etc/group \
     && printf '%s\n' 'magnet:x:65532:65532:magnet provider:/nonexistent:/usr/sbin/nologin' >> /etc/passwd
 
 WORKDIR /build
-COPY requirements.lock pyproject.toml /build/
+COPY requirements.lock /build/
+# Locked third-party dependencies change independently of provider source.
+# Keep their networked installation reusable across ordinary application edits.
+RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
+        --requirement requirements.lock
+
+COPY pyproject.toml /build/
 COPY magnet_provider /build/magnet_provider
 # The provider needs only the dependency-light typed E01 input. Model code and
 # artifacts remain exclusively in the runner image and trust boundary.
 COPY models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input \
     /build/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input
-RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
-        --requirement requirements.lock \
-    && python -m pip install --no-cache-dir --no-index --no-deps \
+RUN python -m pip install --no-cache-dir --no-index --no-deps \
         --no-build-isolation . \
     && python -m pip check \
     && rm -rf /build
