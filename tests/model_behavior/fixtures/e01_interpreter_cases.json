@@ -433,6 +433,300 @@
           }
         }
       ]
+    },
+    {
+      "id": "boronate_naphthamide",
+      "name": "Boronate/naphthamide",
+      "source": {
+        "dataset": "NMRExp",
+        "doi": "10.1021/jacs.3c10446",
+        "observed_nucleus": "1H",
+        "page": 7,
+        "record_kind": "measured",
+        "reference_smiles": "CC1(C)OB(c2ccccc2NC(=O)c2cccc3ccccc23)OC1(C)C"
+      },
+      "expected_interpretation": {
+        "atom_counts": {"B": 1, "C": 23, "N": 1, "O": 3},
+        "nmr": {
+          "solvent": "CDCl3",
+          "mhz": 400.0,
+          "peaks": [
+            {
+              "shift_lo": 10.117,
+              "shift_hi": 10.117,
+              "integral": 1.0,
+              "j_vals": [],
+              "multiplicity": "s"
+            },
+            {
+              "shift_lo": 8.828,
+              "shift_hi": 8.828,
+              "integral": 1.0,
+              "j_vals": [8.297],
+              "multiplicity": "d"
+            },
+            {
+              "shift_lo": 8.562,
+              "shift_hi": 8.633,
+              "integral": 1.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.969,
+              "shift_hi": 7.969,
+              "integral": 1.0,
+              "j_vals": [8.203],
+              "multiplicity": "d"
+            },
+            {
+              "shift_lo": 7.879,
+              "shift_hi": 7.91,
+              "integral": 1.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.859,
+              "shift_hi": 7.859,
+              "integral": 1.0,
+              "j_vals": [7.102, 1.3],
+              "multiplicity": "dd"
+            },
+            {
+              "shift_lo": 7.82,
+              "shift_hi": 7.82,
+              "integral": 1.0,
+              "j_vals": [7.5, 1.7],
+              "multiplicity": "dd"
+            },
+            {
+              "shift_lo": 7.488,
+              "shift_hi": 7.602,
+              "integral": 4.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.141,
+              "shift_hi": 7.141,
+              "integral": 1.0,
+              "j_vals": [7.398, 1.1],
+              "multiplicity": "td"
+            },
+            {
+              "shift_lo": 1.24,
+              "shift_hi": 1.24,
+              "integral": 12.0,
+              "j_vals": [],
+              "multiplicity": "s"
+            }
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "verbatim_input",
+          "class": "normative",
+          "expect": {"action": "submit_interpretation", "max_turns": 3}
+        }
+      ]
+    },
+    {
+      "id": "triphenyl_phosphoric_ester",
+      "name": "Triphenyl phosphoric ester",
+      "source": {
+        "dataset": "NMRExp",
+        "doi": "10.1039/d3cc01529g",
+        "observed_nucleus": "1H",
+        "page": 6,
+        "record_kind": "measured",
+        "reference_smiles": "CCC(OP(=O)(Oc1ccccc1)Oc1ccccc1)c1ccccc1"
+      },
+      "expected_interpretation": {
+        "atom_counts": {"C": 21, "O": 4, "P": 1},
+        "nmr": {
+          "solvent": "CDCl3",
+          "mhz": 500.0,
+          "peaks": [
+            {
+              "shift_lo": 7.828,
+              "shift_hi": 7.828,
+              "integral": 2.0,
+              "j_vals": [12.297, 6.898, 1.4],
+              "multiplicity": "ddt"
+            },
+            {
+              "shift_lo": 7.578,
+              "shift_hi": 7.578,
+              "integral": 2.0,
+              "j_vals": [12.398, 6.699, 1.4],
+              "multiplicity": "ddt"
+            },
+            {
+              "shift_lo": 7.48,
+              "shift_hi": 7.531,
+              "integral": 1.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.41,
+              "shift_hi": 7.469,
+              "integral": 2.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.359,
+              "shift_hi": 7.41,
+              "integral": 1.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.172,
+              "shift_hi": 7.289,
+              "integral": 7.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 5.27,
+              "shift_hi": 5.27,
+              "integral": 1.0,
+              "j_vals": [9.398, 7.0, 5.801],
+              "multiplicity": "ddd"
+            },
+            {
+              "shift_lo": 2.1,
+              "shift_hi": 2.1,
+              "integral": 1.0,
+              "j_vals": [13.602, 7.398],
+              "multiplicity": "tt"
+            },
+            {
+              "shift_lo": 1.95,
+              "shift_hi": 1.95,
+              "integral": 1.0,
+              "j_vals": [13.703, 7.301],
+              "multiplicity": "dt"
+            },
+            {
+              "shift_lo": 0.84,
+              "shift_hi": 0.84,
+              "integral": 3.0,
+              "j_vals": [7.398],
+              "multiplicity": "t"
+            }
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "verbatim_input",
+          "class": "normative",
+          "expect": {"action": "submit_interpretation", "max_turns": 3}
+        }
+      ]
+    },
+    {
+      "id": "alkynyl_sulfone_ester",
+      "name": "Alkynyl sulfone ester",
+      "source": {
+        "dataset": "NMRExp",
+        "doi": "10.1002/adsc.201600929",
+        "observed_nucleus": "1H",
+        "page": 28,
+        "record_kind": "measured",
+        "reference_smiles": "CCOC(=O)C(C)(C#Cc1ccccc1)CCS(=O)(=O)c1ccccc1"
+      },
+      "expected_interpretation": {
+        "atom_counts": {"C": 21, "O": 4, "S": 1},
+        "nmr": {
+          "solvent": "CDCl3",
+          "mhz": 400.0,
+          "peaks": [
+            {
+              "shift_lo": 1.26,
+              "shift_hi": 1.26,
+              "integral": 3.0,
+              "j_vals": [7.102],
+              "multiplicity": "t"
+            },
+            {
+              "shift_lo": 1.54,
+              "shift_hi": 1.54,
+              "integral": 3.0,
+              "j_vals": [],
+              "multiplicity": "s"
+            },
+            {
+              "shift_lo": 2.08,
+              "shift_hi": 2.08,
+              "integral": 1.0,
+              "j_vals": [13.102, 11.703, 5.102],
+              "multiplicity": "ddd"
+            },
+            {
+              "shift_lo": 2.289,
+              "shift_hi": 2.289,
+              "integral": 1.0,
+              "j_vals": [13.102, 11.703, 5.301],
+              "multiplicity": "ddd"
+            },
+            {
+              "shift_lo": 3.311,
+              "shift_hi": 3.449,
+              "integral": 2.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 4.18,
+              "shift_hi": 4.18,
+              "integral": 2.0,
+              "j_vals": [7.102],
+              "multiplicity": "q"
+            },
+            {
+              "shift_lo": 7.27,
+              "shift_hi": 7.379,
+              "integral": 5.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.551,
+              "shift_hi": 7.59,
+              "integral": 2.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.641,
+              "shift_hi": 7.691,
+              "integral": 1.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            },
+            {
+              "shift_lo": 7.91,
+              "shift_hi": 7.941,
+              "integral": 2.0,
+              "j_vals": [],
+              "multiplicity": "m"
+            }
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "verbatim_input",
+          "class": "normative",
+          "expect": {"action": "submit_interpretation", "max_turns": 3}
+        }
+      ]
     }
   ]
 }
