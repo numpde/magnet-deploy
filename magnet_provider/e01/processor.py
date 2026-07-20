@@ -68,9 +68,6 @@ _INVALID_PROVIDER_INPUT_MESSAGE = (
 _INTERPRETATION_UNAVAILABLE_MESSAGE = (
     "The analysis input could not be interpreted reliably."
 )
-_SMILES_NOT_SUPPORTED_MESSAGE = (
-    "This analysis accepts NMR evidence and a molecular formula, not SMILES."
-)
 _MODEL_REQUEST_REJECTED_MESSAGE = (
     "The interpreted request is not supported by the loaded E01 model."
 )
@@ -107,13 +104,22 @@ class E01InterpretationCapability:
 
     def construct_interpretation(self, value: object, /) -> Client1HNmrInput:
         try:
-            return Client1HNmrInput.from_json_dict(value)
+            interpretation = Client1HNmrInput.from_json_dict(value)
         except ClientInputError:
             # The authoritative JSON boundary normalizes its documented shape
             # and value rejections without exposing input-bearing diagnostics.
             raise InterpreterProtocolError(
                 "submitted_value_not_constructible"
             ) from None
+        if interpretation.smiles is not None:
+            # The shared typed facade admits a SMILES branch, but this selected
+            # capability does not. Rejecting it here lets the interpreter repair
+            # its own tool output instead of turning an assistant protocol
+            # violation into a caller rejection.
+            raise InterpreterProtocolError(
+                "submitted_value_outside_capability"
+            ) from None
+        return interpretation
 
 
 class E01AnalysisProcessor:
@@ -217,13 +223,6 @@ class E01AnalysisProcessor:
             ),
         )
         interpreted = interpretation.value
-        if interpreted.smiles is not None:
-            # This is a valid facade value outside the current NMR-only product
-            # capability, not a malformed model response worth retrying.
-            return AnalysisFailed(
-                REPORTED_INPUT_PROBLEM_CODE,
-                _SMILES_NOT_SUPPORTED_MESSAGE,
-            )
         await progress.report(AttemptProgressPhase.RUNNING)
         try:
             outcome, response = await self._generator.generate(

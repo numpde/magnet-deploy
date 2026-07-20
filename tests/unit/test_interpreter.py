@@ -537,11 +537,13 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(call.prompts), 2)
         self.assertEqual(call.prompts[1][3], first.assistant_message)
 
-    async def test_valid_but_unsupported_smiles_is_not_retried_or_executed(
-        self,
-    ) -> None:
+    async def test_assistant_smiles_is_repaired_before_execution(self) -> None:
         value = _semantic_input() | {"smiles": "CCO"}
-        call = _ScriptedEndpointCall(_submitted_turn(value))
+        first = _submitted_turn(value)
+        call = _ScriptedEndpointCall(
+            first,
+            _submitted_turn(_semantic_input(), call_id="call-2"),
+        )
         generator = _RecordingGenerator()
         progress = _RecordingProgress()
 
@@ -550,10 +552,22 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             generator,
         ).process(_request(), progress=progress)
 
-        self.assertEqual(outcome.failure_code, "interpretation_rejected")
-        self.assertEqual(len(call.prompts), 1)
-        self.assertEqual(generator.calls, [])
-        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
+        self.assertIs(type(outcome), AnalysisSucceeded)
+        self.assertEqual(len(call.prompts), 2)
+        self.assertEqual(call.prompts[1][3], first.assistant_message)
+        self.assertEqual(
+            generator.calls,
+            [
+                (
+                    Client1HNmrInput.from_json_dict(_semantic_input()),
+                    "e01-test-attempt",
+                )
+            ],
+        )
+        self.assertEqual(
+            progress.phases,
+            [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
+        )
 
     async def test_runner_failure_channel_does_not_capture_reporter_errors(
         self,
