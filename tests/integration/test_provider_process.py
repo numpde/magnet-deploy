@@ -114,6 +114,17 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "bounded safe tokens"):
             _event("fatal_run", failure_reason="first\nforged_event=ready")
 
+    def test_startup_stages_are_open_but_log_safe(self) -> None:
+        future = _StartupValidationError("future_stage", "safe detail")
+        self.assertEqual(future.stage, "future_stage")
+
+        for stage in (True, "", "Upper", "with space", "line\nbreak", "a" * 65):
+            with self.subTest(stage=stage), self.assertRaisesRegex(
+                ValueError,
+                "bounded safe token",
+            ):
+                _StartupValidationError(stage, "safe detail")  # type: ignore[arg-type]
+
     def test_run_command_passes_the_named_drain_bound(self) -> None:
         with patch(
             "magnet_provider.provider_process._run_provider",

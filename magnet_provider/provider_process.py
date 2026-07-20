@@ -122,8 +122,7 @@ _STATUS_VALUES = frozenset(
     }
 )
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
-_OPERATOR_EVENT_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
-_OPERATOR_FACT_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
+_OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _OPERATOR_FACT_VALUE = re.compile(r"[A-Za-z0-9._:@/-]{1,256}", re.ASCII)
 _HoldOutcome: TypeAlias = (
     JobFeedPageBudgetReached
@@ -173,16 +172,13 @@ class _StartupValidationError(RuntimeError):
     """
 
     def __init__(self, stage: str, detail: str) -> None:
-        if stage not in {
-            "provider_config",
-            "server_a_tls_trust",
-            "signing_credential",
-            "analysis_failure_policy",
-            "run_authority",
-            "interpreter_endpoints",
-            "provider_client",
-        }:
-            raise ValueError("unknown startup validation stage")
+        # Stages are local ownership labels, not a centrally enumerated state
+        # machine. Their shared grammar keeps direct log rendering safe without
+        # making every new startup boundary update a second authority.
+        if type(stage) is not str or _OPERATOR_NAME.fullmatch(stage) is None:
+            raise ValueError(
+                "startup validation stage must be a bounded safe token"
+            )
         if type(detail) is not str or not detail:
             raise TypeError("startup validation detail must be non-empty text")
         self.stage = stage
@@ -1765,8 +1761,8 @@ async def _join_task(task: asyncio.Task[object]) -> None:
 def _event(code: str, **facts: str) -> None:
     """Render bounded, injection-safe tokens into Docker's message-only log."""
 
-    if _OPERATOR_EVENT_CODE.fullmatch(code) is None or any(
-        _OPERATOR_FACT_NAME.fullmatch(name) is None
+    if _OPERATOR_NAME.fullmatch(code) is None or any(
+        _OPERATOR_NAME.fullmatch(name) is None
         or type(value) is not str
         or _OPERATOR_FACT_VALUE.fullmatch(value) is None
         for name, value in facts.items()
