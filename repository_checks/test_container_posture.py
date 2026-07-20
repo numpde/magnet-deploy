@@ -362,6 +362,38 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertNotIn("!magnet_provider/", lock_context)
         self.assertNotIn("!tests/", lock_context)
 
+    def test_production_services_restart_unless_stopped(self) -> None:
+        production_compose = [REVIEWED_ROOT / "compose/provider.yml"]
+        production_compose.extend(
+            sorted((REVIEWED_ROOT / "models").glob("*/runner/serve.compose.yml"))
+        )
+        self.assertGreater(len(production_compose), 1)
+        for path in production_compose:
+            with self.subTest(path=path):
+                compose = path.read_text(encoding="utf-8")
+                self.assertIn("restart: unless-stopped", compose)
+                self.assertNotIn('restart: "no"', compose)
+                self.assertNotIn("restart: always", compose)
+
+        provider_check = (
+            REVIEWED_ROOT / "compose/provider-check.yml"
+        ).read_text(encoding="utf-8")
+        for service in ("runner", "provider"):
+            self.assertIn(
+                f'  {service}:\n    restart: "no"',
+                provider_check,
+            )
+        for path in sorted(
+            (REVIEWED_ROOT / "models").glob(
+                "*/runner/serve-check.compose.yml"
+            )
+        ):
+            with self.subTest(path=path):
+                self.assertIn(
+                    'restart: "no"',
+                    path.read_text(encoding="utf-8"),
+                )
+
     def test_provider_image_and_compose_keep_the_process_boundary_narrow(self) -> None:
         dockerfile = (
             REVIEWED_ROOT / "containers/provider/Dockerfile"
@@ -386,7 +418,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             REVIEWED_ROOT / "compose/provider.yml"
         ).read_text(encoding="utf-8")
         for required in (
-            'restart: "no"',
             'user: "65532:65532"',
             "read_only: true",
             "- no-new-privileges:true",
@@ -411,7 +442,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "network_mode: host",
             "/var/run/docker.sock",
             "restart: always",
-            "restart: unless-stopped",
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, compose)

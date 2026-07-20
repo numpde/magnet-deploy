@@ -3,7 +3,7 @@ services:
     image: "${PROVIDER_IMAGE_REF:?set PROVIDER_IMAGE_REF through make}"
     pull_policy: never
     platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
-    restart: "no"
+    restart: unless-stopped
     stop_grace_period: "${PROVIDER_STOP_GRACE_SECONDS:?set PROVIDER_STOP_GRACE_SECONDS through make}s"
     command:
       - run

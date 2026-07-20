@@ -938,6 +938,18 @@
           request semantics.
         </p>
       </div>
+
+      <div class="callout current">
+        <h3>What container restart recovers</h3>
+        <p>
+          Production provider and runner containers use
+          <code>restart: unless-stopped</code>, so Docker restores a previously
+          active process after process, daemon, or host failure. This recovers
+          locally retained terminal delivery but is not execution takeover: an
+          attempt orphaned before terminal retention remains in progress at
+          Server A and requires reconciliation.
+        </p>
+      </div>
     </section>
 
     <section>

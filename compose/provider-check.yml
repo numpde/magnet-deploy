@@ -3,6 +3,9 @@ services:
     restart: "no"
 
   provider:
+    restart: "no"
+    # Production recovers after process or host failure. This disposable proof
+    # must instead preserve the first provider process's terminal result.
     depends_on:
       fixture:
         condition: service_healthy

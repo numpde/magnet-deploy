@@ -711,10 +711,16 @@ paths, or mounted-file content.
 This reduces, but cannot erase, the possibility of an indeterminate external
 mutation.
 
-The first provider service has no automatic restart. Fatal configuration,
-protocol, or cleanup failure must remain visibly exited until operator action.
-After inspecting and correcting the cause, the operator reruns the same ordinary
-or dev-local `up` lane; that lane revalidates the complete replacement boundary.
+Production provider and runner services use `restart: unless-stopped`. Docker
+therefore restores a previously active container after a process failure,
+daemon restart, or host reboot, while an explicitly stopped deployment remains
+stopped. The disposable provider and runner proof projects override that policy
+to `restart: "no"` so their first terminal process result remains observable.
+Restart is process recovery, not attempt takeover: the provider replays an exact
+terminal command retained in its host-local volume, but an attempt orphaned
+before terminal retention remains `in_progress` at Server A and is held for
+operator reconciliation. Startup validation remains authoritative; a broken
+image or mounted input is not repaired by repeatedly launching it.
 
 The process atomically replaces one bounded, single-line status record on
 private container tmpfs. Failure to publish is fatal; continuing behind stale

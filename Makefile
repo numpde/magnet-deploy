@@ -107,8 +107,8 @@ help:
 		'                                Then reconcile that runner, start that provider, and verify both running image IDs.' \
 		'                                Runner startup and provider readiness each have bounded waits.' \
 		'                                Health proves process/runner readiness, not NMR API or interpreter reachability.' \
-		'                                The provider does not auto-restart after exit or host reboot.' \
-		'                                Inspect, fix, then rerun the same ordinary or dev-local up lane.' \
+		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
+		'                                Restart recovers local processes and retained terminal delivery; it cannot take over an orphaned attempt.' \
 		'  make provider/serve/dev-local/config RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Render the same deployment with the nmr.localhost host mapping and CA mount.' \
 		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \
