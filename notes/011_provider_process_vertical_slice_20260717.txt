@@ -66,7 +66,7 @@ The production deployment now consists of:
   provider package and its dependency-light typed E01 input;
 - `~/repos/magnet-deploy/compose/provider.yml`, which joins that image to one
   selected runner through the private UDS volume; and
-- `make provider/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64`, which
+- `make provider/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64`, which
   drives the production images through an internal-only TLS peer and one real
   checkpoint-backed Job without live credentials or external network access.
 
@@ -159,7 +159,7 @@ Deployment lifetime
     the complete composition, and stops the provider before the runner during
     normal teardown.
 
-    An explicit `provider/serve/up` always recreates the provider because its
+    An explicit `provider/deployment/up` always recreates the provider because its
     stable bind paths hide configuration and credential content changes from
     Compose. The selected runner container is reconciled normally, so it is
     replaced only when its image or declared composition changed. Provider
@@ -196,11 +196,11 @@ Deployment lifetime
     `io.magnet.image.input-id`. `org.opencontainers.image.revision` remains
     truthful build provenance, but is not compatibility authority: an image
     built at an older commit is reusable when its complete input ID still
-    matches. `provider/serve/up` validates both labels and the runner target,
+    matches. `provider/deployment/up` validates both labels and the runner target,
     then resolves each tag once to an exact local Docker image ID. Preflight,
     runner reconciliation, provider startup, and final running-container checks
     all consume those immutable IDs, so a concurrent retag cannot change the
-    selected executables. Before the first runtime effect, `provider/serve/up`
+    selected executables. Before the first runtime effect, `provider/deployment/up`
     renders the merged Compose model once into an operator-private temporary
     file and rechecks the clean checkout. Validation and every replacement step
     consume that captured model, so a checkout change cannot split one
@@ -234,26 +234,27 @@ Operator sequence and effect state
 2. From a clean committed checkout, build the provider image and one selected
    runner image. Their independently derived input IDs allow either image to be
    reused after unrelated commits.
-3. Run `provider/serve/up` with one explicit `RUNNER`/`TARGET` pair.
-4. Use `provider/serve/status` to observe both containers and, while the
+3. Run `provider/deployment/up` with one explicit `RUNNER`/`TARGET` pair.
+4. Use `provider/deployment/status` to observe both containers and, while the
    provider is running, its live lifecycle record.
-5. Use `provider/serve/down` to remove the provider and runner containers. It
+5. Use `provider/deployment/down` to remove the provider and runner containers. It
    preserves project volumes, including the private terminal slot, as well as
    images, configuration, credentials, and model artifacts.
 
-For the same-host `dev-local` topology, use the corresponding
-`provider/serve/dev-local/config` and `provider/serve/dev-local/up` targets with
-the edge's public CA certificate. That narrow Compose overlay maps the fixed
+For same-host access, use `provider/deployment/config/localhost` or
+`provider/deployment/up/localhost` with `LOCALHOST_CA_CERTIFICATE` naming the
+edge's public CA certificate. That narrow Compose overlay maps the fixed
 `nmr.localhost` certificate name to Docker's host gateway and mounts only the
 CA. The edge must publish its HTTPS listener on that gateway in addition to
 host loopback; a loopback-only listener is not reachable from a bridged
 container. The provider does not join an edge or API-private network and does
-not weaken TLS. Providers on another host use the ordinary target with the
-reachable `dev` or `web` HTTPS origin and its publicly trusted certificate.
+not weaken TLS. The modifier neither rewrites nor validates the configured API
+origin. Providers on another host use the ordinary target with the reachable
+`dev` or `web` HTTPS origin and its publicly trusted certificate.
 
-`provider/serve/config` is a read-only Compose rendering lane. It requires the
+`provider/deployment/config` is a read-only Compose rendering lane. It requires the
 configured paths to exist but does not parse their document contents.
-`provider/serve/up` performs that stronger validation inside the exact selected
+`provider/deployment/up` performs that stronger validation inside the exact selected
 provider image before stopping the current provider. Failure before the stop
 therefore leaves the running deployment unchanged. After the stop, Compose
 preserves an already-running exact runner or reconciles the selected runner ID;
@@ -262,14 +263,14 @@ Success then requires both running containers to report the selected image IDs.
 
 After that stop there is deliberately no invented rollback. A failed Compose
 reconciliation or startup wait may leave the provider unavailable while the
-runner remains present. The operator compares `provider/serve/status` with the
+runner remains present. The operator compares `provider/deployment/status` with the
 failed command's diagnostic, corrects the cause, and reruns the convergent `up`
 operation. Readiness proves that the provider has no retained terminal
 obligation and attached to a loaded runner. Startup contacts Server A only when
 recovering such an obligation; it does not probe Server A or an interpreter
 endpoint, so ordinary readiness cannot claim either is reachable.
 
-`provider/serve/check` is not a production deployment stage. It uses the same
+`provider/test/runtime` is not a production deployment stage. It uses the same
 committed provider and runner images in a checkout-scoped temporary project,
 supplies fixture credentials and an internal peer, completes one Job, and tears
 that project down. It does not read live secrets or change the stable provider
@@ -555,7 +556,7 @@ The tracked example appears only when the process first consumes it. Live
 configuration and secrets mount at fixed paths:
 
     /run/config/magnet-provider/provider.toml
-    /run/config/magnet-provider/server-a-ca.crt       dev-local only
+    /run/config/magnet-provider/server-a-ca.crt       localhost modifier only
     /run/secrets/magnet-provider/provider.signing.private.json
     /run/secrets/magnet-provider/openai-chat-completions.d/*.toml
     /run/magnet/runner.sock
@@ -590,7 +591,7 @@ before any network request; unreadable or invalid trust fails candidate
 validation without stopping the current provider.
 
 The first runner startup deadline is 45 seconds. The existing
-`make runner/serve/check` reports provider attach-to-ready time after container
+`make runner/test/runtime` reports provider attach-to-ready time after container
 startup; measured CPU samples were 8.739 and 10.710 seconds. Forty-five seconds
 leaves roughly four times the slower observation and room for one supervisor
 replacement without retaining the former unmeasured three-minute ceiling.

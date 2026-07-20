@@ -7,8 +7,8 @@ export LC_ALL=C
 # input requirements, single-operator serialization, and bounded Docker effects.
 
 readonly action="${1:-}"
-readonly dev_local="${PROVIDER_DEV_LOCAL:-0}"
-dev_local_ca_input=''
+readonly localhost="${PROVIDER_LOCALHOST:-0}"
+localhost_ca_input=''
 readonly operator_uid="$(id -u)"
 readonly operator_gid="$(id -g)"
 
@@ -64,13 +64,13 @@ if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]] &&
 fi
 [[ "$operator_uid" =~ ^[1-9][0-9]*$ && "$operator_gid" =~ ^[1-9][0-9]*$ ]] ||
     fail 'refusing deployment operation as root'
-[[ "$dev_local" == 0 || "$dev_local" == 1 ]] ||
-    fail 'provider dev-local selection must be 0 or 1'
-if [[ "$dev_local" == 1 ]]; then
+[[ "$localhost" == 0 || "$localhost" == 1 ]] ||
+    fail 'provider localhost selection must be 0 or 1'
+if [[ "$localhost" == 1 ]]; then
     [[ "$action" == config || "$action" == up ]] ||
-        fail 'provider dev-local selection is valid only for config or up'
-elif [[ "${DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN:-}" == 'command line' ]]; then
-    fail 'DEV_LOCAL_CA_CERTIFICATE requires a provider/serve/dev-local target'
+        fail 'provider localhost selection is valid only for config or up'
+elif [[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" == 'command line' ]]; then
+    fail 'LOCALHOST_CA_CERTIFICATE is accepted only by provider/deployment/config/localhost or provider/deployment/up/localhost'
 fi
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
@@ -84,15 +84,15 @@ if (( requires_runner )); then
     source "$operator_input"
     resolve_runner_inputs runner target "$requires_target" || exit $?
 fi
-if [[ "$dev_local" == 1 ]]; then
+if [[ "$localhost" == 1 ]]; then
     resolve_operator_input \
-        dev_local_ca_input DEV_LOCAL_CA_CERTIFICATE \
-        "${DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN:-}" \
-        "${DEV_LOCAL_CA_CERTIFICATE_INPUT:-}" || exit $?
-    [[ "$dev_local_ca_input" == /* ]] ||
-        fail 'DEV_LOCAL_CA_CERTIFICATE must be an absolute path'
+        localhost_ca_input LOCALHOST_CA_CERTIFICATE \
+        "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" \
+        "${LOCALHOST_CA_CERTIFICATE_INPUT:-}" || exit $?
+    [[ "$localhost_ca_input" == /* ]] ||
+        fail 'LOCALHOST_CA_CERTIFICATE must be an absolute path'
 fi
-readonly runner target dev_local_ca_input
+readonly runner target localhost_ca_input
 readonly models_root="$repo_root/models"
 readonly model_root="$models_root/$runner"
 readonly runner_root="$model_root/runner"
@@ -100,7 +100,7 @@ readonly shared_compose="$runner_root/serve.compose.yml"
 readonly shared_check_compose="$runner_root/serve-check.compose.yml"
 readonly runner_input_check="$runner_root/check-inputs.sh"
 readonly provider_compose="$repo_root/compose/provider.yml"
-readonly provider_dev_local_compose="$repo_root/compose/provider-dev-local.yml"
+readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
@@ -173,17 +173,17 @@ if [[ "$action" =~ ^(provider-build|runner-build|runner-check|check|up)$ ]]; the
     [[ -x "$image_identity_resolver" ]] ||
         fail "image identity resolver must be executable: $image_identity_resolver"
 fi
-if [[ "$dev_local" == 1 ]]; then
-    require_repository_file "$provider_dev_local_compose"
-    [[ -f "$dev_local_ca_input" && ! -L "$dev_local_ca_input" ]] ||
-        fail "expected a regular non-symlink dev-local CA certificate: $dev_local_ca_input"
+if [[ "$localhost" == 1 ]]; then
+    require_repository_file "$provider_localhost_compose"
+    [[ -f "$localhost_ca_input" && ! -L "$localhost_ca_input" ]] ||
+        fail "expected a regular non-symlink localhost CA certificate: $localhost_ca_input"
 fi
 
-dev_local_ca_certificate=''
-if [[ "$dev_local" == 1 ]]; then
-    dev_local_ca_certificate="$(realpath -e -- "$dev_local_ca_input")"
+localhost_ca_certificate=''
+if [[ "$localhost" == 1 ]]; then
+    localhost_ca_certificate="$(realpath -e -- "$localhost_ca_input")"
 fi
-readonly dev_local_ca_certificate
+readonly localhost_ca_certificate
 
 revision=''
 if (( requires_target || uses_provider_input_identity )); then
@@ -345,9 +345,9 @@ compose_deployment() {
             -f "$target_compose"
             -f "$provider_compose"
         )
-        if [[ "$dev_local" == 1 ]]; then
-            export DEV_LOCAL_CA_CERTIFICATE_PATH="$dev_local_ca_certificate"
-            compose_files+=(-f "$provider_dev_local_compose")
+        if [[ "$localhost" == 1 ]]; then
+            export LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"
+            compose_files+=(-f "$provider_localhost_compose")
         fi
     fi
     run_bounded "$deadline" \
@@ -538,7 +538,7 @@ require_owned_deployment_project() {
     local runner_count=0
     local provider_count=0
     local replacement_problem=''
-    local replacement_recovery="Remove the same-checkout project before retrying: make provider/serve/down RUNNER=$runner"
+    local replacement_recovery="Remove the same-checkout project before retrying: make provider/deployment/down RUNNER=$runner"
     local entry service working_directory extra
     for entry in "${entries[@]}"; do
         IFS=$'\t' read -r service working_directory extra <<< "$entry"
@@ -596,7 +596,7 @@ require_running_service_image() {
     fail \
         "Cannot verify provider replacement: $reason" \
         "$effect_state" \
-        "Inspect with: make provider/serve/status RUNNER=$runner"
+        "Inspect with: make provider/deployment/status RUNNER=$runner"
 }
 
 # Return 0 only for the captured clean commit, 1 for observed drift, and 2 when
@@ -934,7 +934,7 @@ case "$action" in
         if ! compose_deployment 11m stop provider; then
             fail \
                 'Cannot continue provider replacement: stopping the current provider failed or timed out, so its final state is uncertain.' \
-                "Inspect with: make provider/serve/status RUNNER=$runner"
+                "Inspect with: make provider/deployment/status RUNNER=$runner"
         fi
         # Compose preserves an already-running exact runner and replaces only a
         # missing, stopped, or drifted one. Provider startup then cannot mutate
@@ -945,7 +945,7 @@ case "$action" in
             fail \
                 'Cannot continue provider replacement: the stop step completed, but the selected runner did not reach running state.' \
                 'Runner replacement may be partial.' \
-                "Inspect with: make provider/serve/status RUNNER=$runner"
+                "Inspect with: make provider/deployment/status RUNNER=$runner"
         fi
         require_running_service_image \
             runner "$runner_compose_image_ref" \
@@ -961,7 +961,7 @@ case "$action" in
             fail \
                 'Cannot complete provider replacement: the runner was reconciled and its exact image verified, but provider startup did not complete successfully.' \
                 "The provider's current state is uncertain." \
-                "Inspect with: make provider/serve/status RUNNER=$runner"
+                "Inspect with: make provider/deployment/status RUNNER=$runner"
         fi
         require_running_service_image \
             provider "$provider_compose_image_ref" \
@@ -981,7 +981,7 @@ case "$action" in
         if ! compose_down; then
             fail \
                 'Cannot complete provider teardown: Compose failed or timed out, so container state and the preserved private terminal-delivery record are uncertain.' \
-                "Inspect with: make provider/serve/status RUNNER=$runner"
+                "Inspect with: make provider/deployment/status RUNNER=$runner"
         fi
         ;;
 esac

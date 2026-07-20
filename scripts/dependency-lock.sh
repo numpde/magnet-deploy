@@ -149,7 +149,7 @@ dependency_compose "$resolve_timeout" run --rm --no-deps --no-TTY \
     fail 'dependency lock renderer did not produce one non-empty regular requirements.lock'
 [[ "$(stat -c %s -- "$rendered")" -le "$max_lock_bytes" ]] ||
     fail "dependency lock renderer exceeded ${max_lock_bytes} bytes"
-[[ "$(sed -n '2p' "$rendered")" == '#    make lock/write' ]] ||
+[[ "$(sed -n '2p' "$rendered")" == '#    make provider/lock/write' ]] ||
     fail 'dependency lock renderer did not emit the canonical command header'
 revalidate_checkout
 

@@ -56,7 +56,7 @@ services:
       timeout: 2s
       retries: 3
       # Successful checks still end startup immediately. Failures remain
-      # provisional for the same bounded window used by provider/serve/up.
+      # provisional for the same bounded window used by provider/deployment/up.
       start_period: "${PROVIDER_STARTUP_WAIT_SECONDS:?set PROVIDER_STARTUP_WAIT_SECONDS through make}s"
     logging:
       driver: json-file

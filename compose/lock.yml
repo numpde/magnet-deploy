@@ -29,7 +29,7 @@ services:
       - --generate-hashes
       - --no-annotate
       - --custom-compile-command
-      - make lock/write
+      - make provider/lock/write
       - --python-version
       - "3.11"
       - --python-platform

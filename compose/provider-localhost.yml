@@ -7,6 +7,6 @@ services:
       - "nmr.localhost:host-gateway"
     volumes:
       - type: bind
-        source: "${DEV_LOCAL_CA_CERTIFICATE_PATH:?set DEV_LOCAL_CA_CERTIFICATE_PATH through make}"
+        source: "${LOCALHOST_CA_CERTIFICATE_PATH:?use provider/deployment/config/localhost or provider/deployment/up/localhost with LOCALHOST_CA_CERTIFICATE}"
         target: /run/config/magnet-provider/server-a-ca.crt
         read_only: true

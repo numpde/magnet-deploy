@@ -20,9 +20,9 @@ override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
 override GPU_DEVICE_INPUT := $(value GPU_DEVICE)
 override GPU_DEVICE_INPUT_ORIGIN := $(origin GPU_DEVICE)
-override DEV_LOCAL_CA_CERTIFICATE_INPUT := $(value DEV_LOCAL_CA_CERTIFICATE)
-override DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN := $(origin DEV_LOCAL_CA_CERTIFICATE)
-override PROVIDER_DEV_LOCAL := 0
+override LOCALHOST_CA_CERTIFICATE_INPUT := $(value LOCALHOST_CA_CERTIFICATE)
+override LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN := $(origin LOCALHOST_CA_CERTIFICATE)
+override PROVIDER_LOCALHOST := 0
 override INTERPRETER_CONFIG_DIR_INPUT := $(value CONFIG_DIR)
 override INTERPRETER_CONFIG_DIR_INPUT_ORIGIN := $(origin CONFIG_DIR)
 override INTERPRETER_REPEATS_INPUT := $(value REPEATS)
@@ -31,10 +31,10 @@ override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 override MAGNET_DIR_INPUT := $(value MAGNET_DIR)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport RUNNER TARGET GPU_DEVICE DEV_LOCAL_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR MAGNET_DIR
+unexport RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR MAGNET_DIR
 export RUNNER_INPUT TARGET_INPUT RUNNER_INPUT_ORIGIN TARGET_INPUT_ORIGIN
 export GPU_DEVICE_INPUT GPU_DEVICE_INPUT_ORIGIN
-export DEV_LOCAL_CA_CERTIFICATE_INPUT DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_DEV_LOCAL
+export LOCALHOST_CA_CERTIFICATE_INPUT LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN PROVIDER_LOCALHOST
 export INTERPRETER_CONFIG_DIR_INPUT INTERPRETER_CONFIG_DIR_INPUT_ORIGIN INTERPRETER_REPEATS_INPUT
 export NMR_API_V1_DIR_INPUT NMR_API_V1_DIR_INPUT_ORIGIN
 export MAGNET_DIR_INPUT
@@ -43,7 +43,7 @@ export MAGNET_DIR_INPUT
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/logs provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/image-build-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/secrets/prepare provider/image/build provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/image-build-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -60,7 +60,7 @@ help:
 		'Operating boundary:' \
 		'  Docker-backed lanes refuse root.' \
 		'  Run provider deployment lanes through one designated non-root account per Docker daemon.' \
-		'  Image builds, provider/serve/up, and both serve/check lanes require a clean committed checkout.' \
+		'  Image builds, provider/deployment/up, and both runtime proof lanes require a clean committed checkout.' \
 		'  Dependency resolution and image preparation may use the network; default checks do not.' \
 		'  Public commands ask for missing required inputs on a terminal; automation passes them explicitly.' \
 		'' \
@@ -97,11 +97,11 @@ help:
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
 		'                                Provider-only or other-target changes do not invalidate this runner image.' \
-		'  make provider/serve/config RUNNER=<runner> TARGET=<target>' \
+		'  make provider/deployment/config RUNNER=<runner> TARGET=<target>' \
 		'                                Require local config and secret paths; render the Compose configuration.' \
 		'                                This preview does not select exact image IDs, parse documents, or change runtime state.' \
 		'                                Start with: cp config/provider.toml.example config/provider.toml' \
-		'  make provider/serve/up RUNNER=<runner> TARGET=<target>' \
+		'  make provider/deployment/up RUNNER=<runner> TARGET=<target>' \
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
 		'                                Then reconcile that runner, start that provider, and verify both running image IDs.' \
@@ -109,12 +109,14 @@ help:
 		'                                Health proves process/runner readiness, not NMR API or interpreter reachability.' \
 		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
 		'                                Restart recovers local processes and retained terminal delivery; it cannot take over an orphaned attempt.' \
-		'  make provider/serve/dev-local/config RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
-		'                                Render the same deployment with the nmr.localhost host mapping and CA mount.' \
+		'  make provider/deployment/config/localhost RUNNER=<runner> TARGET=<target> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
+		'                                Render the same deployment with the nmr.localhost host-gateway mapping and CA mount.' \
 		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \
-		'  make provider/serve/dev-local/up RUNNER=<runner> TARGET=<target> DEV_LOCAL_CA_CERTIFICATE=/absolute/ca.crt' \
-		'                                Run the normal replacement against the external dev-local HTTPS listener.' \
-		'  make provider/serve/status RUNNER=<runner>' \
+		'  make provider/deployment/up/localhost RUNNER=<runner> TARGET=<target> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
+		'                                Replace the deployment with that same-host mapping and CA mount.' \
+		'                                Set [server_a].origin in config/provider.toml to the intended https://nmr.localhost URL.' \
+		'                                This modifier neither rewrites nor probes that endpoint.' \
+		'  make provider/deployment/status RUNNER=<runner>' \
 		'                                Show image input ID, build revision, target, container state, checkout, then lifecycle.' \
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
 		'  make provider/logs RUNNER=<runner>' \
@@ -122,23 +124,23 @@ help:
 		'  make runner/logs RUNNER=<runner>' \
 		'                                Show the last 200 model-runner log lines, then follow live output.' \
 		'                                Each command follows only that container; press Ctrl-C to stop.' \
-		'  make provider/serve/check RUNNER=<runner> TARGET=<target>' \
+		'  make provider/test/runtime RUNNER=<runner> TARGET=<target>' \
 		'                                Complete one Job through the production images in an isolated temporary project.' \
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
-		'  make provider/serve/down RUNNER=<runner>' \
+		'  make provider/deployment/down RUNNER=<runner>' \
 		'                                Stop and remove the provider and runner containers.' \
 		'                                Safe to repeat; preserves project volumes and the private terminal-delivery record.' \
 		'                                Also leaves images, configuration, credentials, and model artifacts.' \
 		'' \
 		'Runner component proof (prebuilt image, networkless runtime):' \
-		'  make runner/serve/check RUNNER=<runner> TARGET=<target>' \
+		'  make runner/test/runtime RUNNER=<runner> TARGET=<target>' \
 		'                                Exercise the prebuilt image through its production process boundary.' \
 		'                                Report provider attach-to-ready time; Docker startup is excluded.' \
 		'' \
 		'E01 checkpoint-backed serving compatibility (prebuilt image, networkless runtime):' \
-		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
+		'  make runner/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64' \
 		'                                Run the narrow composition probe and runner as separate containers.' \
-		'  make runner/serve/check RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
+		'  make runner/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cuda13-x86_64 GPU_DEVICE=GPU-<uuid>' \
 		'                                Run the same proof on one explicitly selected NVIDIA GPU.' \
 		'                                Proves readiness, processor success, rejection/reuse, and owner-close shutdown.' \
 		'                                Both lanes prove mechanical compatibility, not release or scientific approval.' \
@@ -150,9 +152,9 @@ help:
 		'                                This lane is potentially billable and is excluded from make check and CI.' \
 		'  Example: CONFIG_DIR="$(CURDIR)/secrets/openai-chat-completions.d" REPEATS=1' \
 		'' \
-		'Provider/test dependency lock (networked):' \
-		'  make lock/check               Resolve and byte-check requirements.lock without checkout writes.' \
-		'  make lock/write               Resolve and replace requirements.lock.' \
+		'Provider dependency lock (networked; also reused by the test image):' \
+		'  make provider/lock/check      Resolve and byte-check requirements.lock without checkout writes.' \
+		'  make provider/lock/write      Resolve and replace requirements.lock.' \
 		'' \
 		'Pinned sibling projections:' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
@@ -198,10 +200,10 @@ check/test-image:
 	$(TEST_COMPOSE_CMD) config --quiet; \
 	$(TEST_COMPOSE_CMD) build python-unit-test-runner
 
-lock/write:
+provider/lock/write:
 	@scripts/dependency-lock.sh write
 
-lock/check:
+provider/lock/check:
 	@scripts/dependency-lock.sh check
 
 # The script owns literal-selector validation and the no-partial-write boundary.
@@ -214,29 +216,29 @@ runner/lock/write runner/lock/check runner/lock/upgrade:
 
 provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build
 runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build
-runner/serve/check: override PROVIDER_DEPLOYMENT_ACTION := runner-check
-provider/serve/config: override PROVIDER_DEPLOYMENT_ACTION := config
-provider/serve/up: override PROVIDER_DEPLOYMENT_ACTION := up
-provider/serve/dev-local/config: override PROVIDER_DEPLOYMENT_ACTION := config
-provider/serve/dev-local/up: override PROVIDER_DEPLOYMENT_ACTION := up
-provider/serve/dev-local/config provider/serve/dev-local/up: override PROVIDER_DEV_LOCAL := 1
-provider/serve/status: override PROVIDER_DEPLOYMENT_ACTION := status
+runner/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := runner-check
+provider/deployment/config: override PROVIDER_DEPLOYMENT_ACTION := config
+provider/deployment/up: override PROVIDER_DEPLOYMENT_ACTION := up
+provider/deployment/config/localhost: override PROVIDER_DEPLOYMENT_ACTION := config
+provider/deployment/up/localhost: override PROVIDER_DEPLOYMENT_ACTION := up
+provider/deployment/config/localhost provider/deployment/up/localhost: override PROVIDER_LOCALHOST := 1
+provider/deployment/status: override PROVIDER_DEPLOYMENT_ACTION := status
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
-provider/serve/check: override PROVIDER_DEPLOYMENT_ACTION := check
-provider/serve/down: override PROVIDER_DEPLOYMENT_ACTION := down
-provider/image/build runner/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/logs provider/serve/down runner/logs:
+provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := check
+provider/deployment/down: override PROVIDER_DEPLOYMENT_ACTION := down
+provider/image/build runner/image/build provider/deployment/config provider/deployment/up provider/deployment/config/localhost provider/deployment/up/localhost provider/deployment/status provider/logs provider/deployment/down runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # The composition proof consumes the selected runner's own input check, the
 # current reviewed provider image, and one exact prebuilt runner image. It
 # neither resolves, rebuilds, nor pulls either image.
-runner/serve/check: check/test-image
+runner/test/runtime: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is the aggregate boundary proof: the production provider process talks
 # HTTPS to a run-local peer and UDS to the selected production runner image.
-provider/serve/check: check/test-image
+provider/test/runtime: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the

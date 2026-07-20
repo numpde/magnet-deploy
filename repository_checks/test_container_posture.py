@@ -158,7 +158,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("records cuda13-x86_64", result.stderr)
         self.assertEqual(result.stdout, "")
 
-    def test_dev_local_trust_requires_the_explicit_operator_lane(self) -> None:
+    def test_localhost_trust_requires_the_explicit_operator_lane(self) -> None:
         script = REVIEWED_ROOT / "scripts/provider-deployment.sh"
         base_environment = os.environ.copy() | {
             "RUNNER_INPUT": "valid_runner",
@@ -167,22 +167,24 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "TARGET_INPUT_ORIGIN": "command line",
         }
         for name in (
-            "DEV_LOCAL_CA_CERTIFICATE_INPUT",
-            "DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN",
+            "LOCALHOST_CA_CERTIFICATE_INPUT",
+            "LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN",
         ):
             base_environment.pop(name, None)
         cases = (
             (
-                {"PROVIDER_DEV_LOCAL": "1"},
-                "DEV_LOCAL_CA_CERTIFICATE must be set on the make command line",
+                {"PROVIDER_LOCALHOST": "1"},
+                "LOCALHOST_CA_CERTIFICATE must be set on the make command line",
             ),
             (
                 {
-                    "PROVIDER_DEV_LOCAL": "0",
-                    "DEV_LOCAL_CA_CERTIFICATE_INPUT": "/tmp/ca.crt",
-                    "DEV_LOCAL_CA_CERTIFICATE_INPUT_ORIGIN": "command line",
+                    "PROVIDER_LOCALHOST": "0",
+                    "LOCALHOST_CA_CERTIFICATE_INPUT": "/tmp/ca.crt",
+                    "LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN": "command line",
                 },
-                "DEV_LOCAL_CA_CERTIFICATE requires a provider/serve/dev-local target",
+                "LOCALHOST_CA_CERTIFICATE is accepted only by "
+                "provider/deployment/config/localhost or "
+                "provider/deployment/up/localhost",
             ),
         )
         for additions, diagnostic in cases:
@@ -446,23 +448,23 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, compose)
 
-        dev_local_compose = (
-            REVIEWED_ROOT / "compose/provider-dev-local.yml"
+        localhost_compose = (
+            REVIEWED_ROOT / "compose/provider-localhost.yml"
         ).read_text(encoding="utf-8")
         for required in (
             '"nmr.localhost:host-gateway"',
-            "DEV_LOCAL_CA_CERTIFICATE_PATH",
+            "LOCALHOST_CA_CERTIFICATE_PATH",
             "/run/config/magnet-provider/server-a-ca.crt",
             "read_only: true",
         ):
-            self.assertIn(required, dev_local_compose)
+            self.assertIn(required, localhost_compose)
         for forbidden in (
             "network_mode: host",
             "nmr_api_edge_dev_local",
             "/var/run/docker.sock",
             "privileged:",
         ):
-            self.assertNotIn(forbidden, dev_local_compose)
+            self.assertNotIn(forbidden, localhost_compose)
 
         check_compose = (
             REVIEWED_ROOT / "compose/provider-check.yml"
@@ -541,6 +543,37 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "\ncompose_deployment() {\n", 1
         )[1].split("\n}\n", 1)[0]
         self.assertIn('-f "$deployment_compose_snapshot"', compose_deployment)
+        base_compose_branch = compose_deployment.split("\n    else\n", 1)[1].split(
+            'if [[ "$localhost" == 1 ]]; then\n', 1
+        )[0]
+        for compose_input in (
+            '-f "$shared_compose"',
+            '-f "$target_compose"',
+            '-f "$provider_compose"',
+        ):
+            self.assertIn(compose_input, base_compose_branch)
+        self.assertEqual(
+            compose_deployment.count(
+                'compose_files+=(-f "$provider_localhost_compose")'
+            ),
+            1,
+        )
+        localhost_branch = compose_deployment.split(
+            'if [[ "$localhost" == 1 ]]; then\n', 1
+        )[1].split("\n        fi", 1)[0]
+        self.assertIn(
+            'LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"',
+            localhost_branch,
+        )
+        self.assertIn(
+            'compose_files+=(-f "$provider_localhost_compose")',
+            localhost_branch,
+        )
+        self.assertIn(
+            'docker compose -p "$deployment_project"',
+            compose_deployment,
+        )
+        self.assertNotIn("DEV_LOCAL_CA_CERTIFICATE", runtime)
         self.assertLess(
             continued_up_branch.index(
                 'deployment_compose_snapshot="$compose_snapshot"'
@@ -663,31 +696,54 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, runner_lock_compose)
 
-    def test_make_fixes_the_reviewed_compose_path_and_refuses_root(self) -> None:
+    def test_public_make_targets_route_canonical_actions(self) -> None:
         makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
-        self.assertIn("override TEST_BASE_IMAGE :=", makefile)
-        self.assertIn("override NON_ROOT_GUARD", makefile)
-        for target in (
-            "provider/image/build:",
-            "provider/serve/config:",
-            "provider/serve/up:",
-            "provider/serve/dev-local/config:",
-            "provider/serve/dev-local/up:",
-            "provider/serve/status:",
-            "provider/logs:",
-            "runner/logs:",
-            "provider/serve/check:",
-            "provider/serve/down:",
+        self.assertIn("override PROVIDER_LOCALHOST := 0", makefile)
+        for target, action in (
+            ("provider/deployment/config", "config"),
+            ("provider/deployment/config/localhost", "config"),
+            ("provider/deployment/up", "up"),
+            ("provider/deployment/up/localhost", "up"),
+            ("provider/deployment/status", "status"),
+            ("provider/deployment/down", "down"),
+            ("provider/test/runtime", "check"),
+            ("runner/test/runtime", "runner-check"),
         ):
-            self.assertIn(target, makefile)
+            self.assertIn(
+                f"{target}: override PROVIDER_DEPLOYMENT_ACTION := {action}",
+                makefile,
+            )
+        self.assertIn(
+            "provider/deployment/config/localhost "
+            "provider/deployment/up/localhost: override PROVIDER_LOCALHOST := 1",
+            makefile,
+        )
         for retired_target in (
+            "provider/serve/config",
+            "provider/serve/up",
+            "provider/serve/dev-local/config",
+            "provider/serve/dev-local/up",
+            "provider/serve/status",
+            "provider/serve/check",
+            "provider/serve/down",
+            "runner/serve/check",
             "runner/serve/config:",
             "runner/serve/up:",
             "runner/serve/status:",
             "runner/serve/down:",
         ):
             self.assertNotIn(retired_target, makefile)
+        self.assertNotIn("\nlock/write:", makefile)
+        self.assertNotIn("\nlock/check:", makefile)
+        self.assertNotIn("DEV_LOCAL_CA_CERTIFICATE", makefile)
+        self.assertIn("provider/lock/write:", makefile)
+        self.assertIn("provider/lock/check:", makefile)
+
+    def test_make_fixes_the_reviewed_compose_path_and_refuses_root(self) -> None:
+        makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
+        self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
+        self.assertIn("override TEST_BASE_IMAGE :=", makefile)
+        self.assertIn("override NON_ROOT_GUARD", makefile)
         upstream_recipe = makefile.split(
             "\nupstream-contracts/check upstream-contracts/write:\n", 1
         )[1].split("\ne01-closure/check e01-closure/write:\n", 1)[0]
