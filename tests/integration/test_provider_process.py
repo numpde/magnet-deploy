@@ -4,6 +4,7 @@ import asyncio
 from base64 import b64encode
 from dataclasses import replace
 from datetime import UTC, datetime
+from hashlib import sha256
 import io
 import logging
 from pathlib import Path
@@ -24,8 +25,10 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from magnet_provider.attempt_outcome import (
+    ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     AttemptCompleteReceipt,
     AttemptFailReceipt,
+    prepare_attempt_fail,
 )
 from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.canonical_json import canonical_json_bytes
@@ -37,8 +40,10 @@ from magnet_provider.controller import (
     CompleteReconciliationNeeded,
     DriftingFailResponseEvidence,
     ExecutionAttemptCommitCertainty,
+    ExecutionAttemptUnavailable,
     ExistingInProgress,
     ExistingTerminal,
+    FailReconciliationNeeded,
     FatalRunError,
     InputReadUnavailable,
     InvalidStartResponseEvidence,
@@ -51,6 +56,7 @@ from magnet_provider.controller import (
     StartConflict,
     StartReconciliationNeeded,
     StaleSelection,
+    TerminalIntentRetryStage,
     TerminalReconciliationReason,
 )
 from magnet_provider.e01.processor import (
@@ -62,6 +68,7 @@ from magnet_provider.e01.processor import (
 from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import (
+    _ProcessOperationFailed,
     _StartupValidationError,
     _StatusPublishError,
     _admit_serially,
@@ -75,14 +82,19 @@ from magnet_provider.provider_process import (
     _read_status,
     _run_provider,
     _run_selected_job,
+    _run_with_shutdown_drain,
+    _recover_terminal_intent,
+    _join_task,
     _serve,
     _validate_startup,
 )
 from magnet_provider.startup_documents import (
     ProviderProcessConfig,
+    ProviderSigningCredential,
     _CREDENTIAL_SCHEMA_ID,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
+from magnet_provider.terminal_intent import TerminalIntent
 
 
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
@@ -236,7 +248,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             startup_stage="interpreter_endpoints",
         )
 
-    async def test_validates_all_mounted_inputs_without_network_requests(self) -> None:
+    async def test_validates_candidate_inputs_without_network_requests(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config_path = root / "provider.toml"
@@ -278,7 +290,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         interpreter = _TrackedCloseOwner("interpreter")
         with patch(
             "magnet_provider.provider_process._load_startup_authority",
-            return_value=(_process_config(drain_timeout=330), object(), object()),
+            return_value=(
+                _process_config(drain_timeout=330),
+                _signing_credential(),
+                object(),
+            ),
         ), patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -286,7 +302,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process.httpx.AsyncClient",
             return_value=interpreter,
         ), patch(
-            "magnet_provider.provider_process._construct_startup_adapters",
+            "magnet_provider.provider_process._construct_provider_client",
+            return_value=_ProviderIdentity(),
+        ), patch(
+            "magnet_provider.provider_process._construct_interpreter_endpoints",
             side_effect=primary,
         ), patch("magnet_provider.provider_process._event") as event:
             with self.assertRaises(_StartupValidationError) as raised:
@@ -305,7 +324,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         interpreter = _TrackedCloseOwner("interpreter")
         with patch(
             "magnet_provider.provider_process._load_startup_authority",
-            return_value=(_process_config(drain_timeout=330), object(), object()),
+            return_value=(
+                _process_config(drain_timeout=330),
+                _signing_credential(),
+                object(),
+            ),
         ), patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -313,8 +336,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process.httpx.AsyncClient",
             return_value=interpreter,
         ), patch(
-            "magnet_provider.provider_process._construct_startup_adapters",
-            return_value=(object(), object()),
+            "magnet_provider.provider_process._construct_provider_client",
+            return_value=_ProviderIdentity(),
+        ), patch(
+            "magnet_provider.provider_process._construct_interpreter_endpoints",
+            return_value=object(),
         ), patch("magnet_provider.provider_process._event") as event:
             exit_code = await _validate_startup(
                 Path("/unused"),
@@ -566,9 +592,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 authority=_authority(),
                 provider_client=object(),  # type: ignore[arg-type]
                 analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
+                terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
                 stop_event=asyncio.Event(),
+                forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 maximum_cancellation_observation_gap=45,
                 pace=pace,
@@ -759,9 +787,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 authority=_authority(),
                 provider_client=object(),  # type: ignore[arg-type]
                 analysis_processor=StopDuringReadiness(),  # type: ignore[arg-type]
+                terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
                 stop_event=stop,
+                forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 maximum_cancellation_observation_gap=45,
                 pace=pace,
@@ -1155,9 +1185,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         authority=_authority(),
                         provider_client=object(),  # type: ignore[arg-type]
                         analysis_processor=object(),  # type: ignore[arg-type]
+                        terminal_intents=_NoTerminalIntents(),
                         processor_available_status="ready",
                         status_path=Path("/unused"),
                         stop_event=stop,
+                        forced_shutdown=asyncio.Event(),
                         poll_interval=5,
                         maximum_cancellation_observation_gap=45,
                         pace=AsyncMock(),
@@ -1195,9 +1227,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 authority=_authority(),
                 provider_client=object(),  # type: ignore[arg-type]
                 analysis_processor=object(),  # type: ignore[arg-type]
+                terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
                 stop_event=asyncio.Event(),
+                forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 maximum_cancellation_observation_gap=45,
                 pace=AsyncMock(),
@@ -1224,11 +1258,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             _selection: SelectedJob,
             **arguments: object,
         ) -> AttemptCompleteReceipt:
-            wait = arguments["wait_before_terminal_redelivery"]
+            wait = arguments["wait_before_terminal_retry"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
-            self.assertTrue(await wait())
-            self.assertTrue(await wait())
+            self.assertTrue(await wait(TerminalIntentRetryStage.DELIVERY))
+            self.assertTrue(await wait(TerminalIntentRetryStage.DELIVERY))
             return AttemptCompleteReceipt(
                 execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
                 analysis_result_ref="analysis_result:sha256:" + "1" * 64,
@@ -1248,9 +1282,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 authority=_authority(),
                 provider_client=object(),  # type: ignore[arg-type]
                 analysis_processor=processor,
+                terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
                 stop_event=asyncio.Event(),
+                forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 maximum_cancellation_observation_gap=45,
                 pace=pace,
@@ -1272,11 +1308,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             _selection: SelectedJob,
             **arguments: object,
         ) -> CompleteReconciliationNeeded:
-            wait = arguments["wait_before_terminal_redelivery"]
+            wait = arguments["wait_before_terminal_retry"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
             stop_event.set()
-            self.assertTrue(await wait())
+            self.assertTrue(await wait(TerminalIntentRetryStage.DELIVERY))
             return CompleteReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
                 provider_attempt_key="attempt",
@@ -1293,9 +1329,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 authority=_authority(),
                 provider_client=object(),  # type: ignore[arg-type]
                 analysis_processor=object(),  # type: ignore[arg-type]
+                terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
                 stop_event=stop_event,
+                forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 maximum_cancellation_observation_gap=45,
                 pace=pace,
@@ -1314,10 +1352,10 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             **arguments: object,
         ) -> CompleteReconciliationNeeded:
             nonlocal controller_released
-            wait = arguments["wait_before_terminal_redelivery"]
+            wait = arguments["wait_before_terminal_retry"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
-            self.assertFalse(await wait())
+            self.assertFalse(await wait(TerminalIntentRetryStage.DELIVERY))
             controller_released = True
             return CompleteReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
@@ -1339,9 +1377,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     authority=_authority(),
                     provider_client=object(),  # type: ignore[arg-type]
                     analysis_processor=object(),  # type: ignore[arg-type]
+                    terminal_intents=_NoTerminalIntents(),
                     processor_available_status="ready",
                     status_path=Path("/unused"),
                     stop_event=asyncio.Event(),
+                    forced_shutdown=asyncio.Event(),
                     poll_interval=5,
                     maximum_cancellation_observation_gap=45,
                     pace=AsyncMock(),
@@ -1426,7 +1466,14 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         with patch(
             "magnet_provider.provider_process._load_startup_authority",
-            return_value=(_process_config(drain_timeout=330), object(), object()),
+            return_value=(
+                _process_config(drain_timeout=330),
+                _signing_credential(),
+                object(),
+            ),
+        ), patch(
+            "magnet_provider.provider_process.FileTerminalIntentStore",
+            return_value=_NoTerminalIntents(),
         ), patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -1442,7 +1489,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "remove_signal_handler",
             side_effect=remove_handler,
         ) as remove_signal, patch(
-            "magnet_provider.provider_process._construct_startup_adapters"
+            "magnet_provider.provider_process._construct_provider_client"
         ) as construct, patch(
             "magnet_provider.provider_process._event"
         ) as event:
@@ -1456,8 +1503,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         remove_signal.assert_called_once_with(signal.SIGINT)
         construct.assert_not_called()
         self.assertTrue(server.closed)
-        self.assertTrue(interpreter.closed)
-        self.assertLess(events.index("interpreter_close"), events.index("signal_remove"))
+        self.assertFalse(interpreter.closed)
+        self.assertLess(events.index("server_close"), events.index("signal_remove"))
         event.assert_not_called()
 
     async def test_run_provider_joins_adapters_and_preserves_primary_failure(
@@ -1478,7 +1525,14 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         with patch(
             "magnet_provider.provider_process._load_startup_authority",
-            return_value=(_process_config(drain_timeout=330), object(), object()),
+            return_value=(
+                _process_config(drain_timeout=330),
+                _signing_credential(),
+                object(),
+            ),
+        ), patch(
+            "magnet_provider.provider_process.FileTerminalIntentStore",
+            return_value=_NoTerminalIntents(),
         ), patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -1486,8 +1540,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process.httpx.AsyncClient",
             return_value=interpreter,
         ), patch(
-            "magnet_provider.provider_process._construct_startup_adapters",
-            return_value=(endpoints, provider),
+            "magnet_provider.provider_process._construct_provider_client",
+            return_value=provider,
+        ), patch(
+            "magnet_provider.provider_process._construct_interpreter_endpoints",
+            return_value=endpoints,
         ), patch(
             "magnet_provider.provider_process.E01RunnerBootOwner",
             return_value=runner,
@@ -1529,8 +1586,352 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             self.assertLess(events.index(cleanup), first_signal_removal)
         event.assert_called_once_with("cleanup_failed")
 
+    async def test_recovery_precedes_interpreter_and_runner_composition(self) -> None:
+        events: list[str] = []
+        server = _TrackedCloseOwner("server", events=events)
+        interpreter = _TrackedCloseOwner("interpreter", events=events)
+        endpoints = _TrackedEndpointOwner(events)
+        runner = _TrackedCloseOwner("runner", events=events)
+        command = prepare_attempt_fail(
+            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+            failure_code="model_output_invalid",
+            failure_message="Retained terminal command.",
+        )
+        retained = TerminalIntent(
+            server_a_origin="https://api.example.test",
+            provider_ref="provider:nmr-core",
+            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
+            job_ref="job:one",
+            command=command,
+        )
+
+        class RetainedStore(_NoTerminalIntents):
+            intent: TerminalIntent | None = retained
+
+            def load(self) -> TerminalIntent | None:
+                events.append("terminal_load")
+                return self.intent
+
+            def clear(self, intent: TerminalIntent, /) -> None:
+                if intent != retained:
+                    raise AssertionError("recovery cleared a different intent")
+                events.append("terminal_clear")
+                self.intent = None
+
+        class Provider(_TrackedProviderClient):
+            async def fail_attempt(self, attempted: object) -> bytes:
+                if attempted != command:
+                    raise AssertionError("recovery sent a different command")
+                events.append("terminal_send")
+                return canonical_json_bytes(
+                    {
+                        "committed_at": "2026-07-20T12:35:00Z",
+                        "execution_attempt_ref": command.execution_attempt_ref,
+                        "failure_code": command.failure_code,
+                        "failure_message": command.failure_message,
+                        "replayed": True,
+                        "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
+                    }
+                )
+
+        provider = Provider(events)
+        terminal_intents = RetainedStore(events)
+
+        def construct_interpreter(*_args: object, **_kwargs: object) -> object:
+            events.append("interpreter_construct")
+            return endpoints
+
+        async def serve(**_arguments: object) -> int:
+            events.append("serve")
+            return 0
+
+        with patch(
+            "magnet_provider.provider_process._load_startup_authority",
+            return_value=(
+                _process_config(drain_timeout=330),
+                _signing_credential(),
+                object(),
+            ),
+        ), patch(
+            "magnet_provider.provider_process.FileTerminalIntentStore",
+            return_value=terminal_intents,
+        ), patch(
+            "magnet_provider.provider_process._open_server_http_client",
+            return_value=server,
+        ), patch(
+            "magnet_provider.provider_process.httpx.AsyncClient",
+            return_value=interpreter,
+        ), patch(
+            "magnet_provider.provider_process._construct_provider_client",
+            return_value=provider,
+        ), patch(
+            "magnet_provider.provider_process._construct_interpreter_endpoints",
+            side_effect=construct_interpreter,
+        ), patch(
+            "magnet_provider.provider_process.E01RunnerBootOwner",
+            return_value=runner,
+        ), patch(
+            "magnet_provider.provider_process.E01AnalysisProcessor",
+            return_value=object(),
+        ), patch(
+            "magnet_provider.provider_process._serve",
+            side_effect=serve,
+        ), patch.object(
+            asyncio.get_running_loop(),
+            "add_signal_handler",
+        ), patch.object(
+            asyncio.get_running_loop(),
+            "remove_signal_handler",
+        ), patch(
+            "magnet_provider.provider_process._event",
+            side_effect=lambda code, **_facts: events.append(f"event:{code}"),
+        ), patch(
+            "magnet_provider.provider_process._publish_status",
+        ):
+            exit_code = await _run_provider(
+                Path("/unused"),
+                maximum_shutdown_drain_seconds=330,
+            )
+
+        self.assertEqual(exit_code, 0, events)
+        self.assertLess(events.index("terminal_load"), events.index("terminal_send"))
+        self.assertLess(events.index("terminal_send"), events.index("terminal_clear"))
+        self.assertLess(events.index("terminal_clear"), events.index("interpreter_construct"))
+        self.assertIn("event:terminal_intent_recovered", events)
+        self.assertIn("event:terminal_intent_retired", events)
+        self.assertLess(events.index("interpreter_construct"), events.index("serve"))
+
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_operation_timeout_is_not_reported_as_drain_expiry(self) -> None:
+        stop = asyncio.Event()
+        stop.set()
+
+        async def fail(_pace: object) -> int:
+            raise TimeoutError
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
+            with self.assertRaises(_ProcessOperationFailed):
+                await _run_with_shutdown_drain(
+                    fail,
+                    pace=AsyncMock(),
+                    task_name="timeout-proof",
+                    task_failure_event="timeout_proof_failed",
+                    status_path=Path(directory) / "status",
+                    stop_event=stop,
+                    shutdown_drain_timeout=1,
+                    force_close=AsyncMock(),
+                )
+
+        self.assertEqual(
+            [call.args[0] for call in event.call_args_list],
+            ["timeout_proof_failed"],
+        )
+
+    async def test_stop_during_waiter_join_still_publishes_stopping(self) -> None:
+        stop = asyncio.Event()
+
+        async def succeed(_pace: object) -> int:
+            return 7
+
+        async def join_with_signal(task: asyncio.Task[object]) -> None:
+            if task.get_name() == "provider-stop":
+                stop.set()
+            await _join_task(task)
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "magnet_provider.provider_process._join_task",
+            side_effect=join_with_signal,
+        ):
+            status_path = Path(directory) / "status"
+            result = await _run_with_shutdown_drain(
+                succeed,
+                pace=AsyncMock(),
+                task_name="completion-race-proof",
+                task_failure_event="completion_race_proof_failed",
+                status_path=status_path,
+                stop_event=stop,
+                shutdown_drain_timeout=1,
+                force_close=AsyncMock(),
+            )
+            status = status_path.read_bytes()
+
+        self.assertEqual(result, 7)
+        self.assertEqual(status, b"stopping\n")
+
+    async def test_forced_recovery_defers_without_false_reconciliation(self) -> None:
+        command = prepare_attempt_fail(
+            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+            failure_code="model_output_invalid",
+            failure_message="Retained terminal command.",
+        )
+        intent = TerminalIntent(
+            server_a_origin="https://api.example.test",
+            provider_ref="provider:test",
+            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
+            job_ref="job:test",
+            command=command,
+        )
+
+        class Store(_NoTerminalIntents):
+            def load(self) -> TerminalIntent:
+                return intent
+
+        class Provider:
+            async def fail_attempt(self, _command: object) -> object:
+                return ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                )
+
+        forced = asyncio.Event()
+
+        async def force_cutoff(
+            _interrupt: asyncio.Event | None,
+            _interval: float,
+        ) -> bool:
+            forced.set()
+            return True
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
+            result = await _recover_terminal_intent(
+                terminal_intents=Store(),  # type: ignore[arg-type]
+                provider_client=Provider(),  # type: ignore[arg-type]
+                status_path=Path(directory) / "status",
+                stop_event=asyncio.Event(),
+                forced_shutdown=forced,
+                poll_interval=1,
+                pace=force_cutoff,
+            )
+
+        self.assertEqual(result, 1)
+        self.assertNotIn(
+            "reconciliation_required",
+            [call.args[0] for call in event.call_args_list],
+        )
+        self.assertNotIn(
+            "fatal_run",
+            [call.args[0] for call in event.call_args_list],
+        )
+
+    async def test_forced_live_delivery_defers_without_false_reconciliation(
+        self,
+    ) -> None:
+        command = prepare_attempt_fail(
+            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+            failure_code="model_output_invalid",
+            failure_message="Retained terminal command.",
+        )
+        intent = TerminalIntent(
+            server_a_origin="https://api.example.test",
+            provider_ref="provider:nmr-core",
+            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
+            job_ref="job:one",
+            command=command,
+        )
+
+        class Store(_NoTerminalIntents):
+            def load(self) -> TerminalIntent:
+                return intent
+
+        evidence = FailReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            provider_attempt_key=intent.provider_attempt_key,
+            execution_attempt_ref=command.execution_attempt_ref,
+            terminal_command_sha256=(
+                "sha256:" + sha256(command.canonical_body).hexdigest()
+            ),
+        )
+        forced = asyncio.Event()
+        forced.set()
+        with patch(
+            "magnet_provider.provider_process.run_one",
+            new_callable=AsyncMock,
+            side_effect=FatalRunError(
+                "provider_fail_delivery_exception",
+                reconciliation=evidence,
+            ),
+        ), patch("magnet_provider.provider_process._event") as event:
+            result = await _run_selected_job(
+                _selection("job:one"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=object(),  # type: ignore[arg-type]
+                terminal_intents=Store(),  # type: ignore[arg-type]
+                processor_available_status="ready",
+                status_path=Path("/unused"),
+                stop_event=asyncio.Event(),
+                forced_shutdown=forced,
+                poll_interval=5,
+                maximum_cancellation_observation_gap=45,
+                pace=AsyncMock(),
+            )
+
+        self.assertEqual(result, 1)
+        event.assert_not_called()
+
+    async def test_forced_live_delivery_preserves_mismatched_evidence(
+        self,
+    ) -> None:
+        command = prepare_attempt_fail(
+            execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
+            failure_code="model_output_invalid",
+            failure_message="Retained terminal command.",
+        )
+        intent = TerminalIntent(
+            server_a_origin="https://api.example.test",
+            provider_ref="provider:nmr-core",
+            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
+            job_ref="job:one",
+            command=command,
+        )
+
+        class Store(_NoTerminalIntents):
+            def load(self) -> TerminalIntent:
+                return intent
+
+        evidence = FailReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            provider_attempt_key=intent.provider_attempt_key,
+            execution_attempt_ref=command.execution_attempt_ref,
+            terminal_command_sha256="sha256:" + "c" * 64,
+        )
+        stop = asyncio.Event()
+        forced = asyncio.Event()
+        forced.set()
+        with patch(
+            "magnet_provider.provider_process.run_one",
+            new_callable=AsyncMock,
+            side_effect=FatalRunError(
+                "provider_fail_delivery_exception",
+                reconciliation=evidence,
+            ),
+        ), patch(
+            "magnet_provider.provider_process._event",
+            side_effect=lambda *_args, **_kwargs: stop.set(),
+        ) as event:
+            result = await _run_selected_job(
+                _selection("job:one"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=object(),  # type: ignore[arg-type]
+                terminal_intents=Store(),  # type: ignore[arg-type]
+                processor_available_status="ready",
+                status_path=Path("/unused"),
+                stop_event=stop,
+                forced_shutdown=forced,
+                poll_interval=5,
+                maximum_cancellation_observation_gap=45,
+                pace=AsyncMock(),
+            )
+
+        self.assertEqual(result, 1)
+        event.assert_called_once()
+        self.assertEqual(event.call_args.args[0], "reconciliation_required")
+
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
         analysis_started = asyncio.Event()
         release_admission = asyncio.Event()
@@ -1573,6 +1974,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         authority=_authority(),
                         provider_client=provider,  # type: ignore[arg-type]
                         analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
+                        terminal_intents=_NoTerminalIntents(),
                         runner_owner=_CloseOwner(),  # type: ignore[arg-type]
                         server_http=_CloseOwner(),  # type: ignore[arg-type]
                         interpreter_http=_CloseOwner(),  # type: ignore[arg-type]
@@ -1654,6 +2056,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         authority=_authority(),
                         provider_client=object(),  # type: ignore[arg-type]
                         analysis_processor=object(),  # type: ignore[arg-type]
+                        terminal_intents=_NoTerminalIntents(),
                         runner_owner=runner,  # type: ignore[arg-type]
                         server_http=server_http,  # type: ignore[arg-type]
                         interpreter_http=interpreter_http,  # type: ignore[arg-type]
@@ -1768,6 +2171,7 @@ class _TrackedProviderClient:
     def __init__(self, events: list[str], *, fail: bool = False) -> None:
         self._events = events
         self._fail = fail
+        self.origin = "https://api.example.test"
 
     async def join_response_cleanup(self) -> None:
         self._events.append("provider_join")
@@ -1830,6 +2234,34 @@ def _selection(job_ref: str) -> SelectedJob:
     )
 
 
+class _NoTerminalIntents:
+    def __init__(self, events: list[str] | None = None) -> None:
+        self._events = events
+
+    def acquire_runtime_ownership(self) -> None:
+        if self._events is not None:
+            self._events.append("terminal_claim")
+
+    def load(self) -> None:
+        if self._events is not None:
+            self._events.append("terminal_load")
+        return None
+
+    def retain(self, **_arguments: object) -> object:
+        raise AssertionError("terminal intent retain was not expected")
+
+    def clear(self, _intent: object, /) -> None:
+        raise AssertionError("terminal intent clear was not expected")
+
+    def close(self) -> None:
+        if self._events is not None:
+            self._events.append("terminal_close")
+
+
+class _ProviderIdentity:
+    origin = "https://api.example.test"
+
+
 def _admission_arguments(
     provider: _FeedClient,
     stop: asyncio.Event,
@@ -1846,12 +2278,14 @@ def _admission_arguments(
             if analysis_processor is None
             else analysis_processor
         ),
+        "terminal_intents": _NoTerminalIntents(),
         "page_size": 50,
         "maximum_pages": 2,
         "poll_interval": 5.0,
         "maximum_cancellation_observation_gap": 45.0,
         "status_path": status,
         "stop_event": stop,
+        "forced_shutdown": asyncio.Event(),
         "pace": pace,
     }
 
@@ -1873,6 +2307,14 @@ def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
         interpreter_turn_timeout=60,
         interpretation_timeout=240,
         shutdown_drain_timeout=drain_timeout,
+    )
+
+
+def _signing_credential() -> ProviderSigningCredential:
+    return ProviderSigningCredential(
+        provider_ref="provider:nmr-core",
+        credential_ref="credential:run-nmr-core-ed25519",
+        private_key=Ed25519PrivateKey.generate(),
     )
 
 

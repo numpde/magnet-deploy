@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from hashlib import sha256
 import logging
 import math
 import os
@@ -21,13 +22,15 @@ import stat
 import sys
 import tempfile
 import time
-from typing import TypeAlias
+from typing import TypeAlias, TypeVar
 
 import httpx
 
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
+    PreparedAttemptComplete,
+    PreparedAttemptFail,
 )
 from magnet_provider.controller import (
     AnalysisOutputExpectation,
@@ -56,6 +59,9 @@ from magnet_provider.controller import (
     StartConflict,
     StartNotDelivered,
     StartReconciliationNeeded,
+    TerminalIntentRetryStage,
+    TerminalReconciliationReason,
+    deliver_retained_terminal_intent,
     run_one,
 )
 from magnet_provider.e01.processor import (
@@ -85,9 +91,19 @@ from magnet_provider.startup_documents import (
     parse_provider_signing_credential,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
+from magnet_provider.terminal_intent import (
+    FileTerminalIntentStore,
+    TerminalIntent,
+    TerminalIntentError,
+    TerminalIntentRecoveryStore,
+    TerminalIntentUnavailable,
+)
 
 
 _LOGGER = logging.getLogger(__name__)
+_TERMINAL_INTENT_PATH = Path(
+    "/var/lib/magnet-provider/terminal-intent.v1.json"
+)
 _STATUS_VALUES = frozenset(
     {
         "ready",
@@ -139,10 +155,20 @@ _LOG_FORMAT = "%(levelname)s %(message)s"
 
 
 _Pace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
+_OperationResult = TypeVar("_OperationResult")
+_ProcessOperation = Callable[[_Pace], Awaitable[_OperationResult]]
 
 
 class _StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
+
+
+class _ProcessOperationFailed(RuntimeError):
+    """A process-owned operation could not reach its native result."""
+
+
+class _TerminalRetryCutoff(RuntimeError):
+    """Forced shutdown cut off delivery or retirement after durable retention."""
 
 
 class _StartupValidationError(RuntimeError):
@@ -238,6 +264,7 @@ async def _run_provider(
     interpreter_endpoints: OpenAIChatEndpoints | None = None
     runner_owner: E01RunnerBootOwner | None = None
     provider_client: ProviderHttpClient | None = None
+    terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
     installed_signal_handlers: list[signal.Signals] = []
@@ -245,39 +272,67 @@ async def _run_provider(
     # so the first reporter publishes before later cleanup can block.
     cleanup_failure_reported = asyncio.Event()
     try:
-        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(handled_signal, stop_event.set)
             installed_signal_handlers.append(handled_signal)
-        interpreter_endpoints, provider_client = _construct_startup_adapters(
+        provider_client = _construct_provider_client(
             config,
             credential,
             server_http=server_http,
-            interpreter_http=interpreter_http,
         )
-        runner_owner = E01RunnerBootOwner(
-            socket_path=_RUNNER_SOCKET_PATH,
-            startup_timeout=config.runner_startup_timeout,
-            request_timeout=config.runner_request_timeout,
+        terminal_intents = FileTerminalIntentStore(
+            _TERMINAL_INTENT_PATH,
+            server_a_origin=provider_client.origin,
+            provider_ref=credential.provider_ref,
         )
-        processor = E01AnalysisProcessor(
-            interpreter_endpoints=interpreter_endpoints.endpoints,
-            interpretation_timeout_seconds=config.interpretation_timeout,
-            generator=runner_owner,
-        )
-        exit_code = await _serve(
-            authority=authority,
+        recovery_exit = await _serve_terminal_recovery(
+            terminal_intents=terminal_intents,
             provider_client=provider_client,
-            analysis_processor=processor,
-            runner_owner=runner_owner,
             server_http=server_http,
-            interpreter_http=interpreter_http,
             config=config,
             status_path=_STATUS_PATH,
             stop_event=stop_event,
             pace=_paced_wait,
             cleanup_failure_reported=cleanup_failure_reported,
         )
+        if recovery_exit is not None:
+            exit_code = recovery_exit
+        elif stop_event.is_set():
+            # A signal can race the empty/reconciled slot result. Do not load
+            # prompts or start the model after shutdown has become observable.
+            exit_code = 0
+        else:
+            # Interpretation and model execution are not prerequisites for
+            # replaying an already-prepared Server A terminal command.
+            interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+            interpreter_endpoints = _construct_interpreter_endpoints(
+                config,
+                interpreter_http=interpreter_http,
+            )
+            runner_owner = E01RunnerBootOwner(
+                socket_path=_RUNNER_SOCKET_PATH,
+                startup_timeout=config.runner_startup_timeout,
+                request_timeout=config.runner_request_timeout,
+            )
+            processor = E01AnalysisProcessor(
+                interpreter_endpoints=interpreter_endpoints.endpoints,
+                interpretation_timeout_seconds=config.interpretation_timeout,
+                generator=runner_owner,
+            )
+            exit_code = await _serve(
+                authority=authority,
+                provider_client=provider_client,
+                analysis_processor=processor,
+                terminal_intents=terminal_intents,
+                runner_owner=runner_owner,
+                server_http=server_http,
+                interpreter_http=interpreter_http,
+                config=config,
+                status_path=_STATUS_PATH,
+                stop_event=stop_event,
+                pace=_paced_wait,
+                cleanup_failure_reported=cleanup_failure_reported,
+            )
     finally:
         if interpreter_endpoints is not None:
             # Endpoint releases still use the injected client transport;
@@ -297,6 +352,11 @@ async def _run_provider(
                 provider_client.join_response_cleanup(),
                 failure_reported=cleanup_failure_reported,
             )
+        if terminal_intents is not None:
+            try:
+                terminal_intents.close()
+            except TerminalIntentError:
+                _report_cleanup_failure(cleanup_failure_reported)
         # Repeated signals remain idempotent stop requests throughout cleanup;
         # Docker's outer stop fence, not a second signal, owns hard preemption.
         for handled_signal in reversed(installed_signal_handlers):
@@ -324,11 +384,14 @@ async def _validate_startup(
     interpreter_http: httpx.AsyncClient | None = None
     cleanup_failure_reported = asyncio.Event()
     try:
-        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
-        _construct_startup_adapters(
+        _construct_provider_client(
             config,
             credential,
             server_http=server_http,
+        )
+        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
+        _construct_interpreter_endpoints(
+            config,
             interpreter_http=interpreter_http,
         )
     finally:
@@ -380,25 +443,33 @@ def _load_startup_authority(
     return config, credential, authority
 
 
-def _construct_startup_adapters(
+def _construct_interpreter_endpoints(
     config: ProviderProcessConfig,
-    credential: ProviderSigningCredential,
     *,
-    server_http: httpx.AsyncClient,
     interpreter_http: httpx.AsyncClient,
-) -> tuple[OpenAIChatEndpoints, ProviderHttpClient]:
-    """Validate endpoint files and construct adapters without network requests."""
+) -> OpenAIChatEndpoints:
+    """Validate endpoint files after terminal recovery no longer needs them."""
 
     try:
-        endpoints = load_openai_chat_endpoints(
+        return load_openai_chat_endpoints(
             _INTERPRETER_CONFIG_DIRECTORY,
             http_client=interpreter_http,
             turn_timeout_seconds=config.interpreter_turn_timeout,
         )
     except (TypeError, ValueError):
         raise _StartupValidationError("interpreter_endpoints") from None
+
+
+def _construct_provider_client(
+    config: ProviderProcessConfig,
+    credential: ProviderSigningCredential,
+    *,
+    server_http: httpx.AsyncClient,
+) -> ProviderHttpClient:
+    """Construct the sole signed Server A channel without making a request."""
+
     try:
-        provider_client = ProviderHttpClient(
+        return ProviderHttpClient(
             http_client=server_http,
             origin=config.server_a_origin,
             credential_ref=credential.credential_ref,
@@ -408,7 +479,6 @@ def _construct_startup_adapters(
         )
     except (TypeError, ValueError):
         raise _StartupValidationError("provider_client") from None
-    return endpoints, provider_client
 
 
 def _open_server_http_client(config: ProviderProcessConfig) -> httpx.AsyncClient:
@@ -433,6 +503,7 @@ async def _serve(
     authority: RunAuthority,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
+    terminal_intents: TerminalIntentRecoveryStore,
     runner_owner: E01RunnerBootOwner,
     server_http: httpx.AsyncClient,
     interpreter_http: httpx.AsyncClient,
@@ -444,25 +515,14 @@ async def _serve(
 ) -> int:
     """Drain admission or interrupt it while retaining cleanup evidence."""
 
-    cutoff_event = asyncio.Event()
+    forced_shutdown = asyncio.Event()
 
-    async def pace_with_shutdown_cutoff(
-        interrupt: asyncio.Event | None,
-        interval: float,
-    ) -> bool:
-        # Delay-only work ignores graceful stop because it already belongs to
-        # this process. The distinct cutoff still wakes it when the bounded
-        # drain expires, before effect-capable owners are closed.
-        return await pace(
-            cutoff_event if interrupt is None else interrupt,
-            interval,
-        )
-
-    admission = asyncio.create_task(
-        _admit_serially(
+    async def admit(operation_pace: _Pace) -> int:
+        return await _admit_serially(
             authority=authority,
             provider_client=provider_client,
             analysis_processor=analysis_processor,
+            terminal_intents=terminal_intents,
             page_size=config.feed_page_size,
             maximum_pages=config.feed_maximum_pages,
             poll_interval=config.poll_interval,
@@ -471,57 +531,166 @@ async def _serve(
             ),
             status_path=status_path,
             stop_event=stop_event,
-            pace=pace_with_shutdown_cutoff,
-        ),
-        name="provider-admission",
+            forced_shutdown=forced_shutdown,
+            pace=operation_pace,
+        )
+
+    async def force_close() -> None:
+        forced_shutdown.set()
+        await _close_clients_and_runner(
+            server_http,
+            interpreter_http,
+            runner_owner,
+            failure_reported=cleanup_failure_reported,
+        )
+
+    try:
+        return await _run_with_shutdown_drain(
+            admit,
+            pace=pace,
+            task_name="provider-admission",
+            task_failure_event="admission_task_failed",
+            status_path=status_path,
+            stop_event=stop_event,
+            shutdown_drain_timeout=config.shutdown_drain_timeout,
+            force_close=force_close,
+        )
+    except _ProcessOperationFailed:
+        return 1
+
+
+async def _run_with_shutdown_drain(
+    operation: _ProcessOperation[_OperationResult],
+    *,
+    pace: _Pace,
+    task_name: str,
+    task_failure_event: str,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    shutdown_drain_timeout: float,
+    force_close: Callable[[], Awaitable[None]],
+) -> _OperationResult:
+    """Own graceful drain and forced cutoff without knowing operation policy."""
+
+    cutoff_event = asyncio.Event()
+
+    async def pace_with_shutdown_cutoff(
+        interrupt: asyncio.Event | None,
+        interval: float,
+    ) -> bool:
+        # None marks delay-only work that may drain through graceful stop. The
+        # private cutoff still wakes it before effect-capable owners close.
+        return await pace(
+            cutoff_event if interrupt is None else interrupt,
+            interval,
+        )
+
+    operation_task = asyncio.create_task(
+        operation(pace_with_shutdown_cutoff),
+        name=task_name,
     )
     stop_waiter = asyncio.create_task(stop_event.wait(), name="provider-stop")
-    forced = False
     try:
         done, _ = await asyncio.wait(
-            (admission, stop_waiter),
+            (operation_task, stop_waiter),
             return_when=asyncio.FIRST_COMPLETED,
         )
-        if stop_waiter in done:
+        stop_observed = stop_waiter in done
+        if not stop_observed:
+            stop_waiter.cancel()
+            await _join_task(stop_waiter)
+            # A signal can land after the operation wins but before its stop
+            # waiter is joined. Preserve the observable stopping transition.
+            stop_observed = stop_event.is_set()
+        if stop_observed:
             try:
                 _publish_status(status_path, "stopping")
             except _StatusPublishError:
                 _event("status_publish_failed")
-                return 1
+                raise _ProcessOperationFailed from None
+            drain = asyncio.timeout(shutdown_drain_timeout)
             try:
-                async with asyncio.timeout(config.shutdown_drain_timeout):
-                    await asyncio.shield(admission)
+                async with drain:
+                    await asyncio.shield(operation_task)
             except TimeoutError:
-                forced = True
-                _event("shutdown_forced")
-                cutoff_event.set()
-                await _close_clients_and_runner(
-                    server_http,
-                    interpreter_http,
-                    runner_owner,
-                    failure_reported=cleanup_failure_reported,
-                )
-                await _join_task(admission)
-        else:
-            stop_waiter.cancel()
-            await _join_task(stop_waiter)
-        if admission.cancelled() or admission.exception() is not None:
-            _event("admission_task_failed")
-            return 1
-        return 1 if forced else admission.result()
+                if not drain.expired():
+                    # The operation's own TimeoutError is inspected below as
+                    # a task failure; it is not evidence that drain expired.
+                    pass
+                else:
+                    _event("shutdown_forced")
+                    cutoff_event.set()
+                    try:
+                        await force_close()
+                    finally:
+                        await _join_task(operation_task)
+                    raise _ProcessOperationFailed from None
+        if operation_task.cancelled() or operation_task.exception() is not None:
+            _event(task_failure_event)
+            try:
+                _publish_if_running(status_path, "unready:fatal", stop_event)
+            except _StatusPublishError:
+                _event("status_publish_failed")
+            raise _ProcessOperationFailed from None
+        return operation_task.result()
     finally:
         stop_waiter.cancel()
         await _join_task(stop_waiter)
-        if not admission.done():
+        if not operation_task.done():
             stop_event.set()
             cutoff_event.set()
-            await _close_clients_and_runner(
-                server_http,
-                interpreter_http,
-                runner_owner,
-                failure_reported=cleanup_failure_reported,
-            )
-            await _join_task(admission)
+            await force_close()
+            await _join_task(operation_task)
+
+
+async def _serve_terminal_recovery(
+    *,
+    terminal_intents: FileTerminalIntentStore,
+    provider_client: ProviderHttpClient,
+    server_http: httpx.AsyncClient,
+    config: ProviderProcessConfig,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    pace: _Pace,
+    cleanup_failure_reported: asyncio.Event,
+) -> int | None:
+    """Recover durable delivery under the same bounded stop policy as admission."""
+
+    forced_shutdown = asyncio.Event()
+
+    async def force_close() -> None:
+        # Mark the cause before closing the sender so its resulting adapter
+        # failure cannot be misreported as domain reconciliation evidence.
+        forced_shutdown.set()
+        await _close_clients_and_runner(
+            server_http,
+            failure_reported=cleanup_failure_reported,
+        )
+
+    async def recover(operation_pace: _Pace) -> int | None:
+        return await _recover_terminal_intent(
+            terminal_intents=terminal_intents,
+            provider_client=provider_client,
+            status_path=status_path,
+            stop_event=stop_event,
+            forced_shutdown=forced_shutdown,
+            poll_interval=config.poll_interval,
+            pace=operation_pace,
+        )
+
+    try:
+        return await _run_with_shutdown_drain(
+            recover,
+            pace=pace,
+            task_name="provider-terminal-recovery",
+            task_failure_event="terminal_recovery_task_failed",
+            status_path=status_path,
+            stop_event=stop_event,
+            shutdown_drain_timeout=config.shutdown_drain_timeout,
+            force_close=force_close,
+        )
+    except _ProcessOperationFailed:
+        return 1
 
 
 async def _admit_serially(
@@ -529,12 +698,14 @@ async def _admit_serially(
     authority: RunAuthority,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
+    terminal_intents: TerminalIntentRecoveryStore,
     page_size: int,
     maximum_pages: int,
     poll_interval: float,
     maximum_cancellation_observation_gap: float,
     status_path: Path,
     stop_event: asyncio.Event,
+    forced_shutdown: asyncio.Event,
     pace: _Pace,
 ) -> int:
     """Consume complete feed traversals while admitting at most one Job."""
@@ -619,9 +790,11 @@ async def _admit_serially(
                             authority=authority,
                             provider_client=provider_client,
                             analysis_processor=analysis_processor,
+                            terminal_intents=terminal_intents,
                             processor_available_status=processor_available_status,
                             status_path=status_path,
                             stop_event=stop_event,
+                            forced_shutdown=forced_shutdown,
                             poll_interval=poll_interval,
                             maximum_cancellation_observation_gap=(
                                 maximum_cancellation_observation_gap
@@ -660,21 +833,172 @@ async def _admit_serially(
     return 1
 
 
+async def _recover_terminal_intent(
+    *,
+    terminal_intents: TerminalIntentRecoveryStore,
+    provider_client: ProviderHttpClient,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    forced_shutdown: asyncio.Event,
+    poll_interval: float,
+    pace: _Pace,
+) -> int | None:
+    """Retire one durable terminal obligation before any new admission."""
+
+    if stop_event.is_set():
+        return 0
+    store_unavailable = False
+    while True:
+        try:
+            terminal_intents.acquire_runtime_ownership()
+            break
+        except TerminalIntentUnavailable as error:
+            if not store_unavailable:
+                store_unavailable = True
+                _event(
+                    "terminal_intent_store_unavailable",
+                    operation=error.operation,
+                    reason=error.reason,
+                )
+                _publish_if_running(
+                    status_path,
+                    "unready:terminal_redelivery",
+                    stop_event,
+                )
+            if await pace(stop_event, poll_interval):
+                return 0
+        except TerminalIntentError as error:
+            return _terminal_recovery_failed(
+                status_path,
+                stop_event,
+                f"terminal_intent_{error.operation}_{error.reason}",
+            )
+    while True:
+        try:
+            intent = terminal_intents.load()
+            break
+        except TerminalIntentUnavailable as error:
+            if not store_unavailable:
+                store_unavailable = True
+                _event(
+                    "terminal_intent_store_unavailable",
+                    operation=error.operation,
+                    reason=error.reason,
+                )
+                _publish_if_running(
+                    status_path,
+                    "unready:terminal_redelivery",
+                    stop_event,
+                )
+            if await pace(stop_event, poll_interval):
+                return 0
+        except TerminalIntentError as error:
+            return _terminal_recovery_failed(
+                status_path,
+                stop_event,
+                f"terminal_intent_{error.operation}_{error.reason}",
+            )
+    if intent is None:
+        return None
+    if stop_event.is_set():
+        # Loading is pre-effect. A stop observed at this boundary leaves the
+        # durable command untouched rather than beginning a new HTTP mutation.
+        return 0
+    _event(
+        "terminal_intent_recovered",
+        provider_attempt_key=intent.provider_attempt_key,
+        execution_attempt_ref=intent.command.execution_attempt_ref,
+    )
+    _publish_if_running(
+        status_path,
+        "unready:terminal_redelivery",
+        stop_event,
+    )
+
+    async def wait_before_retry(stage: TerminalIntentRetryStage) -> bool:
+        if stage is TerminalIntentRetryStage.RETENTION:
+            raise FatalRunError("retained_terminal_intent_missing")
+        # Once delivery starts, graceful shutdown gives the exact durable
+        # command its configured drain window. The process owner closes the
+        # HTTP authority at the deadline; the retained command then remains
+        # safe for the successor to replay.
+        if await pace(None, poll_interval):
+            raise _TerminalRetryCutoff
+        return True
+
+    try:
+        outcome = await deliver_retained_terminal_intent(
+            intent,
+            terminal_intents=terminal_intents,
+            provider_client=provider_client,
+            wait_before_retry=wait_before_retry,
+        )
+    except _TerminalRetryCutoff:
+        return 1
+    except FatalRunError as error:
+        if (
+            forced_shutdown.is_set()
+            and _terminal_intent_matches_replayable_reconciliation(
+                intent,
+                error.reconciliation,
+                job_ref=intent.job_ref,
+            )
+        ):
+            return 1
+        if error.reconciliation is None:
+            return _terminal_recovery_failed(
+                status_path,
+                stop_event,
+                error.reason,
+            )
+        return await _hold(status_path, error.reconciliation, stop_event)
+    if type(outcome) in (
+        CompleteReconciliationNeeded,
+        FailReconciliationNeeded,
+    ):
+        return await _hold(status_path, outcome, stop_event)
+    if type(outcome) not in (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled):
+        raise FatalRunError("terminal_intent_recovery_outcome")
+    _event(
+        "terminal_intent_retired",
+        provider_attempt_key=intent.provider_attempt_key,
+        execution_attempt_ref=intent.command.execution_attempt_ref,
+    )
+    return None
+
+
+def _terminal_recovery_failed(
+    status_path: Path,
+    stop_event: asyncio.Event,
+    reason: str,
+) -> int:
+    """Publish the closed local cause before startup cleanup removes context."""
+
+    _event("fatal_run", failure_reason=reason)
+    try:
+        _publish_if_running(status_path, "unready:fatal", stop_event)
+    except _StatusPublishError:
+        _event("status_publish_failed")
+    return 1
+
+
 async def _run_selected_job(
     selection: SelectedJob,
     *,
     authority: RunAuthority,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
+    terminal_intents: TerminalIntentRecoveryStore,
     processor_available_status: str,
     status_path: Path,
     stop_event: asyncio.Event,
+    forced_shutdown: asyncio.Event,
     poll_interval: float,
     maximum_cancellation_observation_gap: float,
     pace: _Pace,
 ) -> int | None | InputReadUnavailable | StartNotDelivered:
-    terminal_redelivery_unready = False
-    terminal_redelivery_error: Exception | None = None
+    announced_terminal_retry_stages: set[TerminalIntentRetryStage] = set()
+    terminal_retry_error: Exception | None = None
     attempt_observation_unready = False
     attempt_observation_error: Exception | None = None
     async def report_attempt_observation_availability(
@@ -717,27 +1041,39 @@ async def _run_selected_job(
             attempt_observation_error = error
             return False
 
-    async def wait_before_terminal_redelivery() -> bool:
-        nonlocal terminal_redelivery_unready, terminal_redelivery_error
+    async def wait_before_terminal_retry(
+        stage: TerminalIntentRetryStage,
+    ) -> bool:
+        nonlocal terminal_retry_error
         try:
-            if not terminal_redelivery_unready:
-                # This is an in-memory exact-command obligation, not generic
-                # feed loss; replacing the process can still abandon it.
-                terminal_redelivery_unready = True
-                _event("terminal_delivery_unavailable")
+            if stage not in announced_terminal_retry_stages:
+                announced_terminal_retry_stages.add(stage)
+                match stage:
+                    case TerminalIntentRetryStage.RETENTION:
+                        event_code = "terminal_retention_unavailable"
+                    case TerminalIntentRetryStage.DELIVERY:
+                        event_code = "terminal_delivery_unavailable"
+                    case TerminalIntentRetryStage.RETIREMENT:
+                        event_code = "terminal_retirement_unavailable"
+                _event(event_code)
                 _publish_if_running(
                     status_path,
                     "unready:terminal_redelivery",
                     stop_event,
                 )
-            # Graceful stop closes admission, not an already-owned terminal
-            # command. The process-root drain deadline remains the single
-            # bound and forcibly closes the owner if delivery cannot converge.
-            return not await pace(None, poll_interval)
+            # Graceful stop drains the active terminal transition: before
+            # retention this protects the only local result; afterwards the
+            # exact record lets forced cutoff defer safely to a successor.
+            interrupted = await pace(None, poll_interval)
+            if interrupted and stage is not TerminalIntentRetryStage.RETENTION:
+                raise _TerminalRetryCutoff
+            return not interrupted
+        except _TerminalRetryCutoff:
+            raise
         except Exception as error:
             # Let run_one release its input and exact terminal command before
             # the process root propagates its own status/pacing failure.
-            terminal_redelivery_error = error
+            terminal_retry_error = error
             return False
 
     while not stop_event.is_set():
@@ -747,6 +1083,7 @@ async def _run_selected_job(
                 authority=authority,
                 provider_client=provider_client,
                 analysis_processor=analysis_processor,
+                terminal_intents=terminal_intents,
                 report_attempt_observation_availability=(
                     report_attempt_observation_availability
                 ),
@@ -756,9 +1093,24 @@ async def _run_selected_job(
                 maximum_cancellation_observation_gap_seconds=(
                     maximum_cancellation_observation_gap
                 ),
-                wait_before_terminal_redelivery=wait_before_terminal_redelivery,
+                wait_before_terminal_retry=wait_before_terminal_retry,
             )
+        except _TerminalRetryCutoff:
+            return 1
         except FatalRunError as error:
+            if (
+                forced_shutdown.is_set()
+                and _retains_exact_replayable_terminal_reconciliation(
+                    terminal_intents,
+                    error.reconciliation,
+                    job_ref=selection.input_facts.job_ref,
+                )
+            ):
+                return 1
+            if terminal_retry_error is not None:
+                if error.reconciliation is not None:
+                    _report_hold(error.reconciliation)
+                raise terminal_retry_error
             if error.reconciliation is None:
                 raise
             if attempt_observation_error is not None:
@@ -768,14 +1120,14 @@ async def _run_selected_job(
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
             return await _hold(status_path, error.reconciliation, stop_event)
-        if terminal_redelivery_error is not None:
+        if terminal_retry_error is not None:
             if type(outcome) not in {
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             }:
-                raise FatalRunError("terminal_redelivery_outcome")
+                raise FatalRunError("terminal_retry_outcome")
             _report_hold(outcome)
-            raise terminal_redelivery_error
+            raise terminal_retry_error
         if attempt_observation_error is not None:
             if type(outcome) in {
                 AnalysisReconciliationNeeded,
@@ -1019,6 +1371,64 @@ async def _hold(
     _publish_if_running(status_path, status, stop_event)
     await stop_event.wait()
     return 1
+
+
+def _retains_exact_replayable_terminal_reconciliation(
+    terminal_intents: TerminalIntentRecoveryStore,
+    evidence: ReconciliationEvidence | None,
+    *,
+    job_ref: str,
+) -> bool:
+    """Prove forced HTTP close left this exact terminal command replayable."""
+
+    try:
+        intent = terminal_intents.load()
+    except TerminalIntentError as error:
+        # If the slot cannot be trusted, retain the controller's reconciliation
+        # or fatal classification instead of claiming automatic replay is safe.
+        _LOGGER.warning(
+            "provider_event=terminal_intent_store_failed operation=%s reason=%s",
+            error.operation,
+            error.reason,
+        )
+        return False
+    return _terminal_intent_matches_replayable_reconciliation(
+        intent,
+        evidence,
+        job_ref=job_ref,
+    )
+
+
+def _terminal_intent_matches_replayable_reconciliation(
+    intent: TerminalIntent | None,
+    evidence: ReconciliationEvidence | None,
+    *,
+    job_ref: str,
+) -> bool:
+    """Bind replayable delivery uncertainty to one retained canonical command."""
+
+    match evidence:
+        case CompleteReconciliationNeeded():
+            command_type = PreparedAttemptComplete
+        case FailReconciliationNeeded():
+            command_type = PreparedAttemptFail
+        case _:
+            return False
+    return (
+        intent is not None
+        and evidence.reason
+        in {
+            TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+        }
+        and evidence.protocol_failure_reason is None
+        and intent.job_ref == job_ref
+        and type(intent.command) is command_type
+        and intent.provider_attempt_key == evidence.provider_attempt_key
+        and intent.command.execution_attempt_ref == evidence.execution_attempt_ref
+        and "sha256:" + sha256(intent.command.canonical_body).hexdigest()
+        == evidence.terminal_command_sha256
+    )
 
 
 async def _paced_wait(

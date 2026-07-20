@@ -376,6 +376,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("magnet_provider.provider_process", dockerfile)
         self.assertIn('ARG IMAGE_INPUT_ID', dockerfile)
         self.assertIn('io.magnet.image.input-id="$IMAGE_INPUT_ID"', dockerfile)
+        self.assertIn(
+            "install -d -o 65532 -g 65532 -m 0700 /var/lib/magnet-provider",
+            dockerfile,
+        )
         self.assertNotIn("requirements.lock /tmp", dockerfile)
 
         compose = (
@@ -391,6 +395,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "memswap_limit: 256m",
             "condition: service_started",
             "runner-session:/run/magnet",
+            "provider-state:/var/lib/magnet-provider",
             "/run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev",
             "/run/config/magnet-provider/provider.toml",
             "/run/secrets/magnet-provider/provider.signing.private.json",
@@ -563,6 +568,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ),
             down_branch.index("compose_down"),
         )
+        compose_down = runtime.split(
+            "\ncompose_down() {\n", 1
+        )[1].split("\n}\n", 1)[0]
+        self.assertIn("down --remove-orphans", compose_down)
+        self.assertNotIn("--volumes", compose_down)
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
         self.assertIn(
             "readonly provider_maximum_shutdown_drain_seconds=330",

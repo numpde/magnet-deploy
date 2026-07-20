@@ -75,6 +75,12 @@ from magnet_provider.run_generation import (
     run_generation_admits,
     run_generation_fingerprint,
 )
+from magnet_provider.terminal_intent import (
+    TerminalIntent,
+    TerminalIntentError,
+    TerminalIntentStore,
+    TerminalIntentUnavailable,
+)
 
 
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
@@ -733,6 +739,17 @@ def _terminal_delivery_reconciliation_reason(
 _TerminalDeliveryCall: TypeAlias = Callable[
     [], Awaitable[_TerminalDeliveryOutcome]
 ]
+
+
+class TerminalIntentRetryStage(Enum):
+    RETENTION = "retention"
+    DELIVERY = "delivery"
+    RETIREMENT = "retirement"
+
+
+_TerminalIntentRetryWait: TypeAlias = Callable[
+    [TerminalIntentRetryStage], Awaitable[bool]
+]
 _TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
 _AttemptObservationAvailability: TypeAlias = Callable[[bool], Awaitable[bool]]
 _AttemptObservationWait: TypeAlias = Callable[[], Awaitable[bool]]
@@ -769,6 +786,338 @@ async def _deliver_terminal(
             return outcome, commit_possible
 
 
+_TerminalIntentOutcome: TypeAlias = (
+    AttemptCompleteReceipt
+    | AttemptFailReceipt
+    | JobCancelled
+    | CompleteReconciliationNeeded
+    | FailReconciliationNeeded
+)
+
+
+async def _deliver_terminal_intent(
+    intent: TerminalIntent,
+    *,
+    provider_client: ProviderProtocolClient,
+    wait_before_redelivery: _TerminalRedeliveryWait,
+) -> _TerminalIntentOutcome:
+    """Deliver one retained command and classify only command-bound evidence."""
+
+    if type(intent) is not TerminalIntent:
+        raise FatalRunError("terminal_intent_type")
+    command = intent.command
+    attempt_key = intent.provider_attempt_key
+    execution_attempt_ref = command.execution_attempt_ref
+    command_sha256 = "sha256:" + sha256(command.canonical_body).hexdigest()
+    if type(command) is PreparedAttemptComplete:
+        try:
+            outcome, commit_possible = await _deliver_terminal(
+                lambda: provider_client.complete_attempt(command),
+                wait_before_redelivery=wait_before_redelivery,
+            )
+        except _TerminalAdapterRaised:
+            raise FatalRunError(
+                "provider_complete_delivery_exception",
+                reconciliation=CompleteReconciliationNeeded(
+                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=execution_attempt_ref,
+                    terminal_command_sha256=command_sha256,
+                ),
+            ) from None
+        if type(outcome) is ProviderProtocolFailure:
+            reconciliation = CompleteReconciliationNeeded(
+                reason=_terminal_delivery_reconciliation_reason(
+                    outcome,
+                    cumulative_commit_possible=commit_possible,
+                ),
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                terminal_command_sha256=command_sha256,
+                protocol_failure_reason=outcome.reason,
+            )
+            raise FatalRunError(
+                f"provider_complete_delivery:{outcome.reason.value}",
+                reconciliation=reconciliation,
+            ) from None
+        if type(outcome) in (
+            ExecutionAttemptUnavailable,
+            ExecutionAttemptNotFound,
+            ExecutionAttemptConflict,
+        ):
+            if (
+                type(outcome) is ExecutionAttemptConflict
+                and await _completion_conflict_is_job_cancellation(
+                    provider_client=provider_client,
+                    execution_attempt_ref=execution_attempt_ref,
+                    job_ref=intent.job_ref,
+                )
+            ):
+                return JobCancelled(
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=execution_attempt_ref,
+                )
+            return CompleteReconciliationNeeded(
+                reason=_terminal_delivery_reconciliation_reason(
+                    outcome,
+                    cumulative_commit_possible=commit_possible,
+                ),
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                terminal_command_sha256=command_sha256,
+            )
+        try:
+            receipt = parse_attempt_complete_response(outcome, command=command)
+        except InvalidCompleteResponse as exc:
+            raise FatalRunError(
+                f"invalid_complete_response:{exc.reason}",
+                reconciliation=InvalidCompleteResponseEvidence(
+                    reason=exc.reason,
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=execution_attempt_ref,
+                    terminal_command_sha256=command_sha256,
+                ),
+            ) from None
+        except CompleteResponseDrift as exc:
+            raise FatalRunError(
+                f"drifting_complete_response:{exc.reason}",
+                reconciliation=DriftingCompleteResponseEvidence(
+                    reason=exc.reason,
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=execution_attempt_ref,
+                    terminal_command_sha256=command_sha256,
+                    response=exc.response,
+                ),
+            ) from None
+        _LOGGER.info(
+            "provider_event=attempt_completed provider_attempt_key=%s "
+            "execution_attempt_ref=%s analysis_result_ref=%s replayed=%s",
+            attempt_key,
+            receipt.execution_attempt_ref,
+            receipt.analysis_result_ref,
+            "true" if receipt.replayed else "false",
+        )
+        return receipt
+
+    if type(command) is not PreparedAttemptFail:
+        raise FatalRunError("terminal_intent_command_type")
+    try:
+        outcome, commit_possible = await _deliver_terminal(
+            lambda: provider_client.fail_attempt(command),
+            wait_before_redelivery=wait_before_redelivery,
+        )
+    except _TerminalAdapterRaised:
+        raise FatalRunError(
+            "provider_fail_delivery_exception",
+            reconciliation=FailReconciliationNeeded(
+                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                terminal_command_sha256=command_sha256,
+            ),
+        ) from None
+    if type(outcome) is ProviderProtocolFailure:
+        reconciliation = FailReconciliationNeeded(
+            reason=_terminal_delivery_reconciliation_reason(
+                outcome,
+                cumulative_commit_possible=commit_possible,
+            ),
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=command_sha256,
+            protocol_failure_reason=outcome.reason,
+        )
+        raise FatalRunError(
+            f"provider_fail_delivery:{outcome.reason.value}",
+            reconciliation=reconciliation,
+        ) from None
+    if type(outcome) in (
+        ExecutionAttemptUnavailable,
+        ExecutionAttemptNotFound,
+        ExecutionAttemptConflict,
+    ):
+        return FailReconciliationNeeded(
+            reason=_terminal_delivery_reconciliation_reason(
+                outcome,
+                cumulative_commit_possible=commit_possible,
+            ),
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            terminal_command_sha256=command_sha256,
+        )
+    try:
+        receipt = parse_attempt_fail_response(outcome, command=command)
+    except InvalidFailResponse as exc:
+        raise FatalRunError(
+            f"invalid_fail_response:{exc.reason}",
+            reconciliation=InvalidFailResponseEvidence(
+                reason=exc.reason,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                terminal_command_sha256=command_sha256,
+            ),
+        ) from None
+    except FailResponseDrift as exc:
+        raise FatalRunError(
+            f"drifting_fail_response:{exc.reason}",
+            reconciliation=DriftingFailResponseEvidence(
+                reason=exc.reason,
+                provider_attempt_key=attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                terminal_command_sha256=command_sha256,
+            ),
+        ) from None
+    _LOGGER.info(
+        "provider_event=attempt_failed provider_attempt_key=%s "
+        "execution_attempt_ref=%s failure_code=%s replayed=%s",
+        attempt_key,
+        receipt.execution_attempt_ref,
+        command.failure_code,
+        "true" if receipt.replayed else "false",
+    )
+    return receipt
+
+
+async def deliver_retained_terminal_intent(
+    intent: TerminalIntent,
+    *,
+    terminal_intents: TerminalIntentStore,
+    provider_client: ProviderProtocolClient,
+    wait_before_retry: _TerminalIntentRetryWait,
+) -> _TerminalIntentOutcome:
+    """Deliver an existing obligation and retire it only on closed evidence."""
+
+    outcome = await _deliver_terminal_intent(
+        intent,
+        provider_client=provider_client,
+        wait_before_redelivery=lambda: wait_before_retry(
+            TerminalIntentRetryStage.DELIVERY
+        ),
+    )
+    if type(outcome) not in (
+        AttemptCompleteReceipt,
+        AttemptFailReceipt,
+        JobCancelled,
+    ):
+        return outcome
+    while True:
+        try:
+            terminal_intents.clear(intent)
+            return outcome
+        except TerminalIntentUnavailable as error:
+            _report_terminal_store_failure(error)
+            if await wait_before_retry(TerminalIntentRetryStage.RETIREMENT):
+                continue
+            raise FatalRunError(
+                _terminal_store_failure_reason(
+                    error,
+                    stage=TerminalIntentRetryStage.RETIREMENT,
+                )
+            ) from None
+        except TerminalIntentError as error:
+            _report_terminal_store_failure(error)
+            raise FatalRunError(
+                _terminal_store_failure_reason(
+                    error,
+                    stage=TerminalIntentRetryStage.RETIREMENT,
+                )
+            ) from None
+
+
+async def _retain_and_deliver_terminal_intent(
+    *,
+    terminal_intents: TerminalIntentStore,
+    provider_attempt_key: str,
+    job_ref: str,
+    command: PreparedAttemptComplete | PreparedAttemptFail,
+    provider_client: ProviderProtocolClient,
+    wait_before_retry: _TerminalIntentRetryWait,
+) -> _TerminalIntentOutcome:
+    while True:
+        try:
+            intent = terminal_intents.retain(
+                provider_attempt_key=provider_attempt_key,
+                job_ref=job_ref,
+                command=command,
+            )
+            break
+        except TerminalIntentUnavailable as error:
+            _report_terminal_store_failure(error)
+            if await wait_before_retry(TerminalIntentRetryStage.RETENTION):
+                continue
+            raise FatalRunError(
+                _terminal_store_failure_reason(
+                    error,
+                    stage=TerminalIntentRetryStage.RETENTION,
+                ),
+                reconciliation=_terminal_reconciliation_for_command(
+                    command,
+                    provider_attempt_key=provider_attempt_key,
+                    reason=(
+                        TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                    ),
+                ),
+            ) from None
+        except TerminalIntentError as error:
+            _report_terminal_store_failure(error)
+            raise FatalRunError(
+                _terminal_store_failure_reason(
+                    error,
+                    stage=TerminalIntentRetryStage.RETENTION,
+                ),
+                reconciliation=_terminal_reconciliation_for_command(
+                    command,
+                    provider_attempt_key=provider_attempt_key,
+                    reason=(
+                        TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                    ),
+                ),
+            ) from None
+    return await deliver_retained_terminal_intent(
+        intent,
+        terminal_intents=terminal_intents,
+        provider_client=provider_client,
+        wait_before_retry=wait_before_retry,
+    )
+
+
+def _report_terminal_store_failure(error: TerminalIntentError) -> None:
+    _LOGGER.warning(
+        "provider_event=terminal_intent_store_failed operation=%s reason=%s",
+        error.operation,
+        error.reason,
+    )
+
+
+def _terminal_store_failure_reason(
+    error: TerminalIntentError,
+    *,
+    stage: TerminalIntentRetryStage,
+) -> str:
+    return f"terminal_intent_{stage.value}_{error.reason}"
+
+
+def _terminal_reconciliation_for_command(
+    command: PreparedAttemptComplete | PreparedAttemptFail,
+    *,
+    provider_attempt_key: str,
+    reason: TerminalReconciliationReason,
+) -> CompleteReconciliationNeeded | FailReconciliationNeeded:
+    facts = {
+        "reason": reason,
+        "provider_attempt_key": provider_attempt_key,
+        "execution_attempt_ref": command.execution_attempt_ref,
+        "terminal_command_sha256": (
+            "sha256:" + sha256(command.canonical_body).hexdigest()
+        ),
+    }
+    match command:
+        case PreparedAttemptComplete():
+            return CompleteReconciliationNeeded(**facts)
+        case PreparedAttemptFail():
+            return FailReconciliationNeeded(**facts)
+
+
 _RunOneOutcome: TypeAlias = (
     AttemptCompleteReceipt
     | AttemptFailReceipt
@@ -794,16 +1143,17 @@ async def run_one(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
+    terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: _AttemptObservationAvailability,
     wait_before_attempt_observation: _AttemptObservationWait,
     maximum_cancellation_observation_gap_seconds: float,
-    wait_before_terminal_redelivery: _TerminalRedeliveryWait,
+    wait_before_terminal_retry: _TerminalIntentRetryWait,
 ) -> _RunOneOutcome:
-    """Run one Job, retaining exact terminal intent within this invocation.
+    """Run one Job while durably retaining any exact terminal obligation.
 
     Complete/fail unavailability admits paced redelivery while this process is
-    live. Start ambiguity remains reconciliation because it cannot authorize
-    analysis takeover; persistence and restart recovery are outside this seam.
+    live and across replacement. Start ambiguity remains reconciliation because
+    it cannot authorize analysis takeover.
     """
 
     operation = _run_one_lifecycle(
@@ -811,6 +1161,7 @@ async def run_one(
         authority=authority,
         provider_client=provider_client,
         analysis_processor=analysis_processor,
+        terminal_intents=terminal_intents,
         report_attempt_observation_availability=(
             report_attempt_observation_availability
         ),
@@ -818,15 +1169,15 @@ async def run_one(
         maximum_cancellation_observation_gap_seconds=(
             maximum_cancellation_observation_gap_seconds
         ),
-        wait_before_terminal_redelivery=wait_before_terminal_redelivery,
+        wait_before_terminal_retry=wait_before_terminal_retry,
     )
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and reconciliation evidence through this frame.
     del selection, authority
-    del provider_client, analysis_processor
+    del provider_client, analysis_processor, terminal_intents
     del report_attempt_observation_availability
-    del wait_before_attempt_observation, wait_before_terminal_redelivery
+    del wait_before_attempt_observation, wait_before_terminal_retry
     try:
         return await operation
     except FatalRunError as error:
@@ -849,10 +1200,11 @@ async def _run_one_lifecycle(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
+    terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: _AttemptObservationAvailability,
     wait_before_attempt_observation: _AttemptObservationWait,
     maximum_cancellation_observation_gap_seconds: float,
-    wait_before_terminal_redelivery: _TerminalRedeliveryWait,
+    wait_before_terminal_retry: _TerminalIntentRetryWait,
 ) -> _RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
 
@@ -1094,115 +1446,14 @@ async def _run_one_lifecycle(
             result_schema_id=outcome.result_schema_id,
             canonical_result=outcome.canonical_result,
         )
-        terminal_command_sha256 = (
-            "sha256:" + sha256(complete_command.canonical_body).hexdigest()
+        return await _retain_and_deliver_terminal_intent(
+            terminal_intents=terminal_intents,
+            provider_attempt_key=attempt_key,
+            job_ref=feed.job_ref,
+            command=complete_command,
+            provider_client=provider_client,
+            wait_before_retry=wait_before_terminal_retry,
         )
-        try:
-            (
-                complete_outcome,
-                complete_commit_possible,
-            ) = await _deliver_terminal(
-                lambda: provider_client.complete_attempt(complete_command),
-                wait_before_redelivery=wait_before_terminal_redelivery,
-            )
-        except _TerminalAdapterRaised:
-            raise FatalRunError(
-                "provider_complete_delivery_exception",
-                reconciliation=CompleteReconciliationNeeded(
-                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                    provider_attempt_key=attempt_key,
-                    execution_attempt_ref=start_receipt.execution_attempt_ref,
-                    terminal_command_sha256=terminal_command_sha256,
-                ),
-            ) from None
-        if type(complete_outcome) is ProviderProtocolFailure:
-            # The closed protocol fact classifies this delivery, while the
-            # started attempt and exact terminal intent still need recovery.
-            complete_reconciliation = CompleteReconciliationNeeded(
-                reason=_terminal_delivery_reconciliation_reason(
-                    complete_outcome,
-                    cumulative_commit_possible=complete_commit_possible,
-                ),
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-                protocol_failure_reason=complete_outcome.reason,
-            )
-            raise FatalRunError(
-                f"provider_complete_delivery:{complete_outcome.reason.value}",
-                reconciliation=complete_reconciliation,
-            ) from None
-        if type(complete_outcome) in (
-            ExecutionAttemptUnavailable,
-            ExecutionAttemptNotFound,
-            ExecutionAttemptConflict,
-        ):
-            if (
-                type(complete_outcome) is ExecutionAttemptConflict
-                and await _completion_conflict_is_job_cancellation(
-                    provider_client=provider_client,
-                    execution_attempt_ref=(
-                        start_receipt.execution_attempt_ref
-                    ),
-                    job_ref=feed.job_ref,
-                )
-            ):
-                # Cancellation may commit after the analysis observer is
-                # joined but before this mutation. Only a bound snapshot of
-                # that exact state can retire the now-unpublishable result.
-                return JobCancelled(
-                    provider_attempt_key=attempt_key,
-                    execution_attempt_ref=(
-                        start_receipt.execution_attempt_ref
-                    ),
-                )
-            terminal_reason = _terminal_delivery_reconciliation_reason(
-                complete_outcome,
-                cumulative_commit_possible=complete_commit_possible,
-            )
-            # Reconciliation retains only the command digest, never the
-            # prepared result body.
-            return CompleteReconciliationNeeded(
-                reason=terminal_reason,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            )
-        try:
-            complete_receipt = parse_attempt_complete_response(
-                complete_outcome,
-                command=complete_command,
-            )
-        except InvalidCompleteResponse as exc:
-            raise FatalRunError(
-                f"invalid_complete_response:{exc.reason}",
-                reconciliation=InvalidCompleteResponseEvidence(
-                    reason=exc.reason,
-                    provider_attempt_key=attempt_key,
-                    execution_attempt_ref=start_receipt.execution_attempt_ref,
-                    terminal_command_sha256=terminal_command_sha256,
-                ),
-            ) from None
-        except CompleteResponseDrift as exc:
-            raise FatalRunError(
-                f"drifting_complete_response:{exc.reason}",
-                reconciliation=DriftingCompleteResponseEvidence(
-                    reason=exc.reason,
-                    provider_attempt_key=attempt_key,
-                    execution_attempt_ref=start_receipt.execution_attempt_ref,
-                    terminal_command_sha256=terminal_command_sha256,
-                    response=exc.response,
-                ),
-            ) from None
-        _LOGGER.info(
-            "provider_event=attempt_completed provider_attempt_key=%s "
-            "execution_attempt_ref=%s analysis_result_ref=%s replayed=%s",
-            attempt_key,
-            complete_receipt.execution_attempt_ref,
-            complete_receipt.analysis_result_ref,
-            "true" if complete_receipt.replayed else "false",
-        )
-        return complete_receipt
 
     if type(outcome) is not AnalysisFailed:
         reason = AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
@@ -1224,90 +1475,14 @@ async def _run_one_lifecycle(
         failure_code=failure_code,
         failure_message=failure_message,
     )
-    terminal_command_sha256 = (
-        "sha256:" + sha256(fail_command.canonical_body).hexdigest()
+    return await _retain_and_deliver_terminal_intent(
+        terminal_intents=terminal_intents,
+        provider_attempt_key=attempt_key,
+        job_ref=feed.job_ref,
+        command=fail_command,
+        provider_client=provider_client,
+        wait_before_retry=wait_before_terminal_retry,
     )
-    try:
-        (
-            fail_outcome,
-            fail_commit_possible,
-        ) = await _deliver_terminal(
-            lambda: provider_client.fail_attempt(fail_command),
-            wait_before_redelivery=wait_before_terminal_redelivery,
-        )
-    except _TerminalAdapterRaised:
-        raise FatalRunError(
-            "provider_fail_delivery_exception",
-            reconciliation=FailReconciliationNeeded(
-                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            ),
-        ) from None
-    if type(fail_outcome) is ProviderProtocolFailure:
-        fail_reconciliation = FailReconciliationNeeded(
-            reason=_terminal_delivery_reconciliation_reason(
-                fail_outcome,
-                cumulative_commit_possible=fail_commit_possible,
-            ),
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-            protocol_failure_reason=fail_outcome.reason,
-        )
-        raise FatalRunError(
-            f"provider_fail_delivery:{fail_outcome.reason.value}",
-            reconciliation=fail_reconciliation,
-        ) from None
-    if type(fail_outcome) in (
-        ExecutionAttemptUnavailable,
-        ExecutionAttemptNotFound,
-        ExecutionAttemptConflict,
-    ):
-        terminal_reason = _terminal_delivery_reconciliation_reason(
-            fail_outcome,
-            cumulative_commit_possible=fail_commit_possible,
-        )
-        # Reconciliation retains only the command digest, never the prepared
-        # failure body.
-        return FailReconciliationNeeded(
-            reason=terminal_reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        )
-    try:
-        fail_receipt = parse_attempt_fail_response(fail_outcome, command=fail_command)
-    except InvalidFailResponse as exc:
-        raise FatalRunError(
-            f"invalid_fail_response:{exc.reason}",
-            reconciliation=InvalidFailResponseEvidence(
-                reason=exc.reason,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            ),
-        ) from None
-    except FailResponseDrift as exc:
-        raise FatalRunError(
-            f"drifting_fail_response:{exc.reason}",
-            reconciliation=DriftingFailResponseEvidence(
-                reason=exc.reason,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
-                terminal_command_sha256=terminal_command_sha256,
-            ),
-        ) from None
-    _LOGGER.info(
-        "provider_event=attempt_failed provider_attempt_key=%s "
-        "execution_attempt_ref=%s failure_code=%s replayed=%s",
-        attempt_key,
-        fail_receipt.execution_attempt_ref,
-        failure_code,
-        "true" if fail_receipt.replayed else "false",
-    )
-    return fail_receipt
 
 
 class _JobCancellationObserved(Exception):

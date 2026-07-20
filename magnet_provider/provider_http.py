@@ -194,6 +194,12 @@ class ProviderHttpClient:
             (lambda: token_bytes(16)) if nonce_source is None else nonce_source
         )
 
+    @property
+    def origin(self) -> str:
+        """Return the canonical destination identity used for signed requests."""
+
+        return self._origin
+
     async def read_job_feed_page(
         self,
         *,

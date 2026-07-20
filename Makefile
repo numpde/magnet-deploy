@@ -121,8 +121,9 @@ help:
 		'                                Complete one Job through the production images in an isolated temporary project.' \
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
 		'  make provider/serve/down RUNNER=<runner>' \
-		'                                Stop and remove the provider, runner, and private socket volume.' \
-		'                                Safe to repeat; leaves images, configuration, credentials, and model artifacts.' \
+		'                                Stop and remove the provider and runner containers.' \
+		'                                Safe to repeat; preserves project volumes and the private terminal-delivery record.' \
+		'                                Also leaves images, configuration, credentials, and model artifacts.' \
 		'' \
 		'Runner component proof (prebuilt image, networkless runtime):' \
 		'  make runner/serve/check RUNNER=<runner> TARGET=<target>' \

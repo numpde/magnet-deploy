@@ -16,14 +16,13 @@ Decision in one paragraph
 -------------------------
 
 Add one provider process beside the existing runner owner/worker processes.
-The process root constructs the existing Server A client, interpreter adapter,
-E01 processor, and runner boot owner, then runs one private serial admission
-loop. That loop retains one feed traversal at a time and delegates one selected
-Job to the existing controller. The process root also owns pacing, status,
-signals, and teardown because they are one lifetime policy. Do not introduce a
-standalone polling module, runtime facade, task registry, or status service for
-this first consumer. Extract a boundary later only when a second real consumer
-or independently substantial invariant makes the ownership clearer.
+The process root first claims and drains one durable terminal-command slot
+through the existing Server A client. Only then does it construct the
+interpreter, E01 processor, and runner boot owner and enter one private serial
+admission loop. That loop retains one feed traversal at a time and delegates
+one selected Job to the existing controller. The process root also owns pacing,
+status, signals, and teardown because they are one lifetime policy. Do not add
+a polling facade, task registry, or status service for this first consumer.
 
 
 Current facts and target facts
@@ -42,6 +41,9 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/controller.py` owns one selected Job
   from authoritative input read through attempt start and one exact terminal
   intent through authoritative receipt or reconciliation.
+- `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
+  single-slot record, crash-safe replacement, process-lifetime exclusion, and
+  reconstruction through the existing complete/fail command types.
 - `~/repos/magnet-deploy/magnet_provider/interpreter.py` owns the generic
   tool-call conversation and bounded protocol repair.
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
@@ -75,9 +77,9 @@ records their exact installer input. The target's Compose overlay separately
 owns device-specific runtime access. This keeps image mechanics shared without
 inventing a second target registry.
 
-This shape does not add a database, durable
+This shape adds one durable terminal outbox, not a database, attempt journal,
 cursor, local queue, worker pool, generic runner registry, service framework,
-or fourth local interpreter process.
+or fourth local interpreter process. Server A remains the lifecycle authority.
 
 
 Processes and trust boundaries
@@ -91,6 +93,7 @@ Steady state has three application processes in two same-host containers:
       Server A HTTPS client         private       E01 serving worker
       interpreter HTTP client        UDS
       serial admission/controller  <------->
+      one terminal-command slot
 
 The provider process alone receives the Server A signing credential,
 interpreter credentials, and outbound network access. The runner container
@@ -213,6 +216,12 @@ Deployment lifetime
     configuration rollout should introduce an explicitly versioned operator
     artifact, not an incidental deployment-time snapshot.
 
+    The terminal slot lives on a project-scoped Docker volume mounted only at
+    `~/repos/magnet-deploy/compose/provider.yml`'s provider service. The image
+    creates its mode-0700 directory for UID 65532. Ordinary production `down`
+    preserves project volumes; isolated check projects use `down --volumes`.
+    A process-lifetime file lock prevents two providers from writing the slot.
+
 
 Operator sequence and effect state
 ----------------------------------
@@ -227,8 +236,9 @@ Operator sequence and effect state
 3. Run `provider/serve/up` with one explicit `RUNNER`/`TARGET` pair.
 4. Use `provider/serve/status` to observe both containers and, while the
    provider is running, its live lifecycle record.
-5. Use `provider/serve/down` to remove the provider, runner, and private UDS
-   volume. It leaves images, configuration, credentials, and model artifacts.
+5. Use `provider/serve/down` to remove the provider and runner containers. It
+   preserves project volumes, including the private terminal slot, as well as
+   images, configuration, credentials, and model artifacts.
 
 For the same-host `dev-local` topology, use the corresponding
 `provider/serve/dev-local/config` and `provider/serve/dev-local/up` targets with
@@ -253,9 +263,10 @@ After that stop there is deliberately no invented rollback. A failed Compose
 reconciliation or startup wait may leave the provider unavailable while the
 runner remains present. The operator compares `provider/serve/status` with the
 failed command's diagnostic, corrects the cause, and reruns the convergent `up`
-operation. Readiness proves that the provider process attached to a loaded
-runner; startup does not contact Server A or an interpreter endpoint, so it
-cannot claim either is reachable.
+operation. Readiness proves that the provider has no retained terminal
+obligation and attached to a loaded runner. Startup contacts Server A only when
+recovering such an obligation; it does not probe Server A or an interpreter
+endpoint, so ordinary readiness cannot claim either is reachable.
 
 `provider/serve/check` is not a production deployment stage. It uses the same
 committed provider and runner images in a checkout-scoped temporary project,
@@ -271,8 +282,10 @@ At most one Job is active. One stop waiter may coexist with the admission task;
 there is no pool, scheduler, per-Job task registry, or speculative prefetch.
 The shape is deliberately direct:
 
-    load and validate startup inputs
-    construct clients, runner owner, processor, and authority
+    load and validate startup inputs, then derive run authority
+    construct the Server A client and claim the terminal slot
+    recover and retire a retained terminal command, if present
+    construct the interpreter, runner owner, and processor
     attach to a loaded runner, then publish ready
     exhaust the provider-attempted Job view once
     until stop or a terminal process state:
@@ -290,7 +303,7 @@ The initial attempted-Job traversal lets the current generation replay its
 existing keys or admit a Job previously attempted only by an older generation.
 Only clean exhaustion switches immediately to the never-attempted view;
 unavailability retries the attempted view, and capacity exhaustion holds. The
-process does not alternate views or retain a local terminal cache.
+process does not alternate views or retain a feed-result cache.
 
 Within either view, the loop consumes the same traversal after a completed,
 failed, stale, or unadmitted candidate. Restarting at the first page after each
@@ -310,14 +323,28 @@ started Attempt rather than permitting unobserved model work. The observer
 continues during graceful drain because the already-started Attempt, unlike new
 admission, remains process-owned.
 
-Exact terminal redelivery is the other pacing consumer. The controller sends
-at most one input read and one start per invocation. It retains one exact
-complete/fail command and redelivers it only after typed Server A
-unavailability, paced by the process root, until a command-bound receipt,
-authoritative non-transient response, or forced shutdown cutoff. Graceful stop
-does not abandon this already-owned obligation. Every HTTP delivery and wait is
-bounded; the one serial retained command is size-bounded, so an arbitrary
-aggregate timeout would only turn a recoverable outage into a manual hold.
+Exact terminal redelivery is the other pacing consumer. Before the first send,
+the controller atomically retains one exact complete/fail command. Live
+delivery continues through graceful drain; a replacement recovers that command
+before loading interpreter configuration, attaching the runner, or reading the
+feed. Claim and load remain stop-aware because they have not started a remote
+effect; after one final stop check, recovered delivery becomes the active
+operation and receives the same bounded drain as live delivery. Only a
+command-bound receipt or the exact late-cancellation proof clears the slot.
+Runtime load fsyncs the state directory before it treats either a visible final
+record or an empty slot as authoritative. It runs only after acquiring the
+process-lifetime lock.
+Every HTTP delivery and wait is bounded; the one command is
+size-bounded, so an arbitrary aggregate timeout would only turn a recoverable
+outage into a manual hold.
+Retry evidence names the actual boundary: retention means no durable command
+exists yet, delivery means the retained command lacks a terminal receipt, and
+retirement means Server A accepted the command but local clearing failed. If
+retention cannot finish before forced shutdown, the provider reports
+command-digest reconciliation with delivery proven not committed. A forced
+cutoff while delivery or retirement retry is active defers to automatic replay
+without inventing manual reconciliation; independently established protocol or
+response evidence is still reported.
 Commit ambiguity is cumulative across deliveries: a later connect-class
 failure cannot downgrade it, while a command-bound receipt or valid stored-
 state response can resolve it. Start ambiguity never enters this path.
@@ -368,10 +395,17 @@ The existing typed facts decide the outer action once:
                                               pace, and redeliver the exact
                                               retained command; a receipt
                                               continues the traversal, while a
-                                              forced drain cutoff or unresolved
-                                              non-transient response returns
-                                              reconciliation; the exact late-
+                                              forced retry cutoff defers the
+                                              durable command to the successor;
+                                              unresolved non-transient evidence
+                                              returns reconciliation; the late-
                                               cancellation case above continues
+
+    terminal state temporarily unavailable   publish
+                                              unready:terminal_redelivery, pace, and
+                                              retry without admitting work;
+                                              corrupt, misbound, or concurrently
+                                              owned state fails closed
 
     JobFeedUnavailable                       publish unready:server_a, end the
                                               traversal, pace, then retain
@@ -442,8 +476,10 @@ remains running so the authoritative upstream state can be inspected; a fatal
 process exits nonzero.
 If a status transition itself cannot be published, exit nonzero without trying
 to repair or overwrite it through a second status path.
-`unready:terminal_redelivery` exposes only a live in-memory obligation. It does
-not preserve that command across replacement, crash, or restart.
+`unready:terminal_redelivery` means the exact terminal obligation cannot
+presently advance, whether because its private outbox or Server A is
+unavailable. Safe operator events distinguish those causes; status does not
+duplicate that taxonomy or contain command content.
 
 
 Error audiences
@@ -615,7 +651,10 @@ Signal handlers only set a stop event. The process root then:
 Closing Server A first blocks this process from beginning a later delivery
 after local result production is interrupted. It does not decide whether a
 request already handed to the transport committed; the controller's existing
-reconciliation evidence remains authoritative. A close failure does not strand
+reconciliation evidence remains authoritative. When this process itself forces
+that close, the durable record is the recovery authority: cutoff-induced adapter
+or retry failures do not manufacture a fatal or reconciliation report. A close
+failure does not strand
 the other owners: it is retained through the inner interruption and published
 once by the process root as secondary `cleanup_failed` evidence.
 Repeated SIGINT or SIGTERM remains the same idempotent stop request throughout
@@ -642,8 +681,10 @@ point requires an explicit review against the outer fence.
 Normal teardown stops and waits for the provider before stopping the runner.
 Replacement first runs the selected exact provider image as the production UID
 with the production read-only mounts to validate local configuration,
-credentials, derived authority, endpoint files, and adapter construction. This check is
-runnerless and performs no network requests; runner attachment and service
+credentials, derived authority, endpoint files, and adapter construction. This
+check is runnerless and performs no network requests. The replacement validates
+terminal state only after the old provider stops and exclusive ownership is
+acquired; lockless pre-stop inspection would race live retention. Runner attachment and service
 reachability remain post-replacement health concerns.
 Validation failure reports only its closed startup stage, not exception text,
 paths, or mounted-file content.
@@ -680,6 +721,7 @@ Add files only with these consumers:
     magnet_provider/provider_process.py       process root and private loop
     magnet_provider/startup_documents.py      persisted startup documents
     magnet_provider/attempt_read.py           identity-bound Attempt snapshots
+    magnet_provider/terminal_intent.py        one exact durable terminal command
     tests/integration/test_provider_process.py real root with controlled ports
     config/provider.toml.example              consumed startup example
     containers/provider/Dockerfile            provider process image
@@ -723,7 +765,13 @@ Prove:
   which then interrupts through resource owners before joining;
 - status replacement is atomic, bounded, exact, and fatal on write failure;
 - malformed config and credential input fail before clients or runner start;
-  and
+- retained terminal commands recover before interpreter or runner composition;
+- file-store proof covers exact round trip, slot exclusion, occupied records,
+  unsafe identity/mode, and runtime repair of visible-but-unsynced presence and
+  retirement;
+- shared shutdown proof distinguishes operation timeouts from drain expiry,
+  preserves a late stopping transition, and suppresses false reconciliation at
+  a forced recovery cutoff; and
 - the provider image, fake Server A, fake OpenAI-compatible endpoint, and CPU
   runner UDS complete one Job without network, real credentials, GPU, or a
   Docker socket inside the reviewed container.
@@ -754,13 +802,16 @@ type, or deployment file without its first real consumer.
 Decisions still required before production
 ------------------------------------------
 
-- Live cancellation observation is implemented for a freshly started Attempt.
-  Startup attempted-view reconciliation is still not crash recovery: cancelled
-  Jobs are absent from both feed views, an existing in-progress attempt does
-  not reveal whether local work or terminal intent existed, and exact terminal
-  commands are lost on process failure. Durable active-attempt state must bind
-  the existing Attempt-read operation before production may claim restart
-  recovery.
+- Define the operator recovery procedure for a corrupt record or for changing
+  Server A/provider identity while an old record remains. Ordinary `down`
+  deliberately preserves the slot and startup fails closed. There is no reset
+  target yet: deleting the only exact terminal obligation before reconciling it
+  with its bound Server A would turn an operational repair into data loss.
+- Terminal completion/failure recovery is implemented. A crash before an exact
+  terminal command is durably retained remains deliberately non-resumable: the
+  provider neither journals interpretation/model execution nor mirrors Server A's
+  attempt state. An existing in-progress Attempt therefore still holds for
+  operator reconciliation rather than restarting stochastic work.
 - Measure and choose the production runner request and interpreter deadlines.
   The example's 300-second runner, 60-second assistant-turn, and 240-second
   whole-interpretation values are operational starting points, not measured

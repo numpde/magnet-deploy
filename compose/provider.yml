@@ -29,6 +29,9 @@ services:
       - /run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
       - runner-session:/run/magnet
+      # This volume retains only an exact complete/fail command whose delivery
+      # has not yet received authoritative retirement evidence.
+      - provider-state:/var/lib/magnet-provider
       - type: bind
         source: "${PROVIDER_CONFIG_PATH:?set PROVIDER_CONFIG_PATH through make}"
         target: /run/config/magnet-provider/provider.toml
@@ -60,3 +63,6 @@ services:
       options:
         max-file: "3"
         max-size: 10m
+
+volumes:
+  provider-state:

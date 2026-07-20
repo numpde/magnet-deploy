@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -56,6 +56,18 @@ _FAIL_RESPONSE_FIELDS = {
     "failure_code",
     "failure_message",
     "replayed",
+    "schema_id",
+}
+_COMPLETE_REQUEST_FIELDS = {
+    "canonical_result_base64",
+    "execution_attempt_ref",
+    "result_schema_id",
+    "schema_id",
+}
+_FAIL_REQUEST_FIELDS = {
+    "execution_attempt_ref",
+    "failure_code",
+    "failure_message",
     "schema_id",
 }
 
@@ -187,6 +199,49 @@ def prepare_attempt_fail(
         failure_message=failure_message,
         canonical_body=body,
     )
+
+
+def restore_attempt_complete(canonical_body: bytes) -> PreparedAttemptComplete:
+    """Restore a prepared complete command from its exact persisted bytes."""
+
+    document = _parse_persisted_request(
+        canonical_body,
+        fields=_COMPLETE_REQUEST_FIELDS,
+        schema_id=ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
+    )
+    encoded_result = document["canonical_result_base64"]
+    if type(encoded_result) is not str:
+        raise AttemptOutcomeError("invalid_canonical_result_base64")
+    try:
+        canonical_result = b64decode(encoded_result, validate=True)
+    except ValueError:
+        raise AttemptOutcomeError("invalid_canonical_result_base64") from None
+    command = prepare_attempt_complete(
+        execution_attempt_ref=document["execution_attempt_ref"],
+        result_schema_id=document["result_schema_id"],
+        canonical_result=canonical_result,
+    )
+    if command.canonical_body != canonical_body:
+        raise AttemptOutcomeError("canonical_body_mismatch")
+    return command
+
+
+def restore_attempt_fail(canonical_body: bytes) -> PreparedAttemptFail:
+    """Restore a prepared fail command from its exact persisted bytes."""
+
+    document = _parse_persisted_request(
+        canonical_body,
+        fields=_FAIL_REQUEST_FIELDS,
+        schema_id=ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
+    )
+    command = prepare_attempt_fail(
+        execution_attempt_ref=document["execution_attempt_ref"],
+        failure_code=document["failure_code"],
+        failure_message=document["failure_message"],
+    )
+    if command.canonical_body != canonical_body:
+        raise AttemptOutcomeError("canonical_body_mismatch")
+    return command
 
 
 def require_failure_code(value: object) -> str:
@@ -348,6 +403,25 @@ def _validate_complete_command(value: object) -> None:
     )
     if value.canonical_body != expected:
         raise AttemptOutcomeError("canonical_body_mismatch")
+
+
+def _parse_persisted_request(
+    canonical_body: bytes,
+    *,
+    fields: set[str],
+    schema_id: str,
+) -> dict[str, object]:
+    if type(canonical_body) is not bytes:
+        raise AttemptOutcomeError("canonical_body_type")
+    try:
+        document = parse_canonical_json_bytes(canonical_body)
+    except CanonicalJsonDecodeError:
+        raise AttemptOutcomeError("invalid_canonical_body") from None
+    if type(document) is not dict or set(document) != fields:
+        raise AttemptOutcomeError("invalid_canonical_body_shape")
+    if document["schema_id"] != schema_id:
+        raise AttemptOutcomeError("wrong_canonical_body_schema_id")
+    return document
 
 
 def _validate_fail_command(value: object) -> None:

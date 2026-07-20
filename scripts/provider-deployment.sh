@@ -356,7 +356,7 @@ compose_down() {
     run_bounded 11m docker compose -p "$deployment_project" \
         --project-directory "$repo_root" -f "$shared_compose" \
         -f "$provider_compose" \
-        down --volumes --remove-orphans
+        down --remove-orphans
 }
 
 compose_runner_check() {
@@ -889,7 +889,7 @@ case "$action" in
         require_owned_deployment_project ownership-only
         if ! compose_down; then
             fail \
-                'Cannot complete provider teardown: Compose failed or timed out while attempting teardown, so provider, runner, and private socket volume state is uncertain.' \
+                'Cannot complete provider teardown: Compose failed or timed out, so container state and the preserved private terminal-delivery record are uncertain.' \
                 "Inspect with: make provider/serve/status RUNNER=$runner"
         fi
         ;;

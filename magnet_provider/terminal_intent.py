@@ -1,0 +1,470 @@
+"""Retain the one exact terminal mutation that Server A has not retired."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import errno
+import fcntl
+import os
+from pathlib import Path
+import stat
+from typing import Protocol, TypeAlias
+
+from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
+from magnet_provider.attempt_outcome import (
+    ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
+    ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
+    AttemptOutcomeError,
+    PreparedAttemptComplete,
+    PreparedAttemptFail,
+    restore_attempt_complete,
+    restore_attempt_fail,
+)
+from magnet_provider.canonical_json import (
+    CanonicalJsonDecodeError,
+    canonical_json_bytes,
+    parse_canonical_json_bytes,
+)
+from magnet_provider.resource_ref import is_job_ref, is_provider_ref
+
+
+TERMINAL_INTENT_SCHEMA_ID = "magnet.provider.terminal_intent.v1"
+# A maximum-size complete command is a little over 1 MiB as canonical JSON.
+# This closed envelope bound admits it without turning corruption into an
+# unbounded startup read.
+MAX_TERMINAL_INTENT_BYTES = 1_100_000
+_RECORD_FIELDS = {
+    "command",
+    "job_ref",
+    "provider_attempt_key",
+    "provider_ref",
+    "schema_id",
+    "server_a_origin",
+}
+
+TerminalCommand: TypeAlias = PreparedAttemptComplete | PreparedAttemptFail
+
+
+class TerminalIntentError(RuntimeError):
+    """A durable terminal obligation could not be trusted or changed."""
+
+    def __init__(self, operation: str, reason: str) -> None:
+        self.operation = operation
+        self.reason = reason
+        super().__init__(f"terminal intent {operation} failed: {reason}")
+
+
+class TerminalIntentUnavailable(TerminalIntentError):
+    """The private store is temporarily unavailable without proven drift."""
+
+
+class TerminalIntentStore(Protocol):
+    """Narrow persistence port required by the one-Job controller."""
+
+    def retain(
+        self,
+        *,
+        provider_attempt_key: str,
+        job_ref: str,
+        command: TerminalCommand,
+    ) -> TerminalIntent: ...
+
+    def clear(self, intent: TerminalIntent, /) -> None: ...
+
+
+class TerminalIntentRecoveryStore(TerminalIntentStore, Protocol):
+    """Process-owned extension that excludes peers and recovers retained work."""
+
+    def acquire_runtime_ownership(self) -> None: ...
+
+    def load(self) -> TerminalIntent | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalIntent:
+    server_a_origin: str
+    provider_ref: str
+    provider_attempt_key: str
+    job_ref: str
+    command: TerminalCommand
+
+    def __post_init__(self) -> None:
+        if not _is_bounded_origin(self.server_a_origin):
+            raise TerminalIntentError("construct", "invalid_server_a_origin")
+        if not is_provider_ref(self.provider_ref):
+            raise TerminalIntentError("construct", "invalid_provider_ref")
+        if not is_bounded_provider_attempt_key(self.provider_attempt_key):
+            raise TerminalIntentError("construct", "invalid_provider_attempt_key")
+        if not is_job_ref(self.job_ref):
+            raise TerminalIntentError("construct", "invalid_job_ref")
+        if type(self.command) not in (PreparedAttemptComplete, PreparedAttemptFail):
+            raise TerminalIntentError("construct", "invalid_command_type")
+
+
+class FileTerminalIntentStore:
+    """Own one crash-safe record without mirroring Server A lifecycle state."""
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        server_a_origin: str,
+        provider_ref: str,
+    ) -> None:
+        if not isinstance(path, Path) or not path.is_absolute():
+            raise TerminalIntentError("construct", "invalid_path")
+        if not _is_bounded_origin(server_a_origin) or not is_provider_ref(provider_ref):
+            raise TerminalIntentError("construct", "invalid_current_identity")
+        self._path = path
+        self._pending_path = path.with_name(path.name + ".pending")
+        self._lock_path = path.with_name(path.name + ".lock")
+        self._server_a_origin = server_a_origin
+        self._provider_ref = provider_ref
+        self._lock_descriptor: int | None = None
+
+    def acquire_runtime_ownership(self) -> None:
+        """Exclude a second effect-capable provider for this durable slot."""
+
+        if self._lock_descriptor is not None:
+            raise TerminalIntentError("claim", "already_claimed")
+        self._require_directory("claim")
+        descriptor = self._open_lock()
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            _close_quietly(descriptor)
+            raise TerminalIntentError("claim", "already_owned") from None
+        except OSError:
+            _close_quietly(descriptor)
+            raise TerminalIntentUnavailable("claim", "filesystem_unavailable") from None
+        self._lock_descriptor = descriptor
+
+    def close(self) -> None:
+        descriptor, self._lock_descriptor = self._lock_descriptor, None
+        if descriptor is None:
+            return
+        try:
+            os.close(descriptor)
+        except OSError:
+            raise TerminalIntentUnavailable("close", "filesystem_unavailable") from None
+
+    def load(self) -> TerminalIntent | None:
+        self._require_runtime_owner("load")
+        raw, pending = self._read_slots("load")
+        if raw is not None and pending is not None:
+            raise TerminalIntentError("load", "ambiguous_records")
+        if pending is not None:
+            # The pending file was fully written and fsynced before its owner
+            # crashed. Under the lifetime lock, completing the atomic rename is
+            # the only transition that preserves that exact obligation.
+            intent = self._decode_current(pending, operation="load")
+            try:
+                os.replace(self._pending_path, self._path)
+                self._sync_directory("load")
+            except OSError:
+                raise TerminalIntentUnavailable(
+                    "load", "filesystem_unavailable"
+                ) from None
+            return intent
+        if raw is None:
+            # Absence may be the visible result of an unlink whose directory
+            # sync failed. Stabilize that state before admitting new work; a
+            # later crash must not resurrect a retired command.
+            self._sync_directory("load")
+            return None
+        intent = self._decode_current(raw, operation="load")
+        # Visibility after rename is weaker than crash durability. Every
+        # runtime load re-establishes the parent-directory boundary before the
+        # process may treat this record as replay authority.
+        self._sync_directory("load")
+        return intent
+
+    def retain(
+        self,
+        *,
+        provider_attempt_key: str,
+        job_ref: str,
+        command: TerminalCommand,
+    ) -> TerminalIntent:
+        self._require_runtime_owner("retain")
+        intent = TerminalIntent(
+            server_a_origin=self._server_a_origin,
+            provider_ref=self._provider_ref,
+            provider_attempt_key=provider_attempt_key,
+            job_ref=job_ref,
+            command=command,
+        )
+        encoded = _encode_intent(intent)
+        existing = self.load()
+        if existing is not None:
+            if existing == intent:
+                return intent
+            raise TerminalIntentError("retain", "slot_occupied")
+
+        descriptor = -1
+        try:
+            descriptor = os.open(
+                self._pending_path,
+                os.O_WRONLY
+                | os.O_CREAT
+                | os.O_EXCL
+                | os.O_CLOEXEC
+                | os.O_NOFOLLOW,
+                0o600,
+            )
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb") as file:
+                descriptor = -1
+                file.write(encoded)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(self._pending_path, self._path)
+            self._sync_directory("retain")
+        except FileExistsError:
+            raise TerminalIntentError("retain", "pending_record_exists") from None
+        except OSError:
+            # Best-effort cleanup makes a transient pre-fsync write retryable.
+            # If cleanup fails, the visible pending record forces the next load
+            # to validate or reject it instead of silently admitting new work.
+            try:
+                os.unlink(self._pending_path)
+                self._sync_directory("retain")
+            except FileNotFoundError:
+                pass
+            except OSError:
+                raise TerminalIntentError("retain", "incomplete_record") from None
+            raise TerminalIntentUnavailable(
+                "retain", "filesystem_unavailable"
+            ) from None
+        finally:
+            if descriptor >= 0:
+                _close_quietly(descriptor)
+        return intent
+
+    def clear(self, intent: TerminalIntent, /) -> None:
+        self._require_runtime_owner("clear")
+        if type(intent) is not TerminalIntent:
+            raise TerminalIntentError("clear", "intent_type")
+        existing = self.load()
+        if existing is None:
+            # Runtime load already made the empty-slot state crash-durable.
+            return
+        if existing != intent:
+            raise TerminalIntentError("clear", "record_mismatch")
+        try:
+            os.unlink(self._path)
+            self._sync_directory("clear")
+        except OSError:
+            raise TerminalIntentUnavailable(
+                "clear", "filesystem_unavailable"
+            ) from None
+
+    def _decode_current(self, raw: bytes, *, operation: str) -> TerminalIntent:
+        intent = _decode_intent(raw, operation=operation)
+        if intent.server_a_origin != self._server_a_origin:
+            raise TerminalIntentError(operation, "server_a_origin_mismatch")
+        if intent.provider_ref != self._provider_ref:
+            raise TerminalIntentError(operation, "provider_ref_mismatch")
+        return intent
+
+    def _open_lock(self) -> int:
+        created = False
+        try:
+            descriptor = os.open(
+                self._lock_path,
+                os.O_RDWR
+                | os.O_CREAT
+                | os.O_EXCL
+                | os.O_CLOEXEC
+                | os.O_NOFOLLOW,
+                0o600,
+            )
+            created = True
+        except FileExistsError:
+            try:
+                descriptor = os.open(
+                    self._lock_path,
+                    os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW,
+                )
+            except OSError as error:
+                if error.errno in {
+                    errno.EACCES,
+                    errno.EISDIR,
+                    errno.ELOOP,
+                    errno.EPERM,
+                }:
+                    raise TerminalIntentError("claim", "unsafe_lock") from None
+                raise TerminalIntentUnavailable(
+                    "claim", "filesystem_unavailable"
+                ) from None
+        except OSError:
+            raise TerminalIntentUnavailable(
+                "claim", "filesystem_unavailable"
+            ) from None
+        try:
+            if created:
+                os.fchmod(descriptor, 0o600)
+            lock_stat = os.fstat(descriptor)
+        except OSError:
+            _close_quietly(descriptor)
+            raise TerminalIntentUnavailable(
+                "claim", "filesystem_unavailable"
+            ) from None
+        if not _is_private_regular_file(lock_stat):
+            _close_quietly(descriptor)
+            raise TerminalIntentError("claim", "unsafe_lock")
+        return descriptor
+
+    def _read_record(self, path: Path, *, operation: str) -> bytes | None:
+        self._require_directory(operation)
+        try:
+            descriptor = os.open(
+                path,
+                os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            if error.errno in {errno.EACCES, errno.ELOOP, errno.EPERM}:
+                raise TerminalIntentError(operation, "unsafe_record") from None
+            raise TerminalIntentUnavailable(
+                operation, "record_unreadable"
+            ) from None
+        try:
+            if not _is_private_regular_file(os.fstat(descriptor)):
+                raise TerminalIntentError(operation, "unsafe_record")
+            with os.fdopen(descriptor, "rb") as file:
+                descriptor = -1
+                raw = file.read(MAX_TERMINAL_INTENT_BYTES + 1)
+        except TerminalIntentError:
+            raise
+        except OSError:
+            raise TerminalIntentUnavailable(
+                operation, "record_unreadable"
+            ) from None
+        finally:
+            if descriptor >= 0:
+                _close_quietly(descriptor)
+        if len(raw) > MAX_TERMINAL_INTENT_BYTES:
+            raise TerminalIntentError(operation, "record_too_large")
+        return raw
+
+    def _read_slots(self, operation: str) -> tuple[bytes | None, bytes | None]:
+        return (
+            self._read_record(self._path, operation=operation),
+            self._read_record(self._pending_path, operation=operation),
+        )
+
+    def _require_directory(self, operation: str) -> None:
+        try:
+            directory_stat = os.stat(self._path.parent, follow_symlinks=False)
+        except (FileNotFoundError, NotADirectoryError, PermissionError):
+            raise TerminalIntentError(operation, "directory_unavailable") from None
+        except OSError:
+            raise TerminalIntentUnavailable(
+                operation, "filesystem_unavailable"
+            ) from None
+        if (
+            not stat.S_ISDIR(directory_stat.st_mode)
+            or stat.S_IMODE(directory_stat.st_mode) != 0o700
+            or directory_stat.st_uid != os.geteuid()
+        ):
+            raise TerminalIntentError(operation, "unsafe_directory")
+
+    def _require_runtime_owner(self, operation: str) -> None:
+        if self._lock_descriptor is None:
+            raise TerminalIntentError(operation, "runtime_owner_required")
+
+    def _sync_directory(self, operation: str) -> None:
+        try:
+            descriptor = os.open(
+                self._path.parent,
+                os.O_RDONLY | os.O_CLOEXEC | os.O_DIRECTORY,
+            )
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        except OSError:
+            raise TerminalIntentUnavailable(
+                operation, "directory_sync_failed"
+            ) from None
+
+
+def _encode_intent(intent: TerminalIntent) -> bytes:
+    command = parse_canonical_json_bytes(intent.command.canonical_body)
+    return canonical_json_bytes(
+        {
+            "command": command,
+            "job_ref": intent.job_ref,
+            "provider_attempt_key": intent.provider_attempt_key,
+            "provider_ref": intent.provider_ref,
+            "schema_id": TERMINAL_INTENT_SCHEMA_ID,
+            "server_a_origin": intent.server_a_origin,
+        }
+    )
+
+
+def _decode_intent(raw: bytes, *, operation: str) -> TerminalIntent:
+    if type(raw) is not bytes:
+        raise TerminalIntentError(operation, "record_type")
+    try:
+        document = parse_canonical_json_bytes(raw)
+    except CanonicalJsonDecodeError:
+        raise TerminalIntentError(operation, "invalid_record_json") from None
+    if type(document) is not dict or set(document) != _RECORD_FIELDS:
+        raise TerminalIntentError(operation, "invalid_record_shape")
+    if document["schema_id"] != TERMINAL_INTENT_SCHEMA_ID:
+        raise TerminalIntentError(operation, "wrong_record_schema_id")
+    command_document = document["command"]
+    if type(command_document) is not dict:
+        raise TerminalIntentError(operation, "invalid_terminal_command")
+    canonical_body = canonical_json_bytes(command_document)
+    try:
+        match command_document.get("schema_id"):
+            case value if value == ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID:
+                command = restore_attempt_complete(canonical_body)
+            case value if value == ATTEMPT_FAIL_REQUEST_SCHEMA_ID:
+                command = restore_attempt_fail(canonical_body)
+            case _:
+                raise TerminalIntentError(operation, "unknown_terminal_command")
+    except AttemptOutcomeError:
+        raise TerminalIntentError(
+            operation, "invalid_terminal_command"
+        ) from None
+    try:
+        return TerminalIntent(
+            server_a_origin=document["server_a_origin"],
+            provider_ref=document["provider_ref"],
+            provider_attempt_key=document["provider_attempt_key"],
+            job_ref=document["job_ref"],
+            command=command,
+        )
+    except TerminalIntentError:
+        raise TerminalIntentError(operation, "invalid_record_values") from None
+
+
+def _is_private_regular_file(value: os.stat_result) -> bool:
+    return (
+        stat.S_ISREG(value.st_mode)
+        and stat.S_IMODE(value.st_mode) == 0o600
+        and value.st_uid == os.geteuid()
+        and value.st_nlink == 1
+    )
+
+
+def _close_quietly(descriptor: int) -> None:
+    """Do not let secondary descriptor cleanup replace the primary I/O fact."""
+
+    try:
+        os.close(descriptor)
+    except OSError:
+        pass
+
+
+def _is_bounded_origin(value: object) -> bool:
+    return (
+        type(value) is str
+        and 0 < len(value) <= 2_048
+        and all(0x21 <= ord(character) <= 0x7E for character in value)
+    )
