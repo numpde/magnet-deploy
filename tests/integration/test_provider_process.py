@@ -13,7 +13,7 @@ import stat
 import sys
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -94,7 +94,7 @@ from magnet_provider.startup_documents import (
     _CREDENTIAL_SCHEMA_ID,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
-from magnet_provider.terminal_intent import TerminalIntent
+from magnet_provider.terminal_intent import TerminalIntent, TerminalIntentUnavailable
 
 
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
@@ -317,7 +317,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(raised.exception, primary)
         self.assertTrue(server.closed)
         self.assertTrue(interpreter.closed)
-        event.assert_called_once_with("cleanup_failed")
+        event.assert_called_once_with(
+            "cleanup_failed",
+            operation="server_http_close",
+        )
 
     async def test_validation_cleanup_failure_is_nonzero(self) -> None:
         server = _TrackedCloseOwner("server", fail=True)
@@ -350,7 +353,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 1)
         self.assertTrue(server.closed)
         self.assertTrue(interpreter.closed)
-        event.assert_called_once_with("cleanup_failed")
+        event.assert_called_once_with(
+            "cleanup_failed",
+            operation="server_http_close",
+        )
 
     def test_escaped_process_failure_uses_content_free_event(self) -> None:
         arguments = [
@@ -1519,6 +1525,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         primary = RuntimeError("private runtime failure")
         loop = asyncio.get_running_loop()
 
+        class FailingTerminalStore(_NoTerminalIntents):
+            def close(self) -> None:
+                events.append("terminal_close")
+                raise TerminalIntentUnavailable("close", "filesystem_unavailable")
+
         def remove_handler(handled_signal: signal.Signals) -> bool:
             events.append(f"signal_remove:{handled_signal.name}")
             return True
@@ -1532,7 +1543,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             ),
         ), patch(
             "magnet_provider.provider_process.FileTerminalIntentStore",
-            return_value=_NoTerminalIntents(),
+            return_value=FailingTerminalStore(),
         ), patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -1582,9 +1593,28 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "interpreter_close",
             "runner_close",
             "provider_join",
+            "terminal_close",
         ):
             self.assertLess(events.index(cleanup), first_signal_removal)
-        event.assert_called_once_with("cleanup_failed")
+        self.assertEqual(
+            event.call_args_list,
+            [
+                call(
+                    "cleanup_failed",
+                    operation="interpreter_response_release_join",
+                ),
+                call("cleanup_failed", operation="server_http_close"),
+                call(
+                    "cleanup_failed",
+                    operation="provider_response_cleanup_join",
+                ),
+                call(
+                    "cleanup_failed",
+                    operation="terminal_intent_store_close",
+                    reason="filesystem_unavailable",
+                ),
+            ],
+        )
 
     async def test_recovery_precedes_interpreter_and_runner_composition(self) -> None:
         events: list[str] = []
@@ -1703,6 +1733,76 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_terminal_store_reports_changed_causes_and_recovery(self) -> None:
+        claim_outcomes = iter(
+            (
+                TerminalIntentUnavailable("claim", "filesystem_unavailable"),
+                TerminalIntentUnavailable("claim", "filesystem_unavailable"),
+                None,
+            )
+        )
+        load_outcomes = iter(
+            (
+                TerminalIntentUnavailable("load", "pending_sync_failed"),
+                TerminalIntentUnavailable("load", "record_unreadable"),
+                TerminalIntentUnavailable("load", "pending_sync_failed"),
+                None,
+            )
+        )
+
+        class Store(_NoTerminalIntents):
+            def acquire_runtime_ownership(self) -> None:
+                outcome = next(claim_outcomes)
+                if outcome is not None:
+                    raise outcome
+
+            def load(self) -> None:
+                outcome = next(load_outcomes)
+                if outcome is not None:
+                    raise outcome
+
+        pace = AsyncMock(return_value=False)
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "magnet_provider.provider_process._event"
+        ) as event, patch(
+            "magnet_provider.provider_process._publish_status"
+        ) as publish:
+            status_path = Path(directory) / "status"
+            result = await _recover_terminal_intent(
+                terminal_intents=Store(),  # type: ignore[arg-type]
+                provider_client=object(),  # type: ignore[arg-type]
+                status_path=status_path,
+                stop_event=asyncio.Event(),
+                forced_shutdown=asyncio.Event(),
+                poll_interval=5,
+                pace=pace,
+            )
+
+        self.assertIsNone(result)
+        self.assertEqual(pace.await_count, 5)
+        publish.assert_called_once_with(status_path, "unready:terminal_redelivery")
+        self.assertEqual(
+            event.call_args_list,
+            [
+                call(
+                    "terminal_intent_store_unavailable",
+                    operation="claim",
+                    reason="filesystem_unavailable",
+                ),
+                call(
+                    "terminal_intent_store_unavailable",
+                    operation="load",
+                    reason="pending_sync_failed",
+                ),
+                call(
+                    "terminal_intent_store_unavailable",
+                    operation="load",
+                    reason="record_unreadable",
+                ),
+                call("terminal_intent_store_recovered"),
+            ],
+        )
+
     async def test_operation_timeout_is_not_reported_as_drain_expiry(self) -> None:
         stop = asyncio.Event()
         stop.set()
@@ -1982,7 +2082,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         status_path=status_path,
                         stop_event=stop,
                         pace=AsyncMock(return_value=True),
-                        cleanup_failure_reported=asyncio.Event(),
+                        cleanup_failures=set(),
                     )
                 )
                 await analysis_started.wait()
@@ -2029,7 +2129,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         )
         stop = asyncio.Event()
         stop.set()
-        cleanup_failure_reported = asyncio.Event()
+        cleanup_failures: set[str] = set()
 
         def record_event(name: str, **_fields: str) -> None:
             events.append(f"event:{name}")
@@ -2064,7 +2164,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         status_path=Path(directory) / "status",
                         stop_event=stop,
                         pace=pace_until_interrupted,
-                        cleanup_failure_reported=cleanup_failure_reported,
+                        cleanup_failures=cleanup_failures,
                     )
                 )
                 await server_close_started.wait()
@@ -2076,7 +2176,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(runner.closed)
         self.assertTrue(server_http.closed)
         self.assertTrue(interpreter_http.closed)
-        self.assertTrue(cleanup_failure_reported.is_set())
+        self.assertTrue(cleanup_failures)
         self.assertLess(events.index("server_close"), events.index("interpreter_close"))
         self.assertLess(events.index("server_close"), events.index("runner_close"))
         self.assertLess(events.index("event:cleanup_failed"), events.index("runner_close"))
@@ -2084,7 +2184,18 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(events.index("runner_close"), events.index("admission_joined"))
         self.assertEqual(
             [call.args[0] for call in event.call_args_list],
-            ["shutdown_forced", "cleanup_failed"],
+            ["shutdown_forced", "cleanup_failed", "cleanup_failed"],
+        )
+        self.assertEqual(
+            [
+                item
+                for item in event.call_args_list
+                if item.args[0] == "cleanup_failed"
+            ],
+            [
+                call("cleanup_failed", operation="server_http_close"),
+                call("cleanup_failed", operation="interpreter_http_close"),
+            ],
         )
 
 

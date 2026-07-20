@@ -188,25 +188,38 @@ class _StartupValidationError(RuntimeError):
         super().__init__("provider startup validation failed")
 
 
-def _report_cleanup_failure(reported: asyncio.Event) -> None:
-    """Publish the first cleanup failure before later cleanup can block."""
+def _report_cleanup_failure(
+    failures: set[str],
+    *,
+    operation: str,
+    reason: str | None = None,
+) -> None:
+    """Retain and publish each safely named cleanup failure at most once."""
 
-    if not reported.is_set():
-        reported.set()
-        _event("cleanup_failed")
+    if operation in failures:
+        return
+    failures.add(operation)
+    facts = {"operation": operation}
+    if reason is not None:
+        facts["reason"] = reason
+    _event("cleanup_failed", **facts)
 
 
 async def _attempt_cleanup(
-    operation: Awaitable[None],
+    cleanup: Awaitable[None],
     *,
-    failure_reported: asyncio.Event,
+    failures: set[str],
+    operation: str,
 ) -> None:
-    """Retain an ordinary cleanup failure while allowing later cleanup."""
+    """Report a bounded operation fact while allowing later cleanup."""
 
     try:
-        await operation
+        await cleanup
     except Exception:
-        _report_cleanup_failure(failure_reported)
+        _report_cleanup_failure(
+            failures,
+            operation=operation,
+        )
 
 
 async def _close_clients_and_runner(
@@ -214,7 +227,7 @@ async def _close_clients_and_runner(
     interpreter_http: httpx.AsyncClient | None = None,
     runner_owner: E01RunnerBootOwner | None = None,
     *,
-    failure_reported: asyncio.Event,
+    failures: set[str],
 ) -> None:
     """Close the delivery channel before interrupting local result producers.
 
@@ -227,21 +240,24 @@ async def _close_clients_and_runner(
 
     await _attempt_cleanup(
         server_http.aclose(),
-        failure_reported=failure_reported,
+        failures=failures,
+        operation="server_http_close",
     )
     local_closes = []
     if interpreter_http is not None:
         local_closes.append(
             _attempt_cleanup(
                 interpreter_http.aclose(),
-                failure_reported=failure_reported,
+                failures=failures,
+                operation="interpreter_http_close",
             )
         )
     if runner_owner is not None:
         local_closes.append(
             _attempt_cleanup(
                 runner_owner.aclose(),
-                failure_reported=failure_reported,
+                failures=failures,
+                operation="runner_close",
             )
         )
     if local_closes:
@@ -268,9 +284,9 @@ async def _run_provider(
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
     installed_signal_handlers: list[signal.Signals] = []
-    # Inner interruption and final teardown share one monotonic evidence bit,
-    # so the first reporter publishes before later cleanup can block.
-    cleanup_failure_reported = asyncio.Event()
+    # Inner interruption and final teardown share bounded evidence: each owned
+    # cleanup operation is published once before later cleanup can block.
+    cleanup_failures: set[str] = set()
     try:
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(handled_signal, stop_event.set)
@@ -293,7 +309,7 @@ async def _run_provider(
             status_path=_STATUS_PATH,
             stop_event=stop_event,
             pace=_paced_wait,
-            cleanup_failure_reported=cleanup_failure_reported,
+            cleanup_failures=cleanup_failures,
         )
         if recovery_exit is not None:
             exit_code = recovery_exit
@@ -331,7 +347,7 @@ async def _run_provider(
                 status_path=_STATUS_PATH,
                 stop_event=stop_event,
                 pace=_paced_wait,
-                cleanup_failure_reported=cleanup_failure_reported,
+                cleanup_failures=cleanup_failures,
             )
     finally:
         if interpreter_endpoints is not None:
@@ -339,32 +355,41 @@ async def _run_provider(
             # prove them terminal before declaring that owner closed.
             await _attempt_cleanup(
                 interpreter_endpoints.join_response_releases(),
-                failure_reported=cleanup_failure_reported,
+                failures=cleanup_failures,
+                operation="interpreter_response_release_join",
             )
         await _close_clients_and_runner(
             server_http,
             interpreter_http,
             runner_owner,
-            failure_reported=cleanup_failure_reported,
+            failures=cleanup_failures,
         )
         if provider_client is not None:
             await _attempt_cleanup(
                 provider_client.join_response_cleanup(),
-                failure_reported=cleanup_failure_reported,
+                failures=cleanup_failures,
+                operation="provider_response_cleanup_join",
             )
         if terminal_intents is not None:
             try:
                 terminal_intents.close()
-            except TerminalIntentError:
-                _report_cleanup_failure(cleanup_failure_reported)
+            except TerminalIntentError as error:
+                _report_cleanup_failure(
+                    cleanup_failures,
+                    operation="terminal_intent_store_close",
+                    reason=error.reason,
+                )
         # Repeated signals remain idempotent stop requests throughout cleanup;
         # Docker's outer stop fence, not a second signal, owns hard preemption.
         for handled_signal in reversed(installed_signal_handlers):
             try:
                 loop.remove_signal_handler(handled_signal)
             except Exception:
-                _report_cleanup_failure(cleanup_failure_reported)
-    if cleanup_failure_reported.is_set():
+                _report_cleanup_failure(
+                    cleanup_failures,
+                    operation="signal_handler_remove",
+                )
+    if cleanup_failures:
         return 1
     return exit_code
 
@@ -382,7 +407,7 @@ async def _validate_startup(
     )
     server_http = _open_server_http_client(config)
     interpreter_http: httpx.AsyncClient | None = None
-    cleanup_failure_reported = asyncio.Event()
+    cleanup_failures: set[str] = set()
     try:
         _construct_provider_client(
             config,
@@ -398,9 +423,9 @@ async def _validate_startup(
         await _close_clients_and_runner(
             server_http,
             interpreter_http,
-            failure_reported=cleanup_failure_reported,
+            failures=cleanup_failures,
         )
-    return 1 if cleanup_failure_reported.is_set() else 0
+    return 1 if cleanup_failures else 0
 
 
 def _load_startup_authority(
@@ -511,7 +536,7 @@ async def _serve(
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,
-    cleanup_failure_reported: asyncio.Event,
+    cleanup_failures: set[str],
 ) -> int:
     """Drain admission or interrupt it while retaining cleanup evidence."""
 
@@ -541,7 +566,7 @@ async def _serve(
             server_http,
             interpreter_http,
             runner_owner,
-            failure_reported=cleanup_failure_reported,
+            failures=cleanup_failures,
         )
 
     try:
@@ -652,7 +677,7 @@ async def _serve_terminal_recovery(
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,
-    cleanup_failure_reported: asyncio.Event,
+    cleanup_failures: set[str],
 ) -> int | None:
     """Recover durable delivery under the same bounded stop policy as admission."""
 
@@ -664,7 +689,7 @@ async def _serve_terminal_recovery(
         forced_shutdown.set()
         await _close_clients_and_runner(
             server_http,
-            failure_reported=cleanup_failure_reported,
+            failures=cleanup_failures,
         )
 
     async def recover(operation_pace: _Pace) -> int | None:
@@ -847,24 +872,33 @@ async def _recover_terminal_intent(
 
     if stop_event.is_set():
         return 0
-    store_unavailable = False
+    reported_store_failures: set[tuple[str, str]] = set()
+    store_unavailable_status_published = False
+
+    def report_store_unavailable(error: TerminalIntentUnavailable) -> None:
+        nonlocal store_unavailable_status_published
+        failure = error.operation, error.reason
+        if failure not in reported_store_failures:
+            reported_store_failures.add(failure)
+            _event(
+                "terminal_intent_store_unavailable",
+                operation=error.operation,
+                reason=error.reason,
+            )
+        if not store_unavailable_status_published:
+            store_unavailable_status_published = True
+            _publish_if_running(
+                status_path,
+                "unready:terminal_redelivery",
+                stop_event,
+            )
+
     while True:
         try:
             terminal_intents.acquire_runtime_ownership()
             break
         except TerminalIntentUnavailable as error:
-            if not store_unavailable:
-                store_unavailable = True
-                _event(
-                    "terminal_intent_store_unavailable",
-                    operation=error.operation,
-                    reason=error.reason,
-                )
-                _publish_if_running(
-                    status_path,
-                    "unready:terminal_redelivery",
-                    stop_event,
-                )
+            report_store_unavailable(error)
             if await pace(stop_event, poll_interval):
                 return 0
         except TerminalIntentError as error:
@@ -878,18 +912,7 @@ async def _recover_terminal_intent(
             intent = terminal_intents.load()
             break
         except TerminalIntentUnavailable as error:
-            if not store_unavailable:
-                store_unavailable = True
-                _event(
-                    "terminal_intent_store_unavailable",
-                    operation=error.operation,
-                    reason=error.reason,
-                )
-                _publish_if_running(
-                    status_path,
-                    "unready:terminal_redelivery",
-                    stop_event,
-                )
+            report_store_unavailable(error)
             if await pace(stop_event, poll_interval):
                 return 0
         except TerminalIntentError as error:
@@ -898,6 +921,8 @@ async def _recover_terminal_intent(
                 stop_event,
                 f"terminal_intent_{error.operation}_{error.reason}",
             )
+    if reported_store_failures:
+        _event("terminal_intent_store_recovered")
     if intent is None:
         return None
     if stop_event.is_set():
