@@ -13,7 +13,7 @@ readonly operator_uid="$(id -u)"
 readonly operator_gid="$(id -g)"
 
 fail() {
-    printf '%s\n' "$*" >&2
+    printf '%s\n' "$@" >&2
     exit 2
 }
 
@@ -191,6 +191,17 @@ if (( requires_target || uses_provider_input_identity )); then
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail 'Git HEAD is not one full commit id'
 fi
 readonly revision
+if [[ -n "$revision" && "$action" != config ]]; then
+    if ! initial_checkout_status="$(
+        git -C "$repo_root" status --porcelain=v1 --untracked-files=all
+    )"; then
+        fail "Cannot start deployment action '$action' because Git could not inspect the checkout. No Docker operation was started."
+    fi
+    [[ -z "$initial_checkout_status" ]] || fail \
+        "Cannot start deployment action '$action' because the checkout has uncommitted or untracked changes. No Docker operation was started." \
+        'Inspect them with: git status --short' \
+        'Finish, commit, or stash those changes, then rerun the same make target.'
+fi
 
 target_root=''
 target_compose=''
@@ -635,7 +646,7 @@ require_checkout_matches_capture() {
 require_selected_checkout() {
     require_checkout_matches_capture \
         'Cannot continue with the selected images: the checkout changed after their inputs were identified.' \
-        'Rerun the operation from the current clean checkout.' \
+        "No production container was changed. Wait for Git activity to finish, make the checkout clean, and rerun the same make target; use RUNNER=$runner TARGET=$target to reuse these choices." \
         'Cannot continue with the selected images: Git could not inspect the checkout.'
 }
 
