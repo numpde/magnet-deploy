@@ -43,7 +43,7 @@ export MAGNET_DIR_INPUT
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/logs provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/image-build-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image lock/write lock/check provider/secrets/prepare provider/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/logs provider/serve/check provider/serve/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/serve/check interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/image-build-inputs check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -117,9 +117,11 @@ help:
 		'  make provider/serve/status RUNNER=<runner>' \
 		'                                Show image input ID, build revision, target, container state, checkout, then lifecycle.' \
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
-		'  make provider/serve/logs RUNNER=<runner>' \
-		'                                Show the last 200 structured provider log lines, then follow live output.' \
-		'                                Press Ctrl-C to stop; runner/model output is deliberately excluded.' \
+		'  make provider/logs RUNNER=<runner>' \
+		'                                Show the last 200 provider-process log lines, then follow live output.' \
+		'  make runner/logs RUNNER=<runner>' \
+		'                                Show the last 200 model-runner log lines, then follow live output.' \
+		'                                Each command follows only that container; press Ctrl-C to stop.' \
 		'  make provider/serve/check RUNNER=<runner> TARGET=<target>' \
 		'                                Complete one Job through the production images in an isolated temporary project.' \
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
@@ -219,10 +221,11 @@ provider/serve/dev-local/config: override PROVIDER_DEPLOYMENT_ACTION := config
 provider/serve/dev-local/up: override PROVIDER_DEPLOYMENT_ACTION := up
 provider/serve/dev-local/config provider/serve/dev-local/up: override PROVIDER_DEV_LOCAL := 1
 provider/serve/status: override PROVIDER_DEPLOYMENT_ACTION := status
-provider/serve/logs: override PROVIDER_DEPLOYMENT_ACTION := logs
+provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
+runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
 provider/serve/check: override PROVIDER_DEPLOYMENT_ACTION := check
 provider/serve/down: override PROVIDER_DEPLOYMENT_ACTION := down
-provider/image/build runner/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/serve/logs provider/serve/down:
+provider/image/build runner/image/build provider/serve/config provider/serve/up provider/serve/dev-local/config provider/serve/dev-local/up provider/serve/status provider/logs provider/serve/down runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # The composition proof consumes the selected runner's own input check, the
