@@ -133,6 +133,7 @@ _INTERPRETER_CONFIG_DIRECTORY = Path(
 )
 _RUNNER_SOCKET_PATH = "/run/magnet/runner.sock"
 _STATUS_PATH = Path("/run/magnet-provider/status")
+_LOG_FORMAT = "%(levelname)s %(message)s"
 
 
 _Pace = Callable[[asyncio.Event, float], Awaitable[bool]]
@@ -1010,6 +1011,32 @@ def _usage() -> int:
     return 2
 
 
+def _configure_process_logging() -> None:
+    """Keep package-owned INFO separate from unreviewed dependency messages."""
+
+    logging.basicConfig(
+        level=logging.WARNING,
+        format=_LOG_FORMAT,
+        force=True,
+    )
+    # Logger levels are not reapplied when a child record propagates. Set the
+    # root sink's threshold too, so a dependency that enables its own INFO
+    # logger still cannot bypass the process-owned boundary.
+    for handler in logging.getLogger().handlers:
+        handler.setLevel(logging.WARNING)
+
+    provider_logger = logging.getLogger("magnet_provider")
+    for handler in tuple(provider_logger.handlers):
+        provider_logger.removeHandler(handler)
+        handler.close()
+    provider_handler = logging.StreamHandler()
+    provider_handler.setLevel(logging.INFO)
+    provider_handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+    provider_logger.addHandler(provider_handler)
+    provider_logger.setLevel(logging.INFO)
+    provider_logger.propagate = False
+
+
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     match arguments:
@@ -1040,10 +1067,7 @@ def main(argv: list[str] | None = None) -> int:
                 return _usage()
             if not math.isfinite(maximum_drain) or maximum_drain <= 0:
                 return _usage()
-            logging.basicConfig(
-                level=logging.INFO,
-                format="%(levelname)s %(message)s",
-            )
+            _configure_process_logging()
             match command:
                 case "run":
                     operation = _run_provider

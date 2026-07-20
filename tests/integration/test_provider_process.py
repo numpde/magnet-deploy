@@ -4,9 +4,12 @@ import asyncio
 from base64 import b64encode
 from dataclasses import replace
 from datetime import UTC, datetime
+import io
+import logging
 from pathlib import Path
 import signal
 import stat
+import sys
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -58,6 +61,7 @@ from magnet_provider.provider_process import (
     _StartupValidationError,
     _StatusPublishError,
     _admit_serially,
+    _configure_process_logging,
     _event,
     _load_config,
     _load_signing_credential,
@@ -88,8 +92,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             new_callable=AsyncMock,
             return_value=0,
         ) as run_provider, patch(
-            "magnet_provider.provider_process.logging.basicConfig"
-        ):
+            "magnet_provider.provider_process._configure_process_logging"
+        ) as configure_process_logging:
             exit_code = main(
                 [
                     "run",
@@ -100,9 +104,60 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 0)
+        configure_process_logging.assert_called_once_with()
         run_provider.assert_awaited_once_with(
             Path("/example/provider.toml"),
             maximum_shutdown_drain_seconds=123.5,
+        )
+
+    def test_process_logging_separates_package_info_from_dependencies(self) -> None:
+        root_logger = logging.getLogger()
+        provider_logger = logging.getLogger("magnet_provider")
+        dependency_logger = logging.getLogger("dependency.logging_probe")
+        root_handlers = tuple(root_logger.handlers)
+        provider_handlers = tuple(provider_logger.handlers)
+        root_level = root_logger.level
+        provider_level = provider_logger.level
+        provider_propagate = provider_logger.propagate
+        dependency_level = dependency_logger.level
+        for handler in root_handlers:
+            root_logger.removeHandler(handler)
+        for handler in provider_handlers:
+            provider_logger.removeHandler(handler)
+
+        output = io.StringIO()
+        try:
+            with patch.object(sys, "stderr", output):
+                _configure_process_logging()
+                dependency_logger.setLevel(logging.INFO)
+                logging.getLogger("magnet_provider.logging_probe").info(
+                    "provider_event=logging_probe"
+                )
+                dependency_logger.info("GET https://secret.example/private")
+                dependency_logger.warning("dependency_warning")
+        finally:
+            for handler in tuple(root_logger.handlers):
+                root_logger.removeHandler(handler)
+                handler.close()
+            for handler in tuple(provider_logger.handlers):
+                provider_logger.removeHandler(handler)
+                handler.close()
+            for handler in root_handlers:
+                root_logger.addHandler(handler)
+            for handler in provider_handlers:
+                provider_logger.addHandler(handler)
+            root_logger.setLevel(root_level)
+            provider_logger.setLevel(provider_level)
+            provider_logger.propagate = provider_propagate
+            dependency_logger.setLevel(dependency_level)
+
+        lines = output.getvalue().splitlines()
+        self.assertEqual(
+            lines,
+            [
+                "INFO provider_event=logging_probe",
+                "WARNING dependency_warning",
+            ],
         )
 
     def test_invalid_drain_bound_is_usage_not_a_process_failure(self) -> None:
@@ -135,7 +190,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             new_callable=AsyncMock,
             return_value=0,
         ) as validate_startup, patch(
-            "magnet_provider.provider_process.logging.basicConfig"
+            "magnet_provider.provider_process._configure_process_logging"
         ):
             exit_code = main(
                 [
@@ -159,7 +214,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             side_effect=_StartupValidationError("interpreter_endpoints"),
         ), patch(
             "magnet_provider.provider_process._event"
-        ) as event:
+        ) as event, patch(
+            "magnet_provider.provider_process._configure_process_logging"
+        ):
             exit_code = main(
                 [
                     "validate-startup",
@@ -174,6 +231,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "startup_validation_failed",
             startup_stage="interpreter_endpoints",
         )
+
     async def test_validates_all_mounted_inputs_without_network_requests(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -276,7 +334,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             new_callable=AsyncMock,
             side_effect=RuntimeError("private startup or runtime detail"),
         ), patch(
-            "magnet_provider.provider_process.logging.basicConfig"
+            "magnet_provider.provider_process._configure_process_logging"
         ), self.assertLogs(
             "magnet_provider.provider_process",
             level="INFO",
