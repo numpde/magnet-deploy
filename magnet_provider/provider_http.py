@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from ipaddress import IPv6Address, ip_address
+import logging
 import math
 import re
 from secrets import token_bytes
@@ -79,6 +80,7 @@ _CREDENTIAL_REF = re.compile(
     re.ASCII,
 )
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -590,6 +592,8 @@ class ProviderHttpClient:
             )
             await asyncio.shield(cleanup)
             raise
+        if response.status_code != 200:
+            _report_non_success_response(response.status_code, response.headers)
         return response.status_code, response.headers, body
 
     async def join_response_cleanup(self) -> None:
@@ -668,8 +672,7 @@ def _is_valid_problem(
         or document["status"] != status
         or document["type"] != expected.problem_type
         or document["title"] != expected.title
-        or document["instance"]
-        != f"urn:nmr-api:request:{quote(request_id, safe='')}"
+        or document["instance"] != _api_request_instance(request_id)
         or _single_header(headers, "x-request-id") != request_id
     ):
         return False
@@ -701,6 +704,37 @@ def _is_header_safe_request_id(value: str) -> bool:
     except UnicodeEncodeError:
         return False
     return all(0x21 <= byte <= 0x7E for byte in encoded)
+
+
+def _report_non_success_response(status: int, headers: httpx.Headers) -> None:
+    """Expose upstream join keys without changing the lifecycle outcome.
+
+    The API and edge permit correlation values beyond the operator log's token
+    alphabet. Their distinct reversible forms preserve ownership without
+    narrowing either upstream contract or guessing which layer answered.
+    """
+
+    parts = [
+        "provider_event=provider_endpoint_non_success_response",
+        f"http_status={status}",
+    ]
+    request_id = _single_header(headers, "x-request-id")
+    if request_id is not None and _is_header_safe_request_id(request_id):
+        parts.append(
+            "server_a_request_instance=" + _api_request_instance(request_id)
+        )
+    edge_request_id = _single_header(headers, "nmr-edge-request-id")
+    if edge_request_id is not None and _is_header_safe_request_id(edge_request_id):
+        parts.append(
+            "edge_request_id_percent_encoded=" + quote(edge_request_id, safe="")
+        )
+    _LOGGER.info("%s", " ".join(parts))
+
+
+def _api_request_instance(request_id: str) -> str:
+    """Render the API-owned reversible correlation identity exactly once."""
+
+    return f"urn:nmr-api:request:{quote(request_id, safe='')}"
 
 
 def _job_input_query(analysis_kind_ref: str) -> bytes:

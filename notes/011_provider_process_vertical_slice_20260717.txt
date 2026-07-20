@@ -456,7 +456,12 @@ Deployment operator
     Startup rejection or an exception escaping the composed process lifetime
     emits the content-free `process_failed` event. Classified dependency loss,
     capacity exhaustion, fatal drift, and incomplete cleanup use their closed
-    lifecycle state plus a stable event code. Do not log configuration
+    lifecycle state plus a stable event code. After the bounded read and stream
+    release of each non-success provider-endpoint response, the HTTP adapter
+    records its status and any single bounded visible-ASCII correlation value:
+    API-owned `X-Request-ID` as its canonical request instance, and edge-owned
+    `Nmr-Edge-Request-Id` as an explicitly percent-encoded value. This
+    observation never changes response classification or retry. Do not log configuration
     documents, URLs, credentials, prompts, input, assistant messages, canonical
     bodies, candidates, or arbitrary exception text.
 

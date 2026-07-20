@@ -424,6 +424,56 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 outcome = await _start_with_response(response)
                 self.assertEqual(outcome, expected)
 
+    async def test_non_success_response_retains_safe_request_correlation(
+        self,
+    ) -> None:
+        cases = (
+            (
+                503,
+                "x-request-id",
+                "request:odd/=?&",
+                "provider_event=provider_endpoint_non_success_response http_status=503 "
+                "server_a_request_instance="
+                "urn:nmr-api:request:request%3Aodd%2F%3D%3F%26",
+            ),
+            (
+                502,
+                "nmr-edge-request-id",
+                "edge-request:odd/=?&",
+                "provider_event=provider_endpoint_non_success_response http_status=502 "
+                "edge_request_id_percent_encoded="
+                "edge-request%3Aodd%2F%3D%3F%26",
+            ),
+            (
+                503,
+                "x-request-id",
+                "request id with spaces",
+                "provider_event=provider_endpoint_non_success_response http_status=503",
+            ),
+        )
+        for status, header_name, request_id, expected_event in cases:
+            with self.subTest(request_id=request_id):
+                response = httpx.Response(
+                    status,
+                    headers={header_name: request_id},
+                    stream=_BytesStream((b"unavailable",)),
+                )
+                with self.assertLogs(
+                    "magnet_provider.provider_http", level="INFO"
+                ) as logs:
+                    outcome = await _start_with_response(response)
+
+                self.assertEqual(
+                    outcome,
+                    ExecutionAttemptUnavailable(
+                        ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                    ),
+                )
+                self.assertEqual(
+                    [record.getMessage() for record in logs.records],
+                    [expected_event],
+                )
+
     async def test_read_maps_authoritative_and_unavailable_statuses(self) -> None:
         cases = (
             (
