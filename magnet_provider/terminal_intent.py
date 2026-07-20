@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import errno
 import fcntl
+import logging
 import os
 from pathlib import Path
 import stat
@@ -28,6 +29,7 @@ from magnet_provider.canonical_json import (
 from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
+_LOGGER = logging.getLogger(__name__)
 TERMINAL_INTENT_SCHEMA_ID = "magnet.provider.terminal_intent.v1"
 # A maximum-size complete command is a little over 1 MiB as canonical JSON.
 # This closed envelope bound admits it without turning corruption into an
@@ -154,10 +156,18 @@ class FileTerminalIntentStore:
         if raw is not None and pending is not None:
             raise TerminalIntentError("load", "ambiguous_records")
         if pending is not None:
-            # The pending file was fully written and fsynced before its owner
-            # crashed. Under the lifetime lock, completing the atomic rename is
-            # the only transition that preserves that exact obligation.
-            intent = self._decode_current(pending, operation="load")
+            try:
+                intent = self._decode_current(pending, operation="load")
+            except TerminalIntentError as error:
+                if error.reason != "invalid_record_syntax":
+                    raise
+                # No valid command can be recovered from these bytes. Because
+                # they remain staging, retain() never authorized delivery.
+                self._discard_incomplete_pending()
+                _LOGGER.warning(
+                    "provider_event=terminal_intent_incomplete_pending_discarded"
+                )
+                return None
             try:
                 os.replace(self._pending_path, self._path)
                 self._sync_directory("load")
@@ -195,6 +205,8 @@ class FileTerminalIntentStore:
             command=command,
         )
         encoded = _encode_intent(intent)
+        if len(encoded) > MAX_TERMINAL_INTENT_BYTES:
+            raise TerminalIntentError("retain", "record_too_large")
         existing = self.load()
         if existing is not None:
             if existing == intent:
@@ -231,8 +243,12 @@ class FileTerminalIntentStore:
                 self._sync_directory("retain")
             except FileNotFoundError:
                 pass
-            except OSError:
-                raise TerminalIntentError("retain", "incomplete_record") from None
+            except (OSError, TerminalIntentUnavailable):
+                # A later load converges whichever pending/absent state became
+                # visible; the caller must retry rather than guess here.
+                raise TerminalIntentUnavailable(
+                    "retain", "incomplete_record"
+                ) from None
             raise TerminalIntentUnavailable(
                 "retain", "filesystem_unavailable"
             ) from None
@@ -315,7 +331,13 @@ class FileTerminalIntentStore:
             raise TerminalIntentError("claim", "unsafe_lock")
         return descriptor
 
-    def _read_record(self, path: Path, *, operation: str) -> bytes | None:
+    def _read_record(
+        self,
+        path: Path,
+        *,
+        operation: str,
+        ensure_durable: bool,
+    ) -> bytes | None:
         self._require_directory(operation)
         try:
             descriptor = os.open(
@@ -336,6 +358,15 @@ class FileTerminalIntentStore:
             with os.fdopen(descriptor, "rb") as file:
                 descriptor = -1
                 raw = file.read(MAX_TERMINAL_INTENT_BYTES + 1)
+                if len(raw) > MAX_TERMINAL_INTENT_BYTES:
+                    raise TerminalIntentError(operation, "record_too_large")
+                if ensure_durable:
+                    try:
+                        os.fsync(file.fileno())
+                    except OSError:
+                        raise TerminalIntentUnavailable(
+                            operation, "pending_sync_failed"
+                        ) from None
         except TerminalIntentError:
             raise
         except OSError:
@@ -345,15 +376,35 @@ class FileTerminalIntentStore:
         finally:
             if descriptor >= 0:
                 _close_quietly(descriptor)
-        if len(raw) > MAX_TERMINAL_INTENT_BYTES:
-            raise TerminalIntentError(operation, "record_too_large")
         return raw
 
     def _read_slots(self, operation: str) -> tuple[bytes | None, bytes | None]:
-        return (
-            self._read_record(self._path, operation=operation),
-            self._read_record(self._pending_path, operation=operation),
+        raw = self._read_record(
+            self._path,
+            operation=operation,
+            ensure_durable=False,
         )
+        pending = self._read_record(
+            self._pending_path,
+            operation=operation,
+            # Only a sole staging record can be promoted. Fsyncing it on the
+            # same safe descriptor makes complete bytes durable before decode;
+            # invalid bytes are still harmless to discard afterward.
+            ensure_durable=raw is None,
+        )
+        return raw, pending
+
+    def _discard_incomplete_pending(self) -> None:
+        try:
+            os.unlink(self._pending_path)
+            # Do not admit new work until the disappearance is crash-durable.
+            self._sync_directory("load")
+        except (OSError, TerminalIntentUnavailable):
+            # Retrying load safely observes either the pending file or its
+            # absence and stabilizes that visible state before continuing.
+            raise TerminalIntentUnavailable(
+                "load", "incomplete_pending_discard_unconfirmed"
+            ) from None
 
     def _require_directory(self, operation: str) -> None:
         try:
@@ -410,8 +461,13 @@ def _decode_intent(raw: bytes, *, operation: str) -> TerminalIntent:
         raise TerminalIntentError(operation, "record_type")
     try:
         document = parse_canonical_json_bytes(raw)
-    except CanonicalJsonDecodeError:
-        raise TerminalIntentError(operation, "invalid_record_json") from None
+    except CanonicalJsonDecodeError as error:
+        reason = (
+            "invalid_record_syntax"
+            if error.reason in {"invalid_json", "invalid_utf8"}
+            else "invalid_record_json"
+        )
+        raise TerminalIntentError(operation, reason) from None
     if type(document) is not dict or set(document) != _RECORD_FIELDS:
         raise TerminalIntentError(operation, "invalid_record_shape")
     if document["schema_id"] != TERMINAL_INTENT_SCHEMA_ID:

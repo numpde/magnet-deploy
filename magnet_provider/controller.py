@@ -762,11 +762,12 @@ class _TerminalAdapterRaised(RuntimeError):
 async def _deliver_terminal(
     deliver: _TerminalDeliveryCall,
     *,
+    prior_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
 ) -> tuple[_TerminalDeliveryOutcome, bool]:
     """Pace exact redelivery while retaining cumulative commit uncertainty."""
 
-    commit_possible = False
+    commit_possible = prior_commit_possible
     while True:
         try:
             outcome = await deliver()
@@ -799,6 +800,7 @@ async def _deliver_terminal_intent(
     intent: TerminalIntent,
     *,
     provider_client: ProviderProtocolClient,
+    prior_delivery_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
 ) -> _TerminalIntentOutcome:
     """Deliver one retained command and classify only command-bound evidence."""
@@ -813,6 +815,7 @@ async def _deliver_terminal_intent(
         try:
             outcome, commit_possible = await _deliver_terminal(
                 lambda: provider_client.complete_attempt(command),
+                prior_commit_possible=prior_delivery_commit_possible,
                 wait_before_redelivery=wait_before_redelivery,
             )
         except _TerminalAdapterRaised:
@@ -904,6 +907,7 @@ async def _deliver_terminal_intent(
     try:
         outcome, commit_possible = await _deliver_terminal(
             lambda: provider_client.fail_attempt(command),
+            prior_commit_possible=prior_delivery_commit_possible,
             wait_before_redelivery=wait_before_redelivery,
         )
     except _TerminalAdapterRaised:
@@ -983,13 +987,15 @@ async def deliver_retained_terminal_intent(
     *,
     terminal_intents: TerminalIntentStore,
     provider_client: ProviderProtocolClient,
+    prior_delivery_commit_possible: bool,
     wait_before_retry: _TerminalIntentRetryWait,
 ) -> _TerminalIntentOutcome:
-    """Deliver an existing obligation and retire it only on closed evidence."""
+    """Deliver an existing obligation without downgrading earlier uncertainty."""
 
     outcome = await _deliver_terminal_intent(
         intent,
         provider_client=provider_client,
+        prior_delivery_commit_possible=prior_delivery_commit_possible,
         wait_before_redelivery=lambda: wait_before_retry(
             TerminalIntentRetryStage.DELIVERY
         ),
@@ -1077,6 +1083,7 @@ async def _retain_and_deliver_terminal_intent(
         intent,
         terminal_intents=terminal_intents,
         provider_client=provider_client,
+        prior_delivery_commit_possible=False,
         wait_before_retry=wait_before_retry,
     )
 

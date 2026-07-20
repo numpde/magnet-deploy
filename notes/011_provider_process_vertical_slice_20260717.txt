@@ -333,7 +333,11 @@ operation and receives the same bounded drain as live delivery. Only a
 command-bound receipt or the exact late-cancellation proof clears the slot.
 Runtime load fsyncs the state directory before it treats either a visible final
 record or an empty slot as authoritative. It runs only after acquiring the
-process-lifetime lock.
+process-lifetime lock. A valid staging record is file-synced before promotion.
+A sole syntax-invalid UTF-8/JSON staging record is discardable because no valid
+command can be recovered from it and retain() never authorized delivery.
+Noncanonical or structurally malformed JSON, unsafe state, and misbound state
+remain fatal evidence rather than being guessed away.
 Every HTTP delivery and wait is bounded; the one command is
 size-bounded, so an arbitrary aggregate timeout would only turn a recoverable
 outage into a manual hold.
@@ -345,9 +349,13 @@ command-digest reconciliation with delivery proven not committed. A forced
 cutoff while delivery or retirement retry is active defers to automatic replay
 without inventing manual reconciliation; independently established protocol or
 response evidence is still reported.
-Commit ambiguity is cumulative across deliveries: a later connect-class
-failure cannot downgrade it, while a command-bound receipt or valid stored-
-state response can resolve it. Start ambiguity never enters this path.
+Commit ambiguity is cumulative across deliveries and process replacement.
+Startup recovery conservatively begins commit-possible because a final record
+cannot prove whether the predecessor sent it before exiting. A promoted staging
+record uses the same safe rule rather than adding provenance to the one-record
+store interface. A later failure cannot downgrade that uncertainty; a command-
+bound receipt or valid stored-state response can resolve it. Start ambiguity
+never enters this path.
 
 
 Closed decision table

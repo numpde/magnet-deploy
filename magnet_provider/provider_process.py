@@ -931,6 +931,10 @@ async def _recover_terminal_intent(
             intent,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
+            # The record proves the command, not whether a predecessor sent it
+            # before exiting. Preserve that uncertainty until Server A returns
+            # command-bound authoritative state.
+            prior_delivery_commit_possible=True,
             wait_before_retry=wait_before_retry,
         )
     except _TerminalRetryCutoff:

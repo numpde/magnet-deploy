@@ -7,14 +7,18 @@ import unittest
 from unittest.mock import patch
 
 from magnet_provider.attempt_outcome import (
+    MAX_CANONICAL_RESULT_BYTES,
+    MAX_RESULT_SCHEMA_ID_CHARS,
     prepare_attempt_complete,
     prepare_attempt_fail,
 )
 from magnet_provider.terminal_intent import (
     FileTerminalIntentStore,
+    MAX_TERMINAL_INTENT_BYTES,
     TerminalIntentError,
     TerminalIntentUnavailable,
 )
+from magnet_provider.resource_ref import MAX_JOB_REF_CHARS, MAX_PROVIDER_REF_CHARS
 
 
 PROVIDER_REF = "provider:nmr-core"
@@ -170,12 +174,128 @@ class FileTerminalIntentStoreTests(unittest.TestCase):
                 provider_ref=PROVIDER_REF,
             )
             successor.acquire_runtime_ownership()
+            operations: list[str] = []
+            real_fsync = os.fsync
+            real_replace = os.replace
+
+            def observe_fsync(descriptor: int) -> None:
+                operations.append("fsync")
+                real_fsync(descriptor)
+
+            def observe_replace(source: Path, target: Path) -> None:
+                operations.append("replace")
+                real_replace(source, target)
+
             try:
-                self.assertEqual(successor.load(), retained)
+                with patch(
+                    "magnet_provider.terminal_intent.os.fsync",
+                    side_effect=observe_fsync,
+                ), patch(
+                    "magnet_provider.terminal_intent.os.replace",
+                    side_effect=observe_replace,
+                ):
+                    self.assertEqual(successor.load(), retained)
                 self.assertTrue(record_path.is_file())
                 self.assertFalse(pending_path.exists())
+                self.assertEqual(operations, ["fsync", "replace", "fsync"])
             finally:
                 successor.close()
+
+    def test_runtime_owner_discards_only_a_torn_pending_record(self) -> None:
+        with self._store() as owned:
+            store, record_path = owned
+            pending_path = record_path.with_name(record_path.name + ".pending")
+            self._write_pending(pending_path, b'{"command":')
+            store.close()
+
+            successor = FileTerminalIntentStore(
+                record_path,
+                server_a_origin=ORIGIN,
+                provider_ref=PROVIDER_REF,
+            )
+            successor.acquire_runtime_ownership()
+            try:
+                with self.assertLogs(
+                    "magnet_provider.terminal_intent", level="WARNING"
+                ) as logs:
+                    self.assertIsNone(successor.load())
+                self.assertFalse(pending_path.exists())
+                self.assertIn(
+                    "provider_event=terminal_intent_incomplete_pending_discarded",
+                    "\n".join(logs.output),
+                )
+            finally:
+                successor.close()
+
+    def test_runtime_owner_preserves_noncanonical_pending_json(self) -> None:
+        with self._store() as owned:
+            store, record_path = owned
+            pending_path = record_path.with_name(record_path.name + ".pending")
+            self._write_pending(pending_path, b'{ "command": null }')
+
+            with self.assertRaises(TerminalIntentError) as caught:
+                store.load()
+
+            self.assertEqual(caught.exception.reason, "invalid_record_json")
+            self.assertTrue(pending_path.is_file())
+
+    def test_runtime_owner_reports_invalid_final_json_as_corruption(self) -> None:
+        with self._store() as owned:
+            store, record_path = owned
+            self._write_pending(record_path, b'{"command":')
+
+            with self.assertRaises(TerminalIntentError) as caught:
+                store.load()
+
+            self.assertEqual(caught.exception.reason, "invalid_record_syntax")
+
+    def test_torn_pending_discard_failure_remains_retryable(self) -> None:
+        with self._store() as owned:
+            store, record_path = owned
+            pending_path = record_path.with_name(record_path.name + ".pending")
+            self._write_pending(pending_path, b'{"command":')
+
+            with patch(
+                "magnet_provider.terminal_intent.os.unlink",
+                side_effect=OSError("injected unlink failure"),
+            ), self.assertRaises(TerminalIntentUnavailable) as caught:
+                store.load()
+
+            self.assertEqual(
+                caught.exception.reason,
+                "incomplete_pending_discard_unconfirmed",
+            )
+            self.assertTrue(pending_path.is_file())
+            with self.assertLogs(
+                "magnet_provider.terminal_intent", level="WARNING"
+            ):
+                self.assertIsNone(store.load())
+
+    def test_maximum_complete_command_fits_the_store_envelope(self) -> None:
+        provider_ref = "provider:" + "p" * (
+            MAX_PROVIDER_REF_CHARS - len("provider:")
+        )
+        job_ref = "job:" + "j" * (MAX_JOB_REF_CHARS - len("job:"))
+        with self._store(
+            server_a_origin="\\" * 2_048,
+            provider_ref=provider_ref,
+        ) as owned:
+            store, record_path = owned
+            retained = store.retain(
+                provider_attempt_key="a" * 128,
+                job_ref=job_ref,
+                command=prepare_attempt_complete(
+                    execution_attempt_ref=EXECUTION_REF,
+                    result_schema_id="😀" * MAX_RESULT_SCHEMA_ID_CHARS,
+                    canonical_result=b"x" * MAX_CANONICAL_RESULT_BYTES,
+                ),
+            )
+
+            self.assertLessEqual(
+                record_path.stat().st_size,
+                MAX_TERMINAL_INTENT_BYTES,
+            )
+            self.assertEqual(store.load(), retained)
 
     def test_runtime_load_repairs_a_visible_but_unsynced_rename(self) -> None:
         with self._store() as owned:
@@ -256,9 +376,11 @@ class FileTerminalIntentStoreTests(unittest.TestCase):
             self.assertEqual(sync_calls, 3)
 
     class _StoreContext:
-        def __init__(self) -> None:
+        def __init__(self, *, server_a_origin: str, provider_ref: str) -> None:
             self._temporary = tempfile.TemporaryDirectory()
             self._store: FileTerminalIntentStore | None = None
+            self._server_a_origin = server_a_origin
+            self._provider_ref = provider_ref
 
         def __enter__(self) -> tuple[FileTerminalIntentStore, Path]:
             root = Path(self._temporary.name) / "state"
@@ -266,8 +388,8 @@ class FileTerminalIntentStoreTests(unittest.TestCase):
             record_path = root / "terminal-intent.v1.json"
             self._store = FileTerminalIntentStore(
                 record_path,
-                server_a_origin=ORIGIN,
-                provider_ref=PROVIDER_REF,
+                server_a_origin=self._server_a_origin,
+                provider_ref=self._provider_ref,
             )
             self._store.acquire_runtime_ownership()
             return self._store, record_path
@@ -277,8 +399,20 @@ class FileTerminalIntentStoreTests(unittest.TestCase):
                 self._store.close()
             self._temporary.cleanup()
 
-    def _store(self) -> _StoreContext:
-        return self._StoreContext()
+    def _store(
+        self,
+        *,
+        server_a_origin: str = ORIGIN,
+        provider_ref: str = PROVIDER_REF,
+    ) -> _StoreContext:
+        return self._StoreContext(
+            server_a_origin=server_a_origin,
+            provider_ref=provider_ref,
+        )
+
+    def _write_pending(self, path: Path, content: bytes) -> None:
+        path.write_bytes(content)
+        path.chmod(0o600)
 
 
 if __name__ == "__main__":
