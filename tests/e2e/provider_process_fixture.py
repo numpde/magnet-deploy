@@ -35,6 +35,7 @@ from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
     prepare_attempt_progress,
 )
+from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider.attempt_start import (
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
     prepare_attempt_start,
@@ -106,6 +107,8 @@ def _initialize(output: Path) -> None:
         b"[server_a]\n"
         b'origin = "https://fixture:8443"\n'
         b"http_io_timeout_seconds = 30\n\n"
+        b"[attempt_observation]\n"
+        b"maximum_gap_seconds = 45\n\n"
         b"[run_generation]\n"
         b'id = "provider-e2e"\n'
         b"not_before = 2026-07-17T00:00:00Z\n"
@@ -212,6 +215,11 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             if unquote(target.path) == f"/provider/v1/jobs/{_JOB_REF}/input":
                 self._send_json(self._input())
+                return
+            if unquote(target.path) == (
+                f"/provider/v1/execution-attempts/{_EXECUTION_ATTEMPT_REF}"
+            ):
+                self._send_json(self._attempt())
                 return
             raise ValueError("unexpected_get_target")
         except Exception:
@@ -342,6 +350,17 @@ class _Handler(BaseHTTPRequestHandler):
             "input_schema_id": JOB_INPUT_SCHEMA_ID,
             "job_ref": _JOB_REF,
             "schema_id": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+        }
+
+    def _attempt(self) -> dict[str, object]:
+        if self.server.state.provider_attempt_key is None:
+            raise ValueError("attempt_not_started")
+        return {
+            "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+            "job_ref": _JOB_REF,
+            "job_state": "submitted",
+            "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+            "state": "in_progress",
         }
 
     def _start(self, body: bytes, document: object) -> None:

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from hashlib import sha256
 import logging
+import math
 import re
 from typing import Protocol, TypeAlias
 
@@ -35,6 +37,12 @@ from magnet_provider.attempt_outcome import (
     prepare_attempt_fail,
     require_failure_code,
     require_failure_message,
+)
+from magnet_provider.attempt_read import (
+    AttemptReadResponseDrift,
+    AttemptSnapshot,
+    InvalidAttemptReadResponse,
+    parse_attempt_read_response,
 )
 from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
@@ -206,6 +214,18 @@ class AnalysisProcessorUnavailable:
         _require_attempt_key(self.provider_attempt_key)
 
 
+@dataclass(frozen=True, slots=True)
+class JobCancelled:
+    """Server A cancelled the Job and local analysis has reached a stop."""
+
+    provider_attempt_key: str
+    execution_attempt_ref: str
+
+    def __post_init__(self) -> None:
+        _require_attempt_key(self.provider_attempt_key)
+        _require_execution_attempt_ref(self.execution_attempt_ref)
+
+
 class ProviderProtocolFailureReason(Enum):
     INVALID_SUCCESS_ENVELOPE = "invalid_success_envelope"
     UNEXPECTED_RESPONSE = "unexpected_response"
@@ -316,6 +336,7 @@ class AnalysisReconciliationReason(Enum):
     RESULT_TOO_LARGE = "analysis_result_too_large"
     INVALID_OUTCOME_TYPE = "analysis_outcome_type"
     FAILURE_CODE_NOT_ALLOWED = "analysis_failure_code_not_allowed"
+    ATTEMPT_OBSERVATION_FAILED = "attempt_observation_failed"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -502,6 +523,11 @@ class ExecutionAttemptNotFound:
 
 
 @dataclass(frozen=True, slots=True)
+class ExecutionAttemptReadUnavailable:
+    """Server A supplied no authoritative lifecycle snapshot."""
+
+
+@dataclass(frozen=True, slots=True)
 class ExecutionAttemptConflict:
     """The requested attempt mutation conflicts with Server A's committed facts."""
 
@@ -537,6 +563,17 @@ class ProviderProtocolClient(Protocol):
         | ProviderJobNotFound
         | ExecutionAttemptUnavailable
         | ExecutionAttemptConflict
+        | ProviderProtocolFailure
+    ): ...
+
+    async def read_execution_attempt(
+        self,
+        execution_attempt_ref: str,
+        /,
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptReadUnavailable
         | ProviderProtocolFailure
     ): ...
 
@@ -697,6 +734,8 @@ _TerminalDeliveryCall: TypeAlias = Callable[
     [], Awaitable[_TerminalDeliveryOutcome]
 ]
 _TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
+_AttemptObservationAvailability: TypeAlias = Callable[[bool], Awaitable[bool]]
+_AttemptObservationWait: TypeAlias = Callable[[], Awaitable[bool]]
 
 
 class _TerminalAdapterRaised(RuntimeError):
@@ -739,6 +778,7 @@ _RunOneOutcome: TypeAlias = (
     | StaleSelection
     | InputReadUnavailable
     | AnalysisProcessorUnavailable
+    | JobCancelled
     | StartConflict
     | StartNotDelivered
     | StartReconciliationNeeded
@@ -754,6 +794,9 @@ async def run_one(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
+    report_attempt_observation_availability: _AttemptObservationAvailability,
+    wait_before_attempt_observation: _AttemptObservationWait,
+    maximum_cancellation_observation_gap_seconds: float,
     wait_before_terminal_redelivery: _TerminalRedeliveryWait,
 ) -> _RunOneOutcome:
     """Run one Job, retaining exact terminal intent within this invocation.
@@ -768,13 +811,22 @@ async def run_one(
         authority=authority,
         provider_client=provider_client,
         analysis_processor=analysis_processor,
+        report_attempt_observation_availability=(
+            report_attempt_observation_availability
+        ),
+        wait_before_attempt_observation=wait_before_attempt_observation,
+        maximum_cancellation_observation_gap_seconds=(
+            maximum_cancellation_observation_gap_seconds
+        ),
         wait_before_terminal_redelivery=wait_before_terminal_redelivery,
     )
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and reconciliation evidence through this frame.
     del selection, authority
-    del provider_client, analysis_processor, wait_before_terminal_redelivery
+    del provider_client, analysis_processor
+    del report_attempt_observation_availability
+    del wait_before_attempt_observation, wait_before_terminal_redelivery
     try:
         return await operation
     except FatalRunError as error:
@@ -797,6 +849,9 @@ async def _run_one_lifecycle(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
+    report_attempt_observation_availability: _AttemptObservationAvailability,
+    wait_before_attempt_observation: _AttemptObservationWait,
+    maximum_cancellation_observation_gap_seconds: float,
     wait_before_terminal_redelivery: _TerminalRedeliveryWait,
 ) -> _RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
@@ -957,17 +1012,50 @@ async def _run_one_lifecycle(
         )
 
     try:
-        # Attempt identity and the observational effect exist only after fresh
-        # admission. Passing them separately keeps AnalysisRequest as verified
-        # model input rather than a mixed data-and-effects carrier.
-        outcome = await analysis_processor.process(
+        # Attempt identity and its effects exist only after fresh admission.
+        # Server A is the Job-cancellation authority, so its observation races
+        # the opaque processor without entering the model-specific interface.
+        outcome = await _process_while_job_is_active(
             request,
+            job_ref=feed.job_ref,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            provider_client=provider_client,
+            analysis_processor=analysis_processor,
+            report_observation_availability=(
+                report_attempt_observation_availability
+            ),
+            wait_before_observation=wait_before_attempt_observation,
+            maximum_observation_gap_seconds=(
+                maximum_cancellation_observation_gap_seconds
+            ),
             progress=_BoundAttemptProgressReporter(
                 provider_client=provider_client,
                 provider_attempt_key=attempt_key,
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
             ),
         )
+    except _JobCancellationObserved:
+        return JobCancelled(
+            provider_attempt_key=attempt_key,
+            execution_attempt_ref=start_receipt.execution_attempt_ref,
+        )
+    except _AttemptObservationError as exc:
+        reason = AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED
+        # Keep cause and effect distinct: this event gives operators the safe,
+        # closed observation cause; the process root separately publishes the
+        # resulting reconciliation hold.
+        _LOGGER.warning(
+            "provider_event=attempt_observation_failed "
+            "provider_attempt_key=%s execution_attempt_ref=%s "
+            "failure_reason=%s",
+            attempt_key,
+            start_receipt.execution_attempt_ref,
+            exc.reason,
+        )
+        raise FatalRunError(
+            f"{reason.value}:{exc.reason}",
+            reconciliation=analysis_reconciliation(reason),
+        ) from None
     except _ProgressReportingError:
         reason = AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE
         raise FatalRunError(
@@ -1201,6 +1289,268 @@ async def _run_one_lifecycle(
         "true" if fail_receipt.replayed else "false",
     )
     return fail_receipt
+
+
+class _JobCancellationObserved(Exception):
+    """The processor has stopped after an authoritative cancellation read."""
+
+
+class _AttemptObservationError(Exception):
+    """Attempt observation cannot safely authorize continued local work."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+
+
+async def _process_while_job_is_active(
+    request: AnalysisRequest,
+    *,
+    job_ref: str,
+    execution_attempt_ref: str,
+    provider_client: ProviderProtocolClient,
+    analysis_processor: ProviderAnalysisProcessor,
+    report_observation_availability: _AttemptObservationAvailability,
+    wait_before_observation: _AttemptObservationWait,
+    maximum_observation_gap_seconds: float,
+    progress: AttemptProgressReporter,
+) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
+    """Run opaque analysis only while Server A still reports an active Job.
+
+    A successful read is required before work begins. During work, read loss is
+    paced but never called cancellation; completion remains bounded by the
+    processor's own contract. Any authoritative cancellation or contradictory
+    Attempt fact first cancels and joins the processor, so no local task escapes
+    after this function reports the backward lifecycle signal.
+    """
+
+    if (
+        type(maximum_observation_gap_seconds) not in (int, float)
+        or not math.isfinite(maximum_observation_gap_seconds)
+        or maximum_observation_gap_seconds <= 0
+    ):
+        raise _AttemptObservationError("invalid_maximum_gap")
+    initial_read_unavailable = False
+    initial_deadline = (
+        asyncio.get_running_loop().time() + maximum_observation_gap_seconds
+    )
+    while True:
+        try:
+            async with asyncio.timeout_at(initial_deadline):
+                snapshot = await _read_attempt_snapshot(
+                    provider_client=provider_client,
+                    execution_attempt_ref=execution_attempt_ref,
+                    job_ref=job_ref,
+                )
+                if snapshot is None and not await wait_before_observation():
+                    raise _AttemptObservationError("control_stopped")
+        except TimeoutError:
+            raise _AttemptObservationError("unavailable_too_long") from None
+        if snapshot is not None:
+            _require_active_snapshot(snapshot)
+            if initial_read_unavailable and not await report_observation_availability(
+                True
+            ):
+                raise _AttemptObservationError("control_stopped")
+            break
+        if not initial_read_unavailable:
+            initial_read_unavailable = True
+            if not await report_observation_availability(False):
+                raise _AttemptObservationError("control_stopped")
+
+    analysis = asyncio.create_task(
+        analysis_processor.process(request, progress=progress),
+        name="provider-analysis",
+    )
+    observation = asyncio.create_task(
+        _observe_attempt(
+            provider_client=provider_client,
+            execution_attempt_ref=execution_attempt_ref,
+            job_ref=job_ref,
+            report_observation_availability=(
+                report_observation_availability
+            ),
+            wait_before_observation=wait_before_observation,
+            last_success_at=asyncio.get_running_loop().time(),
+            maximum_observation_gap_seconds=maximum_observation_gap_seconds,
+        ),
+        name="provider-attempt-observation",
+    )
+    try:
+        done, _ = await asyncio.wait(
+            {analysis, observation},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if observation in done:
+            analysis_was_running = not analysis.done()
+            analysis.cancel()
+            analysis_failed_to_stop, owner_cancelled = await _join_after_cancel(
+                analysis,
+                cancellation_requested=analysis_was_running,
+            )
+            if owner_cancelled:
+                raise asyncio.CancelledError
+            if analysis_failed_to_stop:
+                raise _AttemptObservationError("analysis_stop_failed")
+            observed = observation.result()
+            _require_active_snapshot(observed)
+            raise AssertionError("active observation unexpectedly ended")
+        observation_was_running = not observation.done()
+        observation.cancel()
+        observation_failed_to_stop, owner_cancelled = await _join_after_cancel(
+            observation,
+            cancellation_requested=observation_was_running,
+        )
+        if owner_cancelled:
+            raise asyncio.CancelledError
+        if observation_failed_to_stop:
+            raise _AttemptObservationError("observer_stop_failed")
+        return analysis.result()
+    except BaseException:
+        # Outer cancellation and local failures still close both owners before
+        # this frame releases their request and lifecycle identities.
+        analysis_was_running = not analysis.done()
+        observation_was_running = not observation.done()
+        analysis.cancel()
+        observation.cancel()
+        await _join_after_cancel(
+            analysis,
+            cancellation_requested=analysis_was_running,
+        )
+        await _join_after_cancel(
+            observation,
+            cancellation_requested=observation_was_running,
+        )
+        raise
+
+
+async def _observe_attempt(
+    *,
+    provider_client: ProviderProtocolClient,
+    execution_attempt_ref: str,
+    job_ref: str,
+    report_observation_availability: _AttemptObservationAvailability,
+    wait_before_observation: _AttemptObservationWait,
+    last_success_at: float,
+    maximum_observation_gap_seconds: float,
+) -> AttemptSnapshot:
+    """Return the first lifecycle change within the bounded read-loss policy."""
+
+    unavailable = False
+    deadline = last_success_at + maximum_observation_gap_seconds
+    while True:
+        try:
+            async with asyncio.timeout_at(deadline):
+                if not await wait_before_observation():
+                    raise _AttemptObservationError("control_stopped")
+                snapshot = await _read_attempt_snapshot(
+                    provider_client=provider_client,
+                    execution_attempt_ref=execution_attempt_ref,
+                    job_ref=job_ref,
+                )
+        except TimeoutError:
+            raise _AttemptObservationError("unavailable_too_long") from None
+        if snapshot is None:
+            if not unavailable:
+                unavailable = True
+                if not await report_observation_availability(False):
+                    raise _AttemptObservationError("control_stopped")
+            continue
+        if unavailable:
+            # A terminal or cancelled snapshot ends this observer. The caller
+            # must join local analysis and publish that effect before health
+            # can truthfully return to ready.
+            if _is_active_snapshot(snapshot):
+                unavailable = False
+                if not await report_observation_availability(True):
+                    raise _AttemptObservationError("control_stopped")
+        deadline = (
+            asyncio.get_running_loop().time()
+            + maximum_observation_gap_seconds
+        )
+        if not _is_active_snapshot(snapshot):
+            return snapshot
+
+
+async def _read_attempt_snapshot(
+    *,
+    provider_client: ProviderProtocolClient,
+    execution_attempt_ref: str,
+    job_ref: str,
+) -> AttemptSnapshot | None:
+    try:
+        outcome = await provider_client.read_execution_attempt(
+            execution_attempt_ref
+        )
+    except Exception:
+        raise _AttemptObservationError("delivery_exception") from None
+    if type(outcome) is ExecutionAttemptReadUnavailable:
+        return None
+    if type(outcome) is ExecutionAttemptNotFound:
+        raise _AttemptObservationError("attempt_not_found")
+    if type(outcome) is ProviderProtocolFailure:
+        raise _AttemptObservationError(f"protocol_{outcome.reason.value}")
+    if type(outcome) is not bytes:
+        raise _AttemptObservationError("outcome_type")
+    try:
+        return parse_attempt_read_response(
+            outcome,
+            expected_execution_attempt_ref=execution_attempt_ref,
+            expected_job_ref=job_ref,
+        )
+    except InvalidAttemptReadResponse as exc:
+        raise _AttemptObservationError(f"invalid_response_{exc.reason}") from None
+    except AttemptReadResponseDrift as exc:
+        raise _AttemptObservationError(f"response_drift_{exc.reason}") from None
+
+
+def _is_active_snapshot(snapshot: AttemptSnapshot) -> bool:
+    return (
+        snapshot.attempt_state == "in_progress"
+        and snapshot.job_state == "submitted"
+    )
+
+
+def _require_active_snapshot(snapshot: AttemptSnapshot) -> None:
+    if _is_active_snapshot(snapshot):
+        return
+    if (
+        snapshot.attempt_state == "in_progress"
+        and snapshot.job_state == "cancelled"
+    ):
+        raise _JobCancellationObserved
+    raise _AttemptObservationError(
+        f"attempt_{snapshot.attempt_state}_job_{snapshot.job_state}"
+    )
+
+
+async def _join_after_cancel(
+    task: asyncio.Task[object],
+    *,
+    cancellation_requested: bool,
+) -> tuple[bool, bool]:
+    """Join one task; separate failed cleanup from concurrent completion."""
+
+    owner = asyncio.current_task()
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # shield surfaces both child and owner cancellation. Keep joining;
+            # the owner state below distinguishes interruption without
+            # abandoning the child's cleanup.
+            pass
+        except Exception:
+            break
+    try:
+        task.result()
+    except asyncio.CancelledError:
+        failed = False
+    except Exception:
+        failed = cancellation_requested
+    else:
+        failed = False
+    owner_cancelled = owner is not None and owner.cancelling() > 0
+    return failed, owner_cancelled
 
 
 def _validate_selection(value: object) -> None:

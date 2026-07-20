@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from base64 import b64encode
 from collections.abc import Awaitable, Callable
 from dataclasses import fields
@@ -27,6 +28,7 @@ from magnet_provider.attempt_progress import (
     AttemptProgressReporter,
     PreparedAttemptProgress,
 )
+from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
@@ -52,6 +54,7 @@ from magnet_provider.controller import (
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
     ExecutionAttemptNotFound,
+    ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
     FatalRunError,
     FailReconciliationNeeded,
@@ -61,6 +64,7 @@ from magnet_provider.controller import (
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
     InputReadUnavailable,
+    JobCancelled,
     JobInputReadUnavailable,
     ProviderJobNotFound,
     ProviderAnalysisProcessor,
@@ -153,6 +157,22 @@ def _progress_response(command: PreparedAttemptProgress) -> bytes:
             "phase": command.phase.value,
             "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
             "updated_at": "2026-07-13T12:34:58Z",
+        }
+    )
+
+
+def _attempt_read_response(
+    *,
+    attempt_state: str = "in_progress",
+    job_state: str = "submitted",
+) -> bytes:
+    return canonical_json_bytes(
+        {
+            "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+            "job_ref": JOB_REF,
+            "job_state": job_state,
+            "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+            "state": attempt_state,
         }
     )
 
@@ -292,6 +312,7 @@ class _ProtocolScript:
             | None
         ) = None,
         progress_outcomes: tuple[object, ...] | None = None,
+        attempt_read_outcomes: tuple[object, ...] | None = None,
     ) -> None:
         self._calls = calls
         self._input_read_outcomes = (
@@ -311,10 +332,16 @@ class _ProtocolScript:
             (_fail_response(),) if fail_outcomes is None else fail_outcomes
         )
         self._progress_outcomes = progress_outcomes
+        self._attempt_read_outcomes = (
+            (_attempt_read_response(),)
+            if attempt_read_outcomes is None
+            else attempt_read_outcomes
+        )
         self.start_commands: list[PreparedAttemptStart] = []
         self.progress_commands: list[PreparedAttemptProgress] = []
         self.complete_commands: list[PreparedAttemptComplete] = []
         self.fail_commands: list[PreparedAttemptFail] = []
+        self.attempt_reads: list[str] = []
 
     @property
     def start_command(self) -> PreparedAttemptStart | None:
@@ -364,6 +391,23 @@ class _ProtocolScript:
         self._calls.append("attempt.start")
         self.start_commands.append(command)
         return self._start_outcomes[delivery_index]
+
+    async def read_execution_attempt(
+        self,
+        execution_attempt_ref: str,
+        /,
+    ) -> object:
+        delivery_index = len(self.attempt_reads)
+        if (
+            execution_attempt_ref != EXECUTION_ATTEMPT_REF
+            or delivery_index >= len(self._attempt_read_outcomes)
+        ):
+            raise AssertionError("unexpected attempt read")
+        self.attempt_reads.append(execution_attempt_ref)
+        outcome = self._attempt_read_outcomes[delivery_index]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
     async def fail_attempt(
         self,
@@ -452,12 +496,50 @@ class _AnalysisScript:
         return self._outcome
 
 
+class _BlockingAnalysisScript(_AnalysisScript):
+    def __init__(self, calls: list[str], *, cleanup_fails: bool = False) -> None:
+        super().__init__(
+            calls,
+            AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+        )
+        self.entered = asyncio.Event()
+        self.joined = asyncio.Event()
+        self._cleanup_fails = cleanup_fails
+
+    async def process(
+        self,
+        request: AnalysisRequest,
+        /,
+        *,
+        progress: AttemptProgressReporter,
+    ) -> AnalysisSucceeded:
+        self.entered.set()
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            if self._cleanup_fails:
+                raise RuntimeError("private cleanup failure") from None
+            raise
+        finally:
+            self.joined.set()
+        raise AssertionError("unreachable")
+
+
 async def _decline_terminal_redelivery() -> bool:
     return False
 
 
 async def _reject_unexpected_terminal_redelivery() -> bool:
     raise AssertionError("terminal redelivery was not expected")
+
+
+async def _accept_observation_availability(_available: bool) -> bool:
+    return True
+
+
+async def _wait_until_observation_is_cancelled() -> bool:
+    await asyncio.Future()
+    raise AssertionError("unreachable")
 
 
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -468,6 +550,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         authority: RunAuthority,
         provider_client: ProviderProtocolClient,
         analysis_processor: ProviderAnalysisProcessor,
+        report_attempt_observation_availability: Callable[
+            [bool], Awaitable[bool]
+        ] = _accept_observation_availability,
+        wait_before_attempt_observation: Callable[
+            [], Awaitable[bool]
+        ] = _wait_until_observation_is_cancelled,
+        maximum_cancellation_observation_gap_seconds: float = 45,
         wait_before_terminal_redelivery: Callable[
             [], Awaitable[bool]
         ] = _reject_unexpected_terminal_redelivery,
@@ -477,8 +566,239 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             authority=authority,
             provider_client=provider_client,
             analysis_processor=analysis_processor,
+            report_attempt_observation_availability=(
+                report_attempt_observation_availability
+            ),
+            wait_before_attempt_observation=wait_before_attempt_observation,
+            maximum_cancellation_observation_gap_seconds=(
+                maximum_cancellation_observation_gap_seconds
+            ),
             wait_before_terminal_redelivery=wait_before_terminal_redelivery,
         )
+
+    async def test_cancellation_stops_and_joins_analysis_without_terminal(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        processor = _BlockingAnalysisScript(calls)
+        availability: list[bool] = []
+
+        async def report(available: bool) -> bool:
+            availability.append(available)
+            return True
+
+        async def observe_now() -> bool:
+            await processor.entered.wait()
+            return True
+
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                ExecutionAttemptReadUnavailable(),
+                _attempt_read_response(job_state="cancelled"),
+            ),
+        )
+        outcome = await self._run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+            report_attempt_observation_availability=report,
+            wait_before_attempt_observation=observe_now,
+        )
+
+        self.assertEqual(
+            outcome,
+            JobCancelled(
+                provider_attempt_key=client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            ),
+        )
+        self.assertTrue(processor.joined.is_set())
+        self.assertEqual(availability, [False])
+        self.assertEqual(len(client.attempt_reads), 3)
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
+    async def test_controller_cancellation_joins_analysis_and_observer(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        observation_entered = asyncio.Event()
+        observation_joined = asyncio.Event()
+        processor = _BlockingAnalysisScript(calls)
+
+        async def wait() -> bool:
+            observation_entered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                observation_joined.set()
+            raise AssertionError("unreachable")
+
+        operation = asyncio.create_task(
+            self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=_ProtocolScript(calls),
+                analysis_processor=processor,
+                wait_before_attempt_observation=wait,
+            )
+        )
+        await processor.entered.wait()
+        await observation_entered.wait()
+        operation.cancel()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await operation
+        self.assertTrue(processor.joined.is_set())
+        self.assertTrue(observation_joined.is_set())
+
+    async def test_cancellation_before_analysis_never_enters_processor(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(job_state="cancelled"),
+            ),
+        )
+        processor = _AnalysisScript(
+            calls,
+            AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+        )
+
+        outcome = await self._run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+        )
+
+        self.assertIs(type(outcome), JobCancelled)
+        self.assertEqual(processor.requests, [])
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
+    async def test_attempt_observation_failure_holds_the_started_attempt(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(attempt_state="succeeded"),
+            ),
+        )
+
+        with (
+            self.assertLogs("magnet_provider.controller", level="WARNING") as logs,
+            self.assertRaises(FatalRunError) as raised,
+        ):
+            await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                ),
+            )
+
+        self.assertEqual(
+            raised.exception.reason,
+            "attempt_observation_failed:attempt_succeeded_job_submitted",
+        )
+        self.assertIs(
+            raised.exception.reconciliation.reason,  # type: ignore[union-attr]
+            AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED,
+        )
+        self.assertIn(
+            "failure_reason=attempt_succeeded_job_submitted",
+            logs.records[0].getMessage(),
+        )
+
+    async def test_observation_loss_is_bounded_and_joins_analysis(self) -> None:
+        calls: list[str] = []
+        availability: list[bool] = []
+        waits = 0
+        processor = _BlockingAnalysisScript(calls)
+
+        async def report(available: bool) -> bool:
+            availability.append(available)
+            return True
+
+        async def wait() -> bool:
+            nonlocal waits
+            waits += 1
+            if waits > 1:
+                await asyncio.sleep(0.02)
+            return True
+
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                ExecutionAttemptReadUnavailable(),
+            ),
+        )
+        with (
+            self.assertLogs("magnet_provider.controller", level="WARNING"),
+            self.assertRaises(FatalRunError) as raised,
+        ):
+            await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=processor,
+                report_attempt_observation_availability=report,
+                wait_before_attempt_observation=wait,
+                maximum_cancellation_observation_gap_seconds=0.01,
+            )
+
+        self.assertEqual(
+            raised.exception.reason,
+            "attempt_observation_failed:unavailable_too_long",
+        )
+        self.assertEqual(availability, [False])
+        self.assertTrue(processor.joined.is_set())
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
+    async def test_cancellation_cleanup_failure_holds_attempt(self) -> None:
+        calls: list[str] = []
+        processor = _BlockingAnalysisScript(calls, cleanup_fails=True)
+
+        async def observe_now() -> bool:
+            await processor.entered.wait()
+            return True
+
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                _attempt_read_response(job_state="cancelled"),
+            ),
+        )
+        with (
+            self.assertLogs("magnet_provider.controller", level="WARNING"),
+            self.assertRaises(FatalRunError) as raised,
+        ):
+            await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=processor,
+                wait_before_attempt_observation=observe_now,
+            )
+
+        self.assertEqual(
+            raised.exception.reason,
+            "attempt_observation_failed:analysis_stop_failed",
+        )
+        self.assertNotIn("private", str(raised.exception))
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
 
     async def test_processor_readiness_gates_attempt_admission(self) -> None:
         for readiness in (False, RuntimeError("private readiness diagnostic")):

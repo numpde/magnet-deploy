@@ -42,6 +42,7 @@ from magnet_provider.controller import (
     FailReconciliationNeeded,
     FatalRunError,
     InputReadUnavailable,
+    JobCancelled,
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
     InvalidStartResponseEvidence,
@@ -137,7 +138,7 @@ _STATUS_PATH = Path("/run/magnet-provider/status")
 _LOG_FORMAT = "%(levelname)s %(message)s"
 
 
-_Pace = Callable[[asyncio.Event, float], Awaitable[bool]]
+_Pace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
 
 
 class _StatusPublishError(RuntimeError):
@@ -451,6 +452,9 @@ async def _serve(
             page_size=config.feed_page_size,
             maximum_pages=config.feed_maximum_pages,
             poll_interval=config.poll_interval,
+            maximum_cancellation_observation_gap=(
+                config.maximum_cancellation_observation_gap
+            ),
             status_path=status_path,
             stop_event=stop_event,
             pace=pace,
@@ -512,6 +516,7 @@ async def _admit_serially(
     page_size: int,
     maximum_pages: int,
     poll_interval: float,
+    maximum_cancellation_observation_gap: float,
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,
@@ -602,6 +607,9 @@ async def _admit_serially(
                             status_path=status_path,
                             stop_event=stop_event,
                             poll_interval=poll_interval,
+                            maximum_cancellation_observation_gap=(
+                                maximum_cancellation_observation_gap
+                            ),
                             pace=pace,
                         )
                         if type(action) in {
@@ -646,10 +654,52 @@ async def _run_selected_job(
     status_path: Path,
     stop_event: asyncio.Event,
     poll_interval: float,
+    maximum_cancellation_observation_gap: float,
     pace: _Pace,
 ) -> int | None | InputReadUnavailable | StartNotDelivered:
     terminal_redelivery_unready = False
     terminal_redelivery_error: Exception | None = None
+    attempt_observation_unready = False
+    attempt_observation_error: Exception | None = None
+    async def report_attempt_observation_availability(
+        available: bool,
+    ) -> bool:
+        nonlocal attempt_observation_unready, attempt_observation_error
+        try:
+            if not available and not attempt_observation_unready:
+                attempt_observation_unready = True
+                _event("attempt_observation_unavailable")
+                _publish_if_running(
+                    status_path,
+                    "unready:server_a",
+                    stop_event,
+                )
+            elif available and attempt_observation_unready:
+                attempt_observation_unready = False
+                _event("attempt_observation_recovered")
+                _publish_if_running(
+                    status_path,
+                    processor_available_status,
+                    stop_event,
+                )
+            return True
+        except Exception as error:
+            # Let the controller join analysis and observation before this
+            # process root propagates its own status-publication failure.
+            attempt_observation_error = error
+            return False
+
+    async def wait_before_attempt_observation() -> bool:
+        nonlocal attempt_observation_error
+        try:
+            # None makes this a delay, not a stop-aware admission wait. An
+            # already-started Attempt remains owned throughout graceful drain.
+            return not await pace(None, poll_interval)
+        except Exception as error:
+            # Pacing is process-owned control. Do not let an adapter failure
+            # cross the controller boundary disguised as processor failure.
+            attempt_observation_error = error
+            return False
 
     async def wait_before_terminal_redelivery() -> bool:
         nonlocal terminal_redelivery_unready, terminal_redelivery_error
@@ -678,11 +728,23 @@ async def _run_selected_job(
                 authority=authority,
                 provider_client=provider_client,
                 analysis_processor=analysis_processor,
+                report_attempt_observation_availability=(
+                    report_attempt_observation_availability
+                ),
+                wait_before_attempt_observation=(
+                    wait_before_attempt_observation
+                ),
+                maximum_cancellation_observation_gap_seconds=(
+                    maximum_cancellation_observation_gap
+                ),
                 wait_before_terminal_redelivery=wait_before_terminal_redelivery,
             )
         except FatalRunError as error:
             if error.reconciliation is None:
                 raise
+            if attempt_observation_error is not None:
+                _report_hold(error.reconciliation)
+                raise attempt_observation_error
             # The controller has already removed private command/input data
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
@@ -695,8 +757,22 @@ async def _run_selected_job(
                 raise FatalRunError("terminal_redelivery_outcome")
             _report_hold(outcome)
             raise terminal_redelivery_error
+        if attempt_observation_error is not None:
+            if type(outcome) in {
+                AnalysisReconciliationNeeded,
+                CompleteReconciliationNeeded,
+                FailReconciliationNeeded,
+            }:
+                _report_hold(outcome)
+            raise attempt_observation_error
         match outcome:
-            case AttemptCompleteReceipt() | AttemptFailReceipt():
+            case AttemptCompleteReceipt() | AttemptFailReceipt() | JobCancelled():
+                if type(outcome) is JobCancelled:
+                    _event(
+                        "job_cancelled",
+                        provider_attempt_key=outcome.provider_attempt_key,
+                        execution_attempt_ref=outcome.execution_attempt_ref,
+                    )
                 # A terminal operation may retire processor capability. Withdraw
                 # ready before revalidation; restore the independently known
                 # Server A status only after the processor is available.
@@ -926,8 +1002,16 @@ async def _hold(
     return 1
 
 
-async def _paced_wait(stop_event: asyncio.Event, interval: float) -> bool:
+async def _paced_wait(
+    stop_event: asyncio.Event | None,
+    interval: float,
+) -> bool:
+    """Wait with jitter; return whether an optional stop authority interrupted."""
+
     delay = random.uniform(interval * 0.8, interval * 1.2)
+    if stop_event is None:
+        await asyncio.sleep(delay)
+        return False
     try:
         async with asyncio.timeout(delay):
             await stop_event.wait()

@@ -22,6 +22,7 @@ from magnet_provider.controller import (
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
     ExecutionAttemptNotFound,
+    ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
     JobInputReadUnavailable,
     ProviderJobNotFound,
@@ -139,6 +140,64 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
                 "@query": "?analysis_kind_ref=mol_from_1h_peaks",
             },
         )
+
+    async def test_attempt_read_signs_the_verbatim_attempt_path(self) -> None:
+        captured: list[httpx.Request] = []
+        attempt_ref = "execution_attempt:sha256:" + "1" * 64
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            captured.append(request)
+            return _success_response(request)
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).read_execution_attempt(
+                attempt_ref
+            )
+
+        self.assertEqual(outcome, b'{"ok":true}')
+        self.assertEqual(len(captured), 1)
+        request = captured[0]
+        expected_path = f"/provider/v1/execution-attempts/{attempt_ref}"
+        self.assertEqual(request.method, "GET")
+        self.assertEqual(request.url.raw_path, expected_path.encode("ascii"))
+        self.assertEqual(await request.aread(), b"")
+        self.assertNotIn("content-digest", request.headers)
+        _assert_signature(
+            self,
+            request,
+            components=("@method", "@authority", "@path", "@query"),
+            values={
+                "@method": "GET",
+                "@authority": _AUTHORITY,
+                "@path": expected_path,
+                "@query": "?",
+            },
+        )
+
+    async def test_attempt_read_preserves_read_failure_meaning(self) -> None:
+        attempt_ref = "execution_attempt:sha256:" + "1" * 64
+        cases = (
+            (_problem_response(404), ExecutionAttemptNotFound()),
+            *(
+                (_unavailable_response(status), ExecutionAttemptReadUnavailable())
+                for status in (500, 502, 503, 504)
+            ),
+        )
+        for response, expected in cases:
+            with self.subTest(status=response.status_code):
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(
+                        lambda _request, response=response: response
+                    ),
+                    trust_env=False,
+                ) as http_client:
+                    outcome = await _client(http_client).read_execution_attempt(
+                        attempt_ref
+                    )
+                self.assertEqual(outcome, expected)
 
     async def test_post_reuses_command_bytes_but_refreshes_signature(self) -> None:
         captured: list[httpx.Request] = []

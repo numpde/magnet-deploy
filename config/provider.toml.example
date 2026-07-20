@@ -7,6 +7,11 @@ http_io_timeout_seconds = 30
 # absent for public certificates verified by the provider image's trust roots.
 # tls_ca_certificate_path = "/run/config/magnet-provider/server-a-ca.crt"
 
+[attempt_observation]
+# Prolonged loss of cancellation visibility stops local analysis instead of
+# spending model resources against an unknowable Job state.
+maximum_gap_seconds = 45
+
 [run_generation]
 # Changing this value deliberately creates a new provider attempt-key domain.
 id = "replace-with-release-generation"

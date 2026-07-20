@@ -58,6 +58,7 @@ _CREDENTIAL_BINDINGS = frozenset(
 _CONFIG_FIELDS = {
     "schema_id",
     "server_a",
+    "attempt_observation",
     "run_generation",
     "feed",
     "runner",
@@ -81,6 +82,7 @@ _CREDENTIAL_FIELDS = frozenset(
 class ProviderProcessConfig:
     server_a_origin: str
     server_a_http_timeout: float
+    maximum_cancellation_observation_gap: float
     server_a_tls_ca_certificate_path: Path | None
     generation_id: str
     not_before: datetime
@@ -124,6 +126,11 @@ def parse_provider_process_config(
         "server_a",
         {"origin", "http_io_timeout_seconds"},
         optional_fields=frozenset({"tls_ca_certificate_path"}),
+    )
+    attempt_observation = _table(
+        document,
+        "attempt_observation",
+        {"maximum_gap_seconds"},
     )
     generation = _table(
         document,
@@ -179,6 +186,10 @@ def parse_provider_process_config(
         server_a_http_timeout=_timeout(
             server_a["http_io_timeout_seconds"],
             "server_a timeout",
+        ),
+        maximum_cancellation_observation_gap=_timeout(
+            attempt_observation["maximum_gap_seconds"],
+            "maximum cancellation observation gap",
         ),
         server_a_tls_ca_certificate_path=_optional_absolute_path(
             server_a.get("tls_ca_certificate_path"),

@@ -953,6 +953,7 @@
         <li><strong>Provider controller → Server A.</strong> On process start, traverse provider-attempted Jobs once; after clean exhaustion, poll never-attempted Jobs. For each candidate, bind exact UTF-8 specification text to feed facts and derive the stable provider attempt key.</li>
         <li><strong>Controller → analysis processor.</strong> At the last reversible gate before attempt admission, require bounded processor readiness. For E01, the boot owner connects under one startup deadline; the supervisor accepts and removes the endpoint name, starts the worker, and the worker loads the component before emitting readiness. Timeout leaves the candidate unadmitted and retryable; readiness drift remains fatal.</li>
         <li><strong>Provider controller → Server A.</strong> Only after readiness succeeds, start the execution attempt. This ordering is owned inside <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>, not by the outer admission loop.</li>
+        <li><strong>Generic controller → Server A and E01 processor.</strong> First bind a fresh <a href="../magnet_provider/attempt_read.py">Attempt snapshot</a>. Then run the processor while paced signed reads of that exact Attempt continue in parallel. Authoritative Job cancellation stops and joins local analysis without sending complete or fail; prolonged observation loss holds the started Attempt.</li>
         <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedJobInput</code></a>. Generic code preserves the text but stops interpreting it here.</li>
         <li><strong>E01 processor: admit input.</strong> Apply E01's narrower size and control-character policy through <a href="../magnet_provider/e01/provider_input.py">E01 input admission</a>. Rejected text becomes an exact analysis failure, not an interpreter or runner call.</li>
         <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> uses the ordered <a href="../magnet_provider/openai_chat_interpreter.py">Chat Completions endpoints</a>, preserving rejected assistant turns for at most two conversational repairs per endpoint. The <a href="../magnet_provider/e01/processor.py">E01 capability</a> supplies its code-owned prompt, read from its in-container file at the start of each interpretation, constructs the existing typed input, and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
@@ -999,6 +1000,12 @@
               <td>Strictly sequential per analysis</td>
               <td>Proposals have no execution authority until deterministic policy accepts them.</td>
               <td><span class="tag current">production process and aggregate proof implemented</span></td>
+            </tr>
+            <tr>
+              <td>Attempt observation and admitted analysis</td>
+              <td>Parallel until either lifecycle fact completes</td>
+              <td>Server A remains the cancellation authority while model work runs; the controller joins the losing task before deciding the next effect.</td>
+              <td><span class="tag current">implemented with bounded observation loss</span></td>
             </tr>
             <tr>
               <td>Supervisor watchdog and worker request loop</td>
@@ -1289,6 +1296,7 @@
             <li><a href="../magnet_provider/startup_documents.py"><code>magnet_provider/startup_documents.py</code></a> — persisted configuration and signing-credential documents</li>
             <li><a href="../magnet_provider/controller.py"><code>magnet_provider/controller.py</code></a> — lifecycle values, protocols, and <code>run_one(...)</code></li>
             <li><a href="../magnet_provider/provider_http.py"><code>magnet_provider/provider_http.py</code></a> — signed Server A delivery adapter</li>
+            <li><a href="../magnet_provider/attempt_read.py"><code>magnet_provider/attempt_read.py</code></a> — identity-bound Attempt lifecycle snapshots</li>
             <li><a href="../magnet_provider/job_feed.py"><code>magnet_provider/job_feed.py</code></a> — bounded discovery and cursor progression</li>
             <li><a href="../magnet_provider/job_input.py"><code>magnet_provider/job_input.py</code></a> — feed-bound exact UTF-8 Job input</li>
             <li><a href="../magnet_provider/interpreter.py"><code>magnet_provider/interpreter.py</code></a> — generic tool conversation and fallback</li>

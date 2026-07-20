@@ -42,6 +42,7 @@ from magnet_provider.controller import (
     FatalRunError,
     InputReadUnavailable,
     InvalidStartResponseEvidence,
+    JobCancelled,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     RunAuthority,
@@ -356,6 +357,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path.write_text(_CONFIG, encoding="utf-8")
             config = _load_config(path, maximum_shutdown_drain_seconds=330)
             self.assertEqual(config.server_a_origin, "https://api.example.test")
+            self.assertEqual(
+                config.maximum_cancellation_observation_gap,
+                45.0,
+            )
             self.assertIsNone(config.server_a_tls_ca_certificate_path)
             self.assertEqual(config.feed_page_size, 50)
             self.assertEqual(config.runner_startup_timeout, 45.0)
@@ -523,12 +528,72 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancellation_after_read_loss_does_not_report_recovery(
+        self,
+    ) -> None:
+        statuses: list[str] = []
+        pace_stops: list[asyncio.Event | None] = []
+
+        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
+            pace_stops.append(_stop)
+            return False
+
+        async def cancelled_run(*_args: object, **kwargs: object) -> object:
+            report = kwargs["report_attempt_observation_availability"]
+            wait = kwargs["wait_before_attempt_observation"]
+            await report(False)
+            await wait()
+            return JobCancelled(
+                provider_attempt_key="magnet-provider.v1:" + "1" * 64,
+                execution_attempt_ref=(
+                    "execution_attempt:sha256:" + "2" * 64
+                ),
+            )
+
+        with (
+            patch(
+                "magnet_provider.provider_process.run_one",
+                side_effect=cancelled_run,
+            ),
+            patch(
+                "magnet_provider.provider_process._publish_status",
+                side_effect=lambda _path, value: statuses.append(value),
+            ),
+            patch("magnet_provider.provider_process._event") as event,
+        ):
+            outcome = await _run_selected_job(
+                _selection("job:first"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
+                processor_available_status="ready",
+                status_path=Path("/unused"),
+                stop_event=asyncio.Event(),
+                poll_interval=5,
+                maximum_cancellation_observation_gap=45,
+                pace=pace,
+            )
+
+        self.assertIsNone(outcome)
+        self.assertEqual(
+            statuses,
+            ["unready:server_a", "unready:runner", "ready"],
+        )
+        self.assertEqual(
+            [call.args[0] for call in event.call_args_list],
+            [
+                "attempt_observation_unavailable",
+                "job_cancelled",
+            ],
+        )
+        self.assertEqual(pace_stops, [None])
+
     async def test_waits_for_runner_before_publishing_ready(self) -> None:
         stop = asyncio.Event()
         processor = _ReadyProcessor((False, True))
         statuses: list[str] = []
 
-        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
             return False
 
         def publish(_path: Path, value: str) -> None:
@@ -572,7 +637,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         stop = asyncio.Event()
         pace_calls: list[float] = []
 
-        async def pace(_stop: asyncio.Event, interval: float) -> bool:
+        async def pace(_stop: asyncio.Event | None, interval: float) -> bool:
             pace_calls.append(interval)
             stop.set()
             return True
@@ -617,7 +682,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         stop = asyncio.Event()
         pace_count = 0
 
-        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
             nonlocal pace_count
             pace_count += 1
             if pace_count == 3:
@@ -673,7 +738,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 stop.set()
                 return True
 
-        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
             return False
 
         statuses: list[str] = []
@@ -698,6 +763,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 status_path=Path("/unused"),
                 stop_event=stop,
                 poll_interval=5,
+                maximum_cancellation_observation_gap=45,
                 pace=pace,
             )
 
@@ -745,7 +811,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         processor = TerminalRecoveryProcessor()
 
-        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
             nonlocal pace_count
             pace_count += 1
             if pace_count == 3:
@@ -819,7 +885,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         stop = asyncio.Event()
         pace_count = 0
 
-        async def pace(_stop: asyncio.Event, _interval: float) -> bool:
+        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
             nonlocal pace_count
             pace_count += 1
             if pace_count == 2:
@@ -1093,6 +1159,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         status_path=Path("/unused"),
                         stop_event=stop,
                         poll_interval=5,
+                        maximum_cancellation_observation_gap=45,
                         pace=AsyncMock(),
                     )
                 self.assertEqual(result, 1)
@@ -1132,6 +1199,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 status_path=Path("/unused"),
                 stop_event=asyncio.Event(),
                 poll_interval=5,
+                maximum_cancellation_observation_gap=45,
                 pace=AsyncMock(),
             )
 
@@ -1184,6 +1252,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 status_path=Path("/unused"),
                 stop_event=asyncio.Event(),
                 poll_interval=5,
+                maximum_cancellation_observation_gap=45,
                 pace=pace,
             )
 
@@ -1234,6 +1303,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     status_path=Path("/unused"),
                     stop_event=asyncio.Event(),
                     poll_interval=5,
+                    maximum_cancellation_observation_gap=45,
                     pace=AsyncMock(),
                 )
 
@@ -1723,6 +1793,7 @@ def _admission_arguments(
         "page_size": 50,
         "maximum_pages": 2,
         "poll_interval": 5.0,
+        "maximum_cancellation_observation_gap": 45.0,
         "status_path": status,
         "stop_event": stop,
         "pace": pace,
@@ -1733,6 +1804,7 @@ def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
     return ProviderProcessConfig(
         server_a_origin="https://api.example.test",
         server_a_http_timeout=30,
+        maximum_cancellation_observation_gap=45,
         server_a_tls_ca_certificate_path=None,
         generation_id="test-generation",
         not_before=datetime(2026, 7, 17, tzinfo=UTC),
@@ -1781,6 +1853,9 @@ schema_id = "magnet.provider.process.config.v1"
 [server_a]
 origin = "https://api.example.test"
 http_io_timeout_seconds = 30
+
+[attempt_observation]
+maximum_gap_seconds = 45
 
 [run_generation]
 id = "test-generation"

@@ -301,17 +301,25 @@ Pacing is one interruptible wait owned by the process root. The first
 deployment configures a five-second interval; each wait is independently and
 uniformly jittered from four through six seconds. This keeps the average
 pickup delay small without synchronizing providers or permitting an immediate
-retry. Pacing is not a generic retry framework; exact terminal redelivery is
-its only mutation consumer. The controller sends at most one input read and one
-start per invocation. It retains one exact complete/fail command and redelivers
-it only after typed Server A unavailability, paced by the process root, until a
-command-bound receipt, authoritative non-transient response, or stop. Every
-HTTP delivery and wait is bounded; the one serial retained command is
-size-bounded, so an arbitrary aggregate timeout would only turn a recoverable
-outage into a manual hold. Commit ambiguity is cumulative across deliveries: a
-later connect-class failure cannot downgrade it, while a command-bound receipt
-or valid stored-state response can resolve it. Start ambiguity never enters
-this path.
+retry. Pacing is not a generic retry framework. After a fresh start, the
+controller first reads that exact Attempt and then observes it concurrently
+with analysis. Server A cancellation stops and joins local analysis before the
+controller returns; transient read loss changes process health and is bounded
+by `[attempt_observation].maximum_gap_seconds`. Exceeding that bound holds the
+started Attempt rather than permitting unobserved model work. The observer
+continues during graceful drain because the already-started Attempt, unlike new
+admission, remains process-owned.
+
+Exact terminal redelivery is the other pacing consumer. The controller sends
+at most one input read and one start per invocation. It retains one exact
+complete/fail command and redelivers it only after typed Server A
+unavailability, paced by the process root, until a command-bound receipt,
+authoritative non-transient response, or stop. Every HTTP delivery and wait is
+bounded; the one serial retained command is size-bounded, so an arbitrary
+aggregate timeout would only turn a recoverable outage into a manual hold.
+Commit ambiguity is cumulative across deliveries: a later connect-class
+failure cannot downgrade it, while a command-bound receipt or valid stored-
+state response can resolve it. Start ambiguity never enters this path.
 
 
 Closed decision table
@@ -338,6 +346,17 @@ The existing typed facts decide the outer action once:
                                               wait for observed runner
                                               readiness, then retry the same
                                               selected Job
+
+    Job cancellation observed                stop and join local analysis;
+                                              submit no terminal mutation;
+                                              recheck processor readiness,
+                                              then continue the traversal
+
+    Attempt observation unavailable          publish unready:server_a and
+                                              continue bounded observation;
+                                              publish recovery only after a
+                                              successful fresh read; hold if
+                                              the configured gap expires
 
     terminal delivery unavailable            publish
                                               unready:terminal_redelivery once,
@@ -653,15 +672,17 @@ Add files only with these consumers:
 
     magnet_provider/provider_process.py       process root and private loop
     magnet_provider/startup_documents.py      persisted startup documents
+    magnet_provider/attempt_read.py           identity-bound Attempt snapshots
     tests/integration/test_provider_process.py real root with controlled ports
     config/provider.toml.example              consumed startup example
     containers/provider/Dockerfile            provider process image
     compose/provider.yml                      provider + existing runner project
 
-Extend the existing Makefile and `scripts/provider-deployment.sh` only where the
-provider joins the same stable project. Do not add a second runtime script
-unless actual duplicated mechanics appear. Operator actions should remain the
-clear `config`, `up`, `status`, `check`, and `down` family, with concrete
+Extend the existing signed provider client, Makefile, and
+`scripts/provider-deployment.sh` only at their existing boundaries. Do not add
+a second runtime script unless actual duplicated mechanics appear. Operator
+actions should remain the clear `config`, `up`, `status`, `check`, and `down`
+family, with concrete
 `RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64` and CUDA examples in `make help`.
 
 Do not add `polling.py`, `ProviderRuntime`, settings package, status service,
@@ -725,18 +746,22 @@ type, or deployment file without its first real consumer.
 Decisions still required before production
 ------------------------------------------
 
-- Startup attempted-view reconciliation is not crash recovery. Cancelled Jobs
-  are absent from both feed views, an existing in-progress attempt does not
-  reveal whether local work or terminal intent existed, and exact terminal
-  commands are lost on process failure. A durable active-attempt journal and
-  the published Attempt-read operation must arrive together before production
-  may claim restart/cancellation recovery.
+- Live cancellation observation is implemented for a freshly started Attempt.
+  Startup attempted-view reconciliation is still not crash recovery: cancelled
+  Jobs are absent from both feed views, an existing in-progress attempt does
+  not reveal whether local work or terminal intent existed, and exact terminal
+  commands are lost on process failure. Durable active-attempt state must bind
+  the existing Attempt-read operation before production may claim restart
+  recovery.
 - Measure and choose the production runner request and interpreter deadlines.
   The example's 300-second runner, 60-second assistant-turn, and 240-second
   whole-interpretation values are operational starting points, not measured
   acceptance limits. The whole bound includes protocol repair and endpoint
   fallback; expiry is operational interpreter unavailability and retains the
   attempted configuration IDs for deliberate operator reporting.
+- Measure and choose the cancellation-observation gap. The example's 45-second
+  value is an unmeasured operational starting point, not an accepted bound on
+  how long local analysis may continue without fresh Server A lifecycle facts.
 - Confirm the example's 330-second active-operation drain against those
   measurements. It deliberately remains below the deployment's 10-minute hard
   stop fence so provider-owned cleanup gets time to finish.

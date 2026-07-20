@@ -25,6 +25,7 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptComplete,
     PreparedAttemptFail,
 )
+from magnet_provider.attempt_read import MAX_ATTEMPT_READ_RESPONSE_BYTES
 from magnet_provider.attempt_progress import (
     MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
     PreparedAttemptProgress,
@@ -32,6 +33,7 @@ from magnet_provider.attempt_progress import (
 from magnet_provider.attempt_start import (
     MAX_ATTEMPT_START_RESPONSE_BYTES,
     PreparedAttemptStart,
+    is_execution_attempt_ref,
 )
 from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
@@ -41,6 +43,7 @@ from magnet_provider.controller import (
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
     ExecutionAttemptNotFound,
+    ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
     JobInputReadUnavailable,
     ProviderJobNotFound,
@@ -62,6 +65,7 @@ from magnet_provider.resource_ref import is_job_ref
 _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
 _JOB_FEED_PATH = "/provider/v1/jobs"
 _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
+_ATTEMPT_READ_PATH = "/provider/v1/execution-attempts/{execution_attempt_ref}"
 _ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
 _ATTEMPT_FAIL_PATH = "/provider/v1/execution-attempts/fail"
 _ATTEMPT_PROGRESS_PATH = (
@@ -264,44 +268,12 @@ class ProviderHttpClient:
             raise ValueError("job_ref must be a bounded job reference")
         query = _job_input_query(analysis_kind_ref)
         path = _JOB_INPUT_PATH.format(job_ref=job_ref)
-        request = self._signed_request(method="GET", path=path, query=query)
-        try:
-            status, headers, body = await self._send(
-                request,
-                success_limit=MAX_JOB_INPUT_READ_RESPONSE_BYTES,
-            )
-        except httpx.UnsupportedProtocol:
-            raise RuntimeError(
-                "HTTP client does not support the signed HTTPS request"
-            ) from None
-        except httpx.TransportError:
-            return JobInputReadUnavailable()
-        except TimeoutError:
-            return JobInputReadUnavailable()
-
-        if status == 200:
-            if not _has_valid_success_envelope(headers):
-                return ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                )
-            return body
-        if status in _UNAVAILABLE_RESPONSE_STATUSES:
-            return JobInputReadUnavailable()
-        valid_problem = _is_valid_problem(status, headers, body)
-        if status == 404 and valid_problem:
-            return ProviderJobNotFound()
-        failure_reason = (
-            _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
-        )
-        if failure_reason is not None:
-            return ProviderProtocolFailure(
-                failure_reason,
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            )
-        return ProviderProtocolFailure(
-            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+        return await self._body_read(
+            path=path,
+            query=query,
+            success_limit=MAX_JOB_INPUT_READ_RESPONSE_BYTES,
+            unavailable=JobInputReadUnavailable(),
+            not_found=ProviderJobNotFound(),
         )
 
     async def start_attempt(
@@ -323,6 +295,89 @@ class ProviderHttpClient:
             body=command.canonical_body,
             success_limit=MAX_ATTEMPT_START_RESPONSE_BYTES,
             not_found=ProviderJobNotFound(),
+        )
+
+    async def read_execution_attempt(
+        self,
+        execution_attempt_ref: str,
+        /,
+    ) -> (
+        bytes
+        | ExecutionAttemptNotFound
+        | ExecutionAttemptReadUnavailable
+        | ProviderProtocolFailure
+    ):
+        """Read one owned lifecycle snapshot without mutation ambiguity."""
+
+        if not is_execution_attempt_ref(execution_attempt_ref):
+            raise ValueError(
+                "execution_attempt_ref must be a canonical execution-attempt reference"
+            )
+        path = _ATTEMPT_READ_PATH.format(
+            execution_attempt_ref=execution_attempt_ref,
+        )
+        return await self._body_read(
+            path=path,
+            query=b"",
+            success_limit=MAX_ATTEMPT_READ_RESPONSE_BYTES,
+            unavailable=ExecutionAttemptReadUnavailable(),
+            not_found=ExecutionAttemptNotFound(),
+        )
+
+    async def _body_read(
+        self,
+        *,
+        path: str,
+        query: bytes,
+        success_limit: int,
+        unavailable: JobInputReadUnavailable | ExecutionAttemptReadUnavailable,
+        not_found: ProviderJobNotFound | ExecutionAttemptNotFound,
+    ) -> (
+        bytes
+        | JobInputReadUnavailable
+        | ExecutionAttemptReadUnavailable
+        | ProviderJobNotFound
+        | ExecutionAttemptNotFound
+        | ProviderProtocolFailure
+    ):
+        """Project the shared signed-read transport without domain parsing."""
+
+        request = self._signed_request(method="GET", path=path, query=query)
+        try:
+            status, headers, body = await self._send(
+                request,
+                success_limit=success_limit,
+            )
+        except httpx.UnsupportedProtocol:
+            raise RuntimeError(
+                "HTTP client does not support the signed HTTPS request"
+            ) from None
+        except (httpx.TransportError, TimeoutError):
+            return unavailable
+
+        if status == 200:
+            if not _has_valid_success_envelope(headers):
+                return ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                )
+            return body
+        if status in _UNAVAILABLE_RESPONSE_STATUSES:
+            return unavailable
+        valid_problem = _is_valid_problem(status, headers, body)
+        if status == 404 and valid_problem:
+            return not_found
+        failure_reason = (
+            _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
+        )
+        if failure_reason is not None:
+            return ProviderProtocolFailure(
+                failure_reason,
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            )
+        return ProviderProtocolFailure(
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
         )
 
     async def complete_attempt(
