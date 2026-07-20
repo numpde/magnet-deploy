@@ -35,6 +35,42 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 owner.close()
                 _stop_process(supervisor)
 
+    def test_process_logs_lifecycle_and_abnormal_exit_at_owned_levels(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            socket_path = Path(directory) / "owner.sock"
+            supervisor = _start_private_supervisor(
+                socket_path,
+                [sys.executable, __file__, "worker-exit", "7"],
+                stderr=subprocess.PIPE,
+            )
+            owner: socket.socket | None = None
+            try:
+                owner = _connect_private_endpoint(supervisor, socket_path)
+                self.assertEqual(supervisor.wait(timeout=2), 7)
+                assert supervisor.stderr is not None
+                log = supervisor.stderr.read()
+                self.assertIn(
+                    "INFO magnet_runner.supervisor event=endpoint_listening",
+                    log,
+                )
+                self.assertIn(
+                    "INFO magnet_runner.supervisor event=owner_attached",
+                    log,
+                )
+                self.assertIn(
+                    "INFO magnet_runner.supervisor event=worker_started",
+                    log,
+                )
+                self.assertIn(
+                    "ERROR magnet_runner.supervisor "
+                    "event=worker_exited returncode=7",
+                    log,
+                )
+            finally:
+                if owner is not None:
+                    owner.close()
+                _stop_process(supervisor)
+
     def test_private_endpoint_rejects_unsafe_or_existing_paths(self) -> None:
         module = _load_supervisor()
         worker_argv = [sys.executable, __file__, "worker-exit", "0"]
@@ -366,7 +402,7 @@ def _start_private_supervisor(
     worker_argv: list[str],
     *,
     stdout: int | None = None,
-    stderr: int | None = None,
+    stderr: int | None = subprocess.DEVNULL,
 ) -> subprocess.Popen[str]:
     return subprocess.Popen(
         [

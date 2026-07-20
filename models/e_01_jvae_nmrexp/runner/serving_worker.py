@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from pathlib import Path
 import socket
+import time
 from typing import cast
 
 from omegaconf import OmegaConf
@@ -54,6 +56,9 @@ _RUN_CONFIG_PATH = _RUN_ROOT / "config.yaml"
 _MAX_ELEMENTS = 32
 _MAX_PEAKS = 256
 _MAX_J_VALUES = 8
+_LOGGER = logging.getLogger("magnet_runner.worker")
+_LOGGER.addHandler(logging.NullHandler())
+_LOG_FORMAT = "%(levelname)s %(name)s %(message)s"
 
 
 class ServingExecutionError(RuntimeError):
@@ -65,15 +70,32 @@ class GenerationRejected(ValueError):
 
 
 def serve(connection: socket.socket, *, device: str) -> int:
-    inference = _load_inference(device=device)
-    _require_loaded_device(inference, expected=torch.device(device))
-    return _serve_loaded(connection, inference=inference)
+    started_at = time.monotonic()
+    _LOGGER.info("event=model_loading device=%s", device)
+    try:
+        inference = _load_inference(device=device)
+        _require_loaded_device(inference, expected=torch.device(device))
+    except Exception as error:
+        # Startup has no request payload, so the exception type is safe and
+        # useful. Exception text can contain library paths and stays private.
+        _LOGGER.error(
+            "event=model_load_failed device=%s error_type=%s",
+            device,
+            type(error).__name__,
+        )
+        return 1
+    return _serve_loaded(
+        connection,
+        inference=inference,
+        load_seconds=time.monotonic() - started_at,
+    )
 
 
 def _serve_loaded(
     connection: socket.socket,
     *,
     inference: MoleculeInference,
+    load_seconds: float | None = None,
 ) -> int:
     """Serve one owner after the model-load readiness prerequisite succeeds."""
 
@@ -90,11 +112,35 @@ def _serve_loaded(
         connection,
         {"schema_id": READY_SCHEMA_ID},
     )
+    if load_seconds is not None:
+        _LOGGER.info(
+            "event=model_ready device=%s load_seconds=%.3f "
+            "element_capacity=%d atom_capacity=%d peak_capacity=%d "
+            "couplings_per_peak_capacity=%d",
+            inference.resources.device,
+            load_seconds,
+            _MAX_ELEMENTS,
+            atom_slots,
+            _MAX_PEAKS,
+            _MAX_J_VALUES,
+        )
 
     while True:
+        request_started_at = time.monotonic()
         request_json = receive_document(connection)
         request_json, request_id, seed, decode_config = _parse_generate_command(
             request_json
+        )
+        _LOGGER.info(
+            "event=request_received request_id=%d candidates=%d beams=%d "
+            "min_new_tokens=%d max_new_tokens=%d sampling=%s cache=%s",
+            request_id,
+            decode_config.num_return_sequences,
+            decode_config.num_beams,
+            decode_config.min_new_tokens,
+            decode_config.max_new_tokens,
+            str(decode_config.do_sample).lower(),
+            str(decode_config.use_cache).lower(),
         )
         try:
             nmr_input = _accepted_model_input(
@@ -112,8 +158,10 @@ def _serve_loaded(
             ):
                 # Establish loaded-component capacity before the model call;
                 # the neutral rejection keeps this boot reusable.
-                raise GenerationRejected
-        except GenerationRejected:
+                raise GenerationRejected(
+                    "the response could exceed the runner frame limit"
+                )
+        except GenerationRejected as error:
             send_document(
                 connection,
                 {
@@ -121,7 +169,20 @@ def _serve_loaded(
                     "schema_id": GENERATE_REJECTED_SCHEMA_ID,
                 },
             )
+            _LOGGER.info(
+                "event=request_rejected request_id=%d reason=%r "
+                "duration_seconds=%.3f",
+                request_id,
+                str(error),
+                time.monotonic() - request_started_at,
+            )
             continue
+        _LOGGER.info(
+            "event=generation_started request_id=%d peaks=%d atoms=%d",
+            request_id,
+            len(nmr_input.peaks),
+            sum(nmr_input.atom_counts.values()),
+        )
         try:
             response_json = _execute_generation(
                 request_json=request_json,
@@ -131,10 +192,17 @@ def _serve_loaded(
                 inference=inference,
                 maximum_visible_token_bytes=maximum_visible_token_bytes,
             )
-        except ServingExecutionError:
+        except ServingExecutionError as error:
             # This is the entire public execution-failure projection. The
             # process exits after sending it: an arbitrary model/runtime fault
             # cannot certify that this loaded boot remains safe to reuse.
+            _LOGGER.error(
+                "event=request_execution_failed request_id=%d reason=%r "
+                "duration_seconds=%.3f",
+                request_id,
+                str(error),
+                time.monotonic() - request_started_at,
+            )
             send_document(
                 connection,
                 {
@@ -148,6 +216,13 @@ def _serve_loaded(
         # This sits outside the classified model-failure catch deliberately.
         validate_generate_response(response_json, request_json)
         send_document(connection, response_json)
+        _LOGGER.info(
+            "event=request_succeeded request_id=%d candidates=%d "
+            "duration_seconds=%.3f",
+            request_id,
+            decode_config.num_return_sequences,
+            time.monotonic() - request_started_at,
+        )
 
 
 def _load_inference(*, device: str) -> MoleculeInference:
@@ -217,12 +292,11 @@ def _accepted_model_input(
     try:
         nmr_input = decode_model_input(model_input_value)
     except ClientInputError:
-        raise GenerationRejected from None
+        raise GenerationRejected(
+            "the model input does not satisfy the E01 runner contract"
+        ) from None
     _require_model_capacity(nmr_input, atom_slots=atom_slots)
-    try:
-        _require_loaded_labels(nmr_input, inference=inference)
-    except KeyError:
-        raise GenerationRejected from None
+    _require_loaded_labels(nmr_input, inference=inference)
     return nmr_input
 
 
@@ -234,9 +308,19 @@ def _require_loaded_labels(
     """Reject labels absent from the loaded model vocabulary before execution."""
 
     codec = inference.resources.client_nmr_codec
-    codec.solvent_vocabulary.id_for(nmr_input.solvent)
+    try:
+        codec.solvent_vocabulary.id_for(nmr_input.solvent)
+    except KeyError:
+        raise GenerationRejected(
+            "the solvent is absent from the loaded model vocabulary"
+        ) from None
     for peak in nmr_input.peaks:
-        codec.multiplicity_vocabulary.id_for(peak.multiplicity)
+        try:
+            codec.multiplicity_vocabulary.id_for(peak.multiplicity)
+        except KeyError:
+            raise GenerationRejected(
+                "a peak multiplicity is absent from the loaded model vocabulary"
+            ) from None
 
 
 def _require_model_capacity(
@@ -246,13 +330,18 @@ def _require_model_capacity(
 ) -> None:
     """Fence loaded execution capacity without inventing scientific policy."""
 
-    if (
-        len(nmr_input.atom_counts) > _MAX_ELEMENTS
-        or sum(nmr_input.atom_counts.values()) > atom_slots
-        or len(nmr_input.peaks) > _MAX_PEAKS
-        or any(len(peak.j_vals) > _MAX_J_VALUES for peak in nmr_input.peaks)
-    ):
-        raise GenerationRejected
+    if len(nmr_input.atom_counts) > _MAX_ELEMENTS:
+        raise GenerationRejected(
+            "the number of element kinds exceeds runner capacity"
+        )
+    if sum(nmr_input.atom_counts.values()) > atom_slots:
+        raise GenerationRejected("the atom count exceeds loaded model capacity")
+    if len(nmr_input.peaks) > _MAX_PEAKS:
+        raise GenerationRejected("the peak count exceeds runner capacity")
+    if any(len(peak.j_vals) > _MAX_J_VALUES for peak in nmr_input.peaks):
+        raise GenerationRejected(
+            "a peak coupling count exceeds runner capacity"
+        )
 
 
 def _execute_generation(
@@ -277,10 +366,13 @@ def _execute_generation(
         # fault instead poisons the boot; process exit is then the resource fence.
         if inference.resources.device.type == "cuda":
             torch.cuda.synchronize(inference.resources.device)
-    except Exception:
+    except Exception as error:
         # Model/library exceptions may contain private scientific values. The
-        # correlated wire response carries only the closed failure schema.
-        raise ServingExecutionError from None
+        # exception class is safe operator evidence; its text and traceback
+        # stay behind the closed failure projection.
+        raise ServingExecutionError(
+            f"model execution raised {type(error).__name__}"
+        ) from None
     return _generation_response(
         request_json=request_json,
         decode_config=decode_config,
@@ -306,23 +398,32 @@ def _generation_response(
     # carriers before attribute or equality access so a foreign return cannot
     # bypass the runner's classified execution-failure channel.
     if type(generation) is not GenerationOutput:
-        raise ServingExecutionError("model returned an invalid generation")
+        raise ServingExecutionError(
+            "the model returned an unsupported generation object"
+        )
     if (
         type(generation.branch) is not str
         or type(generation.decode) is not DecodeConfig
         or type(generation.candidates) is not list
     ):
-        raise ServingExecutionError("model returned an invalid generation")
+        raise ServingExecutionError(
+            "the model returned an incomplete generation object"
+        )
     if (
         generation.branch != "nmr"
         or generation.decode != decode_config
         or len(generation.candidates) != decode_config.num_return_sequences
     ):
-        raise ServingExecutionError("model returned an invalid candidate set")
+        raise ServingExecutionError(
+            "the model returned generation settings or candidate count "
+            "that differ from the request"
+        )
     candidates: list[JsonValue] = []
     for candidate in generation.candidates:
         if type(candidate) is not GeneratedCandidate:
-            raise ServingExecutionError("model returned an invalid candidate")
+            raise ServingExecutionError(
+                "the model returned an unsupported candidate object"
+            )
         if (
             type(candidate.token_ids) is not list
             or not 1 <= len(candidate.token_ids) <= decode_config.max_new_tokens
@@ -332,7 +433,9 @@ def _generation_response(
                 for token_id in candidate.token_ids
             )
         ):
-            raise ServingExecutionError("model returned an invalid token count")
+            raise ServingExecutionError(
+                "a generated candidate contains invalid token ids"
+            )
         if (
             type(candidate.tokens) is not list
             or len(candidate.tokens) > len(candidate.token_ids)
@@ -346,7 +449,9 @@ def _generation_response(
             or type(candidate.text) is not str
             or candidate.text != "".join(candidate.tokens)
         ):
-            raise ServingExecutionError("model returned invalid visible tokens")
+            raise ServingExecutionError(
+                "a generated candidate contains invalid visible-token evidence"
+            )
         try:
             token_ids = torch.tensor(
                 candidate.token_ids,
@@ -354,13 +459,18 @@ def _generation_response(
                 device="cpu",
             )
             expected_tokens = token_contract.visible_token_texts(tokenizer, token_ids)
-        except Exception:
-            raise ServingExecutionError from None
+        except Exception as error:
+            raise ServingExecutionError(
+                "generated token ids could not be projected through the "
+                f"loaded tokenizer because {type(error).__name__} was raised"
+            ) from None
         if (
             candidate.tokens != expected_tokens
             or candidate.text != "".join(expected_tokens)
         ):
-            raise ServingExecutionError("model returned contradictory token evidence")
+            raise ServingExecutionError(
+                "generated token ids contradict the returned visible-token evidence"
+            )
         candidates.append(
             {
                 "text": candidate.text,
@@ -474,6 +584,7 @@ def _json_string_content_bytes(value: str) -> int:
 
 
 def main() -> int:
+    _configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--session-fd", type=int, required=True)
     parser.add_argument("--device", choices=EXECUTION_DEVICES, required=True)
@@ -483,6 +594,22 @@ def main() -> int:
             return serve(connection, device=arguments.device)
     except RunnerSessionClosed:
         return 72
+    except Exception as error:
+        # Request/model details never cross this final crash boundary. The
+        # exception class still distinguishes protocol, socket, and code faults.
+        _LOGGER.error(
+            "event=worker_failed error_type=%s",
+            type(error).__name__,
+        )
+        return 1
+
+
+def _configure_logging() -> None:
+    """Expose runner-owned INFO without promoting dependency chatter."""
+
+    logging.basicConfig(level=logging.WARNING, format=_LOG_FORMAT, force=True)
+    logging.getLogger("transformers").setLevel(logging.ERROR)
+    logging.getLogger("magnet_runner").setLevel(logging.INFO)
 
 
 if __name__ == "__main__":

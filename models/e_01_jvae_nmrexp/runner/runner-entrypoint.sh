@@ -24,10 +24,15 @@ unexpected="$(find "$component_root" -xdev ! -type d ! -type f -print -quit)"
     fail "unexpected filesystem object in the component image: $unexpected"
 
 cd "$component_root"
-# Source verification is intentionally quiet; artifact pairing remains visible
-# as the small operator-facing identity proof.
-sha256sum --check --strict --quiet -- "$source_manifest"
-sha256sum --check --strict -- "$artifact_manifest"
+# Successful verification is one lifecycle fact, not one log line per file.
+# sha256sum still identifies the exact failing path when either check fails.
+if ! sha256sum --check --strict --quiet -- "$source_manifest" ||
+    ! sha256sum --check --strict --quiet -- "$artifact_manifest"; then
+    printf '%s\n' \
+        'ERROR magnet_runner.entrypoint event=component_verification_failed' >&2
+    exit 2
+fi
+printf '%s\n' 'INFO magnet_runner.entrypoint event=component_verified'
 
 [ "$#" -gt 0 ] || fail 'runner image requires an explicit command'
 exec "$@"

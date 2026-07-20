@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import logging
 import math
 import os
 import select
@@ -17,6 +18,12 @@ from magnet_provider.owner_session_endpoint import open_owner_session_directory
 
 
 _SUPERVISOR_LOCK_NAME = ".owner-session.lock"
+_OWNER_SESSION_LOST_STATUS = 72
+_LOGGER = logging.getLogger("magnet_runner.supervisor")
+# Pure function tests import this module without adopting its process logging
+# policy. The executable main configures the root sink explicitly below.
+_LOGGER.addHandler(logging.NullHandler())
+_LOG_FORMAT = "%(levelname)s %(name)s %(message)s"
 
 
 class OwnerSessionLost(RuntimeError):
@@ -66,6 +73,7 @@ def supervise_owned_worker(
                 close_fds=True,
                 pass_fds=(owner_session_fd,),
             )
+            _LOGGER.info("event=worker_started pid=%d", worker.pid)
             pidfd = os.pidfd_open(worker.pid)
             events.register(pidfd, select.EPOLLIN)
             observed = dict(events.poll())
@@ -86,7 +94,15 @@ def supervise_owned_worker(
                 raise OwnerSessionLost(returncode)
             if pidfd not in observed:
                 raise RuntimeError("watchdog returned without an owner or worker event")
-            return worker.wait()
+            returncode = worker.wait()
+            if returncode == 0:
+                log = _LOGGER.info
+            elif returncode == _OWNER_SESSION_LOST_STATUS:
+                log = _LOGGER.warning
+            else:
+                log = _LOGGER.error
+            log("event=worker_exited returncode=%d", returncode)
+            return returncode
         except WorkerTerminationTimeout:
             # SIGKILL and the complete reap bound were already spent. A second
             # cleanup attempt would silently double the caller's hard limit.
@@ -176,6 +192,7 @@ def serve_one_owned_worker(
             raise PermissionError("owner-session endpoint is not an owner-only socket")
 
         listener.listen(1)
+        _LOGGER.info("event=endpoint_listening socket_path=%s", socket_path)
         if shutdown_fd is not None:
             with select.epoll() as events:
                 events.register(listener.fileno(), select.EPOLLIN)
@@ -190,6 +207,7 @@ def serve_one_owned_worker(
         if not _unlink_owned_socket(parent_fd, socket_name, socket_identity):
             connection.close()
             raise RuntimeError("owner-session endpoint changed before acquisition")
+        _LOGGER.info("event=owner_attached")
         with connection:
             return supervise_owned_worker(
                 owner_session_fd=connection.fileno(),
@@ -346,6 +364,7 @@ def _validated_worker_argv(worker_argv: Sequence[str]) -> tuple[str, ...]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the fence as the container's small pre-model process."""
+    _configure_logging()
     arguments = tuple(sys.argv[1:] if argv is None else argv)
     if len(arguments) < 6 or arguments[0] != "--socket-path" or arguments[4] != "--":
         raise SystemExit(
@@ -367,10 +386,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             kill_wait_seconds=float(arguments[3]),
             shutdown_fd=shutdown_read_fd,
         )
-    except OwnerSessionLost:
-        return 72
+    except OwnerSessionLost as error:
+        _LOGGER.warning(
+            "event=owner_session_lost worker_returncode=%d",
+            error.worker_returncode,
+        )
+        return _OWNER_SESSION_LOST_STATUS
     except _SupervisorShutdown as shutdown:
+        _LOGGER.info(
+            "event=shutdown_requested signal=%d",
+            shutdown.signal_number,
+        )
         return 128 + shutdown.signal_number
+    except WorkerTerminationTimeout as error:
+        _LOGGER.error("event=worker_termination_timed_out detail=%r", str(error))
+        return 1
+    except Exception as error:
+        _LOGGER.error(
+            "event=supervisor_failed error_type=%s detail=%r",
+            type(error).__name__,
+            str(error),
+        )
+        return 1
     finally:
         for signal_number, handler in previous_handlers.items():
             signal.signal(signal_number, handler)
@@ -383,6 +420,14 @@ def _record_shutdown_signal(_signal_number: int, _frame: object) -> None:
     # signal.set_wakeup_fd writes the signal number into the supervisor pipe.
     # The handler must not perform lifecycle work asynchronously.
     pass
+
+
+def _configure_logging() -> None:
+    """Expose runner-owned INFO while leaving dependency verbosity at WARNING."""
+
+    logging.basicConfig(level=logging.WARNING, format=_LOG_FORMAT, force=True)
+    runner_logger = logging.getLogger("magnet_runner")
+    runner_logger.setLevel(logging.INFO)
 
 
 if __name__ == "__main__":
