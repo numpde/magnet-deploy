@@ -15,6 +15,25 @@ selectors and examples, networked maintenance lanes, local runtime operations,
 and the checkout artifacts each command may replace. Do not infer commands from
 older design notes.
 
+### Production connection material
+
+`nmr-api-v1` owns provider credential issuance and public registration; follow
+`~/repos/nmr-api-v1/secrets/README.md` for that workflow and its current provider
+inventory. After the API has imported the public registration, securely copy
+the one private signing artifact for this provider from the API profile's
+`starter-provider-api-credentials/` directory to:
+
+```text
+secrets/provider.signing.private.json
+```
+
+Do not copy the aggregate `providers.registration.json` or API runtime secrets:
+the former is imported by the API and the latter never belong in the provider.
+Set the deployed API's HTTPS origin in `config/provider.toml`. Publicly trusted
+deployments need no copied CA; the `/localhost` deployment modifier documents
+the narrower same-host private-CA case. Run `make provider/secrets/prepare`
+after installing or replacing any provider secret.
+
 The supported verification command is:
 
 ```text
@@ -27,15 +46,13 @@ the container. Host Python is not a supported verification lane. Dependency
 resolution and runner-image construction are explicit networked operations
 documented by `make help`.
 
+Interpreter access is separate from the API credential handoff.
 `secrets/openai-chat-completions.d/10-remote.toml.example` is the safe,
 non-secret template for one interpreter endpoint file. Ignored live endpoint
 files sit beside it on development and deployment hosts. The model-behavior lane
 receives that directory as `CONFIG_DIR`; the production provider container
 mounts it read-only at
 `/run/secrets/magnet-provider/openai-chat-completions.d/`.
-`make provider/secrets/prepare` explains and confirms the exact host ACL required
-by the fixed non-root provider before either use. Run it again after adding or
-replacing a live secret file; it deliberately installs no inheritable ACL.
 
 ## Design map
 

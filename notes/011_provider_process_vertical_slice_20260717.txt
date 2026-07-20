@@ -229,8 +229,8 @@ Operator sequence and effect state
 
 `make help` owns the current command index. The normal production sequence is:
 
-1. Start from `config/provider.toml.example`, add the ignored interpreter and
-   signing files under `secrets/`, and run `make provider/secrets/prepare`.
+1. Install the operator-owned configuration and secrets through the handoff
+   described in `~/repos/magnet-deploy/README.md`.
 2. From a clean committed checkout, build the provider image and one selected
    runner image. Their independently derived input IDs allow either image to be
    reused after unrelated commits.
@@ -635,7 +635,7 @@ The relevant sibling authorities are:
   `~/repos/nmr-api-v1/nmr_api/security/principal_refs.py`, and
   `~/repos/nmr-api-v1/nmr_api/operations/job_refs.py` for durable field bounds
   and identity grammars; and
-- `~/repos/nmr-api-v1/nmr_api/provider/credential_bootstrap.py` and
+- `~/repos/nmr-api-v1/nmr_api/provider/starter_provider_credentials.py` and
   `~/repos/nmr-api-v1/secrets/README.md` for artifact production and handoff.
 
 The projection—not a hand-copied field list—must make the supported envelope
