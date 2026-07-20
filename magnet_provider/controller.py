@@ -1137,6 +1137,25 @@ async def _run_one_lifecycle(
             ExecutionAttemptNotFound,
             ExecutionAttemptConflict,
         ):
+            if (
+                type(complete_outcome) is ExecutionAttemptConflict
+                and await _completion_conflict_is_job_cancellation(
+                    provider_client=provider_client,
+                    execution_attempt_ref=(
+                        start_receipt.execution_attempt_ref
+                    ),
+                    job_ref=feed.job_ref,
+                )
+            ):
+                # Cancellation may commit after the analysis observer is
+                # joined but before this mutation. Only a bound snapshot of
+                # that exact state can retire the now-unpublishable result.
+                return JobCancelled(
+                    provider_attempt_key=attempt_key,
+                    execution_attempt_ref=(
+                        start_receipt.execution_attempt_ref
+                    ),
+                )
             terminal_reason = _terminal_delivery_reconciliation_reason(
                 complete_outcome,
                 cumulative_commit_possible=complete_commit_possible,
@@ -1507,6 +1526,29 @@ def _is_active_snapshot(snapshot: AttemptSnapshot) -> bool:
     return (
         snapshot.attempt_state == "in_progress"
         and snapshot.job_state == "submitted"
+    )
+
+
+async def _completion_conflict_is_job_cancellation(
+    *,
+    provider_client: ProviderProtocolClient,
+    execution_attempt_ref: str,
+    job_ref: str,
+) -> bool:
+    """Resolve only the authoritative cancellation race behind a conflict."""
+
+    try:
+        snapshot = await _read_attempt_snapshot(
+            provider_client=provider_client,
+            execution_attempt_ref=execution_attempt_ref,
+            job_ref=job_ref,
+        )
+    except _AttemptObservationError:
+        return False
+    return (
+        snapshot is not None
+        and snapshot.attempt_state == "in_progress"
+        and snapshot.job_state == "cancelled"
     )
 
 

@@ -629,7 +629,7 @@
             <li><strong>Start attempt.</strong> Prepare one stable attempt key and deliver one immutable start command; ambiguous commitment becomes an explicit hold.</li>
             <li><strong>Delegate exactly once.</strong> Call <a href="../magnet_provider/controller.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress attempt, with a reporter bound to that attempt rather than embedded in its input.</li>
             <li><strong>Report coarse progress.</strong> The capability uses the generic <a href="../magnet_provider/attempt_progress.py"><code>preparing</code>/<code>running</code></a> vocabulary; delivery is signed and operator-visible but cannot replace the analysis outcome.</li>
-            <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then retain and redeliver exact complete/fail bytes across transient Server A unavailability, or return a reconciliation fact on stop or non-transient evidence.</li>
+            <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then retain and redeliver exact complete/fail bytes across transient Server A unavailability. Graceful stop drains that obligation; a forced cutoff or unresolved non-transient evidence returns reconciliation. An authoritative late-cancellation snapshot instead retires the local result and continues.</li>
           </ol>
           <div class="sources">
             <a class="source" href="../magnet_provider/controller.py">magnet_provider/controller.py</a>
@@ -961,7 +961,7 @@
         <li><strong>Provider ↔ worker.</strong> The <a href="../magnet_provider/runner_session.py">generic session owner</a> sends one bounded canonical-JSON frame and requires the configured E01 validator to accept one exact correlated response. The supervisor remains off the data path.</li>
         <li><strong>Worker: execute.</strong> Recheck loaded vocabulary and capacity, run the model once, and return success, deterministic rejection, or classified execution failure. Requests within one boot are handled serially.</li>
         <li><strong>E01 processor → generic controller.</strong> Consume the session's already-correlated runner observation and construct exactly one generic success, failure, or indeterminate outcome. The boot owner and production composition establish startup and later replacement.</li>
-        <li><strong>Generic controller → Server A.</strong> Enforce run-authority result/failure bounds, deliver exact complete or fail bytes, or hold the attempt when execution or terminal commitment cannot be known safely.</li>
+        <li><strong>Generic controller → Server A.</strong> Enforce run-authority result/failure bounds, deliver exact complete or fail bytes, or hold the attempt when execution or terminal commitment cannot be known safely. If completion conflicts because Job cancellation landed after analysis observation ended, one identity-bound Attempt read discards the local result only for the exact in-progress/cancelled state.</li>
       </ol>
     </section>
 

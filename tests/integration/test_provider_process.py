@@ -1264,6 +1264,46 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pace.await_count, 2)
         event.assert_called_once_with("terminal_delivery_unavailable")
 
+    async def test_graceful_stop_does_not_abort_terminal_redelivery(self) -> None:
+        stop_event = asyncio.Event()
+        pace = AsyncMock(return_value=False)
+
+        async def run_one_during_stop(
+            _selection: SelectedJob,
+            **arguments: object,
+        ) -> CompleteReconciliationNeeded:
+            wait = arguments["wait_before_terminal_redelivery"]
+            if not callable(wait):
+                raise AssertionError("redelivery wait is not callable")
+            stop_event.set()
+            self.assertTrue(await wait())
+            return CompleteReconciliationNeeded(
+                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                provider_attempt_key="attempt",
+                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+                terminal_command_sha256="sha256:" + "1" * 64,
+            )
+
+        with patch(
+            "magnet_provider.provider_process.run_one",
+            side_effect=run_one_during_stop,
+        ), patch("magnet_provider.provider_process._publish_status"):
+            result = await _run_selected_job(
+                _selection("job:first"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=object(),  # type: ignore[arg-type]
+                processor_available_status="ready",
+                status_path=Path("/unused"),
+                stop_event=stop_event,
+                poll_interval=5,
+                maximum_cancellation_observation_gap=45,
+                pace=pace,
+            )
+
+        self.assertEqual(result, 1)
+        pace.assert_awaited_once_with(None, 5)
+
     async def test_redelivery_status_failure_reports_released_evidence(
         self,
     ) -> None:
@@ -1558,7 +1598,12 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         server_close_started = asyncio.Event()
         release_server_close = asyncio.Event()
 
-        async def admission(**_kwargs: object) -> int:
+        async def admission(**arguments: object) -> int:
+            pace = arguments["pace"]
+            if not callable(pace):
+                raise AssertionError("admission pace is not callable")
+            self.assertTrue(await pace(None, 1_000))
+            events.append("cutoff_observed")
             await interrupted.wait()
             events.append("admission_joined")
             return 1
@@ -1586,6 +1631,16 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
 
         def record_event(name: str, **_fields: str) -> None:
             events.append(f"event:{name}")
+
+        async def pace_until_interrupted(
+            interrupt: asyncio.Event | None,
+            _interval: float,
+        ) -> bool:
+            if interrupt is None:
+                raise AssertionError("cutoff-aware pace requires an event")
+            await interrupt.wait()
+            return True
+
         with tempfile.TemporaryDirectory() as directory:
             with patch(
                 "magnet_provider.provider_process._admit_serially",
@@ -1605,7 +1660,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         config=_process_config(drain_timeout=0.001),
                         status_path=Path(directory) / "status",
                         stop_event=stop,
-                        pace=AsyncMock(),
+                        pace=pace_until_interrupted,
                         cleanup_failure_reported=cleanup_failure_reported,
                     )
                 )
@@ -1622,6 +1677,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(events.index("server_close"), events.index("interpreter_close"))
         self.assertLess(events.index("server_close"), events.index("runner_close"))
         self.assertLess(events.index("event:cleanup_failed"), events.index("runner_close"))
+        self.assertLess(events.index("cutoff_observed"), events.index("runner_close"))
         self.assertLess(events.index("runner_close"), events.index("admission_joined"))
         self.assertEqual(
             [call.args[0] for call in event.call_args_list],

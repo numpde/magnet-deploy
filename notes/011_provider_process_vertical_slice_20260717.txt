@@ -314,7 +314,8 @@ Exact terminal redelivery is the other pacing consumer. The controller sends
 at most one input read and one start per invocation. It retains one exact
 complete/fail command and redelivers it only after typed Server A
 unavailability, paced by the process root, until a command-bound receipt,
-authoritative non-transient response, or stop. Every HTTP delivery and wait is
+authoritative non-transient response, or forced shutdown cutoff. Graceful stop
+does not abandon this already-owned obligation. Every HTTP delivery and wait is
 bounded; the one serial retained command is size-bounded, so an arbitrary
 aggregate timeout would only turn a recoverable outage into a manual hold.
 Commit ambiguity is cumulative across deliveries: a later connect-class
@@ -349,6 +350,10 @@ The existing typed facts decide the outer action once:
 
     Job cancellation observed                stop and join local analysis;
                                               submit no terminal mutation;
+                                              or, after a completion conflict,
+                                              bind one exact Attempt snapshot
+                                              and discard the local result only
+                                              for in-progress plus cancelled;
                                               recheck processor readiness,
                                               then continue the traversal
 
@@ -363,8 +368,10 @@ The existing typed facts decide the outer action once:
                                               pace, and redeliver the exact
                                               retained command; a receipt
                                               continues the traversal, while a
-                                              non-transient response or stop
-                                              returns reconciliation
+                                              forced drain cutoff or unresolved
+                                              non-transient response returns
+                                              reconciliation; the exact late-
+                                              cancellation case above continues
 
     JobFeedUnavailable                       publish unready:server_a, end the
                                               traversal, pace, then retain
@@ -599,9 +606,9 @@ Signal handlers only set a stop event. The process root then:
 1. stops admission and publishes `stopping`;
 2. lets the sole active operation drain until one absolute deadline;
 3. classifies a normally drained outcome before cleanup;
-4. if the deadline expires, marks shutdown forced and nonzero, closes the
-   Server A client first, then closes the interpreter client and runner owner
-   concurrently; and
+4. if the deadline expires, marks shutdown forced and nonzero, wakes delay-only
+   active-operation pacing, closes the Server A client first, then closes the
+   interpreter client and runner owner concurrently; and
 5. joins the active operation and both HTTP adapters' already-owned bounded
    response-release tasks before process exit.
 
@@ -711,8 +718,9 @@ Prove:
 - page-budget exhaustion stops admission without restarting at page one;
 - every hold publishes the right closed state and emits bounded evidence once;
 - protocol drift and `FatalRunError` publish fatal and exit nonzero;
-- stop interrupts pacing, prevents new admission, drains normally when possible,
-  and otherwise interrupts through resource owners before joining;
+- stop interrupts admission and recovery pacing and prevents new admission;
+  delay-only active-operation pacing drains until completion or forced cutoff,
+  which then interrupts through resource owners before joining;
 - status replacement is atomic, bounded, exact, and fatal on write failure;
 - malformed config and credential input fail before clients or runner start;
   and

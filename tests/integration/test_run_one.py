@@ -1657,6 +1657,42 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         self.assertIsNone(client.complete_command)
 
+    async def test_complete_conflict_resolves_late_job_cancellation(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            complete_outcomes=(ExecutionAttemptConflict(),),
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                _attempt_read_response(job_state="cancelled"),
+            ),
+        )
+
+        result = await self._run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=_AnalysisScript(
+                calls,
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+            ),
+        )
+
+        self.assertEqual(
+            result,
+            JobCancelled(
+                provider_attempt_key=(
+                    client.start_command.provider_attempt_key  # type: ignore[union-attr]
+                ),
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            ),
+        )
+        self.assertIsNotNone(client.complete_command)
+        self.assertEqual(
+            client.attempt_reads,
+            [EXECUTION_ATTEMPT_REF, EXECUTION_ATTEMPT_REF],
+        )
+
     async def test_transient_terminal_unavailability_redelivers_exact_intent(
         self,
     ) -> None:

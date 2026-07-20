@@ -444,6 +444,20 @@ async def _serve(
 ) -> int:
     """Drain admission or interrupt it while retaining cleanup evidence."""
 
+    cutoff_event = asyncio.Event()
+
+    async def pace_with_shutdown_cutoff(
+        interrupt: asyncio.Event | None,
+        interval: float,
+    ) -> bool:
+        # Delay-only work ignores graceful stop because it already belongs to
+        # this process. The distinct cutoff still wakes it when the bounded
+        # drain expires, before effect-capable owners are closed.
+        return await pace(
+            cutoff_event if interrupt is None else interrupt,
+            interval,
+        )
+
     admission = asyncio.create_task(
         _admit_serially(
             authority=authority,
@@ -457,7 +471,7 @@ async def _serve(
             ),
             status_path=status_path,
             stop_event=stop_event,
-            pace=pace,
+            pace=pace_with_shutdown_cutoff,
         ),
         name="provider-admission",
     )
@@ -480,6 +494,7 @@ async def _serve(
             except TimeoutError:
                 forced = True
                 _event("shutdown_forced")
+                cutoff_event.set()
                 await _close_clients_and_runner(
                     server_http,
                     interpreter_http,
@@ -499,6 +514,7 @@ async def _serve(
         await _join_task(stop_waiter)
         if not admission.done():
             stop_event.set()
+            cutoff_event.set()
             await _close_clients_and_runner(
                 server_http,
                 interpreter_http,
@@ -714,7 +730,10 @@ async def _run_selected_job(
                     "unready:terminal_redelivery",
                     stop_event,
                 )
-            return not await pace(stop_event, poll_interval)
+            # Graceful stop closes admission, not an already-owned terminal
+            # command. The process-root drain deadline remains the single
+            # bound and forcibly closes the owner if delivery cannot converge.
+            return not await pace(None, poll_interval)
         except Exception as error:
             # Let run_one release its input and exact terminal command before
             # the process root propagates its own status/pacing failure.
