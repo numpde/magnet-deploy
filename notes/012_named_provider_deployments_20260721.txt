@@ -1,0 +1,141 @@
+Target shape
+============
+
+```
+config/
+  provider.toml.example
+  deployments/
+    localhost/
+      provider.toml
+    prod/
+      provider.toml
+
+secrets/
+  openai-chat-completions.d/
+    10-remote.toml.example
+  deployments/
+    localhost/
+      provider.signing.private.json
+      openai-chat-completions.d/
+        10-openai.toml
+    prod/
+      provider.signing.private.json
+      openai-chat-completions.d/
+        10-openai.toml
+```
+
+Each deployment owns:
+
+- Its config and credentials.
+- Its Compose project: `magnet-deploy-provider-<DEPLOYMENT>`.
+- Its lifecycle lock.
+- Its provider and runner containers.
+- Its UDS and retained terminal-delivery volume.
+- Its status, logs, and teardown.
+
+Provider and runner images remain content-addressed and shared.
+
+`/localhost` remains an orthogonal networking overlay. `DEPLOYMENT=localhost`
+is merely an operator-defined name; it does not imply an API credential
+profile.
+
+Operator surface
+================
+
+```sh
+make provider/deployment/init DEPLOYMENT=localhost
+make provider/deployment/list
+
+make provider/credential/install DEPLOYMENT=localhost
+make provider/secrets/prepare DEPLOYMENT=localhost
+
+make provider/deployment/up/localhost \
+  DEPLOYMENT=localhost \
+  RUNNER=e_01_jvae_nmrexp \
+  TARGET=cpu-x86_64 \
+  LOCALHOST_CA_CERTIFICATE=...
+
+make provider/deployment/up \
+  DEPLOYMENT=prod \
+  RUNNER=e_01_jvae_nmrexp \
+  TARGET=cpu-x86_64
+
+make provider/deployment/status DEPLOYMENT=localhost
+make provider/logs DEPLOYMENT=localhost
+make runner/logs DEPLOYMENT=localhost
+make provider/deployment/down DEPLOYMENT=localhost
+```
+
+Only `config` and `up` need `RUNNER` and `TARGET`. Status, logs, and teardown
+address the deployment directly.
+
+Smart credential installation
+=============================
+
+The normal command is:
+
+```sh
+make provider/credential/install DEPLOYMENT=localhost
+```
+
+Behavior:
+
+1. Default the source checkout to `~/repos/nmr-api-v1`.
+2. Discover candidates only under its documented
+   `secrets/*/starter-provider-api-credentials/` directories.
+3. Reuse the production credential parser--no second JSON or key parser.
+4. If exactly one compatible candidate exists, select it.
+5. If several exist, prompt with safe profile/provider identities. Automation
+   must pass:
+
+   ```sh
+   PROFILE=run PROVIDER_REF=provider:fw-a
+   ```
+
+6. Allow `NMR_API_V1_DIR=/absolute/path` or an explicit source file when the
+   sibling checkout is elsewhere.
+7. Install through a private staged file and atomic rename, then apply and
+   verify the deployment-specific UID-65532 ACL.
+8. Byte-identical installation is a no-op.
+9. A differing installed credential requires explicit interactive confirmation
+   or `REPLACE=1`; it is never silently replaced.
+10. Never print key material.
+
+`PROFILE` and `PROVIDER_REF` will never be inferred from `DEPLOYMENT`;
+production currently has multiple provider identities under the same `run`
+profile.
+
+Implementation sequence
+=======================
+
+1. Refresh the pinned `nmr-api-v1` projection and credential bindings. The
+   current provider still recognizes the retired `provider:nmr-core` and
+   `provider:vendor-a` catalog, so it cannot consume today's `provider:dev`,
+   `provider:fw-a`, or `provider:proart-a` credentials.
+2. Introduce deployment-scoped paths, project names, locks, state and selection.
+   This must land atomically--project isolation without secret isolation would
+   remain unsafe.
+3. Add deployment initialization/listing and scope `provider/secrets/prepare`
+   to one deployment.
+4. Add the Make-owned credential installer using the existing production
+   parser.
+5. Update `README.md`, `make help`, `notes/000_analysis_lifecycle.html`, and
+   `notes/011_provider_process_vertical_slice_20260717.txt`.
+6. Prove two deployments can use the same image IDs while retaining distinct
+   projects, locks, mounts, volumes, logs, and teardown effects.
+
+Migration rule
+==============
+
+This is a clean pre-release break: no implicit singleton fallback, aliases, or
+`v2` surface.
+
+Before starting a named deployment, any legacy runner-keyed project must be
+explicitly retired. The new code should detect such a project and refuse to
+create a parallel successor. If its retained terminal slot is occupied, the old
+deployment must reconcile it before cutover; it must not be silently abandoned.
+
+A live signed API-authentication probe is deliberately separate. Making it
+mandatory inside `up` would change deployment availability semantics. If
+needed, it should later be an explicit `provider/credential/check` diagnostic
+rather than hidden admission logic.
