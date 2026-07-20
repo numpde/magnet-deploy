@@ -99,7 +99,9 @@ from magnet_provider.terminal_intent import (
 )
 
 
-_LOGGER = logging.getLogger(__name__)
+# `python -m` executes this file as `__main__`; an explicit identity keeps the
+# production process on the same package-owned logger exercised by imports.
+_LOGGER = logging.getLogger("magnet_provider.provider_process")
 _TERMINAL_INTENT_PATH = Path(
     "/var/lib/magnet-provider/terminal-intent.v1.json"
 )
@@ -159,9 +161,15 @@ class _TerminalRetryCutoff(RuntimeError):
 
 
 class _StartupValidationError(RuntimeError):
-    """One closed local startup stage failed without exposing its inputs."""
+    """One startup stage plus a code-owned, input-redacting reason.
 
-    def __init__(self, stage: str) -> None:
+    Callers may preserve messages only from validation boundaries whose errors
+    never interpolate operator values. Keeping that rule at the wrapping sites
+    makes a future parser responsible for proving its diagnostics safe before
+    they can enter the production log.
+    """
+
+    def __init__(self, stage: str, detail: str) -> None:
         if stage not in {
             "provider_config",
             "server_a_tls_trust",
@@ -171,8 +179,11 @@ class _StartupValidationError(RuntimeError):
             "provider_client",
         }:
             raise ValueError("unknown startup validation stage")
+        if type(detail) is not str or not detail:
+            raise TypeError("startup validation detail must be non-empty text")
         self.stage = stage
-        super().__init__("provider startup validation failed")
+        self.detail = detail
+        super().__init__(f"{stage}: {detail}")
 
 
 def _report_cleanup_failure(
@@ -427,12 +438,14 @@ def _load_startup_authority(
             config_path,
             maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
         )
-    except (TypeError, ValueError):
-        raise _StartupValidationError("provider_config") from None
+    except (TypeError, ValueError) as error:
+        raise _StartupValidationError("provider_config", str(error)) from None
     try:
         credential = _load_signing_credential(_SIGNING_CREDENTIAL_PATH)
-    except (TypeError, ValueError):
-        raise _StartupValidationError("signing_credential") from None
+    except (TypeError, ValueError) as error:
+        # The credential parser deliberately names only structural or
+        # cryptographic defects; it never renders key or identity values.
+        raise _StartupValidationError("signing_credential", str(error)) from None
     try:
         # Composition chooses E01 here; persisted-document parsing remains
         # generic and cannot silently acquire model-specific policy.
@@ -450,8 +463,8 @@ def _load_startup_authority(
                 FAILURE_CODES,
             ),
         )
-    except (TypeError, ValueError):
-        raise _StartupValidationError("run_authority") from None
+    except (TypeError, ValueError) as error:
+        raise _StartupValidationError("run_authority", str(error)) from None
     return config, credential, authority
 
 
@@ -468,8 +481,12 @@ def _construct_interpreter_endpoints(
             http_client=interpreter_http,
             turn_timeout_seconds=config.interpreter_turn_timeout,
         )
-    except (TypeError, ValueError):
-        raise _StartupValidationError("interpreter_endpoints") from None
+    except (TypeError, ValueError) as error:
+        # Endpoint parsing errors name fields but never render API keys.
+        raise _StartupValidationError(
+            "interpreter_endpoints",
+            str(error),
+        ) from None
 
 
 def _construct_provider_client(
@@ -489,8 +506,8 @@ def _construct_provider_client(
             http_io_timeout_seconds=config.server_a_http_timeout,
             clock=lambda: int(time.time()),
         )
-    except (TypeError, ValueError):
-        raise _StartupValidationError("provider_client") from None
+    except (TypeError, ValueError) as error:
+        raise _StartupValidationError("provider_client", str(error)) from None
 
 
 def _open_server_http_client(config: ProviderProcessConfig) -> httpx.AsyncClient:
@@ -506,7 +523,10 @@ def _open_server_http_client(config: ProviderProcessConfig) -> httpx.AsyncClient
             )
             verify = ssl.create_default_context(cadata=raw.decode("ascii"))
         except (UnicodeError, ValueError, ssl.SSLError):
-            raise _StartupValidationError("server_a_tls_trust") from None
+            raise _StartupValidationError(
+                "server_a_tls_trust",
+                "Server A TLS CA certificate is unreadable or invalid",
+            ) from None
     return httpx.AsyncClient(timeout=None, trust_env=False, verify=verify)
 
 
@@ -1814,10 +1834,15 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
             except _StartupValidationError as error:
-                _event(failure_event, startup_stage=error.stage)
+                _LOGGER.error(
+                    "provider_event=%s startup_stage=%s reason=%r",
+                    failure_event,
+                    error.stage,
+                    error.detail,
+                )
                 return 2
             except Exception:
-                _event(failure_event)
+                _LOGGER.error("provider_event=%s", failure_event)
                 return 2
         case _:
             return _usage()

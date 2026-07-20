@@ -55,16 +55,18 @@ _CREDENTIAL_BINDINGS = frozenset(
         ("run", "provider:vendor-a", "credential:run-vendor-a-ed25519"),
     }
 )
-_CONFIG_FIELDS = {
-    "schema_id",
-    "server_a",
-    "attempt_observation",
-    "run_generation",
-    "feed",
-    "runner",
-    "interpreter",
-    "shutdown",
-}
+_CONFIG_TABLES = frozenset(
+    {
+        "server_a",
+        "attempt_observation",
+        "run_generation",
+        "feed",
+        "runner",
+        "interpreter",
+        "shutdown",
+    }
+)
+_CONFIG_FIELDS = _CONFIG_TABLES | {"schema_id"}
 _CREDENTIAL_FIELDS = frozenset(
     {
         "schema_id",
@@ -119,8 +121,27 @@ def parse_provider_process_config(
         raise ValueError("provider configuration is not valid TOML") from None
     if type(document) is not dict:
         raise ValueError("provider configuration must be a table")
-    if set(document) != _CONFIG_FIELDS or document["schema_id"] != _CONFIG_SCHEMA_ID:
-        raise ValueError("provider configuration has an invalid top-level shape")
+    actual_fields = set(document)
+    missing_fields = _CONFIG_FIELDS - actual_fields
+    if missing_fields:
+        rendered = ", ".join(
+            name if name == "schema_id" else f"[{name}]"
+            for name in sorted(missing_fields)
+        )
+        noun = "entry" if len(missing_fields) == 1 else "entries"
+        raise ValueError(
+            f"provider configuration is missing required top-level {noun}: "
+            f"{rendered}"
+        )
+    unexpected_count = len(actual_fields - _CONFIG_FIELDS)
+    if unexpected_count:
+        noun = "entry" if unexpected_count == 1 else "entries"
+        raise ValueError(
+            f"provider configuration contains {unexpected_count} unexpected "
+            f"top-level {noun}"
+        )
+    if document["schema_id"] != _CONFIG_SCHEMA_ID:
+        raise ValueError("provider configuration schema_id is not supported")
     server_a = _table(
         document,
         "server_a",
@@ -286,13 +307,24 @@ def _table(
     optional_fields: frozenset[str] = frozenset(),
 ) -> dict[str, object]:
     value = document[name]
-    actual_fields = set(value) if type(value) is dict else set()
-    if (
-        type(value) is not dict
-        or not fields.issubset(actual_fields)
-        or not actual_fields.issubset(fields | optional_fields)
-    ):
-        raise ValueError(f"provider configuration {name} has an invalid shape")
+    if type(value) is not dict:
+        raise ValueError(f"provider configuration [{name}] must be a table")
+    actual_fields = set(value)
+    missing_fields = fields - actual_fields
+    if missing_fields:
+        rendered = ", ".join(sorted(missing_fields))
+        noun = "field" if len(missing_fields) == 1 else "fields"
+        raise ValueError(
+            f"provider configuration [{name}] is missing required {noun}: "
+            f"{rendered}"
+        )
+    unexpected_count = len(actual_fields - fields - optional_fields)
+    if unexpected_count:
+        noun = "field" if unexpected_count == 1 else "fields"
+        raise ValueError(
+            f"provider configuration [{name}] contains {unexpected_count} "
+            f"unexpected {noun}"
+        )
     return value
 
 

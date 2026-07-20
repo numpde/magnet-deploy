@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -231,16 +232,20 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             maximum_shutdown_drain_seconds=123.5,
         )
 
-    def test_validate_startup_reports_only_the_closed_failure_stage(self) -> None:
+    def test_validate_startup_reports_stage_and_safe_reason(self) -> None:
         with patch(
             "magnet_provider.provider_process._validate_startup",
             new_callable=AsyncMock,
-            side_effect=_StartupValidationError("interpreter_endpoints"),
+            side_effect=_StartupValidationError(
+                "interpreter_endpoints",
+                "interpreter configuration directory has no TOML files",
+            ),
         ), patch(
-            "magnet_provider.provider_process._event"
-        ) as event, patch(
             "magnet_provider.provider_process._configure_process_logging"
-        ):
+        ), self.assertLogs(
+            "magnet_provider.provider_process",
+            level="ERROR",
+        ) as logs:
             exit_code = main(
                 [
                     "validate-startup",
@@ -251,10 +256,38 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 2)
-        event.assert_called_once_with(
-            "startup_validation_failed",
-            startup_stage="interpreter_endpoints",
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            [
+                "provider_event=startup_validation_failed "
+                "startup_stage=interpreter_endpoints "
+                "reason='interpreter configuration directory has no TOML files'"
+            ],
         )
+
+    def test_module_entrypoint_renders_startup_failure_to_the_operator(self) -> None:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-P",
+                "-m",
+                "magnet_provider.provider_process",
+                "validate-startup",
+                "/private/missing-provider.toml",
+                "--maximum-shutdown-drain-seconds",
+                "330",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("ERROR provider_event=startup_validation_failed", result.stderr)
+        self.assertIn("startup_stage=provider_config", result.stderr)
+        self.assertIn("provider local file is unreadable", result.stderr)
+        self.assertNotIn("/private/missing-provider.toml", result.stderr)
 
     async def test_validates_candidate_inputs_without_network_requests(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -293,7 +326,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 0)
 
     async def test_validation_preserves_stage_when_cleanup_also_fails(self) -> None:
-        primary = _StartupValidationError("interpreter_endpoints")
+        primary = _StartupValidationError(
+            "interpreter_endpoints",
+            "interpreter configuration directory has no TOML files",
+        )
         server = _TrackedCloseOwner("server", fail=True)
         interpreter = _TrackedCloseOwner("interpreter")
         with patch(
@@ -381,7 +417,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._configure_process_logging"
         ), self.assertLogs(
             "magnet_provider.provider_process",
-            level="INFO",
+            level="ERROR",
         ) as logs:
             exit_code = main(arguments)
 
@@ -390,6 +426,39 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             [record.getMessage() for record in logs.records],
             ["provider_event=process_failed"],
         )
+
+    def test_config_shape_errors_name_missing_authority_not_unknown_input(
+        self,
+    ) -> None:
+        without_observation_policy = _CONFIG.replace(
+            "[attempt_observation]\nmaximum_gap_seconds = 45\n\n",
+            "",
+        )
+        with_unknown_top_level = _CONFIG.replace(
+            'schema_id = "magnet.provider.process.config.v1"',
+            'schema_id = "magnet.provider.process.config.v1"\n'
+            'private_operator_label = "must-not-appear"',
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            path.write_text(without_observation_policy, encoding="utf-8")
+            with self.assertRaisesRegex(
+                ValueError,
+                r"missing required top-level entry: \[attempt_observation\]",
+            ):
+                _load_config(path, maximum_shutdown_drain_seconds=330)
+
+            path.write_text(with_unknown_top_level, encoding="utf-8")
+            with self.assertRaises(ValueError) as raised:
+                _load_config(path, maximum_shutdown_drain_seconds=330)
+
+        self.assertEqual(
+            str(raised.exception),
+            "provider configuration contains 1 unexpected top-level entry",
+        )
+        self.assertNotIn("private_operator_label", str(raised.exception))
+        self.assertNotIn("must-not-appear", str(raised.exception))
 
     def test_loads_exact_config_and_optional_upper_window(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
