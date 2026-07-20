@@ -65,10 +65,13 @@ from magnet_provider.controller import (
 )
 from magnet_provider.e01.processor import (
     E01_ANALYSIS_KIND_REF,
-    FAILURE_CODES,
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
     E01AnalysisProcessor,
+)
+from magnet_provider.e01.analysis_failure_policy import (
+    POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
+    parse_e01_analysis_failure_policy,
 )
 from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
 from magnet_provider.job_feed import (
@@ -131,6 +134,7 @@ _HoldOutcome: TypeAlias = (
 )
 _CONFIG_MAX_BYTES = 64 * 1024
 _CREDENTIAL_MAX_BYTES = 16 * 1024
+_ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
 _CA_CERTIFICATE_MAX_BYTES = 64 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
@@ -174,6 +178,7 @@ class _StartupValidationError(RuntimeError):
             "provider_config",
             "server_a_tls_trust",
             "signing_credential",
+            "analysis_failure_policy",
             "run_authority",
             "interpreter_endpoints",
             "provider_client",
@@ -267,9 +272,9 @@ async def _run_provider(
     *,
     maximum_shutdown_drain_seconds: float,
 ) -> int:
-    """Compose production owners only after all startup files validate."""
+    """Recover retained API work before loading new-analysis authority."""
 
-    config, credential, authority = _load_startup_authority(
+    config, credential = _load_startup_inputs(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
@@ -316,8 +321,10 @@ async def _run_provider(
             # prompts or start the model after shutdown has become observable.
             exit_code = 0
         else:
-            # Interpretation and model execution are not prerequisites for
-            # replaying an already-prepared Server A terminal command.
+            # New-analysis authority and model execution are not prerequisites
+            # for replaying an already-prepared API terminal command. Load them
+            # only after that older obligation has been retired.
+            authority = _load_analysis_authority(config, credential)
             interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
             interpreter_endpoints = _construct_interpreter_endpoints(
                 config,
@@ -397,12 +404,13 @@ async def _validate_startup(
     *,
     maximum_shutdown_drain_seconds: float,
 ) -> int:
-    """Validate mounted local inputs without attaching the runner or using the network."""
+    """Validate mounted inputs without attaching the runner or using the network."""
 
-    config, credential, _authority = _load_startup_authority(
+    config, credential = _load_startup_inputs(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
+    _load_analysis_authority(config, credential)
     server_http = _open_server_http_client(config)
     interpreter_http: httpx.AsyncClient | None = None
     cleanup_failures: set[str] = set()
@@ -426,12 +434,12 @@ async def _validate_startup(
     return 1 if cleanup_failures else 0
 
 
-def _load_startup_authority(
+def _load_startup_inputs(
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> tuple[ProviderProcessConfig, ProviderSigningCredential, RunAuthority]:
-    """Load local files and derive the sole provider run authority."""
+) -> tuple[ProviderProcessConfig, ProviderSigningCredential]:
+    """Load process configuration and signing identity ahead of recovery."""
 
     try:
         config = _load_config(
@@ -446,6 +454,27 @@ def _load_startup_authority(
         # The credential parser deliberately names only structural or
         # cryptographic defects; it never renders key or identity values.
         raise _StartupValidationError("signing_credential", str(error)) from None
+    return config, credential
+
+
+def _load_analysis_authority(
+    config: ProviderProcessConfig,
+    credential: ProviderSigningCredential,
+) -> RunAuthority:
+    """Load new-analysis authority after retained recovery no longer needs it."""
+
+    try:
+        failure_policy = parse_e01_analysis_failure_policy(
+            _read_regular_file(
+                E01_ANALYSIS_FAILURE_POLICY_PATH,
+                maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
+            )
+        )
+    except (TypeError, ValueError) as error:
+        raise _StartupValidationError(
+            "analysis_failure_policy",
+            str(error),
+        ) from None
     try:
         # Composition chooses E01 here; persisted-document parsing remains
         # generic and cannot silently acquire model-specific policy.
@@ -455,17 +484,16 @@ def _load_startup_authority(
             generation_id=config.generation_id,
             scope=CreatedAtWindow(config.not_before, config.not_after),
         )
-        authority = RunAuthority(
+        return RunAuthority(
             generation,
             AnalysisOutputExpectation(
                 RESULT_SCHEMA_ID,
                 MAX_RESULT_BYTES,
-                FAILURE_CODES,
+                failure_policy,
             ),
         )
     except (TypeError, ValueError) as error:
         raise _StartupValidationError("run_authority", str(error)) from None
-    return config, credential, authority
 
 
 def _construct_interpreter_endpoints(

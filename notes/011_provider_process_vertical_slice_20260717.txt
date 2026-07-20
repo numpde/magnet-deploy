@@ -49,8 +49,9 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
   OpenAI-compatible transport and ordered endpoint configuration.
 - `~/repos/magnet-deploy/magnet_provider/e01/processor.py` owns E01 input
-  interpretation, runner outcome projection, failure vocabulary, and result
-  construction.
+  interpretation, runner outcome classification, and result construction.
+- `~/repos/magnet-deploy/magnet_provider/e01/analysis_failure_policy.toml` owns
+  which classified E01 failures become exact API failures.
 - `~/repos/magnet-deploy/magnet_provider/e01/runner_boot_owner.py` owns E01
   runner boot attachment and replacement.
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
@@ -282,9 +283,10 @@ At most one Job is active. One stop waiter may coexist with the admission task;
 there is no pool, scheduler, per-Job task registry, or speculative prefetch.
 The shape is deliberately direct:
 
-    load and validate startup inputs, then derive run authority
-    construct the Server A client and claim the terminal slot
+    load process configuration and signing identity
+    construct the upstream API client and claim the terminal slot
     recover and retire a retained terminal command, if present
+    load the analysis failure policy and derive run authority
     construct the interpreter, runner owner, and processor
     attach to a loaded runner, then publish ready
     exhaust the provider-attempted Job view once
@@ -496,12 +498,12 @@ at polling cadence.
 Error audiences
 ---------------
 
-Caller / Server A attempt
-    Only an existing processor-owned `AnalysisFailed(failure_code,
-    failure_message)` becomes a terminal failed attempt. The interpreter's
-    freeform message is caller-visible only when returned by the deliberate
-    `report_input_problem` tool. Arbitrary exception text never becomes a
-    caller message.
+Caller / API attempt
+    Only a `ClassifiedAnalysisFailure` authorized by the complete E01 failure
+    policy becomes a terminal failed attempt. The interpreter's freeform
+    message is caller-visible only when returned by the deliberate
+    `report_input_problem` tool and selected by its forwarding rule. Arbitrary
+    exception text never becomes a caller message.
 
 Caller progress
     The provider makes one signed, non-retried `PUT` to
@@ -538,10 +540,11 @@ Deployment operator
     documents, URLs, credentials, prompts, input, assistant messages, canonical
     bodies, candidates, or arbitrary exception text.
 
-An all-endpoint interpreter outage remains the E01 caller-terminal
-`interpretation_unavailable` result. It does not make the whole provider
-process unready: the processor already owns that bounded product decision and
-reports only content-free endpoint-selection provenance.
+An all-endpoint interpreter outage becomes the classified
+`interpreter_unavailable` occurrence. The current policy keeps it local, so it
+cannot spam the API or caller with provider-operational failure. The provider
+holds the attempt for reconciliation and reports only content-free
+endpoint-selection provenance.
 
 
 Configuration and credential authority
@@ -558,7 +561,7 @@ configuration and secrets mount at fixed paths:
     /run/magnet/runner.sock
     /run/magnet-provider/status
 
-TOML owns operator policy only:
+The operator-supplied provider TOML owns runtime operator policy only:
 
 - Server A origin, HTTP-I/O timeout, and an optional explicit TLS CA path;
 - run generation id and creation window;
@@ -567,6 +570,10 @@ TOML owns operator policy only:
 - `turn_timeout_seconds` for one assistant turn and
   `interpretation_timeout_seconds` for the whole interpretation;
 - active-operation shutdown drain timeout.
+
+The separately packaged E01 failure-policy TOML is code-owned product policy:
+it decides which classified E01 occurrences are submitted to the API and owns
+their fixed public messages. It is loaded once for each provider process.
 
 Parse once into the existing frozen values. Required values have no ambient
 environment fallback or guessed default. E01 kind, prompt paths, result policy,

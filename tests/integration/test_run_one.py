@@ -39,8 +39,12 @@ from magnet_provider.attempt_start import (
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
+    AnalysisFailurePolicy,
+    AnalysisFailureRule,
     AnalysisFailed,
+    ClassifiedAnalysisFailure,
     AnalysisIndeterminate,
+    AnalysisOutcome,
     AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
@@ -73,6 +77,7 @@ from magnet_provider.controller import (
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     RunAuthority,
+    ReportedFailurePublication,
     SelectedJob,
     StartConflict,
     StartNotDelivered,
@@ -108,6 +113,7 @@ ANALYSIS_KIND_REF = "mol_from_1h_peaks"
 EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 FAILURE_CODE = "model_output_invalid"
 FAILURE_MESSAGE = "Model output did not satisfy the release contract."
+FAILURE_KIND = "test_failure"
 RESULT_SCHEMA_ID = "test.provider.analysis_result.v1"
 CREATED_AT = datetime(2026, 7, 13, 12, 0, tzinfo=UTC)
 JOB_INPUT_TEXT = "private scientific input"
@@ -254,6 +260,7 @@ def _generation() -> RunGenerationIdentity:
 def _authority(
     *,
     maximum_result_bytes: int = len(CANONICAL_RESULT),
+    failure_policy: AnalysisFailurePolicy | None = None,
 ) -> RunAuthority:
     generation = _generation()
     return RunAuthority(
@@ -261,7 +268,18 @@ def _authority(
         output_expectation=AnalysisOutputExpectation(
             result_schema_id=RESULT_SCHEMA_ID,
             maximum_result_bytes=maximum_result_bytes,
-            allowed_failure_codes=frozenset({FAILURE_CODE}),
+            failure_policy=(
+                failure_policy
+                if failure_policy is not None
+                else AnalysisFailurePolicy(
+                    (
+                        AnalysisFailureRule(
+                            FAILURE_KIND,
+                            ReportedFailurePublication(FAILURE_CODE),
+                        ),
+                    )
+                )
+            ),
         ),
     )
 
@@ -481,7 +499,7 @@ class _AnalysisScript:
     def __init__(
         self,
         calls: list[str],
-        outcome: AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate,
+        outcome: AnalysisOutcome,
     ) -> None:
         self._calls = calls
         self._outcome = outcome
@@ -497,7 +515,7 @@ class _AnalysisScript:
         /,
         *,
         progress: AttemptProgressReporter,
-    ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
+    ) -> AnalysisOutcome:
         if type(request) is not AnalysisRequest:
             raise AssertionError("unexpected analysis call")
         self._calls.append("analysis.process")
@@ -1438,45 +1456,45 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     def test_output_expectation_respects_terminal_envelope(self) -> None:
         transport_maximum = MAX_CANONICAL_RESULT_BYTES
+        failure_policy = AnalysisFailurePolicy(
+            (AnalysisFailureRule(FAILURE_KIND, None),)
+        )
         exact_expectation = AnalysisOutputExpectation(
             result_schema_id=RESULT_SCHEMA_ID,
             maximum_result_bytes=transport_maximum,
-            allowed_failure_codes=frozenset(),
+            failure_policy=failure_policy,
         )
         self.assertEqual(exact_expectation.maximum_result_bytes, transport_maximum)
         with self.assertRaises(ControllerValueError) as caught:
             AnalysisOutputExpectation(
                 result_schema_id=RESULT_SCHEMA_ID,
                 maximum_result_bytes=transport_maximum + 1,
-                allowed_failure_codes=frozenset(),
+                failure_policy=failure_policy,
             )
         self.assertEqual(caught.exception.reason, "maximum_result_bytes")
-        for invalid_codes in (set(), frozenset({1}), frozenset({""})):
-            with self.subTest(invalid_codes=invalid_codes), self.assertRaises(
-                ControllerValueError
-            ) as caught:
-                AnalysisOutputExpectation(
-                    result_schema_id=RESULT_SCHEMA_ID,
-                    maximum_result_bytes=transport_maximum,
-                    allowed_failure_codes=invalid_codes,  # type: ignore[arg-type]
-                )
-            self.assertEqual(caught.exception.reason, "allowed_failure_codes")
+        with self.assertRaises(ControllerValueError) as caught:
+            AnalysisOutputExpectation(
+                result_schema_id=RESULT_SCHEMA_ID,
+                maximum_result_bytes=transport_maximum,
+                failure_policy=object(),  # type: ignore[arg-type]
+            )
+        self.assertEqual(caught.exception.reason, "analysis_failure_policy_type")
 
-    async def test_fresh_attempt_preserves_message_for_allowed_failure_code(
+    async def test_fresh_attempt_forwards_policy_authorized_message(
         self,
     ) -> None:
         authority = _authority()
         generation_fingerprint = run_generation_fingerprint(authority.generation)
         calls: list[str] = []
-        processor_outcome = AnalysisFailed(
-            FAILURE_CODE,
+        processor_outcome = ClassifiedAnalysisFailure(
+            FAILURE_KIND,
             "Ambiguous интеграл; provide 核磁共鳴 evidence 🧪.",
         )
         client = _ProtocolScript(
             calls,
             fail_outcomes=(
                 _fail_response(
-                    failure_message=processor_outcome.failure_message,
+                    failure_message=processor_outcome.reported_message,
                 ),
             ),
         )
@@ -1527,7 +1545,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 {
                     "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                     "failure_code": FAILURE_CODE,
-                    "failure_message": processor_outcome.failure_message,
+                    "failure_message": processor_outcome.reported_message,
                     "schema_id": ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
                 }
             ),
@@ -1546,9 +1564,39 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"failure_code={FAILURE_CODE}", messages[1])
         self.assertIn("replayed=false", messages[1])
         for message in messages:
-            self.assertNotIn(processor_outcome.failure_message, message)
+            self.assertNotIn(processor_outcome.reported_message, message)
         self.assertFalse(hasattr(result, "failure_code"))
         self.assertFalse(hasattr(result, "failure_message"))
+
+    async def test_local_failure_policy_holds_without_terminal_submission(
+        self,
+    ) -> None:
+        policy = AnalysisFailurePolicy(
+            (AnalysisFailureRule(FAILURE_KIND, None),)
+        )
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+
+        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+            result = await self._run_one(
+                _selection(),
+                authority=_authority(failure_policy=policy),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    ClassifiedAnalysisFailure(
+                        FAILURE_KIND,
+                        "private operational detail",
+                    ),
+                ),
+            )
+
+        self.assertEqual(
+            result.reason,
+            AnalysisReconciliationReason.FAILURE_HELD,  # type: ignore[union-attr]
+        )
+        self.assertIsNone(client.fail_command)
+        self.assertNotIn("private operational detail", logs.output[0])
 
     async def test_fresh_attempt_submits_one_exact_authorized_success(self) -> None:
         authority = _authority()
@@ -1904,7 +1952,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 "attempt.complete",
             ),
             (
-                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
                 FailReconciliationNeeded,
                 "attempt.fail",
             ),
@@ -2062,7 +2110,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 AttemptCompleteReceipt,
             ),
             (
-                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
                 "fail",
                 _fail_response(replayed=True),
                 AttemptFailReceipt,
@@ -2258,7 +2306,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ("provider_client", "complete_command"),
             ),
             (
-                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
                 FailExceptionClient,
                 "provider_fail_delivery_exception",
                 FailReconciliationNeeded,
@@ -2353,7 +2401,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 CompleteReconciliationNeeded,
             ),
             (
-                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
                 "fail",
                 FailReconciliationNeeded,
             ),
@@ -2542,13 +2590,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_unapproved_failure_stops_without_terminal_submission(self) -> None:
+    async def test_unknown_failure_kind_stops_without_terminal_submission(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(calls)
         processor = _AnalysisScript(
             calls,
-            AnalysisFailed(
-                "model_execution_failed",
+            ClassifiedAnalysisFailure(
+                "unknown_failure",
                 "private rejected interpretation",
             ),
         )
@@ -2567,7 +2615,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             caught.reason,
-            "analysis_failure_code_not_allowed",
+            "analysis_failure_policy_drift",
         )
         self.assertIs(
             type(caught.reconciliation),
@@ -2575,7 +2623,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIs(
             caught.reconciliation.reason,
-            AnalysisReconciliationReason.FAILURE_CODE_NOT_ALLOWED,
+            AnalysisReconciliationReason.FAILURE_POLICY_DRIFT,
         )
         self.assertEqual(
             caught.reconciliation.execution_attempt_ref,
@@ -2595,10 +2643,45 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn(name, retained_locals)
                 for retained in retained_locals.values():
                     self.assertIsNot(type(retained), AnalysisFailed)
+                    self.assertIsNot(type(retained), ClassifiedAnalysisFailure)
                     if type(retained) is str:
                         self.assertNotIn("private", retained)
             traceback = traceback.tb_next
         self.assertTrue(found_run_one)
+
+    async def test_forwarding_rule_without_reported_message_holds_attempt(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+
+        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+            with self.assertRaises(FatalRunError) as raised:
+                await self._run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=_AnalysisScript(
+                        calls,
+                        ClassifiedAnalysisFailure(FAILURE_KIND),
+                    ),
+                )
+
+        self.assertEqual(
+            raised.exception.reason,
+            AnalysisReconciliationReason.FAILURE_POLICY_DRIFT.value,
+        )
+        self.assertIsNone(client.fail_command)
+        self.assertIsNotNone(client.start_command)
+        assert client.start_command is not None
+        message = logs.records[0].getMessage()
+        self.assertIn(
+            "provider_attempt_key="
+            f"{client.start_command.provider_attempt_key}",
+            message,
+        )
+        self.assertIn(f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}", message)
+        self.assertIn("policy_reason=analysis_failure_message_missing", message)
 
     async def test_fresh_attempt_binds_progress_to_its_server_identity(self) -> None:
         calls: list[str] = []
@@ -2677,10 +2760,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 /,
                 *,
                 progress: AttemptProgressReporter,
-            ) -> AnalysisFailed:
+            ) -> ClassifiedAnalysisFailure:
                 self._calls.append("analysis.process")
                 await progress.report(AttemptProgressPhase.PREPARING)
-                return AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE)
+                return ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE)
 
         cases = (
             (
@@ -2815,7 +2898,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
                 processor = _AnalysisScript(
                     calls,
-                    AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                    ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
                 )
 
                 result = await self._run_one(
@@ -2891,7 +2974,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
                 processor = _AnalysisScript(
                     calls,
-                    AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                    ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
                 )
 
                 try:
@@ -3127,7 +3210,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 client = _ProtocolScript(calls, fail_outcomes=(fail_response,))
                 processor = _AnalysisScript(
                     calls,
-                    AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                    ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
                 )
 
                 try:
@@ -3213,6 +3296,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         for retained in retained_locals.values():
                             self.assertIsNot(type(retained), PreparedAttemptFail)
                             self.assertIsNot(type(retained), AnalysisFailed)
+                            self.assertIsNot(
+                                type(retained),
+                                ClassifiedAnalysisFailure,
+                            )
                             if type(retained) is bytes:
                                 self.assertNotIn(b"private", retained)
                             if type(retained) is str:

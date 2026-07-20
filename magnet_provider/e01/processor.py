@@ -11,16 +11,20 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     ClientInputError,
 )
 
-from magnet_provider.controller import (
-    AnalysisFailed,
-    AnalysisIndeterminate,
-    AnalysisRequest,
-    AnalysisSucceeded,
-)
+from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
     AttemptProgressReporter,
 )
+from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
+from magnet_provider.controller import (
+    AnalysisIndeterminate,
+    AnalysisOutcome,
+    AnalysisRequest,
+    AnalysisSucceeded,
+    ClassifiedAnalysisFailure,
+)
+from magnet_provider.e01.analysis_failure_policy import E01FailureKind
 from magnet_provider.e01.provider_input import (
     ProviderInputError,
     admit_provider_input,
@@ -30,50 +34,22 @@ from magnet_provider.interpreter import (
     InterpreterEndpoint,
     InterpreterProtocolError,
     InterpreterUnavailable,
-    REPORTED_INPUT_PROBLEM_CODE,
     ReportedInputProblem,
     interpret,
 )
-from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
-from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
     RunnerTerminalOutcome,
 )
 
 
-INTERPRETATION_UNAVAILABLE = "interpretation_unavailable"
-INVALID_PROVIDER_INPUT = "invalid_provider_input"
-MODEL_REQUEST_REJECTED = "model_request_rejected"
-MODEL_EXECUTION_FAILED = "model_execution_failed"
 E01_ANALYSIS_KIND_REF = "mol_from_1h_peaks"
 RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
 # No smaller E01 product ceiling has been approved. This seam can narrow when
 # product acceptance policy is decided; until then it admits the API field cap.
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
-FAILURE_CODES = frozenset(
-    {
-        INTERPRETATION_UNAVAILABLE,
-        INVALID_PROVIDER_INPUT,
-        MODEL_REQUEST_REJECTED,
-        MODEL_EXECUTION_FAILED,
-        REPORTED_INPUT_PROBLEM_CODE,
-    }
-)
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
 _LOGGER = logging.getLogger(__name__)
-_INVALID_PROVIDER_INPUT_MESSAGE = (
-    "The submitted analysis input is not a supported E01 freeform request."
-)
-_INTERPRETATION_UNAVAILABLE_MESSAGE = (
-    "The analysis input could not be interpreted reliably."
-)
-_MODEL_REQUEST_REJECTED_MESSAGE = (
-    "The interpreted request is not supported by the loaded E01 model."
-)
-_MODEL_EXECUTION_FAILED_MESSAGE = (
-    "The E01 model could not complete the analysis."
-)
 
 
 class E01Generator(Protocol):
@@ -163,7 +139,7 @@ class E01AnalysisProcessor:
         /,
         *,
         progress: AttemptProgressReporter,
-    ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
+    ) -> AnalysisOutcome:
         """Interpret and execute E01 input while reporting generic phases.
 
         ``preparing`` covers provider-input validation and interpretation.
@@ -179,9 +155,8 @@ class E01AnalysisProcessor:
                 request.job_input.specification_text
             )
         except ProviderInputError:
-            return AnalysisFailed(
-                INVALID_PROVIDER_INPUT,
-                _INVALID_PROVIDER_INPUT_MESSAGE,
+            return ClassifiedAnalysisFailure(
+                E01FailureKind.PROVIDER_INPUT_REJECTED.value,
             )
 
         try:
@@ -200,7 +175,10 @@ class E01AnalysisProcessor:
                 configuration_id=problem.configuration_id,
                 attempted_configuration_ids=problem.attempted_configuration_ids,
             )
-            return AnalysisFailed(REPORTED_INPUT_PROBLEM_CODE, problem.message)
+            return ClassifiedAnalysisFailure(
+                E01FailureKind.REPORTED_INPUT_PROBLEM.value,
+                problem.message,
+            )
         except InterpreterUnavailable as unavailable:
             _report_interpreter_route(
                 provider_attempt_key=request.provider_attempt_key,
@@ -210,9 +188,8 @@ class E01AnalysisProcessor:
                     unavailable.attempted_configuration_ids
                 ),
             )
-            return AnalysisFailed(
-                INTERPRETATION_UNAVAILABLE,
-                _INTERPRETATION_UNAVAILABLE_MESSAGE,
+            return ClassifiedAnalysisFailure(
+                E01FailureKind.INTERPRETER_UNAVAILABLE.value,
             )
         _report_interpreter_route(
             provider_attempt_key=request.provider_attempt_key,
@@ -234,14 +211,12 @@ class E01AnalysisProcessor:
 
         match outcome:
             case RunnerTerminalOutcome.REQUEST_REJECTED:
-                return AnalysisFailed(
-                    MODEL_REQUEST_REJECTED,
-                    _MODEL_REQUEST_REJECTED_MESSAGE,
+                return ClassifiedAnalysisFailure(
+                    E01FailureKind.RUNNER_REQUEST_REJECTED.value,
                 )
             case RunnerTerminalOutcome.EXECUTION_FAILED:
-                return AnalysisFailed(
-                    MODEL_EXECUTION_FAILED,
-                    _MODEL_EXECUTION_FAILED_MESSAGE,
+                return ClassifiedAnalysisFailure(
+                    E01FailureKind.RUNNER_EXECUTION_FAILED.value,
                 )
             case RunnerTerminalOutcome.SUCCEEDED:
                 return _generation_result(

@@ -19,6 +19,7 @@ from magnet_provider.canonical_json import (
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.controller import (
     AnalysisFailed,
+    ClassifiedAnalysisFailure,
     AnalysisIndeterminate,
     AnalysisRequest,
     AnalysisSucceeded,
@@ -28,6 +29,10 @@ from magnet_provider.e01.processor import (
     E01AnalysisProcessor,
     E01InterpretationCapability,
     RESULT_SCHEMA_ID,
+)
+from magnet_provider.e01.analysis_failure_policy import (
+    E01FailureKind,
+    parse_e01_analysis_failure_policy,
 )
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
@@ -298,7 +303,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(processor.analysis_kind_ref, E01_ANALYSIS_KIND_REF)
-        self.assertEqual(outcome.failure_code, "invalid_provider_input")
+        self.assertEqual(outcome.kind, "provider_input_rejected")
         self.assertEqual(call.prompts, [])
         self.assertEqual(generator.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
@@ -336,7 +341,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 _RecordingGenerator(),
             ).process(_request(), progress=_RecordingProgress())
 
-        self.assertEqual(outcome.failure_code, "interpretation_unavailable")
+        self.assertEqual(outcome.kind, "interpreter_unavailable")
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
         self.assertEqual(call.prompts[1][3], first.assistant_message)
         self.assertEqual(
@@ -509,7 +514,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             outcome,
-            AnalysisFailed("interpretation_rejected", REPORTED_MESSAGE),
+            ClassifiedAnalysisFailure("reported_input_problem", REPORTED_MESSAGE),
         )
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(fallback.prompts, [])
@@ -533,7 +538,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             _RecordingGenerator(),
         ).process(_request(), progress=_RecordingProgress())
 
-        self.assertEqual(outcome.failure_message, REPORTED_MESSAGE)
+        self.assertEqual(outcome.reported_message, REPORTED_MESSAGE)
         self.assertEqual(len(call.prompts), 2)
         self.assertEqual(call.prompts[1][3], first.assistant_message)
 
@@ -599,13 +604,13 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             (
                 RunnerTerminalOutcome.REQUEST_REJECTED,
-                AnalysisFailed,
-                "model_request_rejected",
+                ClassifiedAnalysisFailure,
+                "runner_request_rejected",
             ),
             (
                 RunnerTerminalOutcome.EXECUTION_FAILED,
-                AnalysisFailed,
-                "model_execution_failed",
+                ClassifiedAnalysisFailure,
+                "runner_execution_failed",
             ),
             (RunnerRequestIndeterminate(), AnalysisIndeterminate, None),
         )
@@ -622,7 +627,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertIs(type(outcome), expected_type)
                 if expected_code is not None:
-                    self.assertEqual(outcome.failure_code, expected_code)
+                    self.assertEqual(outcome.kind, expected_code)
                 self.assertEqual(
                     progress.phases,
                     [
@@ -644,6 +649,56 @@ class PackagedPromptTests(unittest.TestCase):
                 prompt = package.joinpath(*relative_path.split("/"))
                 self.assertTrue(prompt.is_file())
                 self.assertTrue(prompt.read_text(encoding="utf-8").strip())
+
+
+class AnalysisFailurePolicyTests(unittest.TestCase):
+    def test_packaged_policy_resolves_fixed_forwarded_and_local_failures(
+        self,
+    ) -> None:
+        policy_path = files("magnet_provider").joinpath(
+            "e01/analysis_failure_policy.toml"
+        )
+        policy = parse_e01_analysis_failure_policy(policy_path.read_bytes())
+
+        fixed = policy.resolve(
+            ClassifiedAnalysisFailure(
+                E01FailureKind.PROVIDER_INPUT_REJECTED.value
+            )
+        )
+        forwarded = policy.resolve(
+            ClassifiedAnalysisFailure(
+                E01FailureKind.REPORTED_INPUT_PROBLEM.value,
+                REPORTED_MESSAGE,
+            )
+        )
+
+        self.assertIs(type(fixed), AnalysisFailed)
+        assert fixed is not None
+        self.assertEqual(fixed.failure_code, "input_rejected")
+        self.assertEqual(
+            fixed.failure_message,
+            "The submitted analysis input is not supported.",
+        )
+        self.assertIs(type(forwarded), AnalysisFailed)
+        assert forwarded is not None
+        self.assertEqual(forwarded.failure_code, "input_rejected")
+        self.assertEqual(forwarded.failure_message, REPORTED_MESSAGE)
+        self.assertIsNone(
+            policy.resolve(
+                ClassifiedAnalysisFailure(
+                    E01FailureKind.INTERPRETER_UNAVAILABLE.value
+                )
+            )
+        )
+
+    def test_policy_requires_every_e01_failure(self) -> None:
+        raw = files("magnet_provider").joinpath(
+            "e01/analysis_failure_policy.toml"
+        ).read_text(encoding="utf-8")
+        incomplete = raw.split("[failures.runner_execution_failed]", 1)[0]
+
+        with self.assertRaisesRegex(ValueError, "cover every E01 failure"):
+            parse_e01_analysis_failure_policy(incomplete.encode("utf-8"))
 
 
 def _endpoint(

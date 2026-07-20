@@ -70,9 +70,12 @@ from magnet_provider.controller import (
 )
 from magnet_provider.e01.processor import (
     E01_ANALYSIS_KIND_REF,
-    FAILURE_CODES,
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
+)
+from magnet_provider.e01.analysis_failure_policy import (
+    POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
+    parse_e01_analysis_failure_policy,
 )
 from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
@@ -83,6 +86,7 @@ from magnet_provider.provider_process import (
     _admit_serially,
     _configure_process_logging,
     _event,
+    _load_analysis_authority,
     _load_config,
     _load_signing_credential,
     _open_server_http_client,
@@ -265,6 +269,26 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    def test_invalid_failure_policy_preserves_its_startup_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            policy_path = Path(temporary) / "analysis_failure_policy.toml"
+            policy_path.write_text("not valid TOML =", encoding="utf-8")
+            with patch(
+                "magnet_provider.provider_process."
+                "E01_ANALYSIS_FAILURE_POLICY_PATH",
+                policy_path,
+            ), self.assertRaises(_StartupValidationError) as raised:
+                _load_analysis_authority(
+                    _process_config(drain_timeout=330),
+                    _signing_credential(),
+                )
+
+        self.assertEqual(raised.exception.stage, "analysis_failure_policy")
+        self.assertEqual(
+            raised.exception.detail,
+            "analysis failure policy is not valid TOML",
+        )
+
     def test_module_entrypoint_renders_startup_failure_to_the_operator(self) -> None:
         result = subprocess.run(
             [
@@ -333,12 +357,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         server = _TrackedCloseOwner("server", fail=True)
         interpreter = _TrackedCloseOwner("interpreter")
         with patch(
-            "magnet_provider.provider_process._load_startup_authority",
+            "magnet_provider.provider_process._load_startup_inputs",
             return_value=(
                 _process_config(drain_timeout=330),
                 _signing_credential(),
-                object(),
             ),
+        ), patch(
+            "magnet_provider.provider_process._load_analysis_authority",
+            return_value=object(),
         ), patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -370,12 +396,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         server = _TrackedCloseOwner("server", fail=True)
         interpreter = _TrackedCloseOwner("interpreter")
         with patch(
-            "magnet_provider.provider_process._load_startup_authority",
+            "magnet_provider.provider_process._load_startup_inputs",
             return_value=(
                 _process_config(drain_timeout=330),
                 _signing_credential(),
-                object(),
             ),
+        ), patch(
+            "magnet_provider.provider_process._load_analysis_authority",
+            return_value=object(),
         ), patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -1708,11 +1736,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             return True
 
         with patch(
-            "magnet_provider.provider_process._load_startup_authority",
+            "magnet_provider.provider_process._load_startup_inputs",
             return_value=(
                 _process_config(drain_timeout=330),
                 _signing_credential(),
-                object(),
             ),
         ), patch(
             "magnet_provider.provider_process.FileTerminalIntentStore",
@@ -1772,12 +1799,14 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             return True
 
         with patch(
-            "magnet_provider.provider_process._load_startup_authority",
+            "magnet_provider.provider_process._load_startup_inputs",
             return_value=(
                 _process_config(drain_timeout=330),
                 _signing_credential(),
-                object(),
             ),
+        ), patch(
+            "magnet_provider.provider_process._load_analysis_authority",
+            return_value=object(),
         ), patch(
             "magnet_provider.provider_process.FileTerminalIntentStore",
             return_value=FailingTerminalStore(),
@@ -1853,12 +1882,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    async def test_recovery_precedes_interpreter_and_runner_composition(self) -> None:
+    async def test_recovery_completes_before_analysis_authority_failure(
+        self,
+    ) -> None:
         events: list[str] = []
         server = _TrackedCloseOwner("server", events=events)
-        interpreter = _TrackedCloseOwner("interpreter", events=events)
-        endpoints = _TrackedEndpointOwner(events)
-        runner = _TrackedCloseOwner("runner", events=events)
         command = prepare_attempt_fail(
             execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
             failure_code="model_output_invalid",
@@ -1920,22 +1948,23 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         provider = Provider(events)
         terminal_intents = RetainedStore(events)
 
-        def construct_interpreter(*_args: object, **_kwargs: object) -> object:
-            events.append("interpreter_construct")
-            return endpoints
-
-        async def serve(**_arguments: object) -> int:
-            events.append("serve")
-            return 0
+        def load_analysis_authority(*_args: object) -> object:
+            events.append("analysis_authority_load")
+            raise _StartupValidationError(
+                "analysis_failure_policy",
+                "analysis failure policy is not valid TOML",
+            )
 
         pace = AsyncMock(return_value=False)
         with patch(
-            "magnet_provider.provider_process._load_startup_authority",
+            "magnet_provider.provider_process._load_startup_inputs",
             return_value=(
                 _process_config(drain_timeout=330),
                 _signing_credential(),
-                object(),
             ),
+        ), patch(
+            "magnet_provider.provider_process._load_analysis_authority",
+            side_effect=load_analysis_authority,
         ), patch(
             "magnet_provider.provider_process.FileTerminalIntentStore",
             return_value=terminal_intents,
@@ -1944,22 +1973,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             return_value=server,
         ), patch(
             "magnet_provider.provider_process.httpx.AsyncClient",
-            return_value=interpreter,
-        ), patch(
+        ) as construct_interpreter_http, patch(
             "magnet_provider.provider_process._construct_provider_client",
             return_value=provider,
-        ), patch(
-            "magnet_provider.provider_process._construct_interpreter_endpoints",
-            side_effect=construct_interpreter,
-        ), patch(
-            "magnet_provider.provider_process.E01RunnerBootOwner",
-            return_value=runner,
-        ), patch(
-            "magnet_provider.provider_process.E01AnalysisProcessor",
-            return_value=object(),
-        ), patch(
-            "magnet_provider.provider_process._serve",
-            side_effect=serve,
         ), patch.object(
             asyncio.get_running_loop(),
             "add_signal_handler",
@@ -1975,15 +1991,20 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._paced_wait",
             new=pace,
         ):
-            exit_code = await _run_provider(
-                Path("/unused"),
-                maximum_shutdown_drain_seconds=330,
-            )
+            with self.assertRaises(_StartupValidationError) as raised:
+                await _run_provider(
+                    Path("/unused"),
+                    maximum_shutdown_drain_seconds=330,
+                )
 
-        self.assertEqual(exit_code, 0, events)
+        self.assertEqual(raised.exception.stage, "analysis_failure_policy")
         self.assertLess(events.index("terminal_load"), events.index("terminal_send"))
         self.assertLess(events.index("terminal_send"), events.index("terminal_clear"))
-        self.assertLess(events.index("terminal_clear"), events.index("interpreter_construct"))
+        self.assertLess(
+            events.index("terminal_clear"),
+            events.index("analysis_authority_load"),
+        )
+        construct_interpreter_http.assert_not_called()
         self.assertEqual(events.count("terminal_send"), 1)
         self.assertEqual(terminal_intents.clear_attempts, 3)
         self.assertEqual(pace.await_count, 2)
@@ -2018,9 +2039,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertLess(
             events.index("event:terminal_intent_retired"),
-            events.index("interpreter_construct"),
+            events.index("analysis_authority_load"),
         )
-        self.assertLess(events.index("interpreter_construct"), events.index("serve"))
 
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
@@ -2777,7 +2797,9 @@ def _authority() -> RunAuthority:
         AnalysisOutputExpectation(
             RESULT_SCHEMA_ID,
             MAX_RESULT_BYTES,
-            FAILURE_CODES,
+            parse_e01_analysis_failure_policy(
+                E01_ANALYSIS_FAILURE_POLICY_PATH.read_bytes()
+            ),
         ),
     )
 

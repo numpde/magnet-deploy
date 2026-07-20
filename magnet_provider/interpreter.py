@@ -22,7 +22,6 @@ from magnet_provider.attempt_outcome import (
 
 T = TypeVar("T")
 _LOGGER = logging.getLogger(__name__)
-REPORTED_INPUT_PROBLEM_CODE = "interpretation_rejected"
 MAX_TURNS_PER_ENDPOINT = 3
 MAX_INTERPRETER_ENDPOINTS = 4
 MAX_INTERPRETER_CONFIGURATION_ID_BYTES = 128

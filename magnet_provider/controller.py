@@ -86,7 +86,7 @@ from magnet_provider.terminal_intent import (
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
 _STALE_STAGES = {"input_read", "start"}
-_SAFE_RESPONSE_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
+_SAFE_CODED_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
 _LOGGER = logging.getLogger(__name__)
 
@@ -110,7 +110,20 @@ class SelectedJob:
 
 
 @dataclass(frozen=True, slots=True)
+class ClassifiedAnalysisFailure:
+    """A determinate processor failure before API publication policy."""
+
+    kind: str
+    reported_message: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_classified_failure(self)
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisFailed:
+    """The exact failure pair authorized for the API attempt."""
+
     failure_code: str
     failure_message: str
 
@@ -133,10 +146,83 @@ class AnalysisIndeterminate:
 
 
 @dataclass(frozen=True, slots=True)
+class ReportedFailurePublication:
+    """Authorize one API failure code with the occurrence's reported message."""
+
+    failure_code: str
+
+    def __post_init__(self) -> None:
+        try:
+            require_failure_code(self.failure_code)
+        except AttemptOutcomeError:
+            raise ControllerValueError(
+                "invalid_reported_failure_publication"
+            ) from None
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisFailureRule:
+    """Map one classified kind to a local, fixed, or reported disposition."""
+
+    kind: str
+    publication: AnalysisFailed | ReportedFailurePublication | None
+
+    def __post_init__(self) -> None:
+        _validate_failure_rule(self)
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisFailurePolicy:
+    """The complete immutable disposition table for one selected processor."""
+
+    rules: tuple[AnalysisFailureRule, ...]
+
+    def __post_init__(self) -> None:
+        _validate_failure_policy(self)
+
+    def resolve(
+        self,
+        failure: ClassifiedAnalysisFailure,
+        /,
+    ) -> AnalysisFailed | None:
+        """Return an authorized API pair, or ``None`` for a local hold."""
+
+        if type(failure) is not ClassifiedAnalysisFailure:
+            raise ControllerValueError("classified_analysis_failure_type")
+        for rule in self.rules:
+            if rule.kind != failure.kind:
+                continue
+            match rule.publication:
+                case None:
+                    return None
+                case AnalysisFailed():
+                    return rule.publication
+                case ReportedFailurePublication(failure_code=failure_code):
+                    if failure.reported_message is None:
+                        raise ControllerValueError(
+                            "analysis_failure_message_missing"
+                        )
+                    return AnalysisFailed(
+                        failure_code,
+                        failure.reported_message,
+                    )
+                case _:
+                    raise ControllerValueError(
+                        "invalid_analysis_failure_publication"
+                    )
+        raise ControllerValueError("analysis_failure_kind_unknown")
+
+
+AnalysisOutcome: TypeAlias = (
+    AnalysisSucceeded | ClassifiedAnalysisFailure | AnalysisIndeterminate
+)
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisOutputExpectation:
     result_schema_id: str
     maximum_result_bytes: int
-    allowed_failure_codes: frozenset[str]
+    failure_policy: AnalysisFailurePolicy
 
     def __post_init__(self) -> None:
         _validate_output_expectation(self)
@@ -341,7 +427,8 @@ class AnalysisReconciliationReason(Enum):
     RESULT_SCHEMA_NOT_ALLOWED = "analysis_result_schema_not_allowed"
     RESULT_TOO_LARGE = "analysis_result_too_large"
     INVALID_OUTCOME_TYPE = "analysis_outcome_type"
-    FAILURE_CODE_NOT_ALLOWED = "analysis_failure_code_not_allowed"
+    FAILURE_HELD = "analysis_failure_held"
+    FAILURE_POLICY_DRIFT = "analysis_failure_policy_drift"
     ATTEMPT_OBSERVATION_FAILED = "attempt_observation_failed"
 
 
@@ -361,7 +448,7 @@ class AnalysisReconciliationNeeded:
 def _validate_response_reason(reason: object) -> None:
     """Bound parser diagnostics before retaining them as reconciliation evidence."""
 
-    if type(reason) is not str or _SAFE_RESPONSE_REASON.fullmatch(reason) is None:
+    if type(reason) is not str or _SAFE_CODED_REASON.fullmatch(reason) is None:
         raise ControllerValueError("response_reconciliation_reason")
 
 
@@ -624,7 +711,7 @@ class ProviderAnalysisProcessor(Protocol):
         /,
         *,
         progress: AttemptProgressReporter,
-    ) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
+    ) -> AnalysisOutcome:
         """Analyze one admitted request while reporting capability-neutral phases."""
 
         ...
@@ -1219,7 +1306,7 @@ async def _run_one_lifecycle(
     generation_fingerprint = run_generation_fingerprint(generation)
     result_schema_id = authority.output_expectation.result_schema_id
     maximum_result_bytes = authority.output_expectation.maximum_result_bytes
-    allowed_failure_codes = authority.output_expectation.allowed_failure_codes
+    failure_policy = authority.output_expectation.failure_policy
     if not run_generation_admits(generation, created_at=selection.created_at):
         return SelectionNotAdmitted("created_at_outside_generation")
     if selected_analysis_kind != analysis_kind_ref:
@@ -1455,26 +1542,51 @@ async def _run_one_lifecycle(
             ),
         )
 
-    if type(outcome) is not AnalysisFailed:
+    if type(outcome) is not ClassifiedAnalysisFailure:
         reason = AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
         raise FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         )
-    failure_code = outcome.failure_code
-    failure_message = outcome.failure_message
-    if failure_code not in allowed_failure_codes:
-        reason = AnalysisReconciliationReason.FAILURE_CODE_NOT_ALLOWED
+    failure_kind = outcome.kind
+    try:
+        resolved_failure = failure_policy.resolve(outcome)
+    except ControllerValueError as error:
+        _LOGGER.warning(
+            "provider_event=analysis_failure_policy_drift "
+            "provider_attempt_key=%s execution_attempt_ref=%s "
+            "failure_kind=%s policy_reason=%s",
+            attempt_key,
+            start_receipt.execution_attempt_ref,
+            failure_kind,
+            error.reason,
+        )
+        del outcome
+        reason = AnalysisReconciliationReason.FAILURE_POLICY_DRIFT
         raise FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
+        ) from None
+    if resolved_failure is None:
+        del outcome
+        _LOGGER.warning(
+            "provider_event=analysis_failure_held "
+            "provider_attempt_key=%s execution_attempt_ref=%s "
+            "failure_kind=%s",
+            attempt_key,
+            start_receipt.execution_attempt_ref,
+            failure_kind,
         )
+        return analysis_reconciliation(AnalysisReconciliationReason.FAILURE_HELD)
 
     fail_command = prepare_attempt_fail(
         execution_attempt_ref=start_receipt.execution_attempt_ref,
-        failure_code=failure_code,
-        failure_message=failure_message,
+        failure_code=resolved_failure.failure_code,
+        failure_message=resolved_failure.failure_message,
     )
+    # The prepared command now owns the exact terminal bytes. Drop the semantic
+    # carrier before I/O so detached delivery failures retain one representation.
+    del outcome, resolved_failure
     return await _retain_and_deliver_terminal_intent(
         terminal_intents=terminal_intents,
         provider_attempt_key=attempt_key,
@@ -1509,7 +1621,7 @@ async def _process_while_job_is_active(
     wait_before_observation: _AttemptObservationWait,
     maximum_observation_gap_seconds: float,
     progress: AttemptProgressReporter,
-) -> AnalysisSucceeded | AnalysisFailed | AnalysisIndeterminate:
+) -> AnalysisOutcome:
     """Run opaque analysis only while Server A still reports an active Job.
 
     A successful read is required before work begins. During work, read loss is
@@ -1801,13 +1913,8 @@ def _validate_output_expectation(value: object) -> None:
         or value.maximum_result_bytes > transport_maximum
     ):
         raise ControllerValueError("maximum_result_bytes")
-    if type(value.allowed_failure_codes) is not frozenset:
-        raise ControllerValueError("allowed_failure_codes")
-    for failure_code in value.allowed_failure_codes:
-        try:
-            require_failure_code(failure_code)
-        except AttemptOutcomeError:
-            raise ControllerValueError("allowed_failure_codes") from None
+    if type(value.failure_policy) is not AnalysisFailurePolicy:
+        raise ControllerValueError("analysis_failure_policy_type")
 
 
 def _validate_analysis_request(value: object) -> None:
@@ -1826,6 +1933,46 @@ def _validate_failure(value: object) -> None:
         require_failure_message(value.failure_message)
     except AttemptOutcomeError:
         raise ControllerValueError("invalid_analysis_failure") from None
+
+
+def _validate_classified_failure(value: object) -> None:
+    if (
+        type(value) is not ClassifiedAnalysisFailure
+        or type(value.kind) is not str
+        or _SAFE_CODED_REASON.fullmatch(value.kind) is None
+    ):
+        raise ControllerValueError("invalid_classified_analysis_failure")
+    try:
+        if value.reported_message is not None:
+            require_failure_message(value.reported_message)
+    except AttemptOutcomeError:
+        raise ControllerValueError("invalid_classified_analysis_failure") from None
+
+
+def _validate_failure_rule(value: object) -> None:
+    if (
+        type(value) is not AnalysisFailureRule
+        or type(value.kind) is not str
+        or _SAFE_CODED_REASON.fullmatch(value.kind) is None
+    ):
+        raise ControllerValueError("invalid_analysis_failure_rule")
+    if value.publication is not None and type(value.publication) not in {
+        AnalysisFailed,
+        ReportedFailurePublication,
+    }:
+        raise ControllerValueError("invalid_analysis_failure_publication")
+
+
+def _validate_failure_policy(value: object) -> None:
+    if type(value) is not AnalysisFailurePolicy or type(value.rules) is not tuple:
+        raise ControllerValueError("analysis_failure_policy_type")
+    if not value.rules or any(
+        type(rule) is not AnalysisFailureRule for rule in value.rules
+    ):
+        raise ControllerValueError("analysis_failure_policy_rules")
+    kinds = [rule.kind for rule in value.rules]
+    if len(kinds) != len(set(kinds)):
+        raise ControllerValueError("analysis_failure_policy_duplicate_kind")
 
 
 def _validate_success(value: object) -> None:

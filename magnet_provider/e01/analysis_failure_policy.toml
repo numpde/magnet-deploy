@@ -1,0 +1,25 @@
+[failures.provider_input_rejected]
+# Provider input admission is deterministic and caller-correctable.
+submit_failure_to_api = true
+failure_code = "input_rejected"
+failure_message = "The submitted analysis input is not supported."
+
+[failures.reported_input_problem]
+# The interpreter deliberately chose its caller-problem tool.
+submit_failure_to_api = true
+failure_code = "input_rejected"
+# Deliberate trust decision: this forwards the interpreter's bounded freeform
+# explanation, which may quote caller input, as the API-visible failure message.
+forward_failure_message = true
+
+[failures.interpreter_unavailable]
+# Endpoint availability is provider-operational, not a caller failure.
+submit_failure_to_api = false
+
+[failures.runner_request_rejected]
+# This coarse runner result currently mixes caller and provider/model causes.
+submit_failure_to_api = false
+
+[failures.runner_execution_failed]
+# Model/runtime execution failure is provider-operational.
+submit_failure_to_api = false
