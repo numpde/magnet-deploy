@@ -78,7 +78,6 @@ from magnet_provider.controller import (
     StartNotDelivered,
     StartReconciliationNeeded,
     StaleSelection,
-    TerminalIntentRetryStage,
     TerminalReconciliationReason,
     deliver_retained_terminal_intent,
     run_one,
@@ -535,18 +534,18 @@ class _BlockingAnalysisScript(_AnalysisScript):
         raise AssertionError("unreachable")
 
 
-async def _decline_terminal_redelivery(
-    _stage: TerminalIntentRetryStage,
-    _store_unavailability: TerminalIntentUnavailable | None,
-) -> bool:
+async def _decline_terminal_redelivery() -> bool:
     return False
 
 
-async def _reject_unexpected_terminal_redelivery(
-    _stage: TerminalIntentRetryStage,
-    _store_unavailability: TerminalIntentUnavailable | None,
-) -> bool:
+async def _reject_unexpected_terminal_redelivery() -> bool:
     raise AssertionError("terminal redelivery was not expected")
+
+
+async def _reject_unexpected_terminal_store_retry(
+    _store_unavailability: TerminalIntentUnavailable,
+) -> bool:
+    raise AssertionError("terminal store retry was not expected")
 
 
 async def _accept_observation_availability(_available: bool) -> bool:
@@ -615,10 +614,15 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ] = _wait_until_observation_is_cancelled,
         maximum_cancellation_observation_gap_seconds: float = 45,
         terminal_intents: TerminalIntentStore | None = None,
-        wait_before_terminal_retry: Callable[
-            [TerminalIntentRetryStage, TerminalIntentUnavailable | None],
-            Awaitable[bool],
+        wait_before_terminal_retention_retry: Callable[
+            [TerminalIntentUnavailable], Awaitable[bool]
+        ] = _reject_unexpected_terminal_store_retry,
+        wait_before_terminal_redelivery: Callable[
+            [], Awaitable[bool]
         ] = _reject_unexpected_terminal_redelivery,
+        wait_before_terminal_retirement_retry: Callable[
+            [TerminalIntentUnavailable], Awaitable[bool]
+        ] = _reject_unexpected_terminal_store_retry,
     ) -> object:
         return await run_one(
             selection,
@@ -637,7 +641,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             maximum_cancellation_observation_gap_seconds=(
                 maximum_cancellation_observation_gap_seconds
             ),
-            wait_before_terminal_retry=wait_before_terminal_retry,
+            wait_before_terminal_retention_retry=(
+                wait_before_terminal_retention_retry
+            ),
+            wait_before_terminal_redelivery=wait_before_terminal_redelivery,
+            wait_before_terminal_retirement_retry=(
+                wait_before_terminal_retirement_retry
+            ),
         )
 
     async def test_cancellation_stops_and_joins_analysis_without_terminal(
@@ -1650,7 +1660,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         calls: list[str] = []
-        waits: list[tuple[TerminalIntentRetryStage, str, str]] = []
+        retention_waits: list[tuple[str, str]] = []
+        retirement_waits: list[tuple[str, str]] = []
 
         class TemporarilyUnavailableStore(_MemoryTerminalIntentStore):
             retention_failures = 2
@@ -1682,15 +1693,22 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     )
                 super().clear(intent)
 
-        async def wait_before_retry(
-            stage: TerminalIntentRetryStage,
-            store_unavailability: TerminalIntentUnavailable | None,
+        async def wait_before_retention_retry(
+            store_unavailability: TerminalIntentUnavailable,
         ) -> bool:
-            if store_unavailability is None:
-                raise AssertionError("store retry omitted its failure evidence")
-            waits.append(
+            retention_waits.append(
                 (
-                    stage,
+                    store_unavailability.operation,
+                    store_unavailability.reason,
+                )
+            )
+            return True
+
+        async def wait_before_retirement_retry(
+            store_unavailability: TerminalIntentUnavailable,
+        ) -> bool:
+            retirement_waits.append(
+                (
                     store_unavailability.operation,
                     store_unavailability.reason,
                 )
@@ -1709,33 +1727,27 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
                 ),
                 terminal_intents=TemporarilyUnavailableStore(calls),
-                wait_before_terminal_retry=wait_before_retry,
+                wait_before_terminal_retention_retry=(
+                    wait_before_retention_retry
+                ),
+                wait_before_terminal_retirement_retry=(
+                    wait_before_retirement_retry
+                ),
             )
 
         self.assertIs(type(result), AttemptCompleteReceipt)
         self.assertEqual(
-            waits,
+            retention_waits,
             [
-                (
-                    TerminalIntentRetryStage.RETENTION,
-                    "retain",
-                    "filesystem_unavailable",
-                ),
-                (
-                    TerminalIntentRetryStage.RETENTION,
-                    "retain",
-                    "filesystem_unavailable",
-                ),
-                (
-                    TerminalIntentRetryStage.RETIREMENT,
-                    "clear",
-                    "filesystem_unavailable",
-                ),
-                (
-                    TerminalIntentRetryStage.RETIREMENT,
-                    "clear",
-                    "filesystem_unavailable",
-                ),
+                ("retain", "filesystem_unavailable"),
+                ("retain", "filesystem_unavailable"),
+            ],
+        )
+        self.assertEqual(
+            retirement_waits,
+            [
+                ("clear", "filesystem_unavailable"),
+                ("clear", "filesystem_unavailable"),
             ],
         )
         self.assertEqual(
@@ -1772,15 +1784,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 raise self.failure
 
         store = UnavailableStore(calls)
-        retries: list[TerminalIntentRetryStage] = []
+        retries = 0
 
         async def decline_retry(
-            stage: TerminalIntentRetryStage,
-            store_unavailability: TerminalIntentUnavailable | None,
+            store_unavailability: TerminalIntentUnavailable,
         ) -> bool:
-            self.assertIs(stage, TerminalIntentRetryStage.RETENTION)
+            nonlocal retries
             self.assertIs(store_unavailability, store.failure)
-            retries.append(stage)
+            retries += 1
             return False
 
         with self.assertNoLogs("magnet_provider.controller", level="WARNING"):
@@ -1797,10 +1808,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         ),
                     ),
                     terminal_intents=store,
-                    wait_before_terminal_retry=decline_retry,
+                    wait_before_terminal_retention_retry=decline_retry,
                 )
 
-        self.assertEqual(retries, [TerminalIntentRetryStage.RETENTION])
+        self.assertEqual(retries, 1)
         self.assertIsNone(store.intent)
         attempted = store.attempted
         if attempted is None:
@@ -1823,6 +1834,66 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             calls,
             ["input.read", "attempt.start", "analysis.process"],
+        )
+
+    async def test_declined_retirement_retry_preserves_durable_intent(
+        self,
+    ) -> None:
+        calls: list[str] = []
+
+        class UnavailableStore(_MemoryTerminalIntentStore):
+            failure = TerminalIntentUnavailable(
+                "clear", "filesystem_unavailable"
+            )
+
+            def clear(self, intent: TerminalIntent, /) -> None:
+                raise self.failure
+
+        store = UnavailableStore(calls)
+        retries = 0
+
+        async def decline_retry(
+            store_unavailability: TerminalIntentUnavailable,
+        ) -> bool:
+            nonlocal retries
+            self.assertIs(store_unavailability, store.failure)
+            retries += 1
+            return False
+
+        with self.assertNoLogs("magnet_provider.controller", level="WARNING"):
+            with self.assertRaises(FatalRunError) as raised:
+                await self._run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=_ProtocolScript(calls),
+                    analysis_processor=_AnalysisScript(
+                        calls,
+                        AnalysisSucceeded(
+                            RESULT_SCHEMA_ID,
+                            CANONICAL_RESULT,
+                        ),
+                    ),
+                    terminal_intents=store,
+                    wait_before_terminal_retirement_retry=decline_retry,
+                )
+
+        self.assertEqual(retries, 1)
+        self.assertEqual(
+            raised.exception.reason,
+            "terminal_intent_retirement_filesystem_unavailable",
+        )
+        self.assertIsNone(raised.exception.reconciliation)
+        self.assertIsNotNone(store.intent)
+        self.assertEqual(store.cleared, [])
+        self.assertEqual(
+            calls,
+            [
+                "input.read",
+                "attempt.start",
+                "analysis.process",
+                "terminal.retain",
+                "attempt.complete",
+            ],
         )
 
     async def test_one_delivery_terminal_outcomes_preserve_intent(self) -> None:
@@ -1904,7 +1975,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         authority=_authority(),
                         provider_client=client,
                         analysis_processor=processor,
-                        wait_before_terminal_retry=(
+                        wait_before_terminal_redelivery=(
                             _decline_terminal_redelivery
                             if type(terminal_outcome)
                             is ExecutionAttemptUnavailable
@@ -2009,10 +2080,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     )
                     waits = 0
 
-                    async def wait_before_redelivery(
-                        _stage: TerminalIntentRetryStage,
-                        _store_unavailability: TerminalIntentUnavailable | None,
-                    ) -> bool:
+                    async def wait_before_redelivery() -> bool:
                         nonlocal waits
                         waits += 1
                         return True
@@ -2025,7 +2093,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                             calls,
                             analysis_outcome,
                         ),
-                        wait_before_terminal_retry=wait_before_redelivery,
+                        wait_before_terminal_redelivery=wait_before_redelivery,
                     )
 
                     commands = (
@@ -2089,10 +2157,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     else (True,)
                 )
 
-                async def wait_before_redelivery(
-                    _stage: TerminalIntentRetryStage,
-                    _store_unavailability: TerminalIntentUnavailable | None,
-                ) -> bool:
+                async def wait_before_redelivery() -> bool:
                     return next(waits)
 
                 operation = self._run_one(
@@ -2103,7 +2168,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         calls,
                         AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
                     ),
-                    wait_before_terminal_retry=wait_before_redelivery,
+                    wait_before_terminal_redelivery=wait_before_redelivery,
                 )
                 if returns_outcome:
                     evidence = await operation
@@ -2145,7 +2210,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=store,
                 provider_client=client,
                 prior_delivery_commit_possible=True,
-                wait_before_retry=_reject_unexpected_terminal_redelivery,
+                wait_before_redelivery=_reject_unexpected_terminal_redelivery,
+                wait_before_retirement_retry=(
+                    _reject_unexpected_terminal_store_retry
+                ),
             )
 
         evidence = raised.exception.reconciliation

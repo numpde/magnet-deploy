@@ -59,7 +59,6 @@ from magnet_provider.controller import (
     StartConflict,
     StartNotDelivered,
     StartReconciliationNeeded,
-    TerminalIntentRetryStage,
     TerminalReconciliationReason,
     deliver_retained_terminal_intent,
     run_one,
@@ -942,14 +941,7 @@ async def _recover_terminal_intent(
     )
     publish_terminal_redelivery_unready()
 
-    async def wait_before_retry(
-        stage: TerminalIntentRetryStage,
-        store_unavailability: TerminalIntentUnavailable | None,
-    ) -> bool:
-        if store_unavailability is not None:
-            report_store_unavailable("retirement", store_unavailability)
-        if stage is TerminalIntentRetryStage.RETENTION:
-            raise FatalRunError("retained_terminal_intent_missing")
+    async def wait_after_durable_terminal_retry() -> bool:
         # Once delivery starts, graceful shutdown gives the exact durable
         # command its configured drain window. The process owner closes the
         # HTTP authority at the deadline; the retained command then remains
@@ -957,6 +949,12 @@ async def _recover_terminal_intent(
         if await pace(None, poll_interval):
             raise _TerminalRetryCutoff
         return True
+
+    async def wait_before_retirement_retry(
+        store_unavailability: TerminalIntentUnavailable,
+    ) -> bool:
+        report_store_unavailable("retirement", store_unavailability)
+        return await wait_after_durable_terminal_retry()
 
     try:
         outcome = await deliver_retained_terminal_intent(
@@ -967,7 +965,8 @@ async def _recover_terminal_intent(
             # before exiting. Preserve that uncertainty until Server A returns
             # command-bound authoritative state.
             prior_delivery_commit_possible=True,
-            wait_before_retry=wait_before_retry,
+            wait_before_redelivery=wait_after_durable_terminal_retry,
+            wait_before_retirement_retry=wait_before_retirement_retry,
         )
     except _TerminalRetryCutoff:
         return 1
@@ -1033,7 +1032,7 @@ async def _run_selected_job(
     maximum_cancellation_observation_gap: float,
     pace: _Pace,
 ) -> int | None | InputReadUnavailable | StartNotDelivered:
-    announced_terminal_retry_stages: set[TerminalIntentRetryStage] = set()
+    announced_terminal_retry_events: set[str] = set()
     terminal_retry_error: Exception | None = None
     attempt_observation_unready = False
     attempt_observation_error: Exception | None = None
@@ -1077,49 +1076,74 @@ async def _run_selected_job(
             attempt_observation_error = error
             return False
 
-    async def wait_before_terminal_retry(
-        stage: TerminalIntentRetryStage,
-        store_unavailability: TerminalIntentUnavailable | None,
+    def announce_terminal_retry(event_code: str, **facts: str) -> None:
+        if event_code in announced_terminal_retry_events:
+            return
+        first_retry_event = not announced_terminal_retry_events
+        _event(event_code, **facts)
+        announced_terminal_retry_events.add(event_code)
+        if first_retry_event:
+            _publish_if_running(
+                status_path,
+                "unready:terminal_redelivery",
+                stop_event,
+            )
+
+    async def wait_before_terminal_retention_retry(
+        store_unavailability: TerminalIntentUnavailable,
     ) -> bool:
         nonlocal terminal_retry_error
         try:
-            match stage:
-                case TerminalIntentRetryStage.RETENTION:
-                    event_code = "terminal_retention_unavailable"
-                case TerminalIntentRetryStage.DELIVERY:
-                    event_code = "terminal_delivery_unavailable"
-                case TerminalIntentRetryStage.RETIREMENT:
-                    event_code = "terminal_retirement_unavailable"
-            if stage not in announced_terminal_retry_stages:
-                first_retry_stage = not announced_terminal_retry_stages
-                facts = (
-                    {}
-                    if store_unavailability is None
-                    else {
-                        "operation": store_unavailability.operation,
-                        "reason": store_unavailability.reason,
-                    }
-                )
-                _event(event_code, **facts)
-                announced_terminal_retry_stages.add(stage)
-                if first_retry_stage:
-                    _publish_if_running(
-                        status_path,
-                        "unready:terminal_redelivery",
-                        stop_event,
-                    )
-            # Graceful stop drains the active terminal transition: before
-            # retention this protects the only local result; afterwards the
-            # exact record lets forced cutoff defer safely to a successor.
-            interrupted = await pace(None, poll_interval)
-            if interrupted and stage is not TerminalIntentRetryStage.RETENTION:
-                raise _TerminalRetryCutoff
-            return not interrupted
-        except _TerminalRetryCutoff:
-            raise
+            announce_terminal_retry(
+                "terminal_retention_unavailable",
+                operation=store_unavailability.operation,
+                reason=store_unavailability.reason,
+            )
+            # Before retention, no durable command exists for a successor.
+            # Declining the retry lets the controller preserve that exact fact
+            # in reconciliation rather than pretending a replay is possible.
+            return not await pace(None, poll_interval)
         except Exception as error:
             # Let run_one release its input and exact terminal command before
             # the process root propagates its own status/pacing failure.
+            terminal_retry_error = error
+            return False
+
+    async def wait_before_terminal_retirement_retry(
+        store_unavailability: TerminalIntentUnavailable,
+    ) -> bool:
+        nonlocal terminal_retry_error
+        try:
+            announce_terminal_retry(
+                "terminal_retirement_unavailable",
+                operation=store_unavailability.operation,
+                reason=store_unavailability.reason,
+            )
+            # The exact command is already durable. A forced cutoff can leave
+            # it for startup recovery without weakening delivery evidence.
+            if await pace(None, poll_interval):
+                raise _TerminalRetryCutoff
+            return True
+        except _TerminalRetryCutoff:
+            raise
+        except Exception as error:
+            # Let run_one classify and detach its private frame first. The
+            # durable command remains intact for startup recovery.
+            terminal_retry_error = error
+            return False
+
+    async def wait_before_terminal_redelivery() -> bool:
+        nonlocal terminal_retry_error
+        try:
+            announce_terminal_retry("terminal_delivery_unavailable")
+            if await pace(None, poll_interval):
+                raise _TerminalRetryCutoff
+            return True
+        except _TerminalRetryCutoff:
+            raise
+        except Exception as error:
+            # Let run_one classify and detach its private frame first. The
+            # durable command remains intact for startup recovery.
             terminal_retry_error = error
             return False
 
@@ -1140,7 +1164,15 @@ async def _run_selected_job(
                 maximum_cancellation_observation_gap_seconds=(
                     maximum_cancellation_observation_gap
                 ),
-                wait_before_terminal_retry=wait_before_terminal_retry,
+                wait_before_terminal_retention_retry=(
+                    wait_before_terminal_retention_retry
+                ),
+                wait_before_terminal_redelivery=(
+                    wait_before_terminal_redelivery
+                ),
+                wait_before_terminal_retirement_retry=(
+                    wait_before_terminal_retirement_retry
+                ),
             )
         except _TerminalRetryCutoff:
             return 1

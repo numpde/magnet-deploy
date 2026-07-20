@@ -56,7 +56,6 @@ from magnet_provider.controller import (
     StartConflict,
     StartReconciliationNeeded,
     StaleSelection,
-    TerminalIntentRetryStage,
     TerminalReconciliationReason,
 )
 from magnet_provider.e01.processor import (
@@ -1264,24 +1263,36 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             _selection: SelectedJob,
             **arguments: object,
         ) -> AttemptCompleteReceipt:
-            wait = arguments["wait_before_terminal_retry"]
-            if not callable(wait):
-                raise AssertionError("redelivery wait is not callable")
+            wait_before_retention = arguments[
+                "wait_before_terminal_retention_retry"
+            ]
+            wait_before_redelivery = arguments[
+                "wait_before_terminal_redelivery"
+            ]
+            wait_before_retirement = arguments[
+                "wait_before_terminal_retirement_retry"
+            ]
+            if not all(
+                callable(wait)
+                for wait in (
+                    wait_before_retention,
+                    wait_before_redelivery,
+                    wait_before_retirement,
+                )
+            ):
+                raise AssertionError("terminal retry port is not callable")
             retention = TerminalIntentUnavailable(
                 "retain", "filesystem_unavailable"
             )
             retirement = TerminalIntentUnavailable(
                 "clear", "directory_sync_failed"
             )
-            for stage, store_unavailability in (
-                (TerminalIntentRetryStage.RETENTION, retention),
-                (TerminalIntentRetryStage.RETENTION, retention),
-                (TerminalIntentRetryStage.DELIVERY, None),
-                (TerminalIntentRetryStage.DELIVERY, None),
-                (TerminalIntentRetryStage.RETIREMENT, retirement),
-                (TerminalIntentRetryStage.RETIREMENT, retirement),
-            ):
-                self.assertTrue(await wait(stage, store_unavailability))
+            self.assertTrue(await wait_before_retention(retention))
+            self.assertTrue(await wait_before_retention(retention))
+            self.assertTrue(await wait_before_redelivery())
+            self.assertTrue(await wait_before_redelivery())
+            self.assertTrue(await wait_before_retirement(retirement))
+            self.assertTrue(await wait_before_retirement(retirement))
             return AttemptCompleteReceipt(
                 execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
                 analysis_result_ref="analysis_result:sha256:" + "1" * 64,
@@ -1342,13 +1353,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             _selection: SelectedJob,
             **arguments: object,
         ) -> CompleteReconciliationNeeded:
-            wait = arguments["wait_before_terminal_retry"]
+            wait = arguments["wait_before_terminal_redelivery"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
             stop_event.set()
-            self.assertTrue(
-                await wait(TerminalIntentRetryStage.DELIVERY, None)
-            )
+            self.assertTrue(await wait())
             return CompleteReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
                 provider_attempt_key="attempt",
@@ -1388,12 +1397,10 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             **arguments: object,
         ) -> CompleteReconciliationNeeded:
             nonlocal controller_released
-            wait = arguments["wait_before_terminal_retry"]
+            wait = arguments["wait_before_terminal_redelivery"]
             if not callable(wait):
                 raise AssertionError("redelivery wait is not callable")
-            self.assertFalse(
-                await wait(TerminalIntentRetryStage.DELIVERY, None)
-            )
+            self.assertFalse(await wait())
             controller_released = True
             return CompleteReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
@@ -2033,14 +2040,15 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             _selection: SelectedJob,
             **arguments: object,
         ) -> object:
-            wait_before_retry = arguments["wait_before_terminal_retry"]
+            wait_before_retry = arguments[
+                "wait_before_terminal_retention_retry"
+            ]
             if not callable(wait_before_retry):
                 raise AssertionError("terminal retry callback is not callable")
             retry = await wait_before_retry(
-                TerminalIntentRetryStage.RETENTION,
                 TerminalIntentUnavailable(
                     "retain", "filesystem_unavailable"
-                ),
+                )
             )
             self.assertFalse(retry)
             raise FatalRunError(
@@ -2095,6 +2103,70 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     reconciliation_reason="delivery_proven_not_committed",
                 ),
             ],
+        )
+
+    async def test_forced_retirement_retry_defers_durable_intent(
+        self,
+    ) -> None:
+        stop = asyncio.Event()
+        forced = asyncio.Event()
+        pace_calls: list[tuple[asyncio.Event | None, float]] = []
+
+        async def force_cutoff(
+            interrupt: asyncio.Event | None,
+            interval: float,
+        ) -> bool:
+            pace_calls.append((interrupt, interval))
+            forced.set()
+            stop.set()
+            return True
+
+        async def retirement_cutoff(
+            _selection: SelectedJob,
+            **arguments: object,
+        ) -> object:
+            wait_before_retry = arguments[
+                "wait_before_terminal_retirement_retry"
+            ]
+            if not callable(wait_before_retry):
+                raise AssertionError("terminal retry callback is not callable")
+            await wait_before_retry(
+                TerminalIntentUnavailable(
+                    "clear", "filesystem_unavailable"
+                )
+            )
+            raise AssertionError("forced retirement cutoff did not stop")
+
+        statuses: list[str] = []
+        with patch(
+            "magnet_provider.provider_process.run_one",
+            side_effect=retirement_cutoff,
+        ), patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=lambda _path, status: statuses.append(status),
+        ), patch("magnet_provider.provider_process._event") as event:
+            result = await _run_selected_job(
+                _selection("job:one"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=object(),  # type: ignore[arg-type]
+                terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
+                processor_available_status="ready",
+                status_path=Path("/unused"),
+                stop_event=stop,
+                forced_shutdown=forced,
+                poll_interval=5,
+                maximum_cancellation_observation_gap=45,
+                pace=force_cutoff,
+            )
+
+        self.assertEqual(result, 1)
+        self.assertEqual(pace_calls, [(None, 5)])
+        self.assertEqual(statuses, ["unready:terminal_redelivery"])
+        event.assert_called_once_with(
+            "terminal_retirement_unavailable",
+            operation="clear",
+            reason="filesystem_unavailable",
         )
 
     async def test_forced_live_delivery_defers_without_false_reconciliation(

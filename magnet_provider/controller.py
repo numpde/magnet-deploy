@@ -741,18 +741,11 @@ _TerminalDeliveryCall: TypeAlias = Callable[
 ]
 
 
-class TerminalIntentRetryStage(Enum):
-    RETENTION = "retention"
-    DELIVERY = "delivery"
-    RETIREMENT = "retirement"
-
-
-# Store retries forward their existing typed failure so the process owner can
-# publish bounded operator evidence. Delivery has no store failure and uses
-# ``None``; its transport evidence remains owned by the provider adapter.
-_TerminalIntentRetryWait: TypeAlias = Callable[
-    [TerminalIntentRetryStage, TerminalIntentUnavailable | None],
-    Awaitable[bool],
+# Store retries share only a typed cause and callable shape. Distinct parameter
+# names preserve whether retention or retirement is blocked; transport
+# redelivery has no store error and therefore uses a zero-argument port.
+_TerminalStoreRetryWait: TypeAlias = Callable[
+    [TerminalIntentUnavailable], Awaitable[bool]
 ]
 _TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
 _AttemptObservationAvailability: TypeAlias = Callable[[bool], Awaitable[bool]]
@@ -992,7 +985,8 @@ async def deliver_retained_terminal_intent(
     terminal_intents: TerminalIntentStore,
     provider_client: ProviderProtocolClient,
     prior_delivery_commit_possible: bool,
-    wait_before_retry: _TerminalIntentRetryWait,
+    wait_before_redelivery: _TerminalRedeliveryWait,
+    wait_before_retirement_retry: _TerminalStoreRetryWait,
 ) -> _TerminalIntentOutcome:
     """Deliver an existing obligation without downgrading earlier uncertainty."""
 
@@ -1000,10 +994,7 @@ async def deliver_retained_terminal_intent(
         intent,
         provider_client=provider_client,
         prior_delivery_commit_possible=prior_delivery_commit_possible,
-        wait_before_redelivery=lambda: wait_before_retry(
-            TerminalIntentRetryStage.DELIVERY,
-            None,
-        ),
+        wait_before_redelivery=wait_before_redelivery,
     )
     if type(outcome) not in (
         AttemptCompleteReceipt,
@@ -1016,24 +1007,15 @@ async def deliver_retained_terminal_intent(
             terminal_intents.clear(intent)
             return outcome
         except TerminalIntentUnavailable as error:
-            if await wait_before_retry(
-                TerminalIntentRetryStage.RETIREMENT,
-                error,
-            ):
+            if await wait_before_retirement_retry(error):
                 continue
             raise FatalRunError(
-                _terminal_store_failure_reason(
-                    error,
-                    stage=TerminalIntentRetryStage.RETIREMENT,
-                )
+                f"terminal_intent_retirement_{error.reason}"
             ) from None
         except TerminalIntentError as error:
             _report_terminal_store_failure(error)
             raise FatalRunError(
-                _terminal_store_failure_reason(
-                    error,
-                    stage=TerminalIntentRetryStage.RETIREMENT,
-                )
+                f"terminal_intent_retirement_{error.reason}"
             ) from None
 
 
@@ -1044,7 +1026,9 @@ async def _retain_and_deliver_terminal_intent(
     job_ref: str,
     command: PreparedAttemptComplete | PreparedAttemptFail,
     provider_client: ProviderProtocolClient,
-    wait_before_retry: _TerminalIntentRetryWait,
+    wait_before_retention_retry: _TerminalStoreRetryWait,
+    wait_before_redelivery: _TerminalRedeliveryWait,
+    wait_before_retirement_retry: _TerminalStoreRetryWait,
 ) -> _TerminalIntentOutcome:
     while True:
         try:
@@ -1055,16 +1039,10 @@ async def _retain_and_deliver_terminal_intent(
             )
             break
         except TerminalIntentUnavailable as error:
-            if await wait_before_retry(
-                TerminalIntentRetryStage.RETENTION,
-                error,
-            ):
+            if await wait_before_retention_retry(error):
                 continue
             raise FatalRunError(
-                _terminal_store_failure_reason(
-                    error,
-                    stage=TerminalIntentRetryStage.RETENTION,
-                ),
+                f"terminal_intent_retention_{error.reason}",
                 reconciliation=_terminal_reconciliation_for_command(
                     command,
                     provider_attempt_key=provider_attempt_key,
@@ -1076,10 +1054,7 @@ async def _retain_and_deliver_terminal_intent(
         except TerminalIntentError as error:
             _report_terminal_store_failure(error)
             raise FatalRunError(
-                _terminal_store_failure_reason(
-                    error,
-                    stage=TerminalIntentRetryStage.RETENTION,
-                ),
+                f"terminal_intent_retention_{error.reason}",
                 reconciliation=_terminal_reconciliation_for_command(
                     command,
                     provider_attempt_key=provider_attempt_key,
@@ -1093,7 +1068,8 @@ async def _retain_and_deliver_terminal_intent(
         terminal_intents=terminal_intents,
         provider_client=provider_client,
         prior_delivery_commit_possible=False,
-        wait_before_retry=wait_before_retry,
+        wait_before_redelivery=wait_before_redelivery,
+        wait_before_retirement_retry=wait_before_retirement_retry,
     )
 
 
@@ -1103,14 +1079,6 @@ def _report_terminal_store_failure(error: TerminalIntentError) -> None:
         error.operation,
         error.reason,
     )
-
-
-def _terminal_store_failure_reason(
-    error: TerminalIntentError,
-    *,
-    stage: TerminalIntentRetryStage,
-) -> str:
-    return f"terminal_intent_{stage.value}_{error.reason}"
 
 
 def _terminal_reconciliation_for_command(
@@ -1163,7 +1131,9 @@ async def run_one(
     report_attempt_observation_availability: _AttemptObservationAvailability,
     wait_before_attempt_observation: _AttemptObservationWait,
     maximum_cancellation_observation_gap_seconds: float,
-    wait_before_terminal_retry: _TerminalIntentRetryWait,
+    wait_before_terminal_retention_retry: _TerminalStoreRetryWait,
+    wait_before_terminal_redelivery: _TerminalRedeliveryWait,
+    wait_before_terminal_retirement_retry: _TerminalStoreRetryWait,
 ) -> _RunOneOutcome:
     """Run one Job while durably retaining any exact terminal obligation.
 
@@ -1185,7 +1155,13 @@ async def run_one(
         maximum_cancellation_observation_gap_seconds=(
             maximum_cancellation_observation_gap_seconds
         ),
-        wait_before_terminal_retry=wait_before_terminal_retry,
+        wait_before_terminal_retention_retry=(
+            wait_before_terminal_retention_retry
+        ),
+        wait_before_terminal_redelivery=wait_before_terminal_redelivery,
+        wait_before_terminal_retirement_retry=(
+            wait_before_terminal_retirement_retry
+        ),
     )
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
@@ -1193,7 +1169,9 @@ async def run_one(
     del selection, authority
     del provider_client, analysis_processor, terminal_intents
     del report_attempt_observation_availability
-    del wait_before_attempt_observation, wait_before_terminal_retry
+    del wait_before_attempt_observation
+    del wait_before_terminal_retention_retry
+    del wait_before_terminal_redelivery, wait_before_terminal_retirement_retry
     try:
         return await operation
     except FatalRunError as error:
@@ -1220,7 +1198,9 @@ async def _run_one_lifecycle(
     report_attempt_observation_availability: _AttemptObservationAvailability,
     wait_before_attempt_observation: _AttemptObservationWait,
     maximum_cancellation_observation_gap_seconds: float,
-    wait_before_terminal_retry: _TerminalIntentRetryWait,
+    wait_before_terminal_retention_retry: _TerminalStoreRetryWait,
+    wait_before_terminal_redelivery: _TerminalRedeliveryWait,
+    wait_before_terminal_retirement_retry: _TerminalStoreRetryWait,
 ) -> _RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
 
@@ -1468,7 +1448,11 @@ async def _run_one_lifecycle(
             job_ref=feed.job_ref,
             command=complete_command,
             provider_client=provider_client,
-            wait_before_retry=wait_before_terminal_retry,
+            wait_before_retention_retry=wait_before_terminal_retention_retry,
+            wait_before_redelivery=wait_before_terminal_redelivery,
+            wait_before_retirement_retry=(
+                wait_before_terminal_retirement_retry
+            ),
         )
 
     if type(outcome) is not AnalysisFailed:
@@ -1497,7 +1481,9 @@ async def _run_one_lifecycle(
         job_ref=feed.job_ref,
         command=fail_command,
         provider_client=provider_client,
-        wait_before_retry=wait_before_terminal_retry,
+        wait_before_retention_retry=wait_before_terminal_retention_retry,
+        wait_before_redelivery=wait_before_terminal_redelivery,
+        wait_before_retirement_retry=wait_before_terminal_retirement_retry,
     )
 
 
