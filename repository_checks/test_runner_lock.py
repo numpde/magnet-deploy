@@ -583,6 +583,10 @@ def _run_script(root: Path, action: str, additions: dict[str, str]) -> subproces
         env=env,
         check=False,
         capture_output=True,
+        stdin=subprocess.DEVNULL,
+        # Missing-input cases exercise the noninteractive contract. Detaching
+        # prevents a parent test runner's terminal from becoming hidden input.
+        start_new_session=True,
         text=True,
     )
 

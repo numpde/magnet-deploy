@@ -18,6 +18,9 @@ SUPERVISOR_PATH = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"
 )
 OWNER_LOST_EXIT = 72
+# The reviewed container is CPU-limited. This bounds test-harness observation;
+# production termination limits remain the explicit arguments under test.
+WAIT_SECONDS = 5
 
 
 class OwnerSessionSupervisorTests(unittest.TestCase):
@@ -30,7 +33,7 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
             )
             try:
                 worker.close()
-                self.assertEqual(supervisor.wait(timeout=2), 7)
+                self.assertEqual(supervisor.wait(timeout=WAIT_SECONDS), 7)
             finally:
                 owner.close()
                 _stop_process(supervisor)
@@ -46,7 +49,7 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
             owner: socket.socket | None = None
             try:
                 owner = _connect_private_endpoint(supervisor, socket_path)
-                self.assertEqual(supervisor.wait(timeout=2), 7)
+                self.assertEqual(supervisor.wait(timeout=WAIT_SECONDS), 7)
                 assert supervisor.stderr is not None
                 log = supervisor.stderr.read()
                 self.assertIn(
@@ -188,10 +191,10 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 _wait_for_private_endpoint(
                     supervisor,
                     socket_path,
-                    deadline=time.monotonic() + 2,
+                    deadline=time.monotonic() + WAIT_SECONDS,
                 )
                 owner = _connect_private_endpoint(supervisor, socket_path)
-                self.assertEqual(supervisor.wait(timeout=2), 0)
+                self.assertEqual(supervisor.wait(timeout=WAIT_SECONDS), 0)
                 lock_path = Path(directory) / ".owner-session.lock"
                 lock_status = lock_path.lstat()
                 self.assertTrue(stat.S_ISREG(lock_status.st_mode))
@@ -214,7 +217,7 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 _wait_for_private_endpoint(
                     first,
                     socket_path,
-                    deadline=time.monotonic() + 2,
+                    deadline=time.monotonic() + WAIT_SECONDS,
                 )
                 live_identity = (
                     socket_path.lstat().st_dev,
@@ -225,13 +228,13 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                     [sys.executable, __file__, "worker-exit", "0"],
                     stderr=subprocess.PIPE,
                 )
-                self.assertNotEqual(second.wait(timeout=2), 0)
+                self.assertNotEqual(second.wait(timeout=WAIT_SECONDS), 0)
                 self.assertEqual(
                     (socket_path.lstat().st_dev, socket_path.lstat().st_ino),
                     live_identity,
                 )
                 owner = _connect_private_endpoint(first, socket_path)
-                self.assertEqual(first.wait(timeout=2), 0)
+                self.assertEqual(first.wait(timeout=WAIT_SECONDS), 0)
             finally:
                 if owner is not None:
                     owner.close()
@@ -252,7 +255,9 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
             try:
                 owner = _connect_private_endpoint(supervisor, socket_path)
                 assert supervisor.stdout is not None
-                readable, _, _ = select.select([supervisor.stdout], [], [], 2)
+                readable, _, _ = select.select(
+                    [supervisor.stdout], [], [], WAIT_SECONDS
+                )
                 self.assertTrue(readable, "blocked worker did not report readiness")
                 worker_pidfd = os.pidfd_open(int(supervisor.stdout.readline()))
                 self.assertFalse(socket_path.exists())
@@ -262,7 +267,9 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
 
                 socket_path.write_text("replacement", encoding="ascii")
                 owner.close()
-                self.assertEqual(supervisor.wait(timeout=2), OWNER_LOST_EXIT)
+                self.assertEqual(
+                    supervisor.wait(timeout=WAIT_SECONDS), OWNER_LOST_EXIT
+                )
                 readable, _, _ = select.select([worker_pidfd], [], [], 1)
                 self.assertTrue(readable, "owner loss did not reap the worker")
                 self.assertEqual(
@@ -288,10 +295,10 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 _wait_for_private_endpoint(
                     supervisor,
                     socket_path,
-                    deadline=time.monotonic() + 2,
+                    deadline=time.monotonic() + WAIT_SECONDS,
                 )
                 supervisor.send_signal(signal.SIGTERM)
-                self.assertEqual(supervisor.wait(timeout=2), 143)
+                self.assertEqual(supervisor.wait(timeout=WAIT_SECONDS), 143)
                 self.assertFalse(socket_path.exists())
             finally:
                 _stop_process(supervisor)
@@ -312,7 +319,7 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                         owner = _connect_private_endpoint(supervisor, socket_path)
                         assert supervisor.stdout is not None
                         readable, _, _ = select.select(
-                            [supervisor.stdout], [], [], 2
+                            [supervisor.stdout], [], [], WAIT_SECONDS
                         )
                         self.assertTrue(
                             readable,
@@ -324,7 +331,7 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
 
                         supervisor.send_signal(signal_number)
                         self.assertEqual(
-                            supervisor.wait(timeout=2),
+                            supervisor.wait(timeout=WAIT_SECONDS),
                             128 + signal_number,
                         )
                         readable, _, _ = select.select([worker_pidfd], [], [], 1)
@@ -352,7 +359,9 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
             try:
                 worker.close()
                 assert supervisor.stdout is not None
-                readable, _, _ = select.select([supervisor.stdout], [], [], 2)
+                readable, _, _ = select.select(
+                    [supervisor.stdout], [], [], WAIT_SECONDS
+                )
                 self.assertTrue(readable, "blocked worker did not report readiness")
                 worker_pid = int(supervisor.stdout.readline())
                 # Failure cleanup must remain bound to this process rather than
@@ -362,7 +371,9 @@ class OwnerSessionSupervisorTests(unittest.TestCase):
                 owner.sendall(b"application-byte")
                 owner.close()
 
-                self.assertEqual(supervisor.wait(timeout=2), OWNER_LOST_EXIT)
+                self.assertEqual(
+                    supervisor.wait(timeout=WAIT_SECONDS), OWNER_LOST_EXIT
+                )
                 self.assertEqual(
                     observer.recv(16, socket.MSG_PEEK),
                     b"application-byte",
@@ -425,7 +436,7 @@ def _connect_private_endpoint(
     supervisor: subprocess.Popen[str],
     socket_path: Path,
 ) -> socket.socket:
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + WAIT_SECONDS
     while True:
         _wait_for_private_endpoint(supervisor, socket_path, deadline=deadline)
         owner = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

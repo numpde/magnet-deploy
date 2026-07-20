@@ -126,6 +126,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     env=base_environment | additions,
                     check=False,
                     capture_output=True,
+                    stdin=subprocess.DEVNULL,
+                    # This case owns the no-terminal premise it asserts; the
+                    # surrounding test runner may legitimately be interactive.
+                    start_new_session=True,
                     text=True,
                 )
                 self.assertEqual(result.returncode, 2)
