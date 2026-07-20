@@ -39,7 +39,6 @@ from magnet_provider.attempt_start import (
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
-    AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
@@ -2793,13 +2792,11 @@ def _generation() -> RunGenerationIdentity:
 
 def _authority() -> RunAuthority:
     return RunAuthority(
-        _generation(),
-        AnalysisOutputExpectation(
-            RESULT_SCHEMA_ID,
-            MAX_RESULT_BYTES,
-            parse_e01_analysis_failure_policy(
-                E01_ANALYSIS_FAILURE_POLICY_PATH.read_bytes()
-            ),
+        generation=_generation(),
+        result_schema_id=RESULT_SCHEMA_ID,
+        maximum_result_bytes=MAX_RESULT_BYTES,
+        failure_policy=parse_e01_analysis_failure_policy(
+            E01_ANALYSIS_FAILURE_POLICY_PATH.read_bytes()
         ),
     )
 

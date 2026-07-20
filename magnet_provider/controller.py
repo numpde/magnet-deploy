@@ -219,19 +219,11 @@ AnalysisOutcome: TypeAlias = (
 
 
 @dataclass(frozen=True, slots=True)
-class AnalysisOutputExpectation:
+class RunAuthority:
+    generation: RunGenerationIdentity
     result_schema_id: str
     maximum_result_bytes: int
     failure_policy: AnalysisFailurePolicy
-
-    def __post_init__(self) -> None:
-        _validate_output_expectation(self)
-
-
-@dataclass(frozen=True, slots=True)
-class RunAuthority:
-    generation: RunGenerationIdentity
-    output_expectation: AnalysisOutputExpectation
 
     def __post_init__(self) -> None:
         _validate_authority(self)
@@ -1304,9 +1296,9 @@ async def _run_one_lifecycle(
     # not an independently configurable authority fact. Deriving it at the sole
     # consumer prevents composition from supplying two versions of one truth.
     generation_fingerprint = run_generation_fingerprint(generation)
-    result_schema_id = authority.output_expectation.result_schema_id
-    maximum_result_bytes = authority.output_expectation.maximum_result_bytes
-    failure_policy = authority.output_expectation.failure_policy
+    result_schema_id = authority.result_schema_id
+    maximum_result_bytes = authority.maximum_result_bytes
+    failure_policy = authority.failure_policy
     if not run_generation_admits(generation, created_at=selection.created_at):
         return SelectionNotAdmitted("created_at_outside_generation")
     if selected_analysis_kind != analysis_kind_ref:
@@ -1899,13 +1891,6 @@ def _validate_authority(value: object) -> None:
         raise ControllerValueError("authority_type")
     if type(value.generation) is not RunGenerationIdentity:
         raise ControllerValueError("run_generation_type")
-    if type(value.output_expectation) is not AnalysisOutputExpectation:
-        raise ControllerValueError("output_expectation_type")
-
-
-def _validate_output_expectation(value: object) -> None:
-    if type(value) is not AnalysisOutputExpectation:
-        raise ControllerValueError("output_expectation_type")
     transport_maximum = _maximum_result_bytes_for_schema(value.result_schema_id)
     if (
         type(value.maximum_result_bytes) is not int

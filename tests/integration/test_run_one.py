@@ -45,7 +45,6 @@ from magnet_provider.controller import (
     ClassifiedAnalysisFailure,
     AnalysisIndeterminate,
     AnalysisOutcome,
-    AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
@@ -265,21 +264,19 @@ def _authority(
     generation = _generation()
     return RunAuthority(
         generation=generation,
-        output_expectation=AnalysisOutputExpectation(
-            result_schema_id=RESULT_SCHEMA_ID,
-            maximum_result_bytes=maximum_result_bytes,
-            failure_policy=(
-                failure_policy
-                if failure_policy is not None
-                else AnalysisFailurePolicy(
-                    (
-                        AnalysisFailureRule(
-                            FAILURE_KIND,
-                            ReportedFailurePublication(FAILURE_CODE),
-                        ),
-                    )
+        result_schema_id=RESULT_SCHEMA_ID,
+        maximum_result_bytes=maximum_result_bytes,
+        failure_policy=(
+            failure_policy
+            if failure_policy is not None
+            else AnalysisFailurePolicy(
+                (
+                    AnalysisFailureRule(
+                        FAILURE_KIND,
+                        ReportedFailurePublication(FAILURE_CODE),
+                    ),
                 )
-            ),
+            )
         ),
     )
 
@@ -1454,26 +1451,29 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    def test_output_expectation_respects_terminal_envelope(self) -> None:
+    def test_run_authority_respects_terminal_envelope(self) -> None:
         transport_maximum = MAX_CANONICAL_RESULT_BYTES
         failure_policy = AnalysisFailurePolicy(
             (AnalysisFailureRule(FAILURE_KIND, None),)
         )
-        exact_expectation = AnalysisOutputExpectation(
+        authority = RunAuthority(
+            generation=_generation(),
             result_schema_id=RESULT_SCHEMA_ID,
             maximum_result_bytes=transport_maximum,
             failure_policy=failure_policy,
         )
-        self.assertEqual(exact_expectation.maximum_result_bytes, transport_maximum)
+        self.assertEqual(authority.maximum_result_bytes, transport_maximum)
         with self.assertRaises(ControllerValueError) as caught:
-            AnalysisOutputExpectation(
+            RunAuthority(
+                generation=_generation(),
                 result_schema_id=RESULT_SCHEMA_ID,
                 maximum_result_bytes=transport_maximum + 1,
                 failure_policy=failure_policy,
             )
         self.assertEqual(caught.exception.reason, "maximum_result_bytes")
         with self.assertRaises(ControllerValueError) as caught:
-            AnalysisOutputExpectation(
+            RunAuthority(
+                generation=_generation(),
                 result_schema_id=RESULT_SCHEMA_ID,
                 maximum_result_bytes=transport_maximum,
                 failure_policy=object(),  # type: ignore[arg-type]

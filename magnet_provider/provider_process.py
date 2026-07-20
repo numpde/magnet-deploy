@@ -33,7 +33,6 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptFail,
 )
 from magnet_provider.controller import (
-    AnalysisOutputExpectation,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     CompleteReconciliationNeeded,
@@ -485,12 +484,10 @@ def _load_analysis_authority(
             scope=CreatedAtWindow(config.not_before, config.not_after),
         )
         return RunAuthority(
-            generation,
-            AnalysisOutputExpectation(
-                RESULT_SCHEMA_ID,
-                MAX_RESULT_BYTES,
-                failure_policy,
-            ),
+            generation=generation,
+            result_schema_id=RESULT_SCHEMA_ID,
+            maximum_result_bytes=MAX_RESULT_BYTES,
+            failure_policy=failure_policy,
         )
     except (TypeError, ValueError) as error:
         raise _StartupValidationError("run_authority", str(error)) from None
