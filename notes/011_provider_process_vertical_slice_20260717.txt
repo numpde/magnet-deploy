@@ -40,8 +40,8 @@ Current, implemented boundaries:
   the input-read response and exact UTF-8 specification text. It does not
   apply E01 meaning or normalize the text.
 - `~/repos/magnet-deploy/magnet_provider/controller.py` owns one selected Job
-  from authoritative input read through attempt start and exactly one terminal
-  delivery or reconciliation outcome.
+  from authoritative input read through attempt start and one exact terminal
+  intent through authoritative receipt or reconciliation.
 - `~/repos/magnet-deploy/magnet_provider/interpreter.py` owns the generic
   tool-call conversation and bounded protocol repair.
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
@@ -301,11 +301,17 @@ Pacing is one interruptible wait owned by the process root. The first
 deployment configures a five-second interval; each wait is independently and
 uniformly jittered from four through six seconds. This keeps the average
 pickup delay small without synchronizing providers or permitting an immediate
-retry. Pacing is not a retry framework and never wraps mutation delivery. The
-controller sends at most one input read, one start, and one terminal submission
-per invocation. The process root may later revisit a candidate only after an
-outcome proves that no mutation could have committed. Any future mutation retry
-needs explicit delay, deadline, idempotency, and commit-ambiguity semantics.
+retry. Pacing is not a generic retry framework; exact terminal redelivery is
+its only mutation consumer. The controller sends at most one input read and one
+start per invocation. It retains one exact complete/fail command and redelivers
+it only after typed Server A unavailability, paced by the process root, until a
+command-bound receipt, authoritative non-transient response, or stop. Every
+HTTP delivery and wait is bounded; the one serial retained command is
+size-bounded, so an arbitrary aggregate timeout would only turn a recoverable
+outage into a manual hold. Commit ambiguity is cumulative across deliveries: a
+later connect-class failure cannot downgrade it, while a command-bound receipt
+or valid stored-state response can resolve it. Start ambiguity never enters
+this path.
 
 
 Closed decision table
@@ -332,6 +338,14 @@ The existing typed facts decide the outer action once:
                                               wait for observed runner
                                               readiness, then retry the same
                                               selected Job
+
+    terminal delivery unavailable            publish
+                                              unready:terminal_redelivery once,
+                                              pace, and redeliver the exact
+                                              retained command; a receipt
+                                              continues the traversal, while a
+                                              non-transient response or stop
+                                              returns reconciliation
 
     JobFeedUnavailable                       publish unready:server_a, end the
                                               traversal, pace, then retain
@@ -386,6 +400,7 @@ The status vocabulary is exactly:
     ready
     stopping
     unready:server_a
+    unready:terminal_redelivery
     unready:runner
     unready:feed_capacity
     unready:fatal
@@ -401,6 +416,8 @@ remains running so the authoritative upstream state can be inspected; a fatal
 process exits nonzero.
 If a status transition itself cannot be published, exit nonzero without trying
 to repair or overwrite it through a second status path.
+`unready:terminal_redelivery` exposes only a live in-memory obligation. It does
+not preserve that command across replacement, crash, or restart.
 
 
 Error audiences

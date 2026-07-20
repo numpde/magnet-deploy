@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
+from collections.abc import Awaitable, Callable
 from dataclasses import fields
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -62,6 +63,8 @@ from magnet_provider.controller import (
     InputReadUnavailable,
     JobInputReadUnavailable,
     ProviderJobNotFound,
+    ProviderAnalysisProcessor,
+    ProviderProtocolClient,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     RunAuthority,
@@ -449,7 +452,34 @@ class _AnalysisScript:
         return self._outcome
 
 
+async def _decline_terminal_redelivery() -> bool:
+    return False
+
+
+async def _reject_unexpected_terminal_redelivery() -> bool:
+    raise AssertionError("terminal redelivery was not expected")
+
+
 class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def _run_one(
+        self,
+        selection: SelectedJob,
+        *,
+        authority: RunAuthority,
+        provider_client: ProviderProtocolClient,
+        analysis_processor: ProviderAnalysisProcessor,
+        wait_before_terminal_redelivery: Callable[
+            [], Awaitable[bool]
+        ] = _reject_unexpected_terminal_redelivery,
+    ) -> object:
+        return await run_one(
+            selection,
+            authority=authority,
+            provider_client=provider_client,
+            analysis_processor=analysis_processor,
+            wait_before_terminal_redelivery=wait_before_terminal_redelivery,
+        )
+
     async def test_processor_readiness_gates_attempt_admission(self) -> None:
         for readiness in (False, RuntimeError("private readiness diagnostic")):
             with self.subTest(readiness=type(readiness).__name__):
@@ -463,7 +493,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                             raise readiness
                         return readiness
 
-                operation = run_one(
+                operation = self._run_one(
                     _selection(),
                     authority=_authority(),
                     provider_client=client,
@@ -504,7 +534,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         client = FailingStartClient(calls)
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
         try:
-            await run_one(
+            await self._run_one(
                 _selection(),
                 authority=_authority(),
                 provider_client=client,
@@ -584,7 +614,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 )
                 with self.assertRaises(FatalRunError) as raised:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=client,
@@ -630,7 +660,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
                 processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
-                result = await run_one(
+                result = await self._run_one(
                     _selection(),
                     authority=_authority(),
                     provider_client=client,
@@ -679,7 +709,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 client = _ProtocolScript(calls, start_outcomes=(start_outcome,))
                 processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
-                result = await run_one(
+                result = await self._run_one(
                     _selection(),
                     authority=_authority(),
                     provider_client=client,
@@ -710,7 +740,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(calls, input_read_outcomes=(client_outcome,))
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
-        result = await run_one(
+        result = await self._run_one(
             _selection(),
             authority=_authority(),
             provider_client=client,
@@ -732,7 +762,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
         authority = _authority()
 
-        result = await run_one(
+        result = await self._run_one(
             _selection(),
             authority=authority,
             provider_client=client,
@@ -780,7 +810,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         client = FailingInputReadClient(calls)
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
         try:
-            await run_one(
+            await self._run_one(
                 _selection(),
                 authority=_authority(),
                 provider_client=client,
@@ -826,7 +856,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 processor.analysis_kind_ref = processor_kind  # type: ignore[assignment]
 
                 with self.assertRaises(FatalRunError) as caught:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=client,
@@ -857,7 +887,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
                 try:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=client,
@@ -908,7 +938,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         outcome = AnalysisIndeterminate()
         processor = _AnalysisScript(calls, outcome)
 
-        result = await run_one(
+        result = await self._run_one(
             _selection(),
             authority=_authority(),
             provider_client=client,
@@ -957,7 +987,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 raise RuntimeError("private processor diagnostic")
 
         try:
-            await run_one(
+            await self._run_one(
                 _selection(),
                 authority=_authority(),
                 provider_client=client,
@@ -1059,7 +1089,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         processor = _AnalysisScript(calls, processor_outcome)
 
         with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
-            result = await run_one(
+            result = await self._run_one(
                 _selection(),
                 authority=authority,
                 provider_client=client,
@@ -1136,7 +1166,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         processor_outcome = AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
         processor = _AnalysisScript(calls, processor_outcome)
 
-        result = await run_one(
+        result = await self._run_one(
             _selection(),
             authority=authority,
             provider_client=client,
@@ -1262,11 +1292,17 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         )
                     processor = _AnalysisScript(calls, analysis_outcome)
 
-                    result = await run_one(
+                    result = await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=client,
                         analysis_processor=processor,
+                        wait_before_terminal_redelivery=(
+                            _decline_terminal_redelivery
+                            if type(terminal_outcome)
+                            is ExecutionAttemptUnavailable
+                            else _reject_unexpected_terminal_redelivery
+                        ),
                     )
 
                     self.assertIs(type(result), result_type)
@@ -1300,6 +1336,136 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIsNone(client.fail_command)
                     else:
                         self.assertIsNone(client.complete_command)
+
+    async def test_transient_terminal_unavailability_redelivers_exact_intent(
+        self,
+    ) -> None:
+        cases = (
+            (
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                "complete",
+                _complete_response(replayed=True),
+                AttemptCompleteReceipt,
+            ),
+            (
+                AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
+                "fail",
+                _fail_response(replayed=True),
+                AttemptFailReceipt,
+            ),
+        )
+        for analysis_outcome, stage, replay_response, receipt_type in cases:
+            for certainty in ExecutionAttemptCommitCertainty:
+                with self.subTest(stage=stage, certainty=certainty.value):
+                    calls: list[str] = []
+                    unavailable = ExecutionAttemptUnavailable(certainty)
+                    client = _ProtocolScript(
+                        calls,
+                        complete_outcomes=(unavailable, replay_response),
+                        fail_outcomes=(unavailable, replay_response),
+                    )
+                    waits = 0
+
+                    async def wait_before_redelivery() -> bool:
+                        nonlocal waits
+                        waits += 1
+                        return True
+
+                    result = await self._run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=_AnalysisScript(
+                            calls,
+                            analysis_outcome,
+                        ),
+                        wait_before_terminal_redelivery=wait_before_redelivery,
+                    )
+
+                    commands = (
+                        client.complete_commands
+                        if stage == "complete"
+                        else client.fail_commands
+                    )
+                    self.assertIs(type(result), receipt_type)
+                    self.assertTrue(result.replayed)
+                    self.assertEqual(waits, 1)
+                    self.assertEqual(len(commands), 2)
+                    self.assertIs(commands[0], commands[1])
+                    self.assertEqual(calls.count("analysis.process"), 1)
+                    self.assertEqual(calls.count(f"attempt.{stage}"), 2)
+
+    async def test_terminal_redelivery_preserves_or_resolves_prior_ambiguity(
+        self,
+    ) -> None:
+        cases = (
+            (
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                ),
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                True,
+            ),
+            (
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                ),
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                False,
+            ),
+            (
+                ExecutionAttemptNotFound(),
+                TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
+                True,
+            ),
+            (
+                ExecutionAttemptConflict(),
+                TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+                True,
+            ),
+        )
+        for final_outcome, expected_reason, returns_outcome in cases:
+            with self.subTest(final_outcome=type(final_outcome).__name__):
+                calls: list[str] = []
+                client = _ProtocolScript(
+                    calls,
+                    complete_outcomes=(
+                        ExecutionAttemptUnavailable(
+                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                        ),
+                        final_outcome,
+                    ),
+                )
+                waits = iter(
+                    (True, False)
+                    if type(final_outcome) is ExecutionAttemptUnavailable
+                    else (True,)
+                )
+
+                async def wait_before_redelivery() -> bool:
+                    return next(waits)
+
+                operation = self._run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=_AnalysisScript(
+                        calls,
+                        AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                    ),
+                    wait_before_terminal_redelivery=wait_before_redelivery,
+                )
+                if returns_outcome:
+                    evidence = await operation
+                else:
+                    with self.assertRaises(FatalRunError) as raised:
+                        await operation
+                    evidence = raised.exception.reconciliation
+
+                self.assertIs(type(evidence), CompleteReconciliationNeeded)
+                self.assertIs(evidence.reason, expected_reason)
+                self.assertEqual(len(client.complete_commands), 2)
 
     async def test_terminal_delivery_exceptions_retain_exact_intent(self) -> None:
         class CompleteExceptionClient(_ProtocolScript):
@@ -1356,7 +1522,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 client = client_type(calls)
                 processor = _AnalysisScript(calls, analysis_outcome)
                 try:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=client,
@@ -1455,7 +1621,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     )
 
                     with self.assertRaises(FatalRunError) as raised:
-                        await run_one(
+                        await self._run_one(
                             _selection(),
                             authority=_authority(),
                             provider_client=client,
@@ -1564,7 +1730,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 processor = _AnalysisScript(calls, outcome)
 
                 with self.assertRaises(FatalRunError) as caught:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=authority,
                         provider_client=client,
@@ -1595,7 +1761,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         processor = _AnalysisScript(calls, object())  # type: ignore[arg-type]
 
         with self.assertRaises(FatalRunError) as caught:
-            await run_one(
+            await self._run_one(
                 _selection(),
                 authority=_authority(),
                 provider_client=client,
@@ -1627,7 +1793,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
 
         try:
-            await run_one(
+            await self._run_one(
                 _selection(),
                 authority=_authority(),
                 provider_client=client,
@@ -1691,7 +1857,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
 
         with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
-            result = await run_one(
+            result = await self._run_one(
                 _selection(),
                 authority=_authority(),
                 provider_client=client,
@@ -1798,7 +1964,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "magnet_provider.controller",
                     level="WARNING",
                 ) as logs:
-                    result = await run_one(
+                    result = await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=ProgressClient(calls),
@@ -1844,7 +2010,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(outcome=type(progress_outcome).__name__):
                 calls: list[str] = []
                 with self.assertRaises(FatalRunError) as raised:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=_ProtocolScript(
@@ -1891,7 +2057,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     AnalysisFailed(FAILURE_CODE, FAILURE_MESSAGE),
                 )
 
-                result = await run_one(
+                result = await self._run_one(
                     _selection(),
                     authority=_authority(),
                     provider_client=client,
@@ -1968,7 +2134,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 try:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=client,
@@ -2061,7 +2227,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 try:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=client,
@@ -2204,7 +2370,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 try:
-                    await run_one(
+                    await self._run_one(
                         _selection(),
                         authority=_authority(),
                         provider_client=client,

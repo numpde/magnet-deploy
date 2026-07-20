@@ -486,8 +486,10 @@
             <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>
             reads one verified Job input, opens or replays its
             <a href="../../nmr-api-v1/nmr_api/provider/routes.py">Server A attempt</a>,
-            delegates analysis once, and submits
-            complete or fail—or returns an explicit reconciliation fact.
+            delegates analysis once, and submits complete or fail. Transient
+            terminal unavailability redelivers the same command within that
+            live invocation; unresolved or contradictory evidence becomes an
+            explicit reconciliation fact.
           </p>
         </article>
         <article class="card">
@@ -627,7 +629,7 @@
             <li><strong>Start attempt.</strong> Prepare one stable attempt key and deliver one immutable start command; ambiguous commitment becomes an explicit hold.</li>
             <li><strong>Delegate exactly once.</strong> Call <a href="../magnet_provider/controller.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress attempt, with a reporter bound to that attempt rather than embedded in its input.</li>
             <li><strong>Report coarse progress.</strong> The capability uses the generic <a href="../magnet_provider/attempt_progress.py"><code>preparing</code>/<code>running</code></a> vocabulary; delivery is signed and operator-visible but cannot replace the analysis outcome.</li>
-            <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then deliver exact complete/fail bytes or return a reconciliation fact.</li>
+            <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then retain and redeliver exact complete/fail bytes across transient Server A unavailability, or return a reconciliation fact on stop or non-transient evidence.</li>
           </ol>
           <div class="sources">
             <a class="source" href="../magnet_provider/controller.py">magnet_provider/controller.py</a>

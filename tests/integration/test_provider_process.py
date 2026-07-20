@@ -23,7 +23,10 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 
-from magnet_provider.attempt_outcome import AttemptFailReceipt
+from magnet_provider.attempt_outcome import (
+    AttemptCompleteReceipt,
+    AttemptFailReceipt,
+)
 from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
@@ -1139,6 +1142,105 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "provider_attempt_key=attempt "
             f"execution_attempt_ref={execution_attempt_ref} "
             "disposition=replayed_succeeded",
+        )
+
+    async def test_terminal_redelivery_withdraws_and_restores_readiness(
+        self,
+    ) -> None:
+        statuses: list[str] = []
+        pace = AsyncMock(return_value=False)
+        processor = AsyncMock()
+        processor.ensure_ready.return_value = True
+
+        async def run_one_with_redelivery(
+            _selection: SelectedJob,
+            **arguments: object,
+        ) -> AttemptCompleteReceipt:
+            wait = arguments["wait_before_terminal_redelivery"]
+            if not callable(wait):
+                raise AssertionError("redelivery wait is not callable")
+            self.assertTrue(await wait())
+            self.assertTrue(await wait())
+            return AttemptCompleteReceipt(
+                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+                analysis_result_ref="analysis_result:sha256:" + "1" * 64,
+                committed_at=datetime(2026, 7, 17, tzinfo=UTC),
+                replayed=True,
+            )
+
+        with patch(
+            "magnet_provider.provider_process.run_one",
+            side_effect=run_one_with_redelivery,
+        ), patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=lambda _path, value: statuses.append(value),
+        ), patch("magnet_provider.provider_process._event") as event:
+            result = await _run_selected_job(
+                _selection("job:first"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=processor,
+                processor_available_status="ready",
+                status_path=Path("/unused"),
+                stop_event=asyncio.Event(),
+                poll_interval=5,
+                pace=pace,
+            )
+
+        self.assertIsNone(result)
+        self.assertEqual(
+            statuses,
+            ["unready:terminal_redelivery", "unready:runner", "ready"],
+        )
+        self.assertEqual(pace.await_count, 2)
+        event.assert_called_once_with("terminal_delivery_unavailable")
+
+    async def test_redelivery_status_failure_reports_released_evidence(
+        self,
+    ) -> None:
+        controller_released = False
+
+        async def run_one_after_failed_status(
+            _selection: SelectedJob,
+            **arguments: object,
+        ) -> CompleteReconciliationNeeded:
+            nonlocal controller_released
+            wait = arguments["wait_before_terminal_redelivery"]
+            if not callable(wait):
+                raise AssertionError("redelivery wait is not callable")
+            self.assertFalse(await wait())
+            controller_released = True
+            return CompleteReconciliationNeeded(
+                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                provider_attempt_key="attempt",
+                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+                terminal_command_sha256="sha256:" + "1" * 64,
+            )
+
+        with patch(
+            "magnet_provider.provider_process.run_one",
+            side_effect=run_one_after_failed_status,
+        ), patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=_StatusPublishError(),
+        ), patch("magnet_provider.provider_process._event") as event:
+            with self.assertRaises(_StatusPublishError):
+                await _run_selected_job(
+                    _selection("job:first"),
+                    authority=_authority(),
+                    provider_client=object(),  # type: ignore[arg-type]
+                    analysis_processor=object(),  # type: ignore[arg-type]
+                    processor_available_status="ready",
+                    status_path=Path("/unused"),
+                    stop_event=asyncio.Event(),
+                    poll_interval=5,
+                    pace=AsyncMock(),
+                )
+
+        self.assertTrue(controller_released)
+        self.assertEqual(
+            event.call_args_list[-1].args,
+            ("reconciliation_required",),
         )
 
     async def test_feed_protocol_failure_is_fatal_without_pacing(self) -> None:

@@ -92,6 +92,7 @@ _STATUS_VALUES = frozenset(
         "ready",
         "stopping",
         "unready:server_a",
+        "unready:terminal_redelivery",
         "unready:runner",
         "unready:feed_capacity",
         "unready:fatal",
@@ -647,6 +648,29 @@ async def _run_selected_job(
     poll_interval: float,
     pace: _Pace,
 ) -> int | None | InputReadUnavailable | StartNotDelivered:
+    terminal_redelivery_unready = False
+    terminal_redelivery_error: Exception | None = None
+
+    async def wait_before_terminal_redelivery() -> bool:
+        nonlocal terminal_redelivery_unready, terminal_redelivery_error
+        try:
+            if not terminal_redelivery_unready:
+                # This is an in-memory exact-command obligation, not generic
+                # feed loss; replacing the process can still abandon it.
+                terminal_redelivery_unready = True
+                _event("terminal_delivery_unavailable")
+                _publish_if_running(
+                    status_path,
+                    "unready:terminal_redelivery",
+                    stop_event,
+                )
+            return not await pace(stop_event, poll_interval)
+        except Exception as error:
+            # Let run_one release its input and exact terminal command before
+            # the process root propagates its own status/pacing failure.
+            terminal_redelivery_error = error
+            return False
+
     while not stop_event.is_set():
         try:
             outcome = await run_one(
@@ -654,6 +678,7 @@ async def _run_selected_job(
                 authority=authority,
                 provider_client=provider_client,
                 analysis_processor=analysis_processor,
+                wait_before_terminal_redelivery=wait_before_terminal_redelivery,
             )
         except FatalRunError as error:
             if error.reconciliation is None:
@@ -662,6 +687,14 @@ async def _run_selected_job(
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
             return await _hold(status_path, error.reconciliation, stop_event)
+        if terminal_redelivery_error is not None:
+            if type(outcome) not in {
+                CompleteReconciliationNeeded,
+                FailReconciliationNeeded,
+            }:
+                raise FatalRunError("terminal_redelivery_outcome")
+            _report_hold(outcome)
+            raise terminal_redelivery_error
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt():
                 # A terminal operation may retire processor capability. Withdraw
@@ -805,11 +838,9 @@ def _publish_if_running(
         _publish_status(path, status_value)
 
 
-async def _hold(
-    status_path: Path,
-    outcome: _HoldOutcome,
-    stop_event: asyncio.Event,
-) -> int:
+def _report_hold(outcome: _HoldOutcome) -> str:
+    """Report one closed hold fact and return its health-facing status."""
+
     match outcome:
         case JobFeedPageBudgetReached(
             has_provider_execution_attempt=has_provider_execution_attempt
@@ -878,9 +909,18 @@ async def _hold(
                 )
         case _:
             raise FatalRunError("unexpected_hold_outcome")
-    # The diagnostic remains available even when replacing the health-facing
-    # status file fails.
+    # Emit evidence before the status write so its diagnostic survives a local
+    # publication failure without introducing a second reporting schema.
     _event(event_code, **facts)
+    return status
+
+
+async def _hold(
+    status_path: Path,
+    outcome: _HoldOutcome,
+    stop_event: asyncio.Event,
+) -> int:
+    status = _report_hold(outcome)
     _publish_if_running(status_path, status, stop_event)
     await stop_event.wait()
     return 1

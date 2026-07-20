@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from hashlib import sha256
 import logging
 import re
-from typing import Protocol, TypeAlias, TypeVar
+from typing import Protocol, TypeAlias
 
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_identity import (
@@ -74,7 +75,6 @@ _STALE_STAGES = {"input_read", "start"}
 _SAFE_RESPONSE_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
 _LOGGER = logging.getLogger(__name__)
-_ProviderDelivery = TypeVar("_ProviderDelivery")
 
 
 class ControllerValueError(ValueError):
@@ -506,6 +506,15 @@ class ExecutionAttemptConflict:
     """The requested attempt mutation conflicts with Server A's committed facts."""
 
 
+_TerminalDeliveryOutcome: TypeAlias = (
+    bytes
+    | ExecutionAttemptUnavailable
+    | ExecutionAttemptNotFound
+    | ExecutionAttemptConflict
+    | ProviderProtocolFailure
+)
+
+
 class ProviderProtocolClient(Protocol):
     async def read_job_input(
         self,
@@ -550,25 +559,13 @@ class ProviderProtocolClient(Protocol):
         self,
         command: PreparedAttemptComplete,
         /,
-    ) -> (
-        bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
-    ): ...
+    ) -> _TerminalDeliveryOutcome: ...
 
     async def fail_attempt(
         self,
         command: PreparedAttemptFail,
         /,
-    ) -> (
-        bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
-    ): ...
+    ) -> _TerminalDeliveryOutcome: ...
 
 
 class ProviderAnalysisProcessor(Protocol):
@@ -671,8 +668,10 @@ def _terminal_delivery_reconciliation_reason(
         | ExecutionAttemptConflict
         | ProviderProtocolFailure
     ),
+    *,
+    cumulative_commit_possible: bool,
 ) -> TerminalReconciliationReason:
-    """Classify one terminal delivery without erasing its ambiguity."""
+    """Classify terminal evidence without downgrading earlier ambiguity."""
 
     if type(outcome) in (
         ExecutionAttemptUnavailable,
@@ -680,15 +679,55 @@ def _terminal_delivery_reconciliation_reason(
     ):
         return (
             TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-            if outcome.commit_certainty
+            if cumulative_commit_possible
+            or outcome.commit_certainty
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
         )
     if type(outcome) is ExecutionAttemptNotFound:
+        # Exact prior commitment would replay. These authoritative stored-state
+        # answers therefore resolve, rather than downgrade, transport ambiguity.
         return TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
     if type(outcome) is ExecutionAttemptConflict:
         return TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
     raise AssertionError("terminal delivery fact type was not closed")
+
+
+_TerminalDeliveryCall: TypeAlias = Callable[
+    [], Awaitable[_TerminalDeliveryOutcome]
+]
+_TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
+
+
+class _TerminalAdapterRaised(RuntimeError):
+    """The provider adapter raised while an exact terminal command was sent."""
+
+
+async def _deliver_terminal(
+    deliver: _TerminalDeliveryCall,
+    *,
+    wait_before_redelivery: _TerminalRedeliveryWait,
+) -> tuple[_TerminalDeliveryOutcome, bool]:
+    """Pace exact redelivery while retaining cumulative commit uncertainty."""
+
+    commit_possible = False
+    while True:
+        try:
+            outcome = await deliver()
+        except Exception:
+            # Keep adapter failures distinct from failures in process-owned
+            # pacing or status publication; only the former is delivery-ambiguous.
+            raise _TerminalAdapterRaised from None
+        if (
+            type(outcome) in {ExecutionAttemptUnavailable, ProviderProtocolFailure}
+            and outcome.commit_certainty
+            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+        ):
+            commit_possible = True
+        if type(outcome) is not ExecutionAttemptUnavailable:
+            return outcome, commit_possible
+        if not await wait_before_redelivery():
+            return outcome, commit_possible
 
 
 _RunOneOutcome: TypeAlias = (
@@ -715,12 +754,13 @@ async def run_one(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
+    wait_before_terminal_redelivery: _TerminalRedeliveryWait,
 ) -> _RunOneOutcome:
-    """Run one Job with at most one Server A request per lifecycle phase.
+    """Run one Job, retaining exact terminal intent within this invocation.
 
-    The process root may later replay a phase only when this call proves that
-    no mutation could have committed. Commit-possible outcomes remain explicit
-    reconciliation facts instead of entering an implicit transport retry loop.
+    Complete/fail unavailability admits paced redelivery while this process is
+    live. Start ambiguity remains reconciliation because it cannot authorize
+    analysis takeover; persistence and restart recovery are outside this seam.
     """
 
     operation = _run_one_lifecycle(
@@ -728,12 +768,13 @@ async def run_one(
         authority=authority,
         provider_client=provider_client,
         analysis_processor=analysis_processor,
+        wait_before_terminal_redelivery=wait_before_terminal_redelivery,
     )
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and reconciliation evidence through this frame.
     del selection, authority
-    del provider_client, analysis_processor
+    del provider_client, analysis_processor, wait_before_terminal_redelivery
     try:
         return await operation
     except FatalRunError as error:
@@ -756,6 +797,7 @@ async def _run_one_lifecycle(
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
+    wait_before_terminal_redelivery: _TerminalRedeliveryWait,
 ) -> _RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
 
@@ -968,10 +1010,14 @@ async def _run_one_lifecycle(
             "sha256:" + sha256(complete_command.canonical_body).hexdigest()
         )
         try:
-            complete_outcome = await provider_client.complete_attempt(
-                complete_command
+            (
+                complete_outcome,
+                complete_commit_possible,
+            ) = await _deliver_terminal(
+                lambda: provider_client.complete_attempt(complete_command),
+                wait_before_redelivery=wait_before_terminal_redelivery,
             )
-        except Exception:
+        except _TerminalAdapterRaised:
             raise FatalRunError(
                 "provider_complete_delivery_exception",
                 reconciliation=CompleteReconciliationNeeded(
@@ -986,7 +1032,8 @@ async def _run_one_lifecycle(
             # started attempt and exact terminal intent still need recovery.
             complete_reconciliation = CompleteReconciliationNeeded(
                 reason=_terminal_delivery_reconciliation_reason(
-                    complete_outcome
+                    complete_outcome,
+                    cumulative_commit_possible=complete_commit_possible,
                 ),
                 provider_attempt_key=attempt_key,
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
@@ -1004,6 +1051,7 @@ async def _run_one_lifecycle(
         ):
             terminal_reason = _terminal_delivery_reconciliation_reason(
                 complete_outcome,
+                cumulative_commit_possible=complete_commit_possible,
             )
             # Reconciliation retains only the command digest, never the
             # prepared result body.
@@ -1073,8 +1121,14 @@ async def _run_one_lifecycle(
         "sha256:" + sha256(fail_command.canonical_body).hexdigest()
     )
     try:
-        fail_outcome = await provider_client.fail_attempt(fail_command)
-    except Exception:
+        (
+            fail_outcome,
+            fail_commit_possible,
+        ) = await _deliver_terminal(
+            lambda: provider_client.fail_attempt(fail_command),
+            wait_before_redelivery=wait_before_terminal_redelivery,
+        )
+    except _TerminalAdapterRaised:
         raise FatalRunError(
             "provider_fail_delivery_exception",
             reconciliation=FailReconciliationNeeded(
@@ -1086,7 +1140,10 @@ async def _run_one_lifecycle(
         ) from None
     if type(fail_outcome) is ProviderProtocolFailure:
         fail_reconciliation = FailReconciliationNeeded(
-            reason=_terminal_delivery_reconciliation_reason(fail_outcome),
+            reason=_terminal_delivery_reconciliation_reason(
+                fail_outcome,
+                cumulative_commit_possible=fail_commit_possible,
+            ),
             provider_attempt_key=attempt_key,
             execution_attempt_ref=start_receipt.execution_attempt_ref,
             terminal_command_sha256=terminal_command_sha256,
@@ -1103,6 +1160,7 @@ async def _run_one_lifecycle(
     ):
         terminal_reason = _terminal_delivery_reconciliation_reason(
             fail_outcome,
+            cumulative_commit_possible=fail_commit_possible,
         )
         # Reconciliation retains only the command digest, never the prepared
         # failure body.
