@@ -6,6 +6,9 @@ override DOCKER_COMPOSE := docker compose
 override TEST_COMPOSE_PROJECT := magnet-deploy-test
 override TEST_COMPOSE_FILE := compose/test.yml
 override TEST_COMPOSE_CMD := $(DOCKER_COMPOSE) -p $(TEST_COMPOSE_PROJECT) -f $(TEST_COMPOSE_FILE)
+# Default checks are unattended even when Make itself has a controlling
+# terminal; code under test must not turn fixture inputs into operator prompts.
+override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run --pull never --rm --no-deps --no-TTY
 override IMAGE_PLATFORM := linux/amd64
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
@@ -301,7 +304,7 @@ check/image-build-inputs:
 
 check/container-posture:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
+	$(TEST_COMPOSE_RUN_CMD) \
 		python-unit-test-runner /test-suites/repository
 
 # Exercise GNU Make itself: command-line variables are recursive Make syntax,
@@ -335,17 +338,17 @@ check/runner-selector:
 
 test/unit:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
+	$(TEST_COMPOSE_RUN_CMD) \
 		python-unit-test-runner /test-suites/unit
 
 test/contract:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
+	$(TEST_COMPOSE_RUN_CMD) \
 		python-unit-test-runner /test-suites/contract
 
 test/integration:
 	@$(NON_ROOT_GUARD); \
-	$(TEST_COMPOSE_CMD) run --pull never --rm --no-deps \
+	$(TEST_COMPOSE_RUN_CMD) \
 		python-unit-test-runner /test-suites/integration
 
 interpreter/model-behavior:

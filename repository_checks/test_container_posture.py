@@ -744,6 +744,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
         self.assertIn("override TEST_BASE_IMAGE :=", makefile)
         self.assertIn("override NON_ROOT_GUARD", makefile)
+        self.assertIn(
+            "override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run "
+            "--pull never --rm --no-deps --no-TTY",
+            makefile,
+        )
         upstream_recipe = makefile.split(
             "\nupstream-contracts/check upstream-contracts/write:\n", 1
         )[1].split("\ne01-closure/check e01-closure/write:\n", 1)[0]
@@ -780,6 +785,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertIn(marker, makefile)
             recipe = makefile.split(marker, 1)[1].split("\n\n", 1)[0]
             with self.subTest(target=target):
+                self.assertIn("$(TEST_COMPOSE_RUN_CMD)", recipe)
                 self.assertEqual(
                     next(
                         line.strip()
@@ -789,7 +795,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     f"python-unit-test-runner {suite}",
                 )
                 self.assertNotIn("--entrypoint", recipe)
-                self.assertIn("--pull never", recipe)
                 self.assertNotIn("--build", recipe)
         base_build = makefile.split(
             "\ntest-image/base/build:\n", 1
