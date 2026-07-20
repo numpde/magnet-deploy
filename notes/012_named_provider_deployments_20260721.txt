@@ -92,37 +92,37 @@ Behavior:
    PROFILE=run PROVIDER_REF=provider:fw-a
    ```
 
-6. Allow `NMR_API_V1_DIR=/absolute/path` or an explicit source file when the
-   sibling checkout is elsewhere.
-7. Install through a private staged file and atomic rename, then apply and
-   verify the deployment-specific UID-65532 ACL.
-8. Byte-identical installation is a no-op.
-9. A differing installed credential requires explicit interactive confirmation
+   If that pair has multiple issued artifacts, automation must also pass the
+   exact `CREDENTIAL_REF`; the interactive lane may choose from their safe
+   identities.
+
+6. Allow `NMR_API_V1_DIR=/absolute/path` when the sibling checkout is elsewhere.
+7. Run the production parser in the current input-matched provider image; host
+   Python and filenames are not credential authorities.
+8. Parse a private staged file, apply and verify its deployment-specific
+   UID-65532 ACL, then publish that prepared inode by atomic rename.
+9. Byte-identical installation preserves the file inode and bytes; it repairs
+   the ACL only when the installed access policy has drifted.
+10. A differing installed credential requires explicit interactive confirmation
    or `REPLACE=1`; it is never silently replaced.
-10. Never print key material.
+11. Never print key material.
 
 `PROFILE` and `PROVIDER_REF` will never be inferred from `DEPLOYMENT`;
 production currently has multiple provider identities under the same `run`
 profile.
 
-Implementation sequence
-=======================
+Established implementation
+==========================
 
-1. Refresh the pinned `nmr-api-v1` projection and credential bindings. The
-   current provider still recognizes the retired `provider:nmr-core` and
-   `provider:vendor-a` catalog, so it cannot consume today's `provider:dev`,
-   `provider:fw-a`, or `provider:proart-a` credentials.
-2. Introduce deployment-scoped paths, project names, locks, state and selection.
-   This must land atomically--project isolation without secret isolation would
-   remain unsafe.
-3. Add deployment initialization/listing and scope `provider/secrets/prepare`
-   to one deployment.
-4. Add the Make-owned credential installer using the existing production
-   parser.
-5. Update `README.md`, `make help`, `notes/000_analysis_lifecycle.html`, and
-   `notes/011_provider_process_vertical_slice_20260717.txt`.
-6. Prove two deployments can use the same image IDs while retaining distinct
-   projects, locks, mounts, volumes, logs, and teardown effects.
+1. The pinned `nmr-api-v1` projection and production parser own current
+   credential bindings.
+2. Deployment names scope config, secrets, Compose projects, locks, containers,
+   volumes, status, logs, and teardown.
+3. Provider and runner input IDs remain independent of deployment names.
+4. One host-side installer owns discovery, selection, confirmation, staged ACL,
+   and atomic publication while the production parser owns credential meaning.
+5. The remaining runtime proof is two simultaneous named deployments sharing
+   exact image IDs while retaining distinct mutable resources.
 
 Migration rule
 ==============
@@ -130,10 +130,17 @@ Migration rule
 This is a clean pre-release break: no implicit singleton fallback, aliases, or
 `v2` surface.
 
-Before starting a named deployment, any legacy runner-keyed project must be
-explicitly retired. The new code should detect such a project and refuse to
-create a parallel successor. If its retained terminal slot is occupied, the old
-deployment must reconcile it before cutover; it must not be silently abandoned.
+Before starting a named deployment, quiesce every old runner-keyed invocation,
+use the previous revision until its provider is `ready`, and run its `down`.
+Only then remove that project's exact unlabeled `provider-state` and
+`runner-session` volumes and start the named deployment. Stop the cutover if
+the old provider remains held for reconciliation.
+
+The current refusal detects legacy containers and retained volumes so the
+cutover cannot silently abandon terminal evidence. Remove that refusal and this
+migration section after every known Docker daemon has no runner-keyed project;
+do not turn the finite pre-release cutover into a permanent compatibility
+target.
 
 A live signed API-authentication probe is deliberately separate. Making it
 mandatory inside `up` would change deployment availability semantics. If

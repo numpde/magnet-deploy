@@ -19,24 +19,35 @@ older design notes.
 
 `nmr-api-v1` owns provider credential issuance and public registration; follow
 `~/repos/nmr-api-v1/secrets/README.md` for that workflow and its current provider
-inventory. After the API has imported the public registration, securely copy
-the one private signing artifact for this provider from the API profile's
-`starter-provider-api-credentials/` directory to:
+inventory. After the API has imported the public registration, initialize one
+local deployment and install its matching private signing artifact:
 
-```text
-secrets/provider.signing.private.json
+```sh
+make provider/deployment/init DEPLOYMENT=localhost
+make provider/image/build
+make provider/credential/install DEPLOYMENT=localhost
 ```
+
+The installer discovers API-issued starter credentials from
+`~/repos/nmr-api-v1` by default, validates them with the provider's production
+parser from the exact input-matched provider image, and prompts if more than one
+is compatible. Use `PROFILE` and `PROVIDER_REF` for unattended selection, plus
+`CREDENTIAL_REF` when one provider has multiple issued artifacts. Use
+`NMR_API_V1_DIR` when the sibling checkout is elsewhere. A different installed
+credential is never replaced silently.
 
 Do not copy the aggregate `providers.registration.json` or API runtime secrets:
 the former is imported by the API and the latter never belong in the provider.
-Interpreter credentials are separate: copy
-`secrets/openai-chat-completions.d/10-remote.toml.example` to an ignored
-`*.toml` file in the same directory and fill in one usable endpoint.
+Interpreter credentials are separate: copy the initialized deployment's
+`10-remote.toml.example` to an ignored `*.toml` file in the same directory and
+fill in one usable endpoint, for example under
+`secrets/deployments/localhost/openai-chat-completions.d/`.
 
-Before the first deployment, copy `config/provider.toml.example` to the ignored
-`config/provider.toml`, set its run generation and NMR API connection, then run
-`make provider/secrets/prepare`. Run the preparation command again after
-installing or replacing any provider secret.
+Edit `config/deployments/localhost/provider.toml`, then run
+`make provider/secrets/prepare DEPLOYMENT=localhost`. Repeat preparation after
+adding or replacing an interpreter endpoint file. Each deployment name owns
+its config, credentials, Compose project, lifecycle lock, containers, and
+retained terminal-delivery state; provider and runner images remain shared.
 
 ### Build the deployment images
 
@@ -68,11 +79,13 @@ public CA:
 
 ```sh
 make provider/deployment/config/localhost \
+  DEPLOYMENT=localhost \
   RUNNER=e_01_jvae_nmrexp \
   TARGET=cpu-x86_64 \
   LOCALHOST_CA_CERTIFICATE="$HOME/repos/traefik-nmr-api/state/dev-local/tls/ca.crt"
 
 make provider/deployment/up/localhost \
+  DEPLOYMENT=localhost \
   RUNNER=e_01_jvae_nmrexp \
   TARGET=cpu-x86_64 \
   LOCALHOST_CA_CERTIFICATE="$HOME/repos/traefik-nmr-api/state/dev-local/tls/ca.crt"
@@ -90,12 +103,22 @@ Set `[server_a].origin` to the reachable provider API origin and omit
 `tls_ca_certificate_path` when its certificate chains to the provider image's
 normal public trust roots. Start it with the ordinary deployment target:
 
+Repeat the connection-material setup with `DEPLOYMENT=prod` and the production
+credential before starting it; the `localhost` and `prod` trees are independent.
+
 ```sh
+make provider/deployment/init DEPLOYMENT=prod
+make provider/credential/install DEPLOYMENT=prod
+# Edit config/deployments/prod/provider.toml and add the prod interpreter endpoint.
+make provider/secrets/prepare DEPLOYMENT=prod
+
 make provider/deployment/config \
+  DEPLOYMENT=prod \
   RUNNER=e_01_jvae_nmrexp \
   TARGET=cpu-x86_64
 
 make provider/deployment/up \
+  DEPLOYMENT=prod \
   RUNNER=e_01_jvae_nmrexp \
   TARGET=cpu-x86_64
 ```
@@ -107,9 +130,9 @@ private-CA trust.
 For either mode, inspect the two processes independently with:
 
 ```sh
-make provider/deployment/status RUNNER=e_01_jvae_nmrexp
-make provider/logs RUNNER=e_01_jvae_nmrexp
-make runner/logs RUNNER=e_01_jvae_nmrexp
+make provider/deployment/status DEPLOYMENT=localhost
+make provider/logs DEPLOYMENT=localhost
+make runner/logs DEPLOYMENT=localhost
 ```
 
 ### Stop and clean up
@@ -118,13 +141,13 @@ Both connection modes use the same idempotent teardown command; it does not need
 the target, CA, configuration, or credentials:
 
 ```sh
-make provider/deployment/down RUNNER=e_01_jvae_nmrexp
+make provider/deployment/down DEPLOYMENT=localhost
 ```
 
 `down` stops and removes both containers and their project network. It preserves
-images, operator-owned configuration and secrets, model artifacts, and the
-project volume that may contain an exact terminal API delivery awaiting
-reconciliation. A later `up` can therefore resume safely.
+images, operator-owned configuration and secrets, model artifacts, and the two
+project volumes, including the provider state that may contain an exact terminal
+API delivery awaiting reconciliation. A later `up` can therefore resume safely.
 
 There is deliberately no blanket `clean` target. Removing that retained volume
 could discard the provider's sole local copy of an undelivered terminal command;
@@ -154,7 +177,9 @@ The model-behavior lane receives the interpreter endpoint directory as
 - `notes/000_analysis_lifecycle.html` teaches the current and target processes,
   boundaries, responsibilities, and value flow.
 - `notes/011_provider_process_vertical_slice_20260717.txt` is the authoritative
-  provider-process and deployment design.
+  provider-process and runtime-composition design.
+- `notes/012_named_provider_deployments_20260721.txt` owns named deployment and
+  credential-installation operations.
 
 Notes 001 through 010 retain work-package reasoning and historical evidence;
 they are not parallel current-state authorities. The checked-in code and

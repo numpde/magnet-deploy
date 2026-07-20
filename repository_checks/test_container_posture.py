@@ -165,6 +165,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
     def test_localhost_trust_requires_the_explicit_operator_lane(self) -> None:
         script = REVIEWED_ROOT / "scripts/provider-deployment.sh"
         base_environment = os.environ.copy() | {
+            "DEPLOYMENT_INPUT": "test-deployment",
+            "DEPLOYMENT_INPUT_ORIGIN": "command line",
             "RUNNER_INPUT": "valid_runner",
             "TARGET_INPUT": "valid_target",
             "RUNNER_INPUT_ORIGIN": "command line",
@@ -207,13 +209,24 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory) / "checkout"
             scripts = root / "scripts"
-            secrets = root / "secrets/openai-chat-completions.d"
+            config = root / "config/deployments/test"
+            secrets = root / "secrets/deployments/test/openai-chat-completions.d"
             scripts.mkdir(parents=True)
+            config.mkdir(parents=True)
             secrets.mkdir(parents=True)
             shutil.copy2(
                 REVIEWED_ROOT / "scripts/provider-secrets.sh",
                 scripts / "provider-secrets.sh",
             )
+            shutil.copy2(
+                REVIEWED_ROOT / "scripts/operator-input.sh",
+                scripts / "operator-input.sh",
+            )
+            shutil.copy2(
+                REVIEWED_ROOT / "scripts/provider-secret-access.sh",
+                scripts / "provider-secret-access.sh",
+            )
+            (config / "provider.toml").write_text("config\n", encoding="ascii")
             (secrets / "10-live.toml").write_text("live\n", encoding="ascii")
 
             completed = subprocess.run(
@@ -227,7 +240,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     scripts / "provider-secrets.sh",
                 ],
                 cwd=root,
-                env={"PATH": "/usr/bin:/bin"},
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "DEPLOYMENT_INPUT": "test",
+                    "DEPLOYMENT_INPUT_ORIGIN": "command line",
+                },
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -237,6 +254,63 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 2)
         self.assertIn("root-owned checkout path", completed.stderr)
         self.assertNotIn("Type prepare", completed.stdout)
+
+    def test_named_deployment_initialization_is_scoped_and_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "checkout"
+            scripts = root / "scripts"
+            scripts.mkdir(parents=True)
+            for name in (
+                "operator-input.sh",
+                "provider-deployment.sh",
+                "provider-secret-access.sh",
+            ):
+                shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
+            config = root / "config"
+            config.mkdir()
+            (config / "provider.toml.example").write_text(
+                "provider config\n", encoding="ascii"
+            )
+            endpoint = root / "secrets/openai-chat-completions.d"
+            endpoint.mkdir(parents=True)
+            (endpoint / "10-remote.toml.example").write_text(
+                "endpoint config\n", encoding="ascii"
+            )
+            environment = os.environ.copy() | {
+                "DEPLOYMENT_INPUT": "local-a",
+                "DEPLOYMENT_INPUT_ORIGIN": "command line",
+                "IMAGE_PLATFORM": "linux/amd64",
+            }
+            command = ["bash", str(scripts / "provider-deployment.sh"), "init"]
+            first = subprocess.run(
+                command,
+                env=environment,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            second = subprocess.run(
+                command,
+                env=environment,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(
+                (root / "config/deployments/local-a/provider.toml").read_text(),
+                "provider config\n",
+            )
+            self.assertEqual(
+                (
+                    root
+                    / "secrets/deployments/local-a/openai-chat-completions.d"
+                    / "10-remote.toml.example"
+                ).read_text(),
+                "endpoint config\n",
+            )
 
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
@@ -487,10 +561,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('readonly provider_compose="$repo_root/compose/provider.yml"', runtime)
         self.assertIn(
-            'readonly deployment_project="magnet-deploy-provider-$runner"',
+            'readonly deployment_project="magnet-deploy-provider-$deployment"',
             runtime,
         )
-        self.assertIn('local runtime_directory="/run/user/$operator_uid"', runtime)
+        self.assertIn('runtime_directory=/run/magnet-deploy', runtime)
+        self.assertIn('runtime_directory="/run/user/$operator_uid"', runtime)
         for required in (
             'readonly provider_image_repository="magnet-deploy/provider"',
             'readonly provider_startup_wait_seconds=120',
@@ -523,7 +598,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         ordered_replacement_facts = (
             "select_exact_stack_images",
-            "require_owned_deployment_project replacement-safe",
+            "require_owned_deployment_project up-safe",
             "validate-startup",
             "compose_deployment 11m stop provider",
             "compose_deployment 2m up -d --wait",
@@ -554,6 +629,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             '-f "$shared_compose"',
             '-f "$target_compose"',
             '-f "$provider_compose"',
+            '-f "$provider_deployment_compose"',
         ):
             self.assertIn(compose_input, base_compose_branch)
         self.assertEqual(
@@ -630,16 +706,17 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertNotIn("mutable image tags", up_branch)
         down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
         self.assertLess(
-            down_branch.index(
-                "require_owned_deployment_project ownership-only"
-            ),
+            down_branch.index("require_owned_deployment_project"),
             down_branch.index("compose_down"),
         )
         compose_down = runtime.split(
             "\ncompose_down() {\n", 1
         )[1].split("\n}\n", 1)[0]
-        self.assertIn("down --remove-orphans", compose_down)
+        self.assertIn('down --timeout "$provider_stop_grace_seconds" --remove-orphans', compose_down)
         self.assertNotIn("--volumes", compose_down)
+        self.assertIn('-f "$provider_teardown_compose"', compose_down)
+        self.assertNotIn('$shared_compose', compose_down)
+        self.assertNotIn('$target_compose', compose_down)
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
         self.assertIn(
             "readonly provider_maximum_shutdown_drain_seconds=330",
@@ -778,7 +855,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build",
             makefile,
         )
-        self.assertNotIn("magnet-deploy/provider", makefile)
+        self.assertNotIn("magnet-deploy/provider:inputs-", makefile)
         for target, suite in (
             ("check/container-posture", "/test-suites/repository"),
             ("test/unit", "/test-suites/unit"),
@@ -847,6 +924,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         undocumented_internal_targets = {
             "check/test-image",
             "check/e01-runner-inputs",
+            "check/provider-credential-install",
             "check/runner-selector",
         }
         self.assertEqual(

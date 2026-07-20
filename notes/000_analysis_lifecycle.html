@@ -691,10 +691,13 @@
         <article class="card">
           <div class="card-title"><h3>1. Prepare exact inputs</h3><span class="tag boundary">host-owned</span></div>
           <p>
-            Choose one declared <code>RUNNER</code>/<code>TARGET</code> pair,
-            prepare the ignored configuration and secret files, grant the
+            Initialize one named <code>DEPLOYMENT</code>, choose a declared
+            <code>RUNNER</code>/<code>TARGET</code> pair, prepare that
+            deployment's ignored configuration and secret files, grant the
             fixed provider UID only its reviewed access, and build both images
-            from a clean committed checkout. Each image is selected by its own
+            from a clean committed checkout. The deployment name owns its
+            Compose project, containers, lock, and retained state; it does not
+            enter either image identity. Each image is selected by its own
             declared component-input identity; the exact Docker image ID
             remains the executable receipt. The recorded Git revision is
             provenance rather than a requirement that both builds share one
@@ -714,7 +717,7 @@
         <article class="card">
           <div class="card-title"><h3>3. Observe or remove</h3><span class="tag boundary">truthful state</span></div>
           <p>
-            <code>provider/deployment/status</code> shows both container state and
+            <code>provider/deployment/status DEPLOYMENT=&lt;name&gt;</code> shows both container state and
             the live provider lifecycle record. <code>provider/deployment/down</code>
             removes the two runtime containers while retaining project volumes,
             including the private terminal-delivery record, plus images,

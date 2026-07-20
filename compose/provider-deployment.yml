@@ -1,0 +1,20 @@
+services:
+  provider:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
+  runner:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
+
+volumes:
+  provider-state:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
+  runner-session:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
+
+networks:
+  default:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"

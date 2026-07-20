@@ -86,6 +86,7 @@ from magnet_provider.openai_chat_interpreter import (
 )
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.startup_documents import (
+    PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderProcessConfig,
     ProviderSigningCredential,
     parse_provider_process_config,
@@ -131,7 +132,6 @@ _HoldOutcome: TypeAlias = (
     | ReconciliationEvidence
 )
 _CONFIG_MAX_BYTES = 64 * 1024
-_CREDENTIAL_MAX_BYTES = 16 * 1024
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
 _CA_CERTIFICATE_MAX_BYTES = 64 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
@@ -1722,7 +1722,10 @@ def _load_config(
 def _load_signing_credential(path: Path) -> ProviderSigningCredential:
     """Read the configured file and delegate its credential contract."""
 
-    raw = _read_regular_file(path, maximum_bytes=_CREDENTIAL_MAX_BYTES)
+    raw = _read_regular_file(
+        path,
+        maximum_bytes=PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
+    )
     return parse_provider_signing_credential(raw)
 
 

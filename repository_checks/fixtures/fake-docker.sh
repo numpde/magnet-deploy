@@ -21,6 +21,15 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
 fi
 
 case " $* " in
+    *" run "*" /inspect.py "*)
+        if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
+            exit "$FAKE_DOCKER_RUN_STATUS"
+        fi
+        printf '%s\t%s\t%s\n' \
+            "${FAKE_CREDENTIAL_PROFILE-run}" \
+            "${FAKE_CREDENTIAL_PROVIDER_REF-provider:fw-a}" \
+            "${FAKE_CREDENTIAL_REF-credential:run-fw-a-ed25519}"
+        ;;
     *" build dependency-lock-renderer "*)
         exit "${FAKE_DOCKER_BUILD_STATUS:-0}"
         ;;

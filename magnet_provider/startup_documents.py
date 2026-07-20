@@ -35,6 +35,7 @@ from magnet_provider.job_feed import MAX_JOB_FEED_PAGE_ITEMS
 
 
 _MAX_RUNNER_STARTUP_SECONDS = 45
+PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES = 16 * 1024
 _CONFIG_SCHEMA_ID = "magnet.provider.process.config.v1"
 _CREDENTIAL_SCHEMA_ID = "nmr.provider.private_signing_credential.v1"
 _CREDENTIAL_BINDINGS = frozenset(
@@ -91,6 +92,7 @@ class ProviderProcessConfig:
 
 @dataclass(frozen=True, slots=True)
 class ProviderSigningCredential:
+    profile: str
     provider_ref: str
     credential_ref: str
     private_key: Ed25519PrivateKey
@@ -283,6 +285,7 @@ def parse_provider_signing_credential(raw: bytes) -> ProviderSigningCredential:
     ) != public_der:
         raise ValueError("signing credential keys do not match")
     return ProviderSigningCredential(
+        profile=profile,
         provider_ref=provider_ref,
         credential_ref=credential_ref,
         private_key=private_key,

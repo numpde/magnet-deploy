@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Shared operator interaction and runner-inventory selection. Callers retain
-# authority for required inputs and domain or path validation before effects.
+# Shared operator interaction and repository-owned inventory selection. Callers
+# retain authority for required inputs and domain or path validation before effects.
 
 operator_input_error() {
     printf '%s\n' "$*" >&2
@@ -21,7 +21,7 @@ resolve_operator_input() {
         return 0
     fi
 
-    local answer index tty_fd
+    local answer tty_fd
     # A controlling terminal keeps prompts out of piped command data and makes
     # missing automation inputs fail instead of hanging on standard input.
     if ! { exec {tty_fd}<>/dev/tty; } 2>/dev/null; then
@@ -36,11 +36,13 @@ resolve_operator_input() {
     fi
 
     if ((${#choices[@]} > 0)); then
-        printf 'Select %s:\n' "$name" >&"$tty_fd"
-        for index in "${!choices[@]}"; do
-            printf '  %d) %s\n' "$((index + 1))" "${choices[index]}" >&"$tty_fd"
-        done
-        printf 'Choice [1-%d]: ' "${#choices[@]}" >&"$tty_fd"
+        read_operator_choice resolved_value "$name" "$tty_fd" \
+            "${choices[@]}" || {
+                exec {tty_fd}>&-
+                return
+            }
+        exec {tty_fd}>&-
+        return
     else
         printf '%s: ' "$name" >&"$tty_fd"
     fi
@@ -50,14 +52,61 @@ resolve_operator_input() {
         return
     fi
     exec {tty_fd}>&-
-    if ((${#choices[@]} > 0)); then
-        if [[ ! "$answer" =~ ^[1-9][0-9]*$ ]] || (( answer > ${#choices[@]} )); then
-            operator_input_error "$name selection must be one listed number"
-            return
-        fi
-        answer=${choices[answer - 1]}
-    fi
     resolved_value=$answer
+}
+
+read_operator_choice() {
+    [[ $# -ge 4 ]] || return 2
+    local -n resolved_value=$1
+    local label=$2 tty_fd=$3
+    shift 3
+    local -a choices=("$@")
+    local answer index
+
+    printf 'Select %s:\n' "$label" >&"$tty_fd"
+    for index in "${!choices[@]}"; do
+        printf '  %d) %s\n' "$((index + 1))" "${choices[index]}" >&"$tty_fd"
+    done
+    printf 'Choice [1-%d]: ' "${#choices[@]}" >&"$tty_fd"
+    IFS= read -r answer <&"$tty_fd" || {
+        operator_input_error "$label input ended before a value was read"
+        return
+    }
+    if [[ ! "$answer" =~ ^[1-9][0-9]*$ ]] || (( answer > ${#choices[@]} )); then
+        operator_input_error "$label selection must be one listed number"
+        return
+    fi
+    resolved_value=${choices[answer - 1]}
+}
+
+list_initialized_deployments() {
+    [[ $# -eq 1 ]] || return 2
+    local inventory_repo_root=$1 deployment_root path name inventory
+    deployment_root="$inventory_repo_root/config/deployments"
+    [[ -e "$deployment_root" || -L "$deployment_root" ]] || return 0
+    [[ -d "$deployment_root" && ! -L "$deployment_root" ]] || {
+        operator_input_error "deployment inventory is not a regular directory: $deployment_root"
+        return
+    }
+    inventory="$(
+        find -P "$deployment_root" -mindepth 2 -maxdepth 2 \
+            -type f -name provider.toml -print | sort
+    )" || {
+        operator_input_error "could not read deployment inventory: $deployment_root"
+        return
+    }
+    local -a names=()
+    while IFS= read -r path; do
+        [[ -n "$path" ]] || continue
+        name=${path%/provider.toml}
+        name=${name##*/}
+        [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {
+            operator_input_error "initialized deployment has an invalid name: $name"
+            return
+        }
+        names+=("$name")
+    done <<< "$inventory"
+    ((${#names[@]} == 0)) || printf '%s\n' "${names[@]}"
 }
 
 resolve_runner_inputs() {

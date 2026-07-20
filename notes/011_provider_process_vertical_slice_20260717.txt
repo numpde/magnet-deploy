@@ -154,10 +154,12 @@ Persisted startup documents
     settings module.
 
 Deployment lifetime
-    The provider service extends the existing stable runner Compose project.
-    Make remains the host entrypoint. It selects one runner and target, renders
-    the complete composition, and stops the provider before the runner during
-    normal teardown.
+    One operator-selected `DEPLOYMENT` owns the config and secret paths,
+    Compose project, lifecycle lock, provider and runner containers, private
+    UDS, and retained terminal-delivery volume. Provider and runner images stay
+    deployment-independent and may be shared. Make remains the host entrypoint:
+    `config` and `up` select deployment, runner, and target; status, logs, and
+    teardown address the deployment alone.
 
     An explicit `provider/deployment/up` always recreates the provider because its
     stable bind paths hide configuration and credential content changes from
@@ -229,15 +231,17 @@ Operator sequence and effect state
 
 `make help` owns the current command index. The normal production sequence is:
 
-1. Install the operator-owned configuration and secrets through the handoff
+1. Initialize one named deployment, build the provider image, then install its
+   API-issued credential and configure its API and interpreter endpoints as
    described in `~/repos/magnet-deploy/README.md`.
-2. From a clean committed checkout, build the provider image and one selected
-   runner image. Their independently derived input IDs allow either image to be
+2. From a clean committed checkout, build one selected runner image. The
+   independently derived provider and runner input IDs allow either image to be
    reused after unrelated commits.
-3. Run `provider/deployment/up` with one explicit `RUNNER`/`TARGET` pair.
-4. Use `provider/deployment/status` to observe both containers and, while the
+3. Run `provider/deployment/up` with explicit `DEPLOYMENT`, `RUNNER`, and
+   `TARGET` values.
+4. Use `provider/deployment/status` with `DEPLOYMENT` to observe both containers and, while the
    provider is running, its live lifecycle record.
-5. Use `provider/deployment/down` to remove the provider and runner containers. It
+5. Use `provider/deployment/down` with `DEPLOYMENT` to remove the provider and runner containers. It
    preserves project volumes, including the private terminal slot, as well as
    images, configuration, credentials, and model artifacts.
 
@@ -641,8 +645,10 @@ The relevant sibling authorities are:
 
 The projection—not a hand-copied field list—must make the supported envelope
 testable in this repository. Production never imports a sibling checkout.
-The existing idempotent `make provider/secrets/prepare` remains the host-side
-permission handoff for these ignored files; process configuration does not
+The idempotent `make provider/secrets/prepare DEPLOYMENT=<name>` remains the
+host-side permission handoff for one deployment's ignored files. The separate
+credential installer uses the same file-ACL owner after validating the
+API-issued artifact with the production parser; process configuration does not
 replace or duplicate that filesystem authority.
 
 The projected progress route publishes the `PUT` command with
@@ -751,9 +757,11 @@ Add files only with these consumers:
     magnet_provider/attempt_read.py           identity-bound Attempt snapshots
     magnet_provider/terminal_intent.py        one exact durable terminal command
     tests/integration/test_provider_process.py real root with controlled ports
-    config/provider.toml.example              consumed startup example
+    config/provider.toml.example              deployment initialization template
     containers/provider/Dockerfile            provider process image
-    compose/provider.yml                      provider + existing runner project
+    compose/provider.yml                      provider service
+    compose/provider-deployment.yml           named runtime ownership overlay
+    compose/provider-teardown.yml             target-independent teardown graph
 
 Extend the existing signed provider client, Makefile, and
 `scripts/provider-deployment.sh` only at their existing boundaries. Do not add

@@ -2,7 +2,7 @@
 set -euo pipefail
 export LC_ALL=C
 
-# Own provider-stack executable identity and one same-host deployment.
+# Own provider-stack executable identity and named production deployments.
 # Make remains the public operator surface; this script owns action-specific
 # input requirements, single-operator serialization, and bounded Docker effects.
 
@@ -18,12 +18,25 @@ fail() {
 }
 
 requires_runner=1
+requires_deployment=0
 requires_target=0
 composes_target_runtime=0
 uses_provider_input_identity=0
 uses_runner_files=1
+uses_docker=1
 log_service=''
 case "$action" in
+    init)
+        requires_deployment=1
+        requires_runner=0
+        uses_runner_files=0
+        uses_docker=0
+        ;;
+    list)
+        requires_runner=0
+        uses_runner_files=0
+        uses_docker=0
+        ;;
     provider-build)
         requires_runner=0
         uses_runner_files=0
@@ -34,24 +47,42 @@ case "$action" in
         requires_target=1
         composes_target_runtime=1
         ;;
-    check|config|up)
+    check)
         requires_target=1
         composes_target_runtime=1
         uses_provider_input_identity=1
         ;;
-    status|down) ;;
+    config|up)
+        requires_deployment=1
+        requires_target=1
+        composes_target_runtime=1
+        uses_provider_input_identity=1
+        ;;
+    status|down)
+        requires_deployment=1
+        requires_runner=0
+        uses_runner_files=0
+        ;;
     provider-logs)
+        requires_deployment=1
+        requires_runner=0
         uses_runner_files=0
         log_service=provider
         ;;
     runner-logs)
+        requires_deployment=1
+        requires_runner=0
         uses_runner_files=0
         log_service=runner
         ;;
-    *) fail 'deployment action must be provider-build, runner-build, runner-check, check, config, up, status, provider-logs, runner-logs, or down' ;;
+    *) fail 'deployment action must be init, list, provider-build, runner-build, runner-check, check, config, up, status, provider-logs, runner-logs, or down' ;;
 esac
-readonly requires_runner requires_target composes_target_runtime
+readonly requires_deployment requires_runner requires_target composes_target_runtime
 readonly uses_provider_input_identity uses_runner_files log_service
+readonly uses_docker
+if (( ! requires_deployment )) && [[ "${DEPLOYMENT_INPUT_ORIGIN:-}" == 'command line' ]]; then
+    fail "DEPLOYMENT is not an input to deployment action '$action'"
+fi
 if (( ! requires_runner )) && [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]]; then
     fail "RUNNER is not an input to deployment action '$action'"
 fi
@@ -62,8 +93,9 @@ if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]] &&
     (( ! composes_target_runtime )); then
     fail "GPU_DEVICE is not an input to deployment action '$action'"
 fi
-[[ "$operator_uid" =~ ^[1-9][0-9]*$ && "$operator_gid" =~ ^[1-9][0-9]*$ ]] ||
-    fail 'refusing deployment operation as root'
+[[ "$operator_uid" =~ ^(0|[1-9][0-9]*)$ && \
+    "$operator_gid" =~ ^(0|[1-9][0-9]*)$ ]] ||
+    fail 'operator identity must use numeric UID and GID values'
 [[ "$localhost" == 0 || "$localhost" == 1 ]] ||
     fail 'provider localhost selection must be 0 or 1'
 if [[ "$localhost" == 1 ]]; then
@@ -74,14 +106,52 @@ elif [[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" == 'command line' ]]; then
 fi
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
+readonly operator_input="$repo_root/scripts/operator-input.sh"
+[[ -f "$operator_input" && ! -L "$operator_input" ]] ||
+    fail "expected a regular non-symlink operator input library: $operator_input"
+# shellcheck source=scripts/operator-input.sh
+source "$operator_input"
+if [[ "$action" == init || "$action" == up || \
+    ( "$operator_uid" == 0 && "$uses_docker" == 1 ) ]]; then
+    readonly secret_access="$repo_root/scripts/provider-secret-access.sh"
+    [[ -f "$secret_access" && ! -L "$secret_access" ]] ||
+        fail "expected a regular non-symlink secret access library: $secret_access"
+    # shellcheck source=scripts/provider-secret-access.sh
+    source "$secret_access"
+fi
+if (( uses_docker )) && [[ "$operator_uid" == 0 ]]; then
+    case "$action" in
+        provider-build|runner-build|config|up|status|provider-logs|runner-logs|down) ;;
+        *) fail "deployment action '$action' must run as the designated non-root operator" ;;
+    esac
+    provider_secret_checkout_is_root_protected "$repo_root" ||
+        fail 'root Docker operation requires a root-owned checkout path with no non-owner write access'
+fi
+deployment=''
+if (( requires_deployment )); then
+    deployment_inventory="$(list_initialized_deployments "$repo_root")" || exit $?
+    deployment_choices=()
+    [[ -z "$deployment_inventory" ]] || mapfile -t deployment_choices <<< "$deployment_inventory"
+    if [[ "$action" == init ]]; then
+        resolve_operator_input deployment DEPLOYMENT \
+            "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" || exit $?
+    else
+        if [[ ( "$action" == config || "$action" == up ) && \
+            "${DEPLOYMENT_INPUT_ORIGIN:-}" != 'command line' ]]; then
+            ((${#deployment_choices[@]} > 0)) || fail \
+                'No provider deployment is initialized.' \
+                'Run: make provider/deployment/init DEPLOYMENT=<name>'
+        fi
+        resolve_operator_input deployment DEPLOYMENT \
+            "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
+            "${deployment_choices[@]}" || exit $?
+    fi
+    [[ "$deployment" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+        fail 'DEPLOYMENT must match ^[a-z0-9][a-z0-9_-]*$'
+fi
 runner=''
 target=''
 if (( requires_runner )); then
-    readonly operator_input="$repo_root/scripts/operator-input.sh"
-    [[ -f "$operator_input" && ! -L "$operator_input" ]] ||
-        fail "expected a regular non-symlink operator input library: $operator_input"
-    # shellcheck source=scripts/operator-input.sh
-    source "$operator_input"
     resolve_runner_inputs runner target "$requires_target" || exit $?
 fi
 if [[ "$localhost" == 1 ]]; then
@@ -92,7 +162,7 @@ if [[ "$localhost" == 1 ]]; then
     [[ "$localhost_ca_input" == /* ]] ||
         fail 'LOCALHOST_CA_CERTIFICATE must be an absolute path'
 fi
-readonly runner target localhost_ca_input
+readonly deployment runner target localhost_ca_input
 readonly models_root="$repo_root/models"
 readonly model_root="$models_root/$runner"
 readonly runner_root="$model_root/runner"
@@ -100,14 +170,16 @@ readonly shared_compose="$runner_root/serve.compose.yml"
 readonly shared_check_compose="$runner_root/serve-check.compose.yml"
 readonly runner_input_check="$runner_root/check-inputs.sh"
 readonly provider_compose="$repo_root/compose/provider.yml"
+readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
+readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
-readonly provider_config="$repo_root/config/provider.toml"
-readonly signing_credential="$repo_root/secrets/provider.signing.private.json"
-readonly interpreter_config="$repo_root/secrets/openai-chat-completions.d"
-readonly deployment_project="magnet-deploy-provider-$runner"
+readonly provider_config="$repo_root/config/deployments/$deployment/provider.toml"
+readonly signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
+readonly interpreter_config="$repo_root/secrets/deployments/$deployment/openai-chat-completions.d"
+readonly deployment_project="magnet-deploy-provider-$deployment"
 readonly provider_stop_grace_seconds=600
 readonly runner_startup_wait_seconds=45
 readonly provider_startup_wait_seconds=120
@@ -159,9 +231,15 @@ if (( uses_runner_files )); then
     if [[ "$action" == check ]]; then
         require_repository_file "$provider_check_compose"
     fi
-    if [[ "$action" =~ ^(check|config|up|status|down)$ ]]; then
+    if [[ "$action" =~ ^(check|config|up)$ ]]; then
         require_repository_file "$provider_compose"
     fi
+fi
+if [[ "$action" =~ ^(config|up)$ ]]; then
+    require_repository_file "$provider_deployment_compose"
+fi
+if [[ "$action" == down ]]; then
+    require_repository_file "$provider_teardown_compose"
 fi
 if [[ "$action" =~ ^(provider-build|runner-build|runner-check|check|config|up)$ ]]; then
     require_repository_file "$image_build_inputs"
@@ -310,8 +388,20 @@ readonly runner_check_project="magnet-deploy-$checkout_key-runner-$runner-$targe
 readonly provider_check_project="magnet-deploy-$checkout_key-provider-$runner-$target-check"
 
 acquire_runtime_lock() {
-    local runtime_directory="/run/user/$operator_uid"
-    local lock_path="$runtime_directory/magnet-deploy-provider-$runner.lock"
+    local runtime_directory
+    if [[ "$operator_uid" == 0 ]]; then
+        runtime_directory=/run/magnet-deploy
+        install -d -o 0 -g 0 -m 0700 -- "$runtime_directory"
+    else
+        runtime_directory="/run/user/$operator_uid"
+    fi
+    local lock_scope
+    case "$action" in
+        up|down) lock_scope="provider-$deployment" ;;
+        runner-check|check) lock_scope="check-$runner-$target" ;;
+        *) fail "deployment action '$action' has no runtime lock scope" ;;
+    esac
+    local lock_path="$runtime_directory/magnet-deploy-$lock_scope.lock"
     [[ -d "$runtime_directory" && ! -L "$runtime_directory" ]] ||
         fail "expected the private operator runtime directory: $runtime_directory"
     [[ "$(stat -Lc '%u %a' -- "$runtime_directory")" == "$operator_uid 700" ]] ||
@@ -326,12 +416,27 @@ acquire_runtime_lock() {
     [[ "$(stat -Lc '%u %a' -- "$lock_path")" == "$operator_uid 600" ]] ||
         fail "runtime lock must be same-UID mode 0600: $lock_path"
     exec 9>>"$lock_path"
-    flock -x -w 60 9 || fail "provider deployment operation is busy: $runner"
+    flock -x -w 60 9 || fail "provider deployment operation is busy: $lock_scope"
+}
+
+acquire_deployment_secret_lock() {
+    local secret_directory="${signing_credential%/*}"
+    [[ -d "$secret_directory" && ! -L "$secret_directory" ]] ||
+        fail "expected a non-symlink deployment secret directory: $secret_directory"
+    deployment_secret_lock_fd=''
+    provider_secret_lock_directory \
+        "$secret_directory" deployment_secret_lock_fd ||
+        fail "provider secret operation is busy: $deployment"
+    readonly deployment_secret_lock_fd
 }
 
 case "$action" in
-    runner-check|check|up|down) acquire_runtime_lock ;;
+    runner-check|check|down) acquire_runtime_lock ;;
 esac
+if [[ "$action" == up ]]; then
+    acquire_runtime_lock
+    acquire_deployment_secret_lock
+fi
 
 run_bounded() {
     local deadline="$1"
@@ -347,6 +452,7 @@ compose_deployment() {
     export PROVIDER_CONFIG_PATH="$provider_config"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
     export INTERPRETER_CONFIG_PATH="$interpreter_config"
+    export PROVIDER_DEPLOYMENT="$deployment"
     local -a compose_files=()
     if [[ -n "$deployment_compose_snapshot" ]]; then
         compose_files=(-f "$deployment_compose_snapshot")
@@ -355,6 +461,7 @@ compose_deployment() {
             -f "$shared_compose"
             -f "$target_compose"
             -f "$provider_compose"
+            -f "$provider_deployment_compose"
         )
         if [[ "$localhost" == 1 ]]; then
             export LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"
@@ -368,18 +475,19 @@ compose_deployment() {
 }
 
 compose_down() {
-    # Down still parses the shared service definition, but it neither selects
-    # nor consumes an image. Supply a valid interpolation value without
-    # manufacturing target state that teardown does not need.
-    export RUNNER_IMAGE_REF="${runner_image_ref:-magnet-deploy/runner/$runner:teardown-only}"
-    export PROVIDER_IMAGE_REF="$provider_image_repository:teardown-only"
-    export PROVIDER_CONFIG_PATH=/dev/null
-    export PROVIDER_SIGNING_CREDENTIAL_PATH=/dev/null
-    export INTERPRETER_CONFIG_PATH=/tmp
+    # Teardown is addressed by deployment, not by whichever runner definition
+    # happened to create it. This minimal service graph preserves stop order
+    # while Compose removes only project containers and its network; named
+    # volumes deliberately remain available for terminal reconciliation.
     run_bounded 11m docker compose -p "$deployment_project" \
-        --project-directory "$repo_root" -f "$shared_compose" \
-        -f "$provider_compose" \
-        down --remove-orphans
+        --project-directory "$repo_root" -f "$provider_teardown_compose" \
+        down --timeout "$provider_stop_grace_seconds" --remove-orphans
+}
+
+stop_provider_for_down() {
+    run_bounded 11m docker compose -p "$deployment_project" \
+        --project-directory "$repo_root" -f "$provider_teardown_compose" \
+        stop --timeout "$provider_stop_grace_seconds" provider
 }
 
 compose_runner_check() {
@@ -410,18 +518,20 @@ deployment_status() {
     if ! container_snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.project=$deployment_project" \
-            --format 'service={{.Label "com.docker.compose.service"}}\tid={{.ID}}\timage={{.Image}}\tinputs={{.Label "io.magnet.image.input-id"}}\trevision={{.Label "org.opencontainers.image.revision"}}\ttarget={{.Label "io.magnet.runner.target"}}\tstate={{.State}}\tstatus={{.Status}}\tcheckout={{.Label "com.docker.compose.project.working_dir"}}'
+            --format 'service={{.Label "com.docker.compose.service"}}\tdeployment={{.Label "io.magnet.deployment"}}\tid={{.ID}}\timage={{.Image}}\tinputs={{.Label "io.magnet.image.input-id"}}\trevision={{.Label "org.opencontainers.image.revision"}}\ttarget={{.Label "io.magnet.runner.target"}}\tstate={{.State}}\tstatus={{.Status}}\tcheckout={{.Label "com.docker.compose.project.working_dir"}}'
     )"; then
         fail "Cannot complete provider status: Docker could not inspect deployment project $deployment_project."
     fi
     local -a running_provider_ids=()
-    local row service_field id_field image_field inputs_field revision_field target_field
+    local provider_count=0 runner_count=0
+    local row service_field deployment_field id_field image_field inputs_field revision_field target_field
     local state_field status_field checkout_field extra
     if [[ -n "$container_snapshot" ]]; then
         while IFS= read -r row; do
-            IFS=$'\t' read -r service_field id_field image_field inputs_field revision_field \
+            IFS=$'\t' read -r service_field deployment_field id_field image_field inputs_field revision_field \
                 target_field state_field status_field checkout_field extra <<< "$row"
             [[ "$service_field" == service=* && \
+                "$deployment_field" == "deployment=$deployment" && \
                 "$id_field" =~ ^id=[0-9a-f]{64}$ && \
                 "$image_field" == image=* && \
                 "$inputs_field" == inputs=* && \
@@ -429,20 +539,46 @@ deployment_status() {
                 "$target_field" == target=* && \
                 "$state_field" == state=* && \
                 "$status_field" == status=* && \
-                "$checkout_field" == checkout=* && -z "${extra:-}" ]] ||
+                "$checkout_field" == "checkout=$repo_root" && -z "${extra:-}" ]] ||
                 fail "Cannot complete provider status: Docker returned an unrecognized container record for $deployment_project."
-            for field in "$service_field" "$image_field" "$inputs_field" "$revision_field" \
+            for field in "$service_field" "$deployment_field" "$image_field" "$inputs_field" "$revision_field" \
                 "$target_field" "$state_field" "$status_field" "$checkout_field"; do
                 [[ "$field" != *[[:cntrl:]]* ]] ||
                     fail "Cannot complete provider status: Docker returned an unsafe container record for $deployment_project."
             done
-            if [[ "$service_field" == service=provider && \
-                "$state_field" == state=running ]]; then
-                running_provider_ids+=("${id_field#id=}")
-            fi
+            case "$service_field" in
+                service=provider)
+                    ((provider_count += 1))
+                    (( provider_count <= 1 )) ||
+                        fail "Cannot complete provider status: project $deployment_project has multiple provider containers."
+                    [[ "$state_field" != state=running ]] ||
+                        running_provider_ids+=("${id_field#id=}")
+                    ;;
+                service=runner)
+                    ((runner_count += 1))
+                    (( runner_count <= 1 )) ||
+                        fail "Cannot complete provider status: project $deployment_project has multiple runner containers."
+                    ;;
+                *) fail "Cannot complete provider status: project $deployment_project contains an unknown service." ;;
+            esac
         done <<< "$container_snapshot"
     fi
     [[ -z "$container_snapshot" ]] || printf '%s\n' "$container_snapshot"
+
+    local volume_snapshot volume_row volume_name volume_deployment volume_extra
+    volume_snapshot="$(
+        run_bounded 60s docker volume ls \
+            --filter "label=com.docker.compose.project=$deployment_project" \
+            --format '{{.Name}}\t{{.Label "io.magnet.deployment"}}'
+    )" || fail "Cannot complete provider status: Docker could not inspect retained volumes for $deployment_project."
+    while IFS= read -r volume_row; do
+        [[ -n "$volume_row" ]] || continue
+        IFS=$'\t' read -r volume_name volume_deployment volume_extra <<< "$volume_row"
+        [[ "$volume_name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ && \
+            "$volume_deployment" == "$deployment" && -z "${volume_extra:-}" ]] ||
+            fail "Cannot complete provider status: Docker returned an unrecognized volume record for $deployment_project."
+        printf 'volume=%s\tdeployment=%s\n' "$volume_name" "$volume_deployment"
+    done <<< "$volume_snapshot"
 
     if (( ${#running_provider_ids[@]} == 0 )); then
         printf '%s\n' 'provider lifecycle record unavailable: no running provider container'
@@ -463,7 +599,7 @@ suggest_log_targets() {
     if ! snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.service=$service" \
-            --format '{{.ID}}\t{{.State}}\t{{.Label "com.docker.compose.project"}}'
+            --format '{{.ID}}\t{{.State}}\t{{.Label "io.magnet.deployment"}}'
     )"; then
         printf '%s\n' \
             "Potential $service containers unavailable: Docker inspection failed." >&2
@@ -471,17 +607,15 @@ suggest_log_targets() {
     fi
 
     local -a candidates=()
-    local row container_id state project extra candidate_runner
+    local row container_id state candidate_deployment extra
     while IFS= read -r row; do
         [[ -n "$row" ]] || continue
-        IFS=$'\t' read -r container_id state project extra <<< "$row"
+        IFS=$'\t' read -r container_id state candidate_deployment extra <<< "$row"
         [[ "$container_id" =~ ^[0-9a-f]{64}$ && \
             "$state" =~ ^[a-z]+$ && \
-            "$project" == magnet-deploy-provider-* && \
+            "$candidate_deployment" =~ ^[a-z0-9][a-z0-9_-]*$ && \
             -z "${extra:-}" ]] || continue
-        candidate_runner=${project#magnet-deploy-provider-}
-        [[ "$candidate_runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] || continue
-        candidates+=("$candidate_runner"$'\t'"$state"$'\t'"$container_id")
+        candidates+=("$candidate_deployment"$'\t'"$state"$'\t'"$container_id")
     done <<< "$snapshot"
 
     if (( ${#candidates[@]} == 0 )); then
@@ -491,11 +625,11 @@ suggest_log_targets() {
     fi
 
     printf 'Potential %s containers:\n' "$service" >&2
-    while IFS=$'\t' read -r candidate_runner state container_id; do
-        printf '  RUNNER=%s state=%s container=%s\n' \
-            "$candidate_runner" "$state" "${container_id:0:12}" >&2
-        printf '    make %s/logs RUNNER=%s\n' \
-            "$service" "$candidate_runner" >&2
+    while IFS=$'\t' read -r candidate_deployment state container_id; do
+        printf '  DEPLOYMENT=%s state=%s container=%s\n' \
+            "$candidate_deployment" "$state" "${container_id:0:12}" >&2
+        printf '    make %s/logs DEPLOYMENT=%s\n' \
+            "$service" "$candidate_deployment" >&2
         printf '    docker logs --follow --timestamps --tail 200 %s\n' \
             "$container_id" >&2
     done < <(printf '%s\n' "${candidates[@]}" | sort -u)
@@ -508,16 +642,17 @@ deployment_logs() {
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.project=$deployment_project" \
             --filter "label=com.docker.compose.service=$service" \
-            --format '{{.ID}}'
+            --filter "label=io.magnet.deployment=$deployment" \
+            --filter "label=com.docker.compose.oneoff=False" \
+            --format '{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}'
     )"; then
         fail "Cannot show $service logs: Docker could not inspect deployment project $deployment_project."
     fi
 
-    local -a container_ids=()
-    mapfile -t container_ids < <(printf '%s' "$observed")
-    if (( ${#container_ids[@]} != 1 )) || \
-        [[ ! "${container_ids[0]:-}" =~ ^[0-9a-f]{64}$ ]]; then
-        if (( ${#container_ids[@]} == 0 )); then
+    local -a container_records=()
+    mapfile -t container_records < <(printf '%s' "$observed")
+    if (( ${#container_records[@]} != 1 )); then
+        if (( ${#container_records[@]} == 0 )); then
             printf 'Cannot show %s logs: project %s has no %s container.\n' \
                 "$service" "$deployment_project" "$service" >&2
         else
@@ -527,60 +662,108 @@ deployment_logs() {
         suggest_log_targets "$service"
         return 2
     fi
+    local container_id working_directory extra
+    IFS=$'\t' read -r container_id working_directory extra <<< "${container_records[0]}"
+    [[ "$container_id" =~ ^[0-9a-f]{64}$ && \
+        "$working_directory" == "$repo_root" && -z "${extra:-}" ]] ||
+        fail "Cannot show $service logs: the selected container does not belong to this checkout."
 
     # Following one captured container is intentional: replacement ends this
     # stream rather than silently switching the operator to a different process.
-    exec docker logs --follow --timestamps --tail 200 "${container_ids[0]}"
+    exec docker logs --follow --timestamps --tail 200 "$container_id"
 }
 
 require_owned_deployment_project() {
-    local required_posture=$1
-    [[ "$required_posture" == replacement-safe || "$required_posture" == ownership-only ]] ||
-        fail 'deployment project inspection requires replacement-safe or ownership-only'
+    local posture=$1
+    [[ "$posture" == up-safe || "$posture" == teardown-owned ]] ||
+        fail 'deployment project inspection requires an up-safe or teardown-owned posture'
     local observed
     observed="$(
         run_bounded 60s docker ps -a \
             --filter "label=com.docker.compose.project=$deployment_project" \
-            --format '{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project.working_dir"}}'
+            --format '{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "com.docker.compose.oneoff"}}'
     )" || fail "could not inspect deployment project: $deployment_project"
 
     local -a entries=()
     mapfile -t entries < <(printf '%s' "$observed")
     local runner_count=0
     local provider_count=0
-    local replacement_problem=''
-    local replacement_recovery="Remove the same-checkout project before retrying: make provider/deployment/down RUNNER=$runner"
-    local entry service working_directory extra
+    local ownership_problem=''
+    local ownership_recovery="Retire only the named deployment with: make provider/deployment/down DEPLOYMENT=$deployment"
+    local entry service working_directory observed_deployment oneoff extra
     for entry in "${entries[@]}"; do
-        IFS=$'\t' read -r service working_directory extra <<< "$entry"
+        IFS=$'\t' read -r service working_directory observed_deployment oneoff extra <<< "$entry"
         [[ -n "$service" && -n "$working_directory" && -z "${extra:-}" ]] ||
             fail "deployment project contains an invalid service record: $deployment_project"
         [[ "$working_directory" == "$repo_root" ]] ||
             fail "Cannot operate on $deployment_project: its $service container belongs to another checkout."
-        if [[ "$required_posture" == replacement-safe ]]; then
-            case "$service" in
-                runner)
-                    ((runner_count += 1))
-                    if (( runner_count > 1 )) && [[ -z "$replacement_problem" ]]; then
-                        replacement_problem="deployment project contains multiple runner containers: $deployment_project"
-                    fi
-                    ;;
-                provider)
-                    ((provider_count += 1))
-                    if (( provider_count > 1 )) && [[ -z "$replacement_problem" ]]; then
-                        replacement_problem="deployment project contains multiple provider containers: $deployment_project"
-                    fi
-                    ;;
-                *)
-                    [[ -n "$replacement_problem" ]] ||
-                        replacement_problem="Cannot replace $deployment_project: it contains a container outside the current provider and runner services."
-                    ;;
-            esac
-        fi
+        [[ "$observed_deployment" == "$deployment" ]] || fail \
+            "Cannot operate on $deployment_project: its $service container is not owned by named deployment $deployment." \
+            'A pre-named or foreign project may retain an undelivered terminal result; reconcile and retire it with the revision that created it before retrying.'
+        [[ "$posture" == up-safe ]] || continue
+        [[ "$oneoff" == False ]] ||
+            ownership_problem="Cannot replace $deployment_project while it contains a one-off container."
+        case "$service" in
+            runner)
+                ((runner_count += 1))
+                (( runner_count <= 1 )) || ownership_problem="deployment project contains multiple runner containers: $deployment_project"
+                ;;
+            provider)
+                ((provider_count += 1))
+                (( provider_count <= 1 )) || ownership_problem="deployment project contains multiple provider containers: $deployment_project"
+                ;;
+            *) ownership_problem="Cannot operate on $deployment_project: it contains a container outside the current provider and runner services." ;;
+        esac
     done
-    if [[ "$required_posture" == replacement-safe && -n "$replacement_problem" ]]; then
-        fail "$replacement_problem" "$replacement_recovery"
+    if [[ -n "$ownership_problem" ]]; then
+        fail "$ownership_problem" "$ownership_recovery"
     fi
+}
+
+require_legacy_project_absent() {
+    local legacy_project="magnet-deploy-provider-$runner" containers volumes
+    containers="$(
+        run_bounded 60s docker ps -a \
+            --filter "label=com.docker.compose.project=$legacy_project" \
+            --format '{{.ID}}\t{{.Label "io.magnet.deployment"}}'
+    )" || fail "could not inspect the pre-named deployment project: $legacy_project"
+    volumes="$(
+        run_bounded 60s docker volume ls \
+            --filter "label=com.docker.compose.project=$legacy_project" \
+            --format '{{.Name}}\t{{.Label "io.magnet.deployment"}}'
+    )" || fail "could not inspect retained volumes for the pre-named deployment project: $legacy_project"
+    local row resource observed_deployment extra
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\t' read -r resource observed_deployment extra <<< "$row"
+        [[ -n "$resource" && -z "${extra:-}" ]] ||
+            fail "Docker returned an invalid resource record for $legacy_project"
+        # A labeled project is another named deployment whose name happens to
+        # match this runner. Only unlabeled pre-named resources are legacy.
+        [[ "$observed_deployment" == "$runner" ]] && continue
+        fail \
+        "Cannot start named deployment $deployment while pre-named project $legacy_project still exists." \
+        'It may retain an undelivered terminal result. Follow the one-time pre-release cutover in notes/012_named_provider_deployments_20260721.txt before retrying.'
+    done <<< "$containers"$'\n'"$volumes"
+}
+
+require_owned_deployment_volumes() {
+    local logical expected snapshot row volume project volume_label observed_deployment extra
+    for logical in provider-state runner-session; do
+        expected="${deployment_project}_${logical}"
+        snapshot="$(
+            run_bounded 60s docker volume ls \
+                --filter "name=^${expected}$" \
+                --format '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.volume"}}\t{{.Label "io.magnet.deployment"}}'
+        )" || fail "could not inspect retained volume $expected"
+        [[ -n "$snapshot" ]] || continue
+        IFS=$'\t' read -r volume project volume_label observed_deployment extra <<< "$snapshot"
+        [[ "$volume" == "$expected" && "$project" == "$deployment_project" && \
+            "$volume_label" == "$logical" && "$observed_deployment" == "$deployment" && \
+            -z "${extra:-}" && "$snapshot" != *$'\n'* ]] || fail \
+            "Cannot use retained volume $expected: its Docker ownership labels do not identify named deployment $deployment." \
+            'Reconcile and retire the deployment that created this durable state before retrying.'
+    done
 }
 
 require_running_service_image() {
@@ -607,7 +790,7 @@ require_running_service_image() {
     fail \
         "Cannot verify provider replacement: $reason" \
         "$effect_state" \
-        "Inspect with: make provider/deployment/status RUNNER=$runner"
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
 }
 
 # Return 0 only for the captured clean commit, 1 for observed drift, and 2 when
@@ -646,7 +829,7 @@ require_checkout_matches_capture() {
 require_selected_checkout() {
     require_checkout_matches_capture \
         'Cannot continue with the selected images: the checkout changed after their inputs were identified.' \
-        "No production container was changed. Wait for Git activity to finish, make the checkout clean, and rerun the same make target; use RUNNER=$runner TARGET=$target to reuse these choices." \
+        "No production container was changed. Wait for Git activity to finish, make the checkout clean, and rerun with DEPLOYMENT=$deployment RUNNER=$runner TARGET=$target." \
         'Cannot continue with the selected images: Git could not inspect the checkout.'
 }
 
@@ -676,7 +859,107 @@ select_exact_stack_images() {
     )"
 }
 
+initialize_deployment() {
+    local config_parent="$repo_root/config/deployments"
+    local secret_parent="$repo_root/secrets/deployments"
+    local config_directory="$config_parent/$deployment"
+    local secret_directory="$secret_parent/$deployment"
+    local interpreter_directory="$secret_directory/openai-chat-completions.d"
+    local config_template="$repo_root/config/provider.toml.example"
+    local interpreter_template="$repo_root/secrets/openai-chat-completions.d/10-remote.toml.example"
+
+    require_repository_file "$config_template"
+    require_repository_file "$interpreter_template"
+    if [[ "$operator_uid" == 0 ]] &&
+        ! provider_secret_checkout_is_root_protected "$repo_root"; then
+        fail 'root initialization requires a root-owned checkout path with no non-owner write access'
+    fi
+    for parent in "$repo_root/config" "$repo_root/secrets"; do
+        [[ -d "$parent" && ! -L "$parent" ]] ||
+            fail "expected a non-symlink deployment parent: $parent"
+    done
+    for parent in "$config_parent" "$secret_parent"; do
+        if [[ -e "$parent" || -L "$parent" ]]; then
+            [[ -d "$parent" && ! -L "$parent" ]] ||
+                fail "deployment parent is not a regular directory: $parent"
+        else
+            mkdir --mode=0700 -- "$parent"
+        fi
+    done
+    if [[ -e "$config_directory" || -L "$config_directory" ]]; then
+        [[ -d "$config_directory" && ! -L "$config_directory" ]] ||
+            fail "deployment config path is not a regular directory: $config_directory"
+    else
+        mkdir --mode=0755 -- "$config_directory"
+    fi
+    for directory in "$secret_directory" "$interpreter_directory"; do
+        if [[ -e "$directory" || -L "$directory" ]]; then
+            [[ -d "$directory" && ! -L "$directory" ]] ||
+                fail "deployment secret path is not a regular directory: $directory"
+        else
+            mkdir --mode=0700 -- "$directory"
+        fi
+    done
+    if [[ "$operator_uid" != 0 ]]; then
+        for directory in "$config_parent" "$secret_parent" \
+            "$config_directory" "$secret_directory" "$interpreter_directory"; do
+            [[ "$(stat -Lc '%u' -- "$directory")" == "$operator_uid" ]] ||
+                fail "operator does not own initialized deployment directory: $directory"
+        done
+    fi
+    install_initialized_file "$config_template" "$provider_config" 0644 \
+        'deployment config'
+    local endpoint_example="$interpreter_directory/10-remote.toml.example"
+    install_initialized_file "$interpreter_template" "$endpoint_example" 0600 \
+        'deployment endpoint example'
+    printf '%s\n' \
+        "Deployment initialized: $deployment" \
+        "  Edit: config/deployments/$deployment/provider.toml" \
+        "  Add interpreter endpoint: secrets/deployments/$deployment/openai-chat-completions.d/*.toml" \
+        "  Install API credential: make provider/credential/install DEPLOYMENT=$deployment" \
+        "  Prepare access: make provider/secrets/prepare DEPLOYMENT=$deployment"
+}
+
+install_initialized_file() {
+    local source=$1 destination=$2 mode=$3 description=$4
+    if [[ -e "$destination" || -L "$destination" ]]; then
+        [[ -f "$destination" && ! -L "$destination" ]] ||
+            fail "$description is not a regular file: $destination"
+        return
+    fi
+
+    local directory="${destination%/*}" stage
+    stage="$(mktemp "$directory/.${destination##*/}.tmp.XXXXXX")"
+    if ! install -m "$mode" -- "$source" "$stage"; then
+        rm -f -- "$stage"
+        fail "Cannot stage $description: $destination"
+    fi
+    # A hard-link publication cannot overwrite a concurrent winner and makes
+    # the complete staged inode visible in one filesystem operation.
+    if ! ln -- "$stage" "$destination" 2>/dev/null; then
+        rm -f -- "$stage"
+        [[ -f "$destination" && ! -L "$destination" ]] ||
+            fail "Cannot publish $description as a regular file: $destination"
+        return
+    fi
+    rm -f -- "$stage"
+}
+
+list_deployments() {
+    local inventory name
+    inventory="$(list_initialized_deployments "$repo_root")" || exit $?
+    if [[ -z "$inventory" ]]; then
+        printf '%s\n' 'No initialized provider deployments.'
+        return
+    fi
+    while IFS= read -r name; do
+        printf 'DEPLOYMENT=%s\n' "$name"
+    done <<< "$inventory"
+}
+
 case "$action" in
+    init) initialize_deployment ;;
+    list) list_deployments ;;
     provider-build)
         require_build_checkout
         build_context="$(mktemp -d)"
@@ -900,7 +1183,9 @@ case "$action" in
     up)
         require_selected_checkout
         select_exact_stack_images
-        require_owned_deployment_project replacement-safe
+        require_legacy_project_absent
+        require_owned_deployment_volumes
+        require_owned_deployment_project up-safe
         compose_snapshot_directory="$(mktemp -d)"
         cleanup_deployment_snapshot() {
             # Cleanup must not replace the deployment failure that triggered
@@ -945,7 +1230,7 @@ case "$action" in
         if ! compose_deployment 11m stop provider; then
             fail \
                 'Cannot continue provider replacement: stopping the current provider failed or timed out, so its final state is uncertain.' \
-                "Inspect with: make provider/deployment/status RUNNER=$runner"
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
         fi
         # Compose preserves an already-running exact runner and replaces only a
         # missing, stopped, or drifted one. Provider startup then cannot mutate
@@ -956,7 +1241,7 @@ case "$action" in
             fail \
                 'Cannot continue provider replacement: the stop step completed, but the selected runner did not reach running state.' \
                 'Runner replacement may be partial.' \
-                "Inspect with: make provider/deployment/status RUNNER=$runner"
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
         fi
         require_running_service_image \
             runner "$runner_compose_image_ref" \
@@ -972,7 +1257,7 @@ case "$action" in
             fail \
                 'Cannot complete provider replacement: the runner was reconciled and its exact image verified, but provider startup did not complete successfully.' \
                 "The provider's current state is uncertain." \
-                "Inspect with: make provider/deployment/status RUNNER=$runner"
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
         fi
         require_running_service_image \
             provider "$provider_compose_image_ref" \
@@ -988,11 +1273,16 @@ case "$action" in
         deployment_logs "$log_service"
         ;;
     down)
-        require_owned_deployment_project ownership-only
+        require_owned_deployment_project teardown-owned
+        if ! stop_provider_for_down; then
+            fail \
+                'Cannot begin provider teardown: the provider did not stop within its drain fence, so terminal-delivery state is uncertain.' \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+        fi
         if ! compose_down; then
             fail \
                 'Cannot complete provider teardown: Compose failed or timed out, so container state and the preserved private terminal-delivery record are uncertain.' \
-                "Inspect with: make provider/deployment/status RUNNER=$runner"
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
         fi
         ;;
 esac

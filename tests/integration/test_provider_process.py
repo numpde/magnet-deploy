@@ -635,6 +635,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             first_key = Ed25519PrivateKey.generate()
             path.write_bytes(_credential(first_key))
             parsed = _load_signing_credential(path)
+            self.assertEqual(parsed.profile, "run")
             self.assertEqual(parsed.provider_ref, "provider:fw-a")
             self.assertEqual(
                 parsed.credential_ref,
@@ -2903,6 +2904,7 @@ def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
 
 def _signing_credential() -> ProviderSigningCredential:
     return ProviderSigningCredential(
+        profile="run",
         provider_ref="provider:nmr-core",
         credential_ref="credential:run-nmr-core-ed25519",
         private_key=Ed25519PrivateKey.generate(),

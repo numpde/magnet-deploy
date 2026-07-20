@@ -31,6 +31,8 @@ compose/*
 !compose/lock.yml
 !compose/runner-lock.yml
 !compose/provider.yml
+!compose/provider-deployment.yml
+!compose/provider-teardown.yml
 !compose/provider-localhost.yml
 !compose/provider-check.yml
 !containers/
@@ -56,6 +58,7 @@ scripts/*
 !scripts/dependency-lock.sh
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh
+!scripts/provider-secret-access.sh
 !scripts/provider-secrets.sh
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh

@@ -18,4 +18,5 @@ secrets/*
 secrets/openai-chat-completions.d/*
 !secrets/openai-chat-completions.d/*.example
 config/provider.toml
+config/deployments/
 .requirements.lock.tmp.*

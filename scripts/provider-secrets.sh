@@ -2,62 +2,70 @@
 set -euo pipefail
 export LC_ALL=C
 
-readonly provider_uid=65532
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
-readonly secrets_root="$repo_root/secrets"
+readonly secret_access="$repo_root/scripts/provider-secret-access.sh"
+[[ -f "$secret_access" && ! -L "$secret_access" ]] || {
+    printf '%s\n' "expected a regular non-symlink secret access library: $secret_access" >&2
+    exit 2
+}
+# shellcheck source=scripts/provider-secret-access.sh
+source "$secret_access"
+readonly operator_input="$repo_root/scripts/operator-input.sh"
+[[ -f "$operator_input" && ! -L "$operator_input" ]] || {
+    printf '%s\n' "expected a regular non-symlink operator input library: $operator_input" >&2
+    exit 2
+}
+# shellcheck source=scripts/operator-input.sh
+source "$operator_input"
+deployment_inventory="$(list_initialized_deployments "$repo_root")" || exit $?
+deployment_choices=()
+[[ -z "$deployment_inventory" ]] || mapfile -t deployment_choices <<< "$deployment_inventory"
+if ((${#deployment_choices[@]} == 0)) && \
+    [[ "${DEPLOYMENT_INPUT_ORIGIN:-}" != 'command line' ]]; then
+    printf '%s\n' \
+        'No provider deployment is initialized.' \
+        'Run: make provider/deployment/init DEPLOYMENT=<name>' >&2
+    exit 2
+fi
+deployment=''
+resolve_operator_input deployment DEPLOYMENT \
+    "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
+    "${deployment_choices[@]}" || exit $?
+[[ "$deployment" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {
+    printf '%s\n' 'DEPLOYMENT must match ^[a-z0-9][a-z0-9_-]*$' >&2
+    exit 2
+}
+readonly deployment
+readonly secrets_root="$repo_root/secrets/deployments/$deployment"
 readonly signing_secret="$secrets_root/provider.signing.private.json"
 readonly interpreter_secrets="$secrets_root/openai-chat-completions.d"
 readonly operator_uid="$(id -u)"
-readonly root_acl='user::rwx,group::---,other::---'
-readonly directory_acl="user::rwx,user:$provider_uid:r-x,group::---,mask::r-x,other::---"
-readonly file_acl="user::rw-,user:$provider_uid:r--,group::---,mask::r--,other::---"
 
 fail() {
     printf '%s\n' "$*" >&2
     exit 2
 }
 
-observed_acl() {
-    getfacl --physical --absolute-names --omit-header --numeric -- "$1"
-}
-
-has_acl() {
-    local expected="${2//,/$'\n'}"
-    [[ "$(observed_acl "$1")" == "$expected" ]]
-}
-
-root_protected_directory() {
-    local facts permissions
-    [[ -d "$1" && ! -L "$1" ]] || return 1
-    facts="$(stat -c '%u:%g %A' -- "$1")" || return 1
-    [[ "${facts%% *}" == 0:0 ]] || return 1
-    permissions="${facts#* }"
-    # The POSIX ACL mask is reflected in group mode bits, so these two
-    # positions cover effective named-user, group, and other write access.
-    [[ "${permissions:5:1}" != w && "${permissions:8:1}" != w ]]
-}
-
-checkout_ancestors_are_root_protected() {
-    local path="$repo_root"
-    while true; do
-        root_protected_directory "$path" || return 1
-        [[ "$path" == / ]] && return 0
-        path="$(dirname -- "$path")"
-    done
-}
-
 [[ -d "$secrets_root" && ! -L "$secrets_root" ]] ||
     fail "expected a non-symlink secrets directory: $secrets_root"
-[[ "$(realpath -e -- "$secrets_root")" == "$repo_root/secrets" ]] ||
+[[ "$(realpath -e -- "$secrets_root")" == "$repo_root/secrets/deployments/$deployment" ]] ||
     fail "secrets directory escapes the repository: $secrets_root"
 [[ -d "$interpreter_secrets" && ! -L "$interpreter_secrets" ]] ||
     fail "expected the interpreter secret directory: $interpreter_secrets"
-if [[ "$operator_uid" == 0 ]] && ! checkout_ancestors_are_root_protected; then
+if [[ "$operator_uid" == 0 ]] && ! provider_secret_checkout_is_root_protected "$repo_root"; then
     fail 'root preparation requires a root-owned checkout path with no non-owner write access'
 fi
 command -v getfacl >/dev/null || fail 'getfacl is required; install the acl package'
 command -v setfacl >/dev/null || fail 'setfacl is required; install the acl package'
+secret_lock_fd=''
+provider_secret_lock_directory "$secrets_root" secret_lock_fd ||
+    fail "provider secret operation is busy: $deployment"
+readonly secret_lock_fd
 
+inventory_file="$(mktemp)"
+trap 'rm -f -- "$inventory_file"' EXIT
+find -P "$interpreter_secrets" -mindepth 1 -maxdepth 1 -print0 > "$inventory_file" ||
+    fail "cannot inspect interpreter secret directory: $interpreter_secrets"
 declare -a interpreter_secret_files=()
 while IFS= read -r -d '' path; do
     [[ -f "$path" && ! -L "$path" ]] ||
@@ -67,7 +75,9 @@ while IFS= read -r -d '' path; do
         *.example) ;;
         *) fail "unexpected interpreter secret filename: $path" ;;
     esac
-done < <(find -P "$interpreter_secrets" -mindepth 1 -maxdepth 1 -print0)
+done < "$inventory_file"
+rm -f -- "$inventory_file"
+trap - EXIT
 (( ${#interpreter_secret_files[@]} > 0 )) ||
     fail 'interpreter secret directory contains no live TOML endpoint files'
 
@@ -85,7 +95,7 @@ if [[ "$operator_uid" != 0 ]]; then
     done
 else
     for path in "$secrets_root" "$interpreter_secrets"; do
-        root_protected_directory "$path" ||
+        provider_secret_root_protected_directory "$path" ||
             fail "root operator requires a protected root:root-owned directory: $path"
     done
     for path in "${secret_files[@]}"; do
@@ -95,10 +105,10 @@ else
 fi
 
 changes_needed=0
-has_acl "$secrets_root" "$root_acl" || changes_needed=1
-has_acl "$interpreter_secrets" "$directory_acl" || changes_needed=1
+provider_secret_has_acl "$secrets_root" "$provider_secret_root_acl" || changes_needed=1
+provider_secret_has_acl "$interpreter_secrets" "$provider_secret_directory_acl" || changes_needed=1
 for path in "${secret_files[@]}"; do
-    has_acl "$path" "$file_acl" || changes_needed=1
+    provider_secret_has_acl "$path" "$provider_secret_file_acl" || changes_needed=1
 done
 
 if (( ! changes_needed )); then
@@ -109,11 +119,12 @@ fi
 printf '%s\n' \
     'This operation grants the fixed non-root provider access to its local secrets.' \
     '' \
+    "  Deployment: $deployment" \
     "  Secret root: $secrets_root (kept owner-only)" \
     "  Interpreter directory: $interpreter_secrets" \
     "  Signing file: $signing_secret (prepared when present)" \
     "  Interpreter endpoint files found: ${#interpreter_secret_files[@]}" \
-    "  Provider UID: $provider_uid (receives read/traverse access only)" \
+    "  Provider UID: $provider_secret_uid (receives read/traverse access only)" \
     '  Unix group and other users: no access' \
     ''
 if [[ "$operator_uid" != 0 ]]; then
@@ -135,23 +146,23 @@ IFS= read -r confirmation || confirmation=''
 # cross-UID permission. Mode bits alone cannot express this exact boundary.
 setfacl --physical --remove-default -- "$secrets_root"
 setfacl --physical --remove-all -- "$secrets_root"
-setfacl --physical --modify "$root_acl" -- "$secrets_root"
+setfacl --physical --modify "$provider_secret_root_acl" -- "$secrets_root"
 setfacl --physical --remove-default -- "$interpreter_secrets"
 setfacl --physical --remove-all -- "$interpreter_secrets"
-setfacl --physical --modify "$directory_acl" -- "$interpreter_secrets"
+setfacl --physical --modify "$provider_secret_directory_acl" -- "$interpreter_secrets"
 for path in "${secret_files[@]}"; do
-    setfacl --physical --remove-all -- "$path"
-    setfacl --physical --modify "$file_acl" -- "$path"
+    provider_secret_apply_file_acl "$path" ||
+        fail "file ACL did not converge: $path"
 done
 
 # Verify final authority rather than treating successful mutation calls as
 # proof that the filesystem retained POSIX ACLs.
-has_acl "$secrets_root" "$root_acl" ||
+provider_secret_has_acl "$secrets_root" "$provider_secret_root_acl" ||
     fail "secret-root ACL did not converge: $secrets_root"
-has_acl "$interpreter_secrets" "$directory_acl" ||
+provider_secret_has_acl "$interpreter_secrets" "$provider_secret_directory_acl" ||
     fail "directory ACL did not converge: $interpreter_secrets"
 for path in "${secret_files[@]}"; do
-    has_acl "$path" "$file_acl" ||
+    provider_secret_has_acl "$path" "$provider_secret_file_acl" ||
         fail "file ACL did not converge: $path"
 done
 
