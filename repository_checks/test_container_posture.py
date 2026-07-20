@@ -645,6 +645,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "provider/serve/dev-local/config:",
             "provider/serve/dev-local/up:",
             "provider/serve/status:",
+            "provider/serve/logs:",
             "provider/serve/check:",
             "provider/serve/down:",
         ):

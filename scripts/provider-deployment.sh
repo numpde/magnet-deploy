@@ -21,9 +21,11 @@ requires_runner=1
 requires_target=0
 composes_target_runtime=0
 uses_provider_input_identity=0
+uses_runner_files=1
 case "$action" in
     provider-build)
         requires_runner=0
+        uses_runner_files=0
         uses_provider_input_identity=1
         ;;
     runner-build) requires_target=1 ;;
@@ -37,9 +39,11 @@ case "$action" in
         uses_provider_input_identity=1
         ;;
     status|down) ;;
-    *) fail 'deployment action must be provider-build, runner-build, runner-check, check, config, up, status, or down' ;;
+    logs) uses_runner_files=0 ;;
+    *) fail 'deployment action must be provider-build, runner-build, runner-check, check, config, up, status, logs, or down' ;;
 esac
-readonly requires_runner requires_target composes_target_runtime uses_provider_input_identity
+readonly requires_runner requires_target composes_target_runtime
+readonly uses_provider_input_identity uses_runner_files
 if (( ! requires_runner )) && [[ "${RUNNER_INPUT_ORIGIN:-}" == 'command line' ]]; then
     fail "RUNNER is not an input to deployment action '$action'"
 fi
@@ -128,7 +132,7 @@ require_repository_file() {
         fail "repository file escapes the checkout: $path"
 }
 
-if (( requires_runner )); then
+if (( uses_runner_files )); then
     [[ -d "$models_root" && ! -L "$models_root" ]] ||
         fail "expected a non-symlink models directory: $models_root"
     [[ "$(realpath -e -- "$models_root")" == "$models_root" ]] ||
@@ -432,6 +436,80 @@ deployment_status() {
                 'provider lifecycle record unavailable: the provider was running in the captured Docker snapshot, but its record could not be read'
         fi
     fi
+}
+
+suggest_provider_log_targets() {
+    local snapshot
+    if ! snapshot="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter 'label=com.docker.compose.service=provider' \
+            --format '{{.ID}}\t{{.State}}\t{{.Label "com.docker.compose.project"}}'
+    )"; then
+        printf '%s\n' \
+            'Potential provider containers unavailable: Docker inspection failed.' >&2
+        return
+    fi
+
+    local -a candidates=()
+    local row container_id state project extra candidate_runner
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\t' read -r container_id state project extra <<< "$row"
+        [[ "$container_id" =~ ^[0-9a-f]{64}$ && \
+            "$state" =~ ^[a-z]+$ && \
+            "$project" == magnet-deploy-provider-* && \
+            -z "${extra:-}" ]] || continue
+        candidate_runner=${project#magnet-deploy-provider-}
+        [[ "$candidate_runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] || continue
+        candidates+=("$candidate_runner"$'\t'"$state"$'\t'"$container_id")
+    done <<< "$snapshot"
+
+    if (( ${#candidates[@]} == 0 )); then
+        printf '%s\n' \
+            'Potential provider containers: none found with Magnet Compose labels.' >&2
+        return
+    fi
+
+    printf '%s\n' 'Potential provider containers:' >&2
+    while IFS=$'\t' read -r candidate_runner state container_id; do
+        printf '  RUNNER=%s state=%s container=%s\n' \
+            "$candidate_runner" "$state" "${container_id:0:12}" >&2
+        printf '    make provider/serve/logs RUNNER=%s\n' \
+            "$candidate_runner" >&2
+        printf '    docker logs --follow --timestamps --tail 200 %s\n' \
+            "$container_id" >&2
+    done < <(printf '%s\n' "${candidates[@]}" | sort -u)
+}
+
+deployment_logs() {
+    local observed
+    if ! observed="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter "label=com.docker.compose.project=$deployment_project" \
+            --filter 'label=com.docker.compose.service=provider' \
+            --format '{{.ID}}'
+    )"; then
+        fail "Cannot show provider logs: Docker could not inspect deployment project $deployment_project."
+    fi
+
+    local -a provider_ids=()
+    mapfile -t provider_ids < <(printf '%s' "$observed")
+    if (( ${#provider_ids[@]} != 1 )) || \
+        [[ ! "${provider_ids[0]:-}" =~ ^[0-9a-f]{64}$ ]]; then
+        if (( ${#provider_ids[@]} == 0 )); then
+            printf 'Cannot show provider logs: project %s has no provider container.\n' \
+                "$deployment_project" >&2
+        else
+            printf 'Cannot show provider logs: project %s does not identify exactly one provider container.\n' \
+                "$deployment_project" >&2
+        fi
+        suggest_provider_log_targets
+        return 2
+    fi
+
+    # Following one captured container is intentional: replacement ends this
+    # stream rather than silently switching the operator to a different process.
+    exec docker logs --follow --timestamps --tail 200 "${provider_ids[0]}"
 }
 
 require_owned_deployment_project() {
@@ -884,6 +962,9 @@ case "$action" in
         ;;
     status)
         deployment_status
+        ;;
+    logs)
+        deployment_logs
         ;;
     down)
         require_owned_deployment_project ownership-only
