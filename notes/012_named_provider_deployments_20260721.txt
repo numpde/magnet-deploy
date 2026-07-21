@@ -1,5 +1,5 @@
-Target shape
-============
+Deployment shape
+================
 
 ```
 config/
@@ -102,24 +102,6 @@ Established implementation
    and atomic publication while the production parser owns credential meaning.
 5. The remaining runtime proof is two simultaneous named deployments sharing
    exact image IDs while retaining distinct mutable resources.
-
-Migration rule
-==============
-
-This is a clean pre-release break: no implicit singleton fallback, aliases, or
-`v2` surface.
-
-Before starting a named deployment, quiesce every old runner-keyed invocation,
-use the previous revision until its provider is `ready`, and run its `down`.
-Only then remove that project's exact unlabeled `provider-state` and
-`runner-session` volumes and start the named deployment. Stop the cutover if
-the old provider remains held for reconciliation.
-
-The current refusal detects legacy containers and retained volumes so the
-cutover cannot silently abandon terminal evidence. Remove that refusal and this
-migration section after every known Docker daemon has no runner-keyed project;
-do not turn the finite pre-release cutover into a permanent compatibility
-target.
 
 A live signed API-authentication probe is deliberately separate. Making it
 mandatory inside `up` would change deployment availability semantics. If

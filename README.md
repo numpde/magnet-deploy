@@ -180,7 +180,7 @@ The model-behavior lane receives the interpreter endpoint directory as
 - `notes/011_provider_process_vertical_slice_20260717.txt` is the authoritative
   provider-process and runtime-composition design.
 - `notes/012_named_provider_deployments_20260721.txt` records the named-deployment
-  design and pre-release migration rule.
+  isolation and credential-installation design.
 
 Notes 001 through 010 retain work-package reasoning and historical evidence;
 they are not parallel current-state authorities. The checked-in code and

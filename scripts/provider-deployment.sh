@@ -705,7 +705,7 @@ require_owned_deployment_project() {
             fail "Cannot operate on $deployment_project: its $service container belongs to another checkout."
         [[ "$observed_deployment" == "$deployment" ]] || fail \
             "Cannot operate on $deployment_project: its $service container is not owned by named deployment $deployment." \
-            'A pre-named or foreign project may retain an undelivered terminal result; reconcile and retire it with the revision that created it before retrying.'
+            'A foreign project may retain an undelivered terminal result; reconcile and retire it with the revision that created it before retrying.'
         [[ "$posture" == up-safe ]] || continue
         [[ "$oneoff" == False ]] ||
             ownership_problem="Cannot replace $deployment_project while it contains a one-off container."
@@ -724,33 +724,6 @@ require_owned_deployment_project() {
     if [[ -n "$ownership_problem" ]]; then
         fail "$ownership_problem" "$ownership_recovery"
     fi
-}
-
-require_legacy_project_absent() {
-    local legacy_project="magnet-deploy-provider-$runner" containers volumes
-    containers="$(
-        run_bounded 60s docker ps -a \
-            --filter "label=com.docker.compose.project=$legacy_project" \
-            --format '{{.ID}}\t{{.Label "io.magnet.deployment"}}'
-    )" || fail "could not inspect the pre-named deployment project: $legacy_project"
-    volumes="$(
-        run_bounded 60s docker volume ls \
-            --filter "label=com.docker.compose.project=$legacy_project" \
-            --format '{{.Name}}\t{{.Label "io.magnet.deployment"}}'
-    )" || fail "could not inspect retained volumes for the pre-named deployment project: $legacy_project"
-    local row resource observed_deployment extra
-    while IFS= read -r row; do
-        [[ -n "$row" ]] || continue
-        IFS=$'\t' read -r resource observed_deployment extra <<< "$row"
-        [[ -n "$resource" && -z "${extra:-}" ]] ||
-            fail "Docker returned an invalid resource record for $legacy_project"
-        # A labeled project is another named deployment whose name happens to
-        # match this runner. Only unlabeled pre-named resources are legacy.
-        [[ "$observed_deployment" == "$runner" ]] && continue
-        fail \
-        "Cannot start named deployment $deployment while pre-named project $legacy_project still exists." \
-        'It may retain an undelivered terminal result. Follow the one-time pre-release cutover in notes/012_named_provider_deployments_20260721.txt before retrying.'
-    done <<< "$containers"$'\n'"$volumes"
 }
 
 require_owned_deployment_volumes() {
@@ -1199,7 +1172,6 @@ case "$action" in
     up)
         require_selected_checkout
         select_exact_stack_images
-        require_legacy_project_absent
         require_owned_deployment_volumes
         require_owned_deployment_project up-safe
         compose_snapshot_directory="$(mktemp -d)"
