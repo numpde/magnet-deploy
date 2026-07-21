@@ -4,7 +4,7 @@
 # retain authority for required inputs and domain or path validation before effects.
 
 operator_input_error() {
-    printf '%s\n' "$*" >&2
+    printf '%s\n' "$@" >&2
     return 2
 }
 
@@ -85,6 +85,24 @@ read_operator_choice() {
         return
     fi
     resolved_value=${choices[answer - 1]}
+}
+
+require_initialized_deployment() {
+    [[ $# -eq 2 ]] || return 2
+    local inventory_repo_root=$1 deployment=$2
+    validate_deployment_name "$deployment" || return
+    local deployment_root="$inventory_repo_root/config/deployments"
+    local deployment_directory="$deployment_root/$deployment"
+    local marker="$deployment_directory/provider.toml"
+    [[ -d "$deployment_root" && ! -L "$deployment_root" && \
+        -d "$deployment_directory" && ! -L "$deployment_directory" && \
+        -f "$marker" && ! -L "$marker" ]] || {
+        operator_input_error \
+            "Deployment $deployment is not initialized." \
+            "Run: make provider/deployment/init DEPLOYMENT=$deployment" \
+            'If initialization reports a conflicting path, reconcile that path first.'
+        return
+    }
 }
 
 list_initialized_deployments() {

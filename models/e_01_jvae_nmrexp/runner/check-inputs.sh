@@ -19,6 +19,23 @@ require_file() {
     [[ -f "$1" && ! -L "$1" ]] || fail "expected a regular non-symlink file: $1"
 }
 
+selected_target=''
+# The default repository gate proves the complete declaration inventory. Image
+# and runtime operations select one target because sibling target files are not
+# inputs to that component identity and must not block it.
+case "$#" in
+    0) ;;
+    2)
+        [[ "$1" == --target ]] ||
+            fail "usage: $0 [--target TARGET]"
+        selected_target=$2
+        [[ "$selected_target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+            fail 'TARGET must match ^[a-z0-9][a-z0-9_-]*$'
+        ;;
+    *) fail "usage: $0 [--target TARGET]" ;;
+esac
+readonly selected_target
+
 require_rendered_restart_policy() {
     local expected=$1 actual
     shift
@@ -62,7 +79,11 @@ done
 
 [[ -d "$targets_root" && ! -L "$targets_root" ]] ||
     fail "expected a non-symlink targets directory: $targets_root"
-target_roots=("$targets_root"/*)
+if [[ -n "$selected_target" ]]; then
+    target_roots=("$targets_root/$selected_target")
+else
+    target_roots=("$targets_root"/*)
+fi
 ((${#target_roots[@]} > 0)) || fail "runner has no targets: $targets_root"
 readonly -a target_roots
 

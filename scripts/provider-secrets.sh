@@ -31,7 +31,7 @@ deployment=''
 resolve_operator_input deployment DEPLOYMENT \
     "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
     "${deployment_choices[@]}" || exit $?
-validate_deployment_name "$deployment" || exit $?
+require_initialized_deployment "$repo_root" "$deployment" || exit $?
 readonly deployment
 readonly secrets_root="$repo_root/secrets/deployments/$deployment"
 readonly signing_secret="$secrets_root/provider.signing.private.json"
@@ -39,16 +39,22 @@ readonly interpreter_secrets="$secrets_root/openai-chat-completions.d"
 readonly operator_uid="$(id -u)"
 
 fail() {
-    printf '%s\n' "$*" >&2
+    printf '%s\n' "$@" >&2
     exit 2
 }
 
 [[ -d "$secrets_root" && ! -L "$secrets_root" ]] ||
-    fail "expected a non-symlink secrets directory: $secrets_root"
+    fail \
+        "expected a non-symlink secrets directory: $secrets_root" \
+        "Rerun: make provider/deployment/init DEPLOYMENT=$deployment" \
+        'If initialization reports a conflicting path, reconcile that path first.'
 [[ "$(realpath -e -- "$secrets_root")" == "$repo_root/secrets/deployments/$deployment" ]] ||
     fail "secrets directory escapes the repository: $secrets_root"
 [[ -d "$interpreter_secrets" && ! -L "$interpreter_secrets" ]] ||
-    fail "expected the interpreter secret directory: $interpreter_secrets"
+    fail \
+        "expected the interpreter secret directory: $interpreter_secrets" \
+        "Rerun: make provider/deployment/init DEPLOYMENT=$deployment" \
+        'If initialization reports a conflicting path, reconcile that path first.'
 if [[ "$operator_uid" == 0 ]] && ! provider_secret_checkout_is_root_protected "$repo_root"; then
     fail 'root preparation requires a root-owned checkout path with no non-owner write access'
 fi

@@ -48,8 +48,8 @@ case "$role" in
         fi
         readonly runner=$5
         readonly target=$6
-        [[ "$runner" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-            fail 'runner must start with a lowercase letter or digit and contain only lowercase letters, digits, underscores, and hyphens'
+        [[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] ||
+            fail 'runner must start with a lowercase letter or digit and contain only lowercase letters, digits, and underscores'
         [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
             fail 'target must start with a lowercase letter or digit and contain only lowercase letters, digits, underscores, and hyphens'
         manifest="models/$runner/runner/image-inputs.txt"

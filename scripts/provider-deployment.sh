@@ -71,8 +71,8 @@ case "$action" in
     *) fail 'deployment action must be init, list, provider-build, runner-build, runner-check, check, config, up, status, provider-logs, runner-logs, or down' ;;
 esac
 readonly requires_deployment requires_runner requires_target composes_target_runtime
-readonly uses_provider_input_identity log_service
-readonly uses_docker
+readonly uses_provider_input_identity uses_docker log_service
+readonly uses_image_inputs=$((requires_target || uses_provider_input_identity))
 if (( ! requires_deployment )) && [[ "${DEPLOYMENT_INPUT_ORIGIN:-}" == 'command line' ]]; then
     fail "DEPLOYMENT is not an input to deployment action '$action'"
 fi
@@ -179,7 +179,7 @@ readonly provider_startup_wait_seconds=120
 # build, and Compose. Supporting more than one platform requires an explicit
 # operator-facing selection fact; target-name parsing must not invent it.
 image_platform=''
-if (( requires_target || uses_provider_input_identity )); then
+if (( uses_image_inputs )); then
     image_platform="${IMAGE_PLATFORM:-}"
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] ||
         fail 'IMAGE_PLATFORM must be supplied by make as a canonical OS/architecture pair'
@@ -215,7 +215,9 @@ if (( requires_runner )); then
         fail 'models/ must not resolve outside the repository root'
     require_directory "$model_root"
     require_directory "$runner_root"
-    require_repository_file "$shared_compose"
+    if (( composes_target_runtime )); then
+        require_repository_file "$shared_compose"
+    fi
     if [[ "$action" == runner-check ]]; then
         require_repository_file "$shared_check_compose"
     fi
@@ -227,9 +229,9 @@ if (( requires_runner )); then
     if [[ "$action" == check ]]; then
         require_repository_file "$provider_check_compose"
     fi
-    if [[ "$action" =~ ^(check|config|up)$ ]]; then
-        require_repository_file "$provider_compose"
-    fi
+fi
+if (( uses_provider_input_identity )) && [[ "$action" != provider-build ]]; then
+    require_repository_file "$provider_compose"
 fi
 if [[ "$action" =~ ^(config|up)$ ]]; then
     require_repository_file "$provider_deployment_compose"
@@ -237,12 +239,12 @@ fi
 if [[ "$action" == down ]]; then
     require_repository_file "$provider_teardown_compose"
 fi
-if [[ "$action" =~ ^(provider-build|runner-build|runner-check|check|config|up)$ ]]; then
+if (( uses_image_inputs )); then
     require_repository_file "$image_build_inputs"
     [[ -x "$image_build_inputs" ]] ||
         fail "image build input owner must be executable: $image_build_inputs"
 fi
-if [[ "$action" =~ ^(provider-build|runner-build|runner-check|check|up)$ ]]; then
+if (( uses_image_inputs )) && [[ "$action" != config ]]; then
     require_repository_file "$image_identity_resolver"
     [[ -x "$image_identity_resolver" ]] ||
         fail "image identity resolver must be executable: $image_identity_resolver"
@@ -260,7 +262,7 @@ fi
 readonly localhost_ca_certificate
 
 revision=''
-if (( requires_target || uses_provider_input_identity )); then
+if (( uses_image_inputs )); then
     revision="$(git -C "$repo_root" rev-parse --verify HEAD)"
     [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail 'Git HEAD is not one full commit id'
 fi
@@ -286,7 +288,7 @@ if (( requires_target )); then
     target_root="$runner_root/targets/$target"
     target_compose="$target_root/serve.compose.yml"
     runner_image_repository="magnet-deploy/runner/$runner/$target"
-    if [[ "$action" != runner-build ]]; then
+    if (( composes_target_runtime )); then
         runner_input_id="$(
             "$image_build_inputs" id runner "$revision" "$image_platform" \
                 "$runner" "$target"
@@ -295,7 +297,9 @@ if (( requires_target )); then
     fi
     require_directory "$runner_root/targets"
     require_directory "$target_root"
-    require_repository_file "$target_compose"
+    if (( composes_target_runtime )); then
+        require_repository_file "$target_compose"
+    fi
 fi
 readonly target_root target_compose runner_image_repository
 
@@ -375,20 +379,20 @@ runner_compose_image_ref="$runner_image_ref"
 provider_compose_image_ref="$provider_image_ref"
 deployment_compose_snapshot=''
 
-checkout_key=''
-runner_check_project=''
-provider_check_project=''
+check_project=''
 if [[ "$action" == runner-check || "$action" == check ]]; then
-    checkout_key="$(
-        printf '%s' "$repo_root" | sha256sum | cut -c1-12
-    )"
-    if [[ "$action" == runner-check ]]; then
-        runner_check_project="magnet-deploy-$checkout_key-runner-$runner-$target-check"
-    else
-        provider_check_project="magnet-deploy-$checkout_key-provider-$runner-$target-check"
-    fi
+    checkout_record="$(printf '%s' "$repo_root" | sha256sum)" ||
+        fail 'cannot identify this checkout for the runtime check project'
+    [[ "$checkout_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
+        fail 'sha256sum returned an invalid checkout identity'
+    checkout_key=${BASH_REMATCH[1]:0:12}
+    case "$action" in
+        runner-check) check_role=runner ;;
+        check) check_role=provider ;;
+    esac
+    check_project="magnet-deploy-$checkout_key-$check_role-$runner-$target-check"
 fi
-readonly checkout_key runner_check_project provider_check_project
+readonly check_project
 
 acquire_runtime_lock() {
     local runtime_directory
@@ -493,7 +497,7 @@ compose_runner_check() {
     shift
     export RUNNER_IMAGE_REF="$runner_compose_image_ref"
     run_bounded "$deadline" \
-        docker compose -p "$runner_check_project" \
+        docker compose -p "$check_project" \
         --project-directory "$repo_root" \
         -f "$shared_compose" -f "$target_compose" \
         -f "$shared_check_compose" "$@"
@@ -505,7 +509,7 @@ compose_provider_check() {
     export RUNNER_IMAGE_REF="$runner_compose_image_ref"
     export PROVIDER_IMAGE_REF="$provider_compose_image_ref"
     run_bounded "$deadline" \
-        docker compose -p "$provider_check_project" \
+        docker compose -p "$check_project" \
         --project-directory "$repo_root" \
         -f "$shared_compose" -f "$target_compose" \
         -f "$provider_compose" -f "$provider_check_compose" "$@"
@@ -994,7 +998,7 @@ case "$action" in
         ;;
     runner-build)
         require_build_checkout
-        "$runner_input_check"
+        "$runner_input_check" --target "$target"
         # The runner proof may inspect a large model closure. Recheck before
         # capture so a concurrent clean commit cannot trigger a stale build.
         require_build_checkout
@@ -1023,7 +1027,7 @@ case "$action" in
         require_selected_checkout
         # Model/source/artifact authority belongs to the selected runner. The
         # generic runtime only requires and invokes that local proof boundary.
-        "$runner_input_check"
+        "$runner_input_check" --target "$target"
         runner_compose_image_ref="$(
             "$image_identity_resolver" runner "$runner_image_ref" "$runner_input_id" "$target"
         )"
@@ -1043,7 +1047,7 @@ case "$action" in
             if ! compose_runner_check 2m down --volumes --remove-orphans \
                 >/dev/null 2>&1; then
                 printf 'Warning: could not remove runner check project %s; check containers or volumes may remain.\n' \
-                    "$runner_check_project" >&2
+                    "$check_project" >&2
             fi
             exit "$status"
         }
@@ -1071,7 +1075,7 @@ case "$action" in
         ;;
     check)
         require_selected_checkout
-        "$runner_input_check"
+        "$runner_input_check" --target "$target"
         select_exact_stack_images
 
         fixture_directory="$(mktemp -d)"
@@ -1092,7 +1096,7 @@ case "$action" in
                 if ! compose_provider_check 11m down --volumes --remove-orphans \
                     >/dev/null 2>&1; then
                     printf 'Warning: could not remove provider check project %s; check containers or volumes may remain.\n' \
-                        "$provider_check_project" >&2
+                        "$check_project" >&2
                 fi
             fi
             if ! rm -rf -- "$fixture_directory"; then
@@ -1128,9 +1132,9 @@ case "$action" in
             "${fixture_files[@]}"
         setfacl -m "u::rwx,u:$provider_secret_uid:--x,g::---,m::--x,o::---" \
             "$fixture_directory"
-        setfacl -m "u::rwx,u:$provider_secret_uid:r-x,g::---,m::r-x,o::---" \
+        setfacl -m "$provider_secret_directory_acl" \
             "$fixture_directory/openai-chat-completions.d"
-        setfacl -m "u::rw-,u:$provider_secret_uid:r--,g::---,m::r--,o::---" \
+        setfacl -m "$provider_secret_file_acl" \
             "${fixture_files[@]}"
 
         export PROVIDER_CONFIG_PATH="$fixture_directory/provider.toml"

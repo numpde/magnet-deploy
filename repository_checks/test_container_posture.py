@@ -830,11 +830,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "--pull never --rm --no-deps --no-TTY",
             makefile,
         )
-        upstream_recipe = makefile.split(
-            "\nupstream-contracts/check upstream-contracts/write:\n", 1
-        )[1].split("\ne01-closure/check e01-closure/write:\n", 1)[0]
-        self.assertEqual(upstream_recipe.count("--entrypoint python"), 2)
-        self.assertNotIn("--build", upstream_recipe)
+        for program in (
+            "verify_upstream_http_signing.py",
+            "render_upstream_projection.py",
+        ):
+            self.assertIn(
+                f"python-unit-test-runner -P /test-suites/repository/{program}",
+                makefile,
+            )
         self.assertNotIn("/test-suites/repository/run_unittest.py", makefile)
         self.assertIn(
             "check/container-posture test/unit test/contract test/integration: "
@@ -889,8 +892,12 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             makefile,
         )
         self.assertIn("NMR_API_V1_DIR must be an absolute checkout path", makefile)
-        self.assertIn("git -C \"$$NMR_API_V1_DIR\" archive", makefile)
-        self.assertEqual(makefile.count("GIT_NO_REPLACE_OBJECTS=1 git -C"), 2)
+        for git_operation in ("cat-file", "archive"):
+            self.assertIn(
+                "GIT_NO_REPLACE_OBJECTS=1 git -C \"$$NMR_API_V1_DIR\" "
+                f"{git_operation}",
+                makefile,
+            )
         self.assertIn("--source-revision $(NMR_API_V1_REVISION)", makefile)
         check_dependencies = set(
             next(

@@ -37,7 +37,7 @@ deployment=''
 resolve_operator_input deployment DEPLOYMENT \
     "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
     "${deployment_choices[@]}" || exit $?
-validate_deployment_name "$deployment" || exit $?
+require_initialized_deployment "$repo_root" "$deployment" || exit $?
 
 profile=''
 if [[ "${PROFILE_INPUT_ORIGIN:-}" == 'command line' ]]; then
@@ -73,8 +73,11 @@ readonly destination_directory="$repo_root/secrets/deployments/$deployment"
 readonly destination="$destination_directory/provider.signing.private.json"
 [[ -d "$destination_directory" && ! -L "$destination_directory" ]] ||
     fail \
-        "Deployment $deployment is not initialized." \
-        "Run: make provider/deployment/init DEPLOYMENT=$deployment"
+        "deployment secret directory is unavailable: $destination_directory" \
+        "Rerun: make provider/deployment/init DEPLOYMENT=$deployment" \
+        'If initialization reports a conflicting path, reconcile that path first.'
+[[ "$(realpath -e -- "$destination_directory")" == "$destination_directory" ]] ||
+    fail "deployment secret directory escapes the repository: $destination_directory"
 readonly operator_uid="$(id -u)"
 readonly operator_gid="$(id -g)"
 if [[ "$operator_uid" == 0 ]]; then
@@ -213,7 +216,7 @@ done <<< "$candidate_inventory"
 if (( ${#candidate_paths[@]} == 0 )); then
     fail \
         "No compatible provider credential was found under $credential_root." \
-        'Create the API-owned starter credentials or correct PROFILE/PROVIDER_REF, then retry.'
+        'Create the API-owned starter credentials or correct PROFILE, PROVIDER_REF, or CREDENTIAL_REF, then retry.'
 fi
 selected=0
 if (( ${#candidate_paths[@]} > 1 )); then
