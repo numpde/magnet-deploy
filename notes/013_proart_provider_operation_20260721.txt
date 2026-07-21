@@ -1,0 +1,179 @@
+ProArt provider operation
+=========================
+
+Purpose
+-------
+
+Run the E01 provider and CUDA runner on ProArt against the public provider API
+at `https://nmr.dapp32.com`. `make help` remains the command authority; this
+note records the host-specific inputs and the private-credential handoff.
+
+Verified host facts on 2026-07-21
+---------------------------------
+
+- Magnet checkout: `ra@proart:~/repos/magnet-deploy`.
+- API checkout: `wc@178.215.237.129:/home/wc/repos/nmr-api-v1`.
+- API credential identity: profile `run`, provider `provider:proart-a`,
+  credential `credential:run-proart-a-ed25519`.
+- API-owned private artifact:
+  `/home/wc/repos/nmr-api-v1/secrets/run/starter-provider-api-credentials/provider-proart-a.signing.private.json`.
+- CUDA target: `cuda13-x86_64`.
+- Preferred GPU: `GPU-75078110-7bdd-beaa-2195-2ba33a555cd7`
+  (`NVIDIA RTX PRO 4000 Blackwell`).
+- ProArt resolves and reaches `https://nmr.dapp32.com` with public TLS.
+
+Recheck host facts before reusing this guide after hardware, checkout, API, or
+credential rotation. Do not infer a GPU from target names.
+
+1. Establish the API credential
+-------------------------------
+
+On the API host, the API operator validates or creates the fixed run-profile
+set and idempotently applies its public registration:
+
+```sh
+ssh root@178.215.237.129 \
+  'sudo -H -u wc make -C /home/wc/repos/nmr-api-v1 secrets/run/starter-provider-api-credentials/create-or-pass'
+
+ssh root@178.215.237.129 \
+  'sudo -H -u wc make -C /home/wc/repos/nmr-api-v1 secrets/run/starter-provider-api-credentials/to-authority'
+```
+
+Only the ProArt private artifact crosses to ProArt. The installer deliberately
+consumes a sibling `nmr-api-v1` checkout, so create or update that checkout on
+ProArt rather than imitating its directory shape:
+
+```sh
+ssh proart
+git clone git@github.com:numpde/nmr-api-v1.git ~/repos/nmr-api-v1  # first use only
+git -C ~/repos/nmr-api-v1 pull --ff-only
+install -d -m 0700 \
+  ~/repos/nmr-api-v1/secrets/run/starter-provider-api-credentials
+exit
+```
+
+Transfer through the operator machine without retaining another local copy:
+
+```sh
+scp -3 \
+  root@178.215.237.129:/home/wc/repos/nmr-api-v1/secrets/run/starter-provider-api-credentials/provider-proart-a.signing.private.json \
+  proart:/home/ra/repos/nmr-api-v1/secrets/run/starter-provider-api-credentials/
+
+ssh proart \
+  'chmod 0600 "$HOME/repos/nmr-api-v1/secrets/run/starter-provider-api-credentials/provider-proart-a.signing.private.json"'
+```
+
+2. Initialize and install on ProArt
+-----------------------------------
+
+Use a deployment name that identifies this remote API endpoint. The name scopes
+local config, secrets, Compose resources, locks, logs, and retained state; it
+does not select a network mode.
+
+```sh
+ssh proart
+cd ~/repos/magnet-deploy
+git pull --ff-only
+
+make provider/deployment/init DEPLOYMENT=nmr-dapp32-com
+make provider/image/build
+
+make provider/credential/install \
+  DEPLOYMENT=nmr-dapp32-com \
+  NMR_API_V1_DIR="$HOME/repos/nmr-api-v1" \
+  PROFILE=run \
+  PROVIDER_REF=provider:proart-a \
+  CREDENTIAL_REF=credential:run-proart-a-ed25519
+```
+
+After successful installation, remove the transferred private source. Retain
+the secret-free sibling checkout for contract checks and future credential
+rotation. Do not use `rmdir -p`, which can walk beyond the intended staging
+directory:
+
+```sh
+rm "$HOME/repos/nmr-api-v1/secrets/run/starter-provider-api-credentials/provider-proart-a.signing.private.json"
+rmdir "$HOME/repos/nmr-api-v1/secrets/run/starter-provider-api-credentials"
+```
+
+The installed private artifact remains under
+`secrets/deployments/nmr-dapp32-com/provider.signing.private.json`. Never copy
+the aggregate public registration or API runtime secrets to ProArt.
+
+3. Configure the deployment
+---------------------------
+
+Edit `config/deployments/nmr-dapp32-com/provider.toml`:
+
+```toml
+[server_a]
+origin = "https://nmr.dapp32.com"
+http_io_timeout_seconds = 30
+
+[run_generation]
+id = "<approved-stable-generation>"
+not_before = <approved-UTC-timestamp>
+```
+
+Omit `tls_ca_certificate_path`: this public endpoint uses the provider image's
+normal trust roots. Choose the generation deliberately and keep it stable over
+ordinary restarts; changing it creates a new provider attempt-key domain.
+
+Install one operator-approved live OpenAI-compatible endpoint as a `*.toml`
+file under
+`secrets/deployments/nmr-dapp32-com/openai-chat-completions.d/`. The checked-in
+`10-remote.toml.example` documents its shape. Reusing another deployment's
+endpoint is an explicit credential-sharing decision, not a default.
+
+Apply the exact provider-UID access policy after adding or replacing any live
+secret:
+
+```sh
+make provider/secrets/prepare DEPLOYMENT=nmr-dapp32-com
+```
+
+4. Build and start
+------------------
+
+Build the independently identified CUDA runner image:
+
+```sh
+make runner/image/build \
+  RUNNER=e_01_jvae_nmrexp \
+  TARGET=cuda13-x86_64
+```
+
+Start the named provider and runner with the ordinary public-HTTPS target:
+
+```sh
+make provider/deployment/up \
+  DEPLOYMENT=nmr-dapp32-com \
+  RUNNER=e_01_jvae_nmrexp \
+  TARGET=cuda13-x86_64 \
+  GPU_DEVICE=GPU-75078110-7bdd-beaa-2195-2ba33a555cd7
+```
+
+Do not use `provider/deployment/up/localhost`; that overlay is only for an API
+edge published through the same Docker host gateway with a private CA.
+
+5. Observe and stop
+-------------------
+
+```sh
+make provider/deployment/status DEPLOYMENT=nmr-dapp32-com
+make provider/logs DEPLOYMENT=nmr-dapp32-com
+make runner/logs DEPLOYMENT=nmr-dapp32-com
+```
+
+`status` must report the provider healthy and the lifecycle `ready`. Provider
+logs establish API authentication and feed behavior; runner logs establish
+model load and execution behavior.
+
+Normal teardown preserves retained terminal-delivery and runner-session state:
+
+```sh
+make provider/deployment/down DEPLOYMENT=nmr-dapp32-com
+```
+
+A later `provider/deployment/up` reconciles the same named deployment. Removing
+its volumes or secrets is host retirement, not normal teardown.

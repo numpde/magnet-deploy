@@ -181,6 +181,8 @@ The model-behavior lane receives the interpreter endpoint directory as
   provider-process and runtime-composition design.
 - `notes/012_named_provider_deployments_20260721.txt` records the named-deployment
   isolation and credential-installation design.
+- `notes/013_proart_provider_operation_20260721.txt` is the host-specific runbook
+  for the public ProArt CUDA deployment.
 
 Notes 001 through 010 retain work-package reasoning and historical evidence;
 they are not parallel current-state authorities. The checked-in code and
