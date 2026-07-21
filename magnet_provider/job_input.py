@@ -12,6 +12,7 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
+from magnet_provider.protocol_values import is_sha256_fingerprint
 from magnet_provider.resource_ref import is_job_ref
 
 
@@ -23,7 +24,6 @@ JOB_INPUT_READ_RESPONSE_SCHEMA_ID = "nmr.provider.job_input.read.response.v1"
 MAX_JOB_SPECIFICATION_BYTES = 65_536
 # Published response ceiling for the consumed input-read route.
 MAX_JOB_INPUT_READ_RESPONSE_BYTES = 131_072
-_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?", re.ASCII)
 
 
@@ -163,7 +163,7 @@ def _require_input_schema_id(value: object) -> None:
 
 
 def _require_fingerprint(value: object) -> None:
-    if type(value) is not str or _FINGERPRINT.fullmatch(value) is None:
+    if not is_sha256_fingerprint(value):
         raise JobInputError("invalid_input_fingerprint")
 
 

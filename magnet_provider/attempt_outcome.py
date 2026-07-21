@@ -14,6 +14,10 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.protocol_values import (
+    is_sha256_fingerprint,
+    parse_api_utc_timestamp,
+)
 
 
 ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID = (
@@ -34,12 +38,7 @@ MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES = 65_536
 MAX_ATTEMPT_FAIL_RESPONSE_BYTES = 65_536
 
 _ANALYSIS_RESULT_REF = re.compile(r"analysis_result:sha256:[0-9a-f]{64}", re.ASCII)
-_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _FAILURE_CODE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
-_SERVER_UTC_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?Z",
-    re.ASCII,
-)
 _COMPLETE_RESPONSE_FIELDS = {
     "analysis_result_ref",
     "committed_at",
@@ -565,7 +564,7 @@ def _require_analysis_result_ref(value: object) -> None:
 
 
 def _require_fingerprint(value: object) -> None:
-    if type(value) is not str or _FINGERPRINT.fullmatch(value) is None:
+    if not is_sha256_fingerprint(value):
         raise AttemptOutcomeError("invalid_result_fingerprint")
 
 
@@ -582,13 +581,9 @@ def _require_result_bytes(value: object) -> None:
 
 
 def _parse_server_timestamp(value: object) -> datetime:
-    if type(value) is not str or _SERVER_UTC_TIMESTAMP.fullmatch(value) is None:
-        raise AttemptOutcomeError("invalid_committed_at")
-    try:
-        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
-    except ValueError:
+    parsed = parse_api_utc_timestamp(value)
+    if parsed is None:
         raise AttemptOutcomeError("invalid_committed_at") from None
-    _require_utc_datetime("committed_at", parsed)
     return parsed
 
 

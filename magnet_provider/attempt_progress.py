@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from enum import Enum
-import re
 from typing import Protocol
 
 from magnet_provider.attempt_start import is_execution_attempt_ref
@@ -14,6 +12,7 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.protocol_values import parse_api_utc_timestamp
 
 
 ATTEMPT_PROGRESS_REQUEST_SCHEMA_ID = (
@@ -24,11 +23,6 @@ ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID = (
 )
 MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES = 65_536
 
-_SERVER_UTC_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]{6})?Z",
-    re.ASCII,
-)
 _RESPONSE_FIELDS = {
     "execution_attempt_ref",
     "phase",
@@ -173,13 +167,6 @@ def _require_execution_attempt_ref(value: object) -> str:
     return value
 
 
-def _parse_server_timestamp(value: object) -> datetime:
-    if type(value) is not str or _SERVER_UTC_TIMESTAMP.fullmatch(value) is None:
-        raise AttemptProgressError("invalid_updated_at")
-    try:
-        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
-    except ValueError:
+def _parse_server_timestamp(value: object) -> None:
+    if parse_api_utc_timestamp(value) is None:
         raise AttemptProgressError("invalid_updated_at") from None
-    if type(parsed) is not datetime or parsed.tzinfo is not UTC:
-        raise AttemptProgressError("invalid_updated_at")
-    return parsed

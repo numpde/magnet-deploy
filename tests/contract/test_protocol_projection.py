@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 import stat
@@ -46,6 +47,7 @@ from magnet_provider.job_input import (
 )
 from magnet_provider import provider_http
 from magnet_provider import provider_process
+from magnet_provider import protocol_values
 from magnet_provider import startup_documents
 from magnet_provider import analysis_kind_ref as analysis_kind_contract
 from magnet_provider import attempt_identity as attempt_identity_contract
@@ -503,6 +505,69 @@ class ProtocolProjectionTests(unittest.TestCase):
                 r"(?![\s\S])"
             ),
         )
+
+    def test_shared_wire_scalars_match_projected_schemas(self) -> None:
+        timestamp_pattern = (
+            f"^{protocol_values._API_UTC_TIMESTAMP.pattern}(?![\\s\\S])"
+        )
+        fingerprint_pattern = (
+            f"^{protocol_values._SHA256_FINGERPRINT.pattern}(?![\\s\\S])"
+        )
+        start = _projected_schema(
+            "execution_attempt_start_response.v1.schema.json"
+        )
+        progress = _projected_schema(
+            "execution_attempt_progress_response.v1.schema.json"
+        )
+        complete = _projected_schema(
+            "execution_attempt_complete_response.v1.schema.json"
+        )
+        fail = _projected_schema(
+            "execution_attempt_fail_response.v1.schema.json"
+        )
+        jobs = _projected_schema("jobs_list_response.v1.schema.json")
+        job_properties = jobs["properties"]["jobs"]["items"]["properties"]
+        input_read = _projected_schema(
+            "job_input_read_response.v1.schema.json"
+        )
+        self.assertEqual(
+            {
+                start["properties"]["started_at"]["pattern"],
+                progress["properties"]["updated_at"]["pattern"],
+                complete["properties"]["committed_at"]["pattern"],
+                fail["properties"]["committed_at"]["pattern"],
+                job_properties["created_at"]["pattern"],
+            },
+            {timestamp_pattern},
+        )
+        self.assertEqual(
+            {
+                complete["properties"]["result_fingerprint"]["pattern"],
+                input_read["properties"]["input_fingerprint"]["pattern"],
+                job_properties["input_fingerprint"]["pattern"],
+            },
+            {fingerprint_pattern},
+        )
+        self.assertEqual(
+            protocol_values.parse_api_utc_timestamp(
+                "2026-07-21T12:34:56.000001Z"
+            ),
+            datetime(2026, 7, 21, 12, 34, 56, 1, tzinfo=UTC),
+        )
+        for invalid in (
+            None,
+            "0000-01-01T00:00:00Z",
+            "2026-02-30T00:00:00Z",
+            "2026-07-21T12:34:56.000000Z",
+            "2026-07-21T12:34:56.1Z",
+            "2026-07-21T12:34:56+00:00",
+        ):
+            self.assertIsNone(protocol_values.parse_api_utc_timestamp(invalid))
+        self.assertTrue(
+            protocol_values.is_sha256_fingerprint("sha256:" + "a" * 64)
+        )
+        for invalid in (None, "sha256:" + "A" * 64, "sha256:" + "a" * 63):
+            self.assertFalse(protocol_values.is_sha256_fingerprint(invalid))
 
     def test_signing_credential_parser_matches_projected_envelope(self) -> None:
         schema = _projected_schema("provider_private_signing.v1.schema.json")

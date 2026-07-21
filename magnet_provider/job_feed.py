@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 import re
 from typing import Protocol, TypeAlias
 
@@ -15,6 +15,7 @@ from magnet_provider.canonical_json import (
 )
 from magnet_provider.controller import ProviderProtocolFailure, SelectedJob
 from magnet_provider.job_input import AdmittedFeedInputFacts, JobInputError
+from magnet_provider.protocol_values import parse_api_utc_timestamp
 from magnet_provider.run_generation import (
     RunGenerationIdentity,
     run_generation_admits,
@@ -31,10 +32,6 @@ MAX_JOB_FEED_RESPONSE_BYTES = 65_536
 
 _CURSOR = re.compile(
     r"(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2}|[A-Za-z0-9_-]{3})?",
-    re.ASCII,
-)
-_SERVER_UTC_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?Z",
     re.ASCII,
 )
 _PAGE_FIELDS = {
@@ -325,14 +322,9 @@ def _parse_job(value: object, *, analysis_kind_ref: str) -> SelectedJob:
 
 
 def _parse_created_at(value: object) -> datetime:
-    if type(value) is not str or _SERVER_UTC_TIMESTAMP.fullmatch(value) is None:
-        raise JobFeedError("invalid_created_at")
-    try:
-        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
-    except ValueError:
+    parsed = parse_api_utc_timestamp(value)
+    if parsed is None:
         raise JobFeedError("invalid_created_at") from None
-    if type(parsed) is not datetime or parsed.tzinfo is not UTC:
-        raise JobFeedError("invalid_created_at")
     return parsed
 
 

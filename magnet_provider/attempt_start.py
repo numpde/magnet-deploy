@@ -15,6 +15,7 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.protocol_values import parse_api_utc_timestamp
 from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
@@ -25,10 +26,6 @@ MAX_ATTEMPT_START_RESPONSE_BYTES = 65_536
 
 _EXECUTION_ATTEMPT_REF = re.compile(
     r"execution_attempt:sha256:[0-9a-f]{64}",
-    re.ASCII,
-)
-_SERVER_UTC_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?Z",
     re.ASCII,
 )
 _RESPONSE_FIELDS = {
@@ -278,13 +275,9 @@ def _require_analysis_kind_ref(value: object) -> None:
 
 
 def _parse_server_timestamp(value: object) -> datetime:
-    if type(value) is not str or _SERVER_UTC_TIMESTAMP.fullmatch(value) is None:
-        raise AttemptStartError("invalid_started_at")
-    try:
-        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
-    except ValueError:
+    parsed = parse_api_utc_timestamp(value)
+    if parsed is None:
         raise AttemptStartError("invalid_started_at") from None
-    _require_utc_datetime(parsed)
     return parsed
 
 

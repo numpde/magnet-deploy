@@ -70,6 +70,7 @@ from magnet_provider.job_input import (
     VerifiedJobInput,
     parse_job_input_read_response,
 )
+from magnet_provider.protocol_values import is_sha256_fingerprint
 from magnet_provider.run_generation import (
     RunGenerationIdentity,
     run_generation_admits,
@@ -83,7 +84,6 @@ from magnet_provider.terminal_intent import (
 )
 
 
-_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
 _STALE_STAGES = {"input_read", "start"}
 _SAFE_CODED_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
@@ -1981,10 +1981,7 @@ def _maximum_result_bytes_for_schema(value: object) -> int:
 def _validate_terminal_evidence_fields(value: object) -> None:
     _require_attempt_key(value.provider_attempt_key)
     _require_execution_attempt_ref(value.execution_attempt_ref)
-    if (
-        type(value.terminal_command_sha256) is not str
-        or _FINGERPRINT.fullmatch(value.terminal_command_sha256) is None
-    ):
+    if not is_sha256_fingerprint(value.terminal_command_sha256):
         raise ControllerValueError("terminal_command_sha256")
 
 

@@ -61,6 +61,12 @@ class AttemptProgressContractTests(unittest.TestCase):
         )
         with self.assertRaises(InvalidProgressResponse):
             parse_attempt_progress_response(b"{}", command=command)
+        with self.assertRaises(InvalidProgressResponse) as caught:
+            parse_attempt_progress_response(
+                _response(updated_at="2026-07-18T09:30:00.000000Z"),
+                command=command,
+            )
+        self.assertEqual(caught.exception.reason, "invalid_updated_at")
         with self.assertRaises(ProgressResponseDrift):
             parse_attempt_progress_response(
                 _response(phase="preparing"),

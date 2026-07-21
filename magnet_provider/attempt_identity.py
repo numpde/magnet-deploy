@@ -6,10 +6,10 @@ from hashlib import sha256
 import re
 
 from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.protocol_values import is_sha256_fingerprint
 from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
-_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _PROVIDER_ATTEMPT_KEY = re.compile(r"[A-Za-z0-9._:-]{1,128}", re.ASCII)
 _DOMAIN = b"magnet.provider_attempt.v1\0"
 _KEY_PREFIX = "magnet-provider.v1:"
@@ -68,5 +68,5 @@ def _require_job_ref(value: object) -> None:
 def _require_fingerprint(name: str, value: object) -> None:
     if type(value) is not str:
         raise TypeError(f"{name} must be an exact str")
-    if _FINGERPRINT.fullmatch(value) is None:
+    if not is_sha256_fingerprint(value):
         raise ValueError(f"{name} must be lowercase sha256:<64 hex>")
