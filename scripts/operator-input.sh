@@ -18,18 +18,18 @@ validate_deployment_name() {
 
 resolve_operator_input() {
     [[ $# -ge 4 ]] || return 2
-    local -n resolved_value=$1
+    local -n resolved_output=$1
     local name=$2 origin=$3 supplied_value=$4
     shift 4
     local -a choices=("$@")
 
     [[ "$name" =~ ^[A-Z][A-Z0-9_]*$ ]] || return 2
     if [[ "$origin" == 'command line' ]]; then
-        resolved_value=$supplied_value
+        resolved_output=$supplied_value
         return 0
     fi
 
-    local answer tty_fd
+    local answer selected_choice tty_fd
     # A controlling terminal keeps prompts out of piped command data and makes
     # missing automation inputs fail instead of hanging on standard input.
     if ! { exec {tty_fd}<>/dev/tty; } 2>/dev/null; then
@@ -44,12 +44,14 @@ resolve_operator_input() {
     fi
 
     if ((${#choices[@]} > 0)); then
-        read_operator_choice resolved_value "$name" "$tty_fd" \
-            "${choices[@]}" || {
-                exec {tty_fd}>&-
-                return
-            }
+        selected_choice="$(
+            read_operator_choice "$name" "$tty_fd" "${choices[@]}"
+        )" || {
+            exec {tty_fd}>&-
+            return
+        }
         exec {tty_fd}>&-
+        resolved_output=$selected_choice
         return
     else
         printf '%s: ' "$name" >&"$tty_fd"
@@ -60,31 +62,33 @@ resolve_operator_input() {
         return
     fi
     exec {tty_fd}>&-
-    resolved_value=$answer
+    resolved_output=$answer
 }
 
+# Emit the selected value instead of nesting another nameref. Bash resolves
+# nameref targets dynamically across function scopes, where a helper local can
+# otherwise capture the caller's output reference.
 read_operator_choice() {
-    [[ $# -ge 4 ]] || return 2
-    local -n resolved_value=$1
-    local label=$2 tty_fd=$3
-    shift 3
+    [[ $# -ge 3 ]] || return 2
+    local label=$1 tty_fd=$2
+    shift 2
     local -a choices=("$@")
-    local answer index
+    local selection index
 
     printf 'Select %s:\n' "$label" >&"$tty_fd"
     for index in "${!choices[@]}"; do
         printf '  %d) %s\n' "$((index + 1))" "${choices[index]}" >&"$tty_fd"
     done
     printf 'Choice [1-%d]: ' "${#choices[@]}" >&"$tty_fd"
-    IFS= read -r answer <&"$tty_fd" || {
+    IFS= read -r selection <&"$tty_fd" || {
         operator_input_error "$label input ended before a value was read"
         return
     }
-    if [[ ! "$answer" =~ ^[1-9][0-9]*$ ]] || (( answer > ${#choices[@]} )); then
+    if [[ ! "$selection" =~ ^[1-9][0-9]*$ ]] || (( selection > ${#choices[@]} )); then
         operator_input_error "$label selection must be one listed number"
         return
     fi
-    resolved_value=${choices[answer - 1]}
+    printf '%s\n' "${choices[selection - 1]}"
 }
 
 # provider.toml is the inventory marker, not proof that every action-specific

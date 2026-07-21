@@ -232,12 +232,13 @@ if (( ${#candidate_paths[@]} > 1 )); then
         printf '  %s\n' "${choices[@]}" >&2
         exit 2
     fi
-    read_operator_choice selected_choice CREDENTIAL "$tty_fd" \
-        "${choices[@]}" || {
-            status=$?
-            exec {tty_fd}>&-
-            exit "$status"
-        }
+    selected_choice="$(
+        read_operator_choice CREDENTIAL "$tty_fd" "${choices[@]}"
+    )" || {
+        status=$?
+        exec {tty_fd}>&-
+        exit "$status"
+    }
     exec {tty_fd}>&-
     matches=0
     for index in "${!choices[@]}"; do
