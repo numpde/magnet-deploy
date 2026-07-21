@@ -674,6 +674,15 @@ deployment_logs() {
         "$working_directory" == "$repo_root" && -z "${extra:-}" ]] ||
         fail "Cannot show $service logs: the selected container does not belong to this checkout."
 
+    printf 'Following %s logs: DEPLOYMENT=%s container=%s\n' \
+        "$service" "$deployment" "${container_id:0:12}" >&2
+    if [[ "$service" == provider ]]; then
+        printf '%s\n' \
+            'Provider INFO logging is event-driven; healthy idle polling is intentionally silent.' \
+            'No following lines means this container has no retained or new provider events.' >&2
+    fi
+    printf '%s\n' 'Press Ctrl-C to stop following.' >&2
+
     # Following one captured container is intentional: replacement ends this
     # stream rather than silently switching the operator to a different process.
     exec docker logs --follow --timestamps --tail 200 "$container_id"
