@@ -505,14 +505,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             config = _load_config(path, maximum_shutdown_drain_seconds=330)
             self.assertEqual(config.server_a_origin, "https://api.example.test")
             self.assertEqual(
-                config.maximum_cancellation_observation_gap,
+                config.maximum_cancellation_observation_gap_seconds,
                 45.0,
             )
             self.assertIsNone(config.server_a_tls_ca_certificate_path)
             self.assertEqual(config.feed_page_size, 50)
-            self.assertEqual(config.runner_startup_timeout, 45.0)
-            self.assertEqual(config.interpreter_turn_timeout, 60.0)
-            self.assertEqual(config.interpretation_timeout, 240.0)
+            self.assertEqual(config.runner_startup_timeout_seconds, 45.0)
+            self.assertEqual(config.interpreter_turn_timeout_seconds, 60.0)
+            self.assertEqual(config.interpretation_timeout_seconds, 240.0)
             self.assertIsNone(config.not_after)
 
             path.write_text(
@@ -602,7 +602,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                             path,
                             maximum_shutdown_drain_seconds=12,
                         )
-                        self.assertEqual(config.shutdown_drain_timeout, 12)
+                        self.assertEqual(config.shutdown_drain_timeout_seconds, 12)
                     else:
                         with self.assertRaisesRegex(
                             ValueError,
@@ -2885,20 +2885,20 @@ def _admission_arguments(
 def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
     return ProviderProcessConfig(
         server_a_origin="https://api.example.test",
-        server_a_http_timeout=30,
-        maximum_cancellation_observation_gap=45,
+        server_a_http_io_timeout_seconds=30,
+        maximum_cancellation_observation_gap_seconds=45,
         server_a_tls_ca_certificate_path=None,
         generation_id="test-generation",
         not_before=datetime(2026, 7, 17, tzinfo=UTC),
         not_after=None,
         feed_page_size=50,
         feed_maximum_pages=2,
-        poll_interval=5,
-        runner_startup_timeout=45,
-        runner_request_timeout=300,
-        interpreter_turn_timeout=60,
-        interpretation_timeout=240,
-        shutdown_drain_timeout=drain_timeout,
+        poll_interval_seconds=5,
+        runner_startup_timeout_seconds=45,
+        runner_request_timeout_seconds=300,
+        interpreter_turn_timeout_seconds=60,
+        interpretation_timeout_seconds=240,
+        shutdown_drain_timeout_seconds=drain_timeout,
     )
 
 

@@ -73,21 +73,23 @@ _CREDENTIAL_FIELDS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class ProviderProcessConfig:
+    """Closed startup policy with every duration expressed in seconds."""
+
     server_a_origin: str
-    server_a_http_timeout: float
-    maximum_cancellation_observation_gap: float
+    server_a_http_io_timeout_seconds: float
+    maximum_cancellation_observation_gap_seconds: float
     server_a_tls_ca_certificate_path: Path | None
     generation_id: str
     not_before: datetime
     not_after: datetime | None
     feed_page_size: int
     feed_maximum_pages: int
-    poll_interval: float
-    runner_startup_timeout: float
-    runner_request_timeout: float
-    interpreter_turn_timeout: float
-    interpretation_timeout: float
-    shutdown_drain_timeout: float
+    poll_interval_seconds: float
+    runner_startup_timeout_seconds: float
+    runner_request_timeout_seconds: float
+    interpreter_turn_timeout_seconds: float
+    interpretation_timeout_seconds: float
+    shutdown_drain_timeout_seconds: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,30 +179,30 @@ def parse_provider_process_config(
     page_size = _positive_int(feed["page_size"], "page_size")
     if page_size > MAX_JOB_FEED_PAGE_ITEMS:
         raise ValueError("page_size exceeds the provider feed contract")
-    shutdown_drain_timeout = _timeout(
+    shutdown_drain_timeout_seconds = _timeout(
         shutdown["drain_timeout_seconds"],
         "shutdown drain timeout",
     )
-    if shutdown_drain_timeout > maximum_shutdown_drain_seconds:
+    if shutdown_drain_timeout_seconds > maximum_shutdown_drain_seconds:
         raise ValueError(
             "provider configuration shutdown drain exceeds its deployment maximum"
         )
-    runner_startup_timeout = _timeout(
+    runner_startup_timeout_seconds = _timeout(
         runner["startup_timeout_seconds"],
         "runner startup timeout",
     )
-    if runner_startup_timeout > _MAX_RUNNER_STARTUP_SECONDS:
+    if runner_startup_timeout_seconds > _MAX_RUNNER_STARTUP_SECONDS:
         raise ValueError(
             "provider configuration runner startup timeout exceeds its "
             "provider maximum"
         )
     return ProviderProcessConfig(
         server_a_origin=_text(server_a["origin"], "origin"),
-        server_a_http_timeout=_timeout(
+        server_a_http_io_timeout_seconds=_timeout(
             server_a["http_io_timeout_seconds"],
             "server_a timeout",
         ),
-        maximum_cancellation_observation_gap=_timeout(
+        maximum_cancellation_observation_gap_seconds=_timeout(
             attempt_observation["maximum_gap_seconds"],
             "maximum cancellation observation gap",
         ),
@@ -213,21 +215,21 @@ def parse_provider_process_config(
         not_after=not_after,
         feed_page_size=page_size,
         feed_maximum_pages=_positive_int(feed["maximum_pages"], "maximum_pages"),
-        poll_interval=_timeout(feed["poll_interval_seconds"], "poll interval"),
-        runner_startup_timeout=runner_startup_timeout,
-        runner_request_timeout=_timeout(
+        poll_interval_seconds=_timeout(feed["poll_interval_seconds"], "poll interval"),
+        runner_startup_timeout_seconds=runner_startup_timeout_seconds,
+        runner_request_timeout_seconds=_timeout(
             runner["request_timeout_seconds"],
             "runner request timeout",
         ),
-        interpreter_turn_timeout=_timeout(
+        interpreter_turn_timeout_seconds=_timeout(
             interpreter["turn_timeout_seconds"],
             "interpreter turn timeout",
         ),
-        interpretation_timeout=_timeout(
+        interpretation_timeout_seconds=_timeout(
             interpreter["interpretation_timeout_seconds"],
             "interpretation timeout",
         ),
-        shutdown_drain_timeout=shutdown_drain_timeout,
+        shutdown_drain_timeout_seconds=shutdown_drain_timeout_seconds,
     )
 
 

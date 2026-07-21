@@ -327,12 +327,12 @@ async def _run_provider(
             )
             runner_owner = E01RunnerBootOwner(
                 socket_path=_RUNNER_SOCKET_PATH,
-                startup_timeout=config.runner_startup_timeout,
-                request_timeout=config.runner_request_timeout,
+                startup_timeout=config.runner_startup_timeout_seconds,
+                request_timeout=config.runner_request_timeout_seconds,
             )
             processor = E01AnalysisProcessor(
                 interpreter_endpoints=interpreter_endpoints.endpoints,
-                interpretation_timeout_seconds=config.interpretation_timeout,
+                interpretation_timeout_seconds=config.interpretation_timeout_seconds,
                 generator=runner_owner,
             )
             exit_code = await _serve(
@@ -500,7 +500,7 @@ def _construct_interpreter_endpoints(
         return load_openai_chat_endpoints(
             _INTERPRETER_CONFIG_DIRECTORY,
             http_client=interpreter_http,
-            turn_timeout_seconds=config.interpreter_turn_timeout,
+            turn_timeout_seconds=config.interpreter_turn_timeout_seconds,
         )
     except (TypeError, ValueError) as error:
         # Endpoint parsing errors name fields but never render API keys.
@@ -524,7 +524,7 @@ def _construct_provider_client(
             origin=config.server_a_origin,
             credential_ref=credential.credential_ref,
             private_key=credential.private_key,
-            http_io_timeout_seconds=config.server_a_http_timeout,
+            http_io_timeout_seconds=config.server_a_http_io_timeout_seconds,
             clock=lambda: int(time.time()),
         )
     except (TypeError, ValueError) as error:
@@ -578,9 +578,9 @@ async def _serve(
             terminal_intents=terminal_intents,
             page_size=config.feed_page_size,
             maximum_pages=config.feed_maximum_pages,
-            poll_interval=config.poll_interval,
+            poll_interval=config.poll_interval_seconds,
             maximum_cancellation_observation_gap=(
-                config.maximum_cancellation_observation_gap
+                config.maximum_cancellation_observation_gap_seconds
             ),
             status_path=status_path,
             stop_event=stop_event,
@@ -605,7 +605,7 @@ async def _serve(
             task_failure_event="admission_task_failed",
             status_path=status_path,
             stop_event=stop_event,
-            shutdown_drain_timeout=config.shutdown_drain_timeout,
+            shutdown_drain_timeout=config.shutdown_drain_timeout_seconds,
             force_close=force_close,
         )
     except _ProcessOperationFailed:
@@ -727,7 +727,7 @@ async def _serve_terminal_recovery(
             status_path=status_path,
             stop_event=stop_event,
             forced_shutdown=forced_shutdown,
-            poll_interval=config.poll_interval,
+            poll_interval=config.poll_interval_seconds,
             pace=operation_pace,
         )
 
@@ -739,7 +739,7 @@ async def _serve_terminal_recovery(
             task_failure_event="terminal_recovery_task_failed",
             status_path=status_path,
             stop_event=stop_event,
-            shutdown_drain_timeout=config.shutdown_drain_timeout,
+            shutdown_drain_timeout=config.shutdown_drain_timeout_seconds,
             force_close=force_close,
         )
     except _ProcessOperationFailed:
