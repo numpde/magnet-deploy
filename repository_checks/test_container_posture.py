@@ -279,38 +279,46 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             environment = os.environ.copy() | {
                 "DEPLOYMENT_INPUT": "local-a",
                 "DEPLOYMENT_INPUT_ORIGIN": "command line",
-                "IMAGE_PLATFORM": "linux/amd64",
             }
             command = ["bash", str(scripts / "provider-deployment.sh"), "init"]
-            first = subprocess.run(
-                command,
-                env=environment,
-                check=False,
-                capture_output=True,
-                text=True,
+
+            def initialize() -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    command,
+                    env=environment,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+
+            first = initialize()
+            (config / "deployments/local-a/provider.toml").write_text(
+                "operator config\n", encoding="ascii"
             )
-            second = subprocess.run(
-                command,
-                env=environment,
-                check=False,
-                capture_output=True,
-                text=True,
+            (endpoint / "10-remote.toml.example").write_text(
+                "updated endpoint config\n", encoding="ascii"
             )
+            second = initialize()
+            installed_example = (
+                root
+                / "secrets/deployments/local-a/openai-chat-completions.d"
+                / "10-remote.toml.example"
+            )
+            example_inode = installed_example.stat().st_ino
+            third = initialize()
 
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(third.returncode, 0, third.stderr)
             self.assertEqual(
                 (root / "config/deployments/local-a/provider.toml").read_text(),
-                "provider config\n",
+                "operator config\n",
             )
             self.assertEqual(
-                (
-                    root
-                    / "secrets/deployments/local-a/openai-chat-completions.d"
-                    / "10-remote.toml.example"
-                ).read_text(),
-                "endpoint config\n",
+                installed_example.read_text(),
+                "updated endpoint config\n",
             )
+            self.assertEqual(installed_example.stat().st_ino, example_inode)
 
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
@@ -475,6 +483,17 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 )
 
     def test_provider_image_and_compose_keep_the_process_boundary_narrow(self) -> None:
+        secret_access = (
+            REVIEWED_ROOT / "scripts/provider-secret-access.sh"
+        ).read_text(encoding="utf-8")
+        uid_match = re.search(
+            r"^readonly provider_secret_uid=([1-9][0-9]*)$",
+            secret_access,
+            re.MULTILINE,
+        )
+        self.assertIsNotNone(uid_match)
+        provider_uid = uid_match.group(1)
+
         dockerfile = (
             REVIEWED_ROOT / "containers/provider/Dockerfile"
         ).read_text(encoding="utf-8")
@@ -484,12 +503,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(len(from_lines), 1)
         self.assertIn("@sha256:", from_lines[0])
         self.assertIn("--require-hashes --only-binary=:all:", dockerfile)
-        self.assertIn("USER 65532:65532", dockerfile)
+        self.assertIn(f"USER {provider_uid}:{provider_uid}", dockerfile)
         self.assertIn("magnet_provider.provider_process", dockerfile)
         self.assertIn('ARG IMAGE_INPUT_ID', dockerfile)
         self.assertIn('io.magnet.image.input-id="$IMAGE_INPUT_ID"', dockerfile)
         self.assertIn(
-            "install -d -o 65532 -g 65532 -m 0700 /var/lib/magnet-provider",
+            f"install -d -o {provider_uid} -g {provider_uid} -m 0700 "
+            "/var/lib/magnet-provider",
             dockerfile,
         )
         self.assertNotIn("requirements.lock /tmp", dockerfile)
@@ -498,7 +518,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             REVIEWED_ROOT / "compose/provider.yml"
         ).read_text(encoding="utf-8")
         for required in (
-            'user: "65532:65532"',
+            f'user: "{provider_uid}:{provider_uid}"',
             "read_only: true",
             "- no-new-privileges:true",
             "pids_limit: 64",
@@ -508,6 +528,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "runner-session:/run/magnet",
             "provider-state:/var/lib/magnet-provider",
             "/run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev",
+            f"uid={provider_uid},gid={provider_uid}",
             "/run/config/magnet-provider/provider.toml",
             "/run/secrets/magnet-provider/provider.signing.private.json",
             "/run/secrets/magnet-provider/openai-chat-completions.d",
@@ -549,7 +570,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         for required in (
             "internal: true",
-            'user: "65532:65532"',
+            f'user: "{provider_uid}:{provider_uid}"',
+            f"uid={provider_uid},gid={provider_uid}",
             "PROVIDER_CHECK_CA_BUNDLE",
             "PROVIDER_CHECK_FIXTURE_DIRECTORY",
         ):
@@ -705,18 +727,32 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         self.assertNotIn("mutable image tags", up_branch)
         down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
+        continued_down_branch = re.sub(r"\\\n[ \t]*", "", down_branch)
         self.assertLess(
-            down_branch.index("require_owned_deployment_project"),
-            down_branch.index("compose_down"),
+            continued_down_branch.index("require_owned_deployment_project"),
+            continued_down_branch.index("compose_teardown"),
         )
-        compose_down = runtime.split(
-            "\ncompose_down() {\n", 1
+        stop_call = (
+            'compose_teardown 11m stop --timeout '
+            '"$provider_stop_grace_seconds" provider'
+        )
+        down_call = (
+            'compose_teardown 11m down --timeout '
+            '"$provider_stop_grace_seconds" --remove-orphans'
+        )
+        self.assertIn(stop_call, continued_down_branch)
+        self.assertIn(down_call, continued_down_branch)
+        self.assertLess(
+            continued_down_branch.index(stop_call),
+            continued_down_branch.index(down_call),
+        )
+        compose_teardown = runtime.split(
+            "\ncompose_teardown() {\n", 1
         )[1].split("\n}\n", 1)[0]
-        self.assertIn('down --timeout "$provider_stop_grace_seconds" --remove-orphans', compose_down)
-        self.assertNotIn("--volumes", compose_down)
-        self.assertIn('-f "$provider_teardown_compose"', compose_down)
-        self.assertNotIn('$shared_compose', compose_down)
-        self.assertNotIn('$target_compose', compose_down)
+        self.assertNotIn("--volumes", continued_down_branch)
+        self.assertIn('-f "$provider_teardown_compose"', compose_teardown)
+        self.assertNotIn('$shared_compose', compose_teardown)
+        self.assertNotIn('$target_compose', compose_teardown)
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
         self.assertIn(
             "readonly provider_maximum_shutdown_drain_seconds=330",

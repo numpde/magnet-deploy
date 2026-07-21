@@ -22,24 +22,20 @@ requires_deployment=0
 requires_target=0
 composes_target_runtime=0
 uses_provider_input_identity=0
-uses_runner_files=1
 uses_docker=1
 log_service=''
 case "$action" in
     init)
         requires_deployment=1
         requires_runner=0
-        uses_runner_files=0
         uses_docker=0
         ;;
     list)
         requires_runner=0
-        uses_runner_files=0
         uses_docker=0
         ;;
     provider-build)
         requires_runner=0
-        uses_runner_files=0
         uses_provider_input_identity=1
         ;;
     runner-build) requires_target=1 ;;
@@ -61,24 +57,21 @@ case "$action" in
     status|down)
         requires_deployment=1
         requires_runner=0
-        uses_runner_files=0
         ;;
     provider-logs)
         requires_deployment=1
         requires_runner=0
-        uses_runner_files=0
         log_service=provider
         ;;
     runner-logs)
         requires_deployment=1
         requires_runner=0
-        uses_runner_files=0
         log_service=runner
         ;;
     *) fail 'deployment action must be init, list, provider-build, runner-build, runner-check, check, config, up, status, provider-logs, runner-logs, or down' ;;
 esac
 readonly requires_deployment requires_runner requires_target composes_target_runtime
-readonly uses_provider_input_identity uses_runner_files log_service
+readonly uses_provider_input_identity log_service
 readonly uses_docker
 if (( ! requires_deployment )) && [[ "${DEPLOYMENT_INPUT_ORIGIN:-}" == 'command line' ]]; then
     fail "DEPLOYMENT is not an input to deployment action '$action'"
@@ -111,7 +104,7 @@ readonly operator_input="$repo_root/scripts/operator-input.sh"
     fail "expected a regular non-symlink operator input library: $operator_input"
 # shellcheck source=scripts/operator-input.sh
 source "$operator_input"
-if [[ "$action" == init || "$action" == up || \
+if [[ "$action" == init || "$action" == up || "$action" == check || \
     ( "$operator_uid" == 0 && "$uses_docker" == 1 ) ]]; then
     readonly secret_access="$repo_root/scripts/provider-secret-access.sh"
     [[ -f "$secret_access" && ! -L "$secret_access" ]] ||
@@ -146,8 +139,7 @@ if (( requires_deployment )); then
             "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
             "${deployment_choices[@]}" || exit $?
     fi
-    [[ "$deployment" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-        fail 'DEPLOYMENT must match ^[a-z0-9][a-z0-9_-]*$'
+    validate_deployment_name "$deployment" || exit $?
 fi
 runner=''
 target=''
@@ -186,9 +178,13 @@ readonly provider_startup_wait_seconds=120
 # Make owns V1's single deployment platform and exports it to input identity,
 # build, and Compose. Supporting more than one platform requires an explicit
 # operator-facing selection fact; target-name parsing must not invent it.
-readonly image_platform="${IMAGE_PLATFORM:-}"
-[[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] ||
-    fail 'IMAGE_PLATFORM must be supplied by make as a canonical OS/architecture pair'
+image_platform=''
+if (( requires_target || uses_provider_input_identity )); then
+    image_platform="${IMAGE_PLATFORM:-}"
+    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] ||
+        fail 'IMAGE_PLATFORM must be supplied by make as a canonical OS/architecture pair'
+fi
+readonly image_platform
 # Keep the unmeasured operational starting point closed: operators may lower
 # the configured drain, but raising it requires review against the outer fence.
 readonly provider_maximum_shutdown_drain_seconds=330
@@ -212,7 +208,7 @@ require_repository_file() {
         fail "repository file escapes the checkout: $path"
 }
 
-if (( uses_runner_files )); then
+if (( requires_runner )); then
     [[ -d "$models_root" && ! -L "$models_root" ]] ||
         fail "expected a non-symlink models directory: $models_root"
     [[ "$(realpath -e -- "$models_root")" == "$models_root" ]] ||
@@ -474,20 +470,15 @@ compose_deployment() {
         "${compose_files[@]}" "$@"
 }
 
-compose_down() {
+compose_teardown() {
+    local deadline=$1
+    shift
     # Teardown is addressed by deployment, not by whichever runner definition
-    # happened to create it. This minimal service graph preserves stop order
-    # while Compose removes only project containers and its network; named
-    # volumes deliberately remain available for terminal reconciliation.
-    run_bounded 11m docker compose -p "$deployment_project" \
+    # happened to create it. The target-independent graph preserves stop order;
+    # omitting --volumes retains terminal-delivery state for reconciliation.
+    run_bounded "$deadline" docker compose -p "$deployment_project" \
         --project-directory "$repo_root" -f "$provider_teardown_compose" \
-        down --timeout "$provider_stop_grace_seconds" --remove-orphans
-}
-
-stop_provider_for_down() {
-    run_bounded 11m docker compose -p "$deployment_project" \
-        --project-directory "$repo_root" -f "$provider_teardown_compose" \
-        stop --timeout "$provider_stop_grace_seconds" provider
+        "$@"
 }
 
 compose_runner_check() {
@@ -908,10 +899,10 @@ initialize_deployment() {
         done
     fi
     install_initialized_file "$config_template" "$provider_config" 0644 \
-        'deployment config'
+        'deployment config' preserve
     local endpoint_example="$interpreter_directory/10-remote.toml.example"
     install_initialized_file "$interpreter_template" "$endpoint_example" 0600 \
-        'deployment endpoint example'
+        'deployment endpoint example' refresh
     printf '%s\n' \
         "Deployment initialized: $deployment" \
         "  Edit: config/deployments/$deployment/provider.toml" \
@@ -921,11 +912,16 @@ initialize_deployment() {
 }
 
 install_initialized_file() {
-    local source=$1 destination=$2 mode=$3 description=$4
+    local source=$1 destination=$2 mode=$3 description=$4 policy=$5
+    [[ "$policy" == preserve || "$policy" == refresh ]] ||
+        fail "unknown initialized-file policy: $policy"
     if [[ -e "$destination" || -L "$destination" ]]; then
         [[ -f "$destination" && ! -L "$destination" ]] ||
             fail "$description is not a regular file: $destination"
-        return
+        [[ "$policy" == refresh ]] || return 0
+        # The example is a projection of the reviewed template. Preserve its
+        # inode when already current; refresh only actual template changes.
+        cmp -s -- "$source" "$destination" && return
     fi
 
     local directory="${destination%/*}" stage
@@ -933,6 +929,13 @@ install_initialized_file() {
     if ! install -m "$mode" -- "$source" "$stage"; then
         rm -f -- "$stage"
         fail "Cannot stage $description: $destination"
+    fi
+    if [[ "$policy" == refresh ]]; then
+        if ! mv -fT -- "$stage" "$destination"; then
+            rm -f -- "$stage"
+            fail "Cannot refresh $description: $destination"
+        fi
+        return
     fi
     # A hard-link publication cannot overwrite a concurrent winner and makes
     # the complete staged inode visible in one filesystem operation.
@@ -1118,11 +1121,11 @@ case "$action" in
             "$fixture_directory" \
             "$fixture_directory/openai-chat-completions.d" \
             "${fixture_files[@]}"
-        setfacl -m u::rwx,u:65532:--x,g::---,m::--x,o::--- \
+        setfacl -m "u::rwx,u:$provider_secret_uid:--x,g::---,m::--x,o::---" \
             "$fixture_directory"
-        setfacl -m u::rwx,u:65532:r-x,g::---,m::r-x,o::--- \
+        setfacl -m "u::rwx,u:$provider_secret_uid:r-x,g::---,m::r-x,o::---" \
             "$fixture_directory/openai-chat-completions.d"
-        setfacl -m u::rw-,u:65532:r--,g::---,m::r--,o::--- \
+        setfacl -m "u::rw-,u:$provider_secret_uid:r--,g::---,m::r--,o::---" \
             "${fixture_files[@]}"
 
         export PROVIDER_CONFIG_PATH="$fixture_directory/provider.toml"
@@ -1274,12 +1277,14 @@ case "$action" in
         ;;
     down)
         require_owned_deployment_project teardown-owned
-        if ! stop_provider_for_down; then
+        if ! compose_teardown 11m \
+            stop --timeout "$provider_stop_grace_seconds" provider; then
             fail \
                 'Cannot begin provider teardown: the provider did not stop within its drain fence, so terminal-delivery state is uncertain.' \
                 "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
         fi
-        if ! compose_down; then
+        if ! compose_teardown 11m \
+            down --timeout "$provider_stop_grace_seconds" --remove-orphans; then
             fail \
                 'Cannot complete provider teardown: Compose failed or timed out, so container state and the preserved private terminal-delivery record are uncertain.' \
                 "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"

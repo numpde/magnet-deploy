@@ -42,32 +42,11 @@ profile.
 Operator surface
 ================
 
-```sh
-make provider/deployment/init DEPLOYMENT=localhost
-make provider/deployment/list
-
-make provider/credential/install DEPLOYMENT=localhost
-make provider/secrets/prepare DEPLOYMENT=localhost
-
-make provider/deployment/up/localhost \
-  DEPLOYMENT=localhost \
-  RUNNER=e_01_jvae_nmrexp \
-  TARGET=cpu-x86_64 \
-  LOCALHOST_CA_CERTIFICATE=...
-
-make provider/deployment/up \
-  DEPLOYMENT=prod \
-  RUNNER=e_01_jvae_nmrexp \
-  TARGET=cpu-x86_64
-
-make provider/deployment/status DEPLOYMENT=localhost
-make provider/logs DEPLOYMENT=localhost
-make runner/logs DEPLOYMENT=localhost
-make provider/deployment/down DEPLOYMENT=localhost
-```
-
-Only `config` and `up` need `RUNNER` and `TARGET`. Status, logs, and teardown
-address the deployment directly.
+`make help` is the sole current command authority. The design requires named
+deployment selection for initialization, configuration, startup, status, logs,
+teardown, credential installation, and secret preparation. Only composition
+and startup additionally select a runner and target; the localhost variant is
+an explicit same-host routing and trust overlay on those two operations.
 
 Smart credential installation
 =============================

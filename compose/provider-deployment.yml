@@ -13,8 +13,3 @@ volumes:
   runner-session:
     labels:
       io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
-
-networks:
-  default:
-    labels:
-      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"

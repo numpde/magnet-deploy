@@ -5,7 +5,3 @@ services:
       - runner
   runner:
     image: magnet-deploy/teardown-only
-
-volumes:
-  provider-state:
-  runner-session:

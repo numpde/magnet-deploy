@@ -127,21 +127,22 @@ There is no separate `prod` target: the ordinary target is the production path.
 The `/localhost` suffix is the narrow exception that adds same-host routing and
 private-CA trust.
 
-For either mode, inspect the two processes independently with:
+For either mode, use the deployment name that was started. For example, inspect
+the production deployment above with:
 
 ```sh
-make provider/deployment/status DEPLOYMENT=localhost
-make provider/logs DEPLOYMENT=localhost
-make runner/logs DEPLOYMENT=localhost
+make provider/deployment/status DEPLOYMENT=prod
+make provider/logs DEPLOYMENT=prod
+make runner/logs DEPLOYMENT=prod
 ```
 
 ### Stop and clean up
 
-Both connection modes use the same idempotent teardown command; it does not need
-the target, CA, configuration, or credentials:
+Both connection modes use the same idempotent teardown command; pass the name
+that was started. It does not need the target, CA, configuration, or credentials:
 
 ```sh
-make provider/deployment/down DEPLOYMENT=localhost
+make provider/deployment/down DEPLOYMENT=prod
 ```
 
 `down` stops and removes both containers and their project network. It preserves
@@ -178,8 +179,8 @@ The model-behavior lane receives the interpreter endpoint directory as
   boundaries, responsibilities, and value flow.
 - `notes/011_provider_process_vertical_slice_20260717.txt` is the authoritative
   provider-process and runtime-composition design.
-- `notes/012_named_provider_deployments_20260721.txt` owns named deployment and
-  credential-installation operations.
+- `notes/012_named_provider_deployments_20260721.txt` records the named-deployment
+  design and pre-release migration rule.
 
 Notes 001 through 010 retain work-package reasoning and historical evidence;
 they are not parallel current-state authorities. The checked-in code and

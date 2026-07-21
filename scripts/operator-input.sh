@@ -8,6 +8,14 @@ operator_input_error() {
     return 2
 }
 
+validate_deployment_name() {
+    [[ $# -eq 1 ]] || return 2
+    [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {
+        operator_input_error 'DEPLOYMENT must match ^[a-z0-9][a-z0-9_-]*$'
+        return
+    }
+}
+
 resolve_operator_input() {
     [[ $# -ge 4 ]] || return 2
     local -n resolved_value=$1
@@ -100,10 +108,7 @@ list_initialized_deployments() {
         [[ -n "$path" ]] || continue
         name=${path%/provider.toml}
         name=${name##*/}
-        [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {
-            operator_input_error "initialized deployment has an invalid name: $name"
-            return
-        }
+        validate_deployment_name "$name" || return
         names+=("$name")
     done <<< "$inventory"
     ((${#names[@]} == 0)) || printf '%s\n' "${names[@]}"

@@ -31,10 +31,7 @@ deployment=''
 resolve_operator_input deployment DEPLOYMENT \
     "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
     "${deployment_choices[@]}" || exit $?
-[[ "$deployment" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {
-    printf '%s\n' 'DEPLOYMENT must match ^[a-z0-9][a-z0-9_-]*$' >&2
-    exit 2
-}
+validate_deployment_name "$deployment" || exit $?
 readonly deployment
 readonly secrets_root="$repo_root/secrets/deployments/$deployment"
 readonly signing_secret="$secrets_root/provider.signing.private.json"
@@ -134,7 +131,7 @@ if [[ "$operator_uid" != 0 ]]; then
 fi
 printf '%s\n' \
     'Existing extended ACLs on these paths will be replaced by this exact policy.' \
-    'The provider stays UID 65532; Compose needs no extra group or root privilege.' \
+    "The provider stays UID $provider_secret_uid; Compose needs no extra group or root privilege." \
     'Run this target again whenever a live secret file is added or replaced.' \
     'Secret contents are neither read nor printed by this operation.' \
     ''
@@ -166,4 +163,4 @@ for path in "${secret_files[@]}"; do
         fail "file ACL did not converge: $path"
 done
 
-printf '%s\n' 'Provider secret access prepared for UID 65532.'
+printf 'Provider secret access prepared for UID %s.\n' "$provider_secret_uid"

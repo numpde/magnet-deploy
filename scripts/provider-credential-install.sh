@@ -37,26 +37,19 @@ deployment=''
 resolve_operator_input deployment DEPLOYMENT \
     "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
     "${deployment_choices[@]}" || exit $?
-[[ "$deployment" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-    fail 'DEPLOYMENT must match ^[a-z0-9][a-z0-9_-]*$'
+validate_deployment_name "$deployment" || exit $?
 
 profile=''
 if [[ "${PROFILE_INPUT_ORIGIN:-}" == 'command line' ]]; then
     profile=${PROFILE_INPUT:-}
-    [[ "$profile" =~ ^[a-z][a-z0-9-]{0,31}$ ]] ||
-        fail 'PROFILE must be one lowercase profile name'
 fi
 provider_ref=''
 if [[ "${PROVIDER_REF_INPUT_ORIGIN:-}" == 'command line' ]]; then
     provider_ref=${PROVIDER_REF_INPUT:-}
-    [[ "$provider_ref" =~ ^provider:[A-Za-z0-9_.-]{1,119}$ ]] ||
-        fail 'PROVIDER_REF must be one provider resource reference'
 fi
 credential_ref=''
 if [[ "${CREDENTIAL_REF_INPUT_ORIGIN:-}" == 'command line' ]]; then
     credential_ref=${CREDENTIAL_REF_INPUT:-}
-    [[ "$credential_ref" =~ ^credential:[A-Za-z0-9_.:-]{1,117}$ ]] ||
-        fail 'CREDENTIAL_REF must be one credential resource reference'
 fi
 replace=0
 if [[ "${REPLACE_INPUT_ORIGIN:-}" == 'command line' ]]; then
@@ -162,8 +155,18 @@ inspect_credential() {
             "Credential parser runtime failed with status $inspection_status while inspecting: $path" \
             'No deployment credential was changed.' ;;
     esac
-    [[ "$identity" =~ ^([a-z][a-z0-9-]{0,31})$'\t'(provider:[A-Za-z0-9_.-]{1,119})$'\t'(credential:[A-Za-z0-9_.:-]{1,117})$ ]] ||
-        fail 'credential parser returned an invalid identity record'
+    local identity_without_tabs parsed_profile parsed_provider parsed_credential
+    identity_without_tabs=${identity//$'\t'/}
+    (( ${#identity} - ${#identity_without_tabs} == 2 )) ||
+        fail 'credential parser returned an invalid three-field identity record'
+    IFS=$'\t' read -r parsed_profile parsed_provider parsed_credential <<< "$identity"
+    [[ -n "$parsed_profile" && -n "$parsed_provider" && \
+        -n "$parsed_credential" && "$identity" != *$'\n'* ]] ||
+        fail 'credential parser returned an invalid three-field identity record'
+    for field in "$parsed_profile" "$parsed_provider" "$parsed_credential"; do
+        [[ ${#field} -le 128 && "$field" != *[[:cntrl:]]* ]] ||
+            fail 'credential parser returned an unsafe identity field'
+    done
     printf '%s\n' "$identity"
 }
 
