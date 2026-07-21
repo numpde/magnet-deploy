@@ -830,12 +830,33 @@ require_built_image_identity() {
 }
 
 select_exact_stack_images() {
-    runner_compose_image_ref="$(
-        "$image_identity_resolver" runner "$runner_image_ref" "$runner_input_id" "$target"
-    )"
-    provider_compose_image_ref="$(
+    local provider_selection_failed=0
+    local runner_selection_failed=0
+
+    if ! provider_compose_image_ref="$(
         "$image_identity_resolver" provider "$provider_image_ref" "$provider_input_id"
-    )"
+    )"; then
+        provider_selection_failed=1
+    fi
+    if ! runner_compose_image_ref="$(
+        "$image_identity_resolver" runner "$runner_image_ref" "$runner_input_id" "$target"
+    )"; then
+        runner_selection_failed=1
+    fi
+    if (( provider_selection_failed || runner_selection_failed )); then
+        printf '%s\n' \
+            'Create or repair the required local image(s) with:' >&2
+        if (( provider_selection_failed )); then
+            printf '  %s\n' 'make provider/image/build' >&2
+        fi
+        if (( runner_selection_failed )); then
+            printf '  make runner/image/build RUNNER=%s TARGET=%s\n' \
+                "$runner" "$target" >&2
+        fi
+        fail \
+            'No runtime container was changed.' \
+            'After the build command(s) succeed, repeat the original operation.'
+    fi
 }
 
 initialize_deployment() {
