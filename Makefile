@@ -60,7 +60,7 @@ export MAGNET_DIR_INPUT
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/secrets/prepare provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/image-build-inputs check/provider-credential-install check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/secrets/prepare provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/e01-runner-inputs check/image-build-inputs check/provider-credential-install check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -156,6 +156,9 @@ help:
 		'  make provider/test/runtime RUNNER=<runner> TARGET=<target>' \
 		'                                Complete one Job through the production images in an isolated temporary project.' \
 		'                                Uses a private fake peer and fixture credentials; does not touch the live project.' \
+		'  make provider/test/resilience RUNNER=<runner> TARGET=<target>' \
+		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
+		'                                and completion inside the same Attempt. Opt-in; excluded from make check.' \
 		'  make provider/deployment/down DEPLOYMENT=<name>' \
 		'                                Stop and remove the provider and runner containers.' \
 		'                                Safe to repeat; preserves project volumes and the private terminal-delivery record.' \
@@ -260,6 +263,7 @@ provider/deployment/status: override PROVIDER_DEPLOYMENT_ACTION := status
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
 provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := check
+provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := resilience-check
 provider/deployment/down: override PROVIDER_DEPLOYMENT_ACTION := down
 provider/image/build runner/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/config/localhost provider/deployment/up/localhost provider/deployment/status provider/logs provider/deployment/down runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
@@ -272,7 +276,7 @@ runner/test/runtime: check/test-image
 
 # This is the aggregate boundary proof: the production provider process talks
 # HTTPS to a run-local peer and UDS to the selected production runner image.
-provider/test/runtime: check/test-image
+provider/test/runtime provider/test/resilience: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # This is identity verification, not host-Python inference. Keeping it in the

@@ -49,6 +49,7 @@ services:
     command:
       - serve
       - /fixture
+      - "${PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER:?set PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER through make}"
     healthcheck:
       test:
         - CMD

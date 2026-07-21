@@ -812,6 +812,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ("provider/deployment/status", "status"),
             ("provider/deployment/down", "down"),
             ("provider/test/runtime", "check"),
+            ("provider/test/resilience", "resilience-check"),
             ("runner/test/runtime", "runner-check"),
         ):
             self.assertIn(

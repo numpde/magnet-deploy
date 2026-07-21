@@ -68,7 +68,9 @@ The production deployment now consists of:
   selected runner through the private UDS volume; and
 - `make provider/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64`, which
   drives the production images through an internal-only TLS peer and one real
-  checkpoint-backed Job without live credentials or external network access.
+  checkpoint-backed Job without live credentials or external network access;
+  and `provider/test/resilience`, which holds that peer's interpreter at HTTP
+  503 until `unready:analysis`, then proves the same Attempt completes.
 
 The E01 runner has one model-owned runtime image definition at
 `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/Dockerfile.runner`.
@@ -280,6 +282,9 @@ committed provider and runner images in a checkout-scoped temporary project,
 supplies fixture credentials and an internal peer, completes one Job, and tears
 that project down. It does not read live secrets or change the stable provider
 project.
+`provider/test/resilience` reuses that exact topology and teardown contract; its
+only extra authority is one host-owned outage marker visible read-only to the
+fake interpreter.
 
 
 One serial loop

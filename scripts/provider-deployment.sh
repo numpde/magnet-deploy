@@ -23,6 +23,7 @@ requires_target=0
 composes_target_runtime=0
 uses_provider_input_identity=0
 uses_docker=1
+provider_check_variant=0
 log_service=''
 case "$action" in
     init)
@@ -43,10 +44,11 @@ case "$action" in
         requires_target=1
         composes_target_runtime=1
         ;;
-    check)
+    check|resilience-check)
         requires_target=1
         composes_target_runtime=1
         uses_provider_input_identity=1
+        provider_check_variant=1
         ;;
     config|up)
         requires_deployment=1
@@ -68,10 +70,10 @@ case "$action" in
         requires_runner=0
         log_service=runner
         ;;
-    *) fail 'deployment action must be init, list, provider-build, runner-build, runner-check, check, config, up, status, provider-logs, runner-logs, or down' ;;
+    *) fail 'deployment action must be init, list, provider-build, runner-build, runner-check, check, resilience-check, config, up, status, provider-logs, runner-logs, or down' ;;
 esac
 readonly requires_deployment requires_runner requires_target composes_target_runtime
-readonly uses_provider_input_identity uses_docker log_service
+readonly uses_provider_input_identity uses_docker provider_check_variant log_service
 readonly uses_image_inputs=$((requires_target || uses_provider_input_identity))
 if (( ! requires_deployment )) && [[ "${DEPLOYMENT_INPUT_ORIGIN:-}" == 'command line' ]]; then
     fail "DEPLOYMENT is not an input to deployment action '$action'"
@@ -104,8 +106,9 @@ readonly operator_input="$repo_root/scripts/operator-input.sh"
     fail "expected a regular non-symlink operator input library: $operator_input"
 # shellcheck source=scripts/operator-input.sh
 source "$operator_input"
-if [[ "$action" == init || "$action" == up || "$action" == check || \
-    ( "$operator_uid" == 0 && "$uses_docker" == 1 ) ]]; then
+if [[ "$action" == init || "$action" == up ]] || \
+    (( provider_check_variant )) || \
+    [[ "$operator_uid" == 0 && "$uses_docker" == 1 ]]; then
     readonly secret_access="$repo_root/scripts/provider-secret-access.sh"
     [[ -f "$secret_access" && ! -L "$secret_access" ]] ||
         fail "expected a regular non-symlink secret access library: $secret_access"
@@ -166,6 +169,7 @@ readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml
 readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
+readonly provider_check_interpreter_unavailability_path="/fixture/interpreter.unavailable"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly provider_config="$repo_root/config/deployments/$deployment/provider.toml"
@@ -221,12 +225,13 @@ if (( requires_runner )); then
     if [[ "$action" == runner-check ]]; then
         require_repository_file "$shared_check_compose"
     fi
-    if [[ "$action" =~ ^(runner-build|runner-check|check)$ ]]; then
+    if [[ "$action" =~ ^(runner-build|runner-check)$ ]] || \
+        (( provider_check_variant )); then
         require_repository_file "$runner_input_check"
         [[ -x "$runner_input_check" ]] ||
             fail "runner input check must be executable: $runner_input_check"
     fi
-    if [[ "$action" == check ]]; then
+    if (( provider_check_variant )); then
         require_repository_file "$provider_check_compose"
     fi
 fi
@@ -383,7 +388,7 @@ provider_compose_image_ref="$provider_image_ref"
 deployment_compose_snapshot=''
 
 check_project=''
-if [[ "$action" == runner-check || "$action" == check ]]; then
+if [[ "$action" == runner-check ]] || (( provider_check_variant )); then
     # Checkout, check role, runner, and target isolate this bounded project from
     # both the stable deployment and the other check composition. Teardown is
     # bounded, so a failed cleanup may leave containers or volumes to inspect.
@@ -392,10 +397,8 @@ if [[ "$action" == runner-check || "$action" == check ]]; then
     [[ "$checkout_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
         fail 'sha256sum returned an invalid checkout identity'
     checkout_key=${BASH_REMATCH[1]:0:12}
-    case "$action" in
-        runner-check) check_role=runner ;;
-        check) check_role=provider ;;
-    esac
+    check_role=provider
+    [[ "$action" != runner-check ]] || check_role=runner
     check_project="magnet-deploy-$checkout_key-$check_role-$runner-$target-check"
 fi
 readonly check_project
@@ -409,11 +412,15 @@ acquire_runtime_lock() {
         runtime_directory="/run/user/$operator_uid"
     fi
     local lock_scope
-    case "$action" in
-        up|down) lock_scope="provider-$deployment" ;;
-        runner-check|check) lock_scope="check-$runner-$target" ;;
-        *) fail "deployment action '$action' has no runtime lock scope" ;;
-    esac
+    if (( provider_check_variant )); then
+        lock_scope="check-$runner-$target"
+    else
+        case "$action" in
+            up|down) lock_scope="provider-$deployment" ;;
+            runner-check) lock_scope="check-$runner-$target" ;;
+            *) fail "deployment action '$action' has no runtime lock scope" ;;
+        esac
+    fi
     local lock_path="$runtime_directory/magnet-deploy-$lock_scope.lock"
     [[ -d "$runtime_directory" && ! -L "$runtime_directory" ]] ||
         fail "expected the private operator runtime directory: $runtime_directory"
@@ -443,9 +450,10 @@ acquire_deployment_secret_lock() {
     readonly deployment_secret_lock_fd
 }
 
-case "$action" in
-    runner-check|check|down) acquire_runtime_lock ;;
-esac
+if [[ "$action" == runner-check || "$action" == down ]] || \
+    (( provider_check_variant )); then
+    acquire_runtime_lock
+fi
 if [[ "$action" == up ]]; then
     acquire_runtime_lock
     acquire_deployment_secret_lock
@@ -514,6 +522,7 @@ compose_provider_check() {
     shift
     export RUNNER_IMAGE_REF="$runner_compose_image_ref"
     export PROVIDER_IMAGE_REF="$provider_compose_image_ref"
+    export PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER="$provider_check_interpreter_unavailability_path"
     run_bounded "$deadline" \
         docker compose -p "$check_project" \
         --project-directory "$repo_root" \
@@ -1080,34 +1089,57 @@ case "$action" in
         trap - EXIT
         printf 'checked %s\n' "$runner_image_ref"
         ;;
-    check)
+    check|resilience-check)
         require_selected_checkout
         "$runner_input_check" --target "$target"
         select_exact_stack_images
 
         fixture_directory="$(mktemp -d)"
+        interpreter_unavailability_marker=''
         provider_check_configured=0
         cleanup_provider_check() {
             local status=$?
             trap - EXIT
             set +e
+            local project_removed=0
             if (( provider_check_configured )); then
                 if (( status != 0 )); then
-                    # Only the fixture and provider are governed by this lane's
-                    # content-free logging contract. Preserve their bounded facts
-                    # before teardown; copied model code is deliberately excluded.
-                    compose_provider_check 60s ps -a >&2 || true
-                    compose_provider_check 60s logs --no-color --tail 80 \
-                        fixture provider >&2 || true
+                    # Freeze every disposable participant before reading failure
+                    # evidence. A failed assertion after fault release must not
+                    # leave the provider mutating the fake API while logs stream.
+                    if compose_provider_check 60s kill >/dev/null 2>&1; then
+                        # Only the fixture and provider are governed by this
+                        # lane's content-free logging contract. Copied model code
+                        # is deliberately excluded from retained evidence.
+                        compose_provider_check 60s ps -a >&2 || true
+                        compose_provider_check 60s logs --no-color --tail 80 \
+                            fixture provider >&2 || true
+                    else
+                        printf 'Warning: could not freeze provider check project %s; skipped mutable failure logs.\n' \
+                            "$check_project" >&2
+                    fi
                 fi
-                if ! compose_provider_check 11m down --volumes --remove-orphans \
+                local -a down_arguments=(down --volumes --remove-orphans)
+                if (( status != 0 )); then
+                    # Evidence was captured only after an explicit freeze. Keep
+                    # teardown non-graceful as a fallback if that freeze raced
+                    # with a container replacement or partial Compose failure.
+                    down_arguments=(down --timeout 0 --volumes --remove-orphans)
+                fi
+                if compose_provider_check 11m "${down_arguments[@]}" \
                     >/dev/null 2>&1; then
+                    project_removed=1
+                else
                     printf 'Warning: could not remove provider check project %s; check containers or volumes may remain.\n' \
                         "$check_project" >&2
                 fi
             fi
-            if ! rm -rf -- "$fixture_directory"; then
-                printf 'Warning: could not remove provider-check fixture directory %s; it may still contain check-only credentials.\n' \
+            if (( ! provider_check_configured || project_removed )); then
+                rm -rf -- "$fixture_directory" ||
+                    printf 'Warning: could not remove provider-check fixture directory %s; it may still contain check-only credentials.\n' \
+                        "$fixture_directory" >&2
+            else
+                printf 'Warning: preserved provider-check fixture directory %s because its Docker project remains.\n' \
                     "$fixture_directory" >&2
             fi
             exit "$status"
@@ -1126,6 +1158,13 @@ case "$action" in
             -P /test-suites/e2e/provider_process_fixture.py init /out
         provider_fixture_directory="$fixture_directory/provider"
         peer_fixture_directory="$fixture_directory/peer"
+        if [[ "$action" == resilience-check ]]; then
+            interpreter_unavailability_marker="$peer_fixture_directory/${provider_check_interpreter_unavailability_path##*/}"
+            install -m 0600 /dev/null "$interpreter_unavailability_marker"
+            [[ -f "$interpreter_unavailability_marker" && \
+                ! -L "$interpreter_unavailability_marker" ]] ||
+                fail 'could not create the fixture interpreter outage marker'
+        fi
         fixture_directories=(
             "$provider_fixture_directory"
             "$provider_fixture_directory/openai-chat-completions.d"
@@ -1139,6 +1178,9 @@ case "$action" in
             "$peer_fixture_directory/server.crt"
             "$peer_fixture_directory/server.key"
         )
+        if [[ -n "$interpreter_unavailability_marker" ]]; then
+            fixture_files+=("$interpreter_unavailability_marker")
+        fi
         setfacl --remove-default -- "$fixture_directory"
         setfacl --remove-all -- \
             "$fixture_directory" \
@@ -1170,6 +1212,39 @@ case "$action" in
             [[ -n "$observed" && "$observed" != *$'\n'* ]] ||
                 fail 'provider check did not create exactly one container per service'
         done
+
+        if [[ "$action" == resilience-check ]]; then
+            observed_status=''
+            status_deadline=$((SECONDS + provider_startup_wait_seconds))
+            while (( SECONDS < status_deadline )); do
+                if observed_status="$(
+                    run_bounded 5s docker exec "$provider_container" \
+                        python -P -m magnet_provider.provider_process status \
+                        2>/dev/null
+                )" && [[ "$observed_status" == unready:analysis ]]; then
+                    break
+                fi
+                if ! participant_states="$(
+                    run_bounded 5s docker inspect --format '{{.State.Running}}' \
+                        "$fixture_container" "$provider_container" "$runner_container" \
+                        2>/dev/null
+                )"; then
+                    fail 'Cannot complete provider resilience check: Docker could not inspect the exact fixture, provider, and runner containers.'
+                fi
+                if [[ "$participant_states" != $'true\ntrue\ntrue' ]]; then
+                    participant_states=${participant_states//$'\n'/, }
+                    fail \
+                        'Cannot complete provider resilience check: a scenario container stopped before the provider published unready:analysis.' \
+                        "Running states (fixture, provider, runner): $participant_states"
+                fi
+                sleep 1
+            done
+            [[ "$observed_status" == unready:analysis ]] || fail \
+                "Cannot complete provider resilience check: no poll begun during the $provider_startup_wait_seconds-second observation window saw unready:analysis." \
+                "Last observed lifecycle status: ${observed_status:-unavailable}"
+            rm -f -- "$interpreter_unavailability_marker" || fail \
+                'Cannot release the fixture interpreter after observing unready:analysis.'
+        fi
 
         if ! fixture_status="$(run_bounded 10m docker wait "$fixture_container")"; then
             fail \

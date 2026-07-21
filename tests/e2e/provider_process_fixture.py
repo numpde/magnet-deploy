@@ -196,7 +196,7 @@ def _write(path: Path, content: bytes, *, mode: int = 0o644) -> None:
 
 
 class _State:
-    def __init__(self) -> None:
+    def __init__(self, *, unavailability_expected: bool) -> None:
         self.input = _SOURCE_PATH.read_bytes()
         if not self.input:
             raise ValueError("source fixture must be non-empty UTF-8 text")
@@ -205,6 +205,8 @@ class _State:
         self.provider_attempt_key: str | None = None
         self.progress_phases: list[AttemptProgressPhase] = []
         self.feed_views: list[bool] = []
+        self.unavailability_expected = unavailability_expected
+        self.unavailability_observed = False
 
 
 class _BaseHandler(BaseHTTPRequestHandler):
@@ -238,6 +240,15 @@ class _BaseHandler(BaseHTTPRequestHandler):
     def _send_error(self) -> None:
         raw = b"fixture rejected request\n"
         self.send_response(500)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_unavailable(self) -> None:
+        raw = b"fixture dependency unavailable\n"
+        self.send_response(503)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Content-Type", "text/plain")
         self.send_header("Connection", "close")
@@ -369,6 +380,8 @@ class _ServerAHandler(_BaseHandler):
     def _start(self, body: bytes, document: object) -> None:
         if type(document) is not dict:
             raise ValueError
+        if self.server.state.provider_attempt_key is not None:
+            raise ValueError("attempt_already_started")
         prepared = prepare_attempt_start(
             job_ref=document.get("job_ref"),
             provider_ref=document.get("provider_ref"),
@@ -412,6 +425,10 @@ class _ServerAHandler(_BaseHandler):
             != self.server.state.provider_attempt_key
             or self.server.state.progress_phases
             != [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING]
+            or (
+                self.server.state.unavailability_expected
+                and not self.server.state.unavailability_observed
+            )
         ):
             raise ValueError
         result_fingerprint = "sha256:" + sha256(canonical_result).hexdigest()
@@ -492,6 +509,10 @@ class _OpenAIHandler(_BaseHandler):
             if self.headers.get("Authorization") != "Bearer fixture-only":
                 raise ValueError("invalid_fixture_authorization")
             json.loads(self._read_body())
+            if self.server.unavailability_marker.is_file():
+                self.server.server_a.state.unavailability_observed = True
+                self._send_unavailable()
+                return
             semantic_input = json.loads(_SEMANTIC_INPUT_PATH.read_bytes())
             self._send_json(
                 {
@@ -527,9 +548,14 @@ class _OpenAIHandler(_BaseHandler):
 class _ServerAServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int]) -> None:
+    def __init__(
+        self,
+        address: tuple[str, int],
+        *,
+        unavailability_expected: bool,
+    ) -> None:
         super().__init__(address, _ServerAHandler)
-        self.state = _State()
+        self.state = _State(unavailability_expected=unavailability_expected)
         self.failure: str | None = None
         self.completed = False
 
@@ -550,17 +576,26 @@ class _OpenAIServer(ThreadingHTTPServer):
         self,
         address: tuple[str, int],
         server_a: _ServerAServer,
+        unavailability_marker: Path,
     ) -> None:
         super().__init__(address, _OpenAIHandler)
         self.server_a = server_a
+        self.unavailability_marker = unavailability_marker
 
     def fail(self, reason: str) -> None:
         self.server_a.fail(reason)
 
 
-def _serve(directory: Path) -> int:
-    server = _ServerAServer(("0.0.0.0", 8443))
-    openai_server = _OpenAIServer(("0.0.0.0", 8080), server)
+def _serve(directory: Path, unavailability_marker: Path) -> int:
+    server = _ServerAServer(
+        ("0.0.0.0", 8443),
+        unavailability_expected=unavailability_marker.is_file(),
+    )
+    openai_server = _OpenAIServer(
+        ("0.0.0.0", 8080),
+        server,
+        unavailability_marker,
+    )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "server.crt", directory / "server.key")
     server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -608,15 +643,23 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("init", "serve", "healthcheck"))
     parser.add_argument("directory", nargs="?", type=Path)
+    parser.add_argument("unavailability_marker", nargs="?", type=Path)
     arguments = parser.parse_args()
     if arguments.action == "healthcheck":
         return _healthcheck()
     if arguments.directory is None:
         parser.error("directory is required for init and serve")
     if arguments.action == "init":
+        if arguments.unavailability_marker is not None:
+            parser.error("unavailability marker is valid only for serve")
         _initialize(arguments.directory)
         return 0
-    return _serve(arguments.directory)
+    if (
+        arguments.unavailability_marker is None
+        or not arguments.unavailability_marker.is_absolute()
+    ):
+        parser.error("absolute unavailability marker is required for serve")
+    return _serve(arguments.directory, arguments.unavailability_marker)
 
 
 if __name__ == "__main__":
