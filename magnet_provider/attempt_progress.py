@@ -1,4 +1,4 @@
-"""Own capability-neutral progress commands bound to Server A's projection."""
+"""Own capability-neutral progress commands bound to the provider API."""
 
 from __future__ import annotations
 
@@ -40,11 +40,14 @@ class AttemptProgressError(ValueError):
 
 
 class InvalidProgressResponse(AttemptProgressError):
-    """An untrusted progress response is not structurally safe evidence."""
+    """An untrusted response cannot serve as bounded progress evidence."""
 
 
 class AttemptProgressPhase(Enum):
-    """Coarse phases; ``running`` means invocation, not execution proof."""
+    """Coarse observations; ``running`` means analysis invocation is imminent.
+
+    It does not prove that execution began.
+    """
 
     PREPARING = "preparing"
     RUNNING = "running"
@@ -72,7 +75,7 @@ class PreparedAttemptProgress:
 
 
 class ProgressResponseDrift(AttemptProgressError):
-    """A structurally safe response contradicts the retained command."""
+    """A validated response contradicts the retained command."""
 
 
 def prepare_attempt_progress(
@@ -94,7 +97,7 @@ def parse_attempt_progress_response(
     """Validate the projected receipt and bind it to the retained command.
 
     The controller needs confirmation only. The server timestamp is checked as
-    receipt evidence but remains a Server A-owned fact rather than becoming a
+    receipt evidence but remains a provider API fact rather than becoming a
     second local progress state.
     """
 

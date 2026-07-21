@@ -1,4 +1,4 @@
-"""Validate one Server A attempt snapshot against its local owner."""
+"""Validate one provider API snapshot against retained Job and Attempt identities."""
 
 from __future__ import annotations
 
@@ -37,15 +37,17 @@ class AttemptReadError(ValueError):
 
 
 class InvalidAttemptReadResponse(AttemptReadError):
-    """The response is not structurally safe lifecycle evidence."""
+    """The response cannot serve as bounded lifecycle evidence."""
 
 
 class AttemptReadResponseDrift(AttemptReadError):
-    """A safe response names a different locally-owned Job or Attempt."""
+    """A validated response names a different retained Job or Attempt identity."""
 
 
 @dataclass(frozen=True, slots=True)
 class AttemptSnapshot:
+    """Point-in-time states; Job cancellation does not rewrite Attempt state."""
+
     execution_attempt_ref: str
     job_ref: str
     attempt_state: str

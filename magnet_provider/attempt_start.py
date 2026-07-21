@@ -1,4 +1,4 @@
-"""Exact command and response values for Server A attempt start."""
+"""Prepare and bind exact provider API attempt-start commands and responses."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ class AttemptStartError(ValueError):
 
 
 class InvalidStartResponse(AttemptStartError):
-    """An untrusted start response is not structurally safe evidence."""
+    """An untrusted response cannot serve as bounded start evidence."""
 
 
 class StartDisposition(Enum):
@@ -103,7 +103,7 @@ class AttemptStartReceipt:
 
 
 class StartResponseDrift(AttemptStartError):
-    """A structurally safe response contradicts retained start authority."""
+    """A validated response contradicts retained start authority."""
 
     def __init__(self, reason: str, *, response: ValidatedStartResponse) -> None:
         if type(response) is not ValidatedStartResponse:
@@ -113,7 +113,7 @@ class StartResponseDrift(AttemptStartError):
 
 
 def is_execution_attempt_ref(value: object) -> TypeGuard[str]:
-    """Return whether a value is an exact Server A execution-attempt ref."""
+    """Return whether a value is an exact provider API Attempt reference."""
 
     return (
         type(value) is str

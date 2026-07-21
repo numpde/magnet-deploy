@@ -634,6 +634,25 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     ExecutionAttemptUnavailable(expected),
                 )
 
+    async def test_unsupported_transport_is_local_composition_failure(
+        self,
+    ) -> None:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.UnsupportedProtocol(
+                "transport does not support signed HTTPS",
+                request=request,
+            )
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "HTTP client does not support the signed HTTPS request",
+            ):
+                await _client(http_client).start_attempt(_start_command())
+
     async def test_success_body_is_bounded_for_the_existing_parser(self) -> None:
         maximum = MAX_ATTEMPT_START_RESPONSE_BYTES
 

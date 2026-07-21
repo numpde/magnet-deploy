@@ -1,4 +1,8 @@
-"""Own scalar values shared by otherwise independent API operations."""
+"""Centralize pinned API constraints reused by provider protocol consumers.
+
+Contract tests bind these validators and limits to the pinned upstream schemas;
+operation modules retain their own error vocabularies.
+"""
 
 from __future__ import annotations
 

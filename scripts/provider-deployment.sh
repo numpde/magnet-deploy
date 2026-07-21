@@ -244,6 +244,9 @@ if (( uses_image_inputs )); then
     [[ -x "$image_build_inputs" ]] ||
         fail "image build input owner must be executable: $image_build_inputs"
 fi
+# Config is a preview: it renders commit-derived image references without
+# requiring those images to exist or the checkout to be clean. Local image
+# resolution and clean-checkout admission belong to build, check, and up.
 if (( uses_image_inputs )) && [[ "$action" != config ]]; then
     require_repository_file "$image_identity_resolver"
     [[ -x "$image_identity_resolver" ]] ||
@@ -381,6 +384,9 @@ deployment_compose_snapshot=''
 
 check_project=''
 if [[ "$action" == runner-check || "$action" == check ]]; then
+    # Checkout, check role, runner, and target isolate this bounded project from
+    # both the stable deployment and the other check composition. Teardown is
+    # bounded, so a failed cleanup may leave containers or volumes to inspect.
     checkout_record="$(printf '%s' "$repo_root" | sha256sum)" ||
         fail 'cannot identify this checkout for the runtime check project'
     [[ "$checkout_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
@@ -1032,8 +1038,6 @@ case "$action" in
             "$image_identity_resolver" runner "$runner_image_ref" "$runner_input_id" "$target"
         )"
         require_selected_checkout
-        # The check project is checkout/runner/target scoped and always torn
-        # down. It cannot replace or share the stable production project.
         cleanup_failed_check() {
             local status=$?
             trap - EXIT

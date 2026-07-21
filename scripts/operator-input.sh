@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Shared operator interaction and repository-owned inventory selection. Callers
-# retain authority for required inputs and domain or path validation before effects.
+# retain authority for action-specific path validation and effects.
 
 operator_input_error() {
     printf '%s\n' "$@" >&2
@@ -87,6 +87,8 @@ read_operator_choice() {
     resolved_value=${choices[answer - 1]}
 }
 
+# provider.toml is the inventory marker, not proof that every action-specific
+# configuration or secret path is ready.
 require_initialized_deployment() {
     [[ $# -eq 2 ]] || return 2
     local inventory_repo_root=$1 deployment=$2

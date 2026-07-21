@@ -1,4 +1,4 @@
-"""Exact query and response values for Server A provider Job discovery."""
+"""Validate and traverse the provider API's bounded Job-discovery feed."""
 
 from __future__ import annotations
 

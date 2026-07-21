@@ -2,6 +2,9 @@
 set -euo pipefail
 export LC_ALL=C
 
+# Prepare least-privilege provider access to one initialized deployment's
+# existing secrets without creating or changing secret contents.
+
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly secret_access="$repo_root/scripts/provider-secret-access.sh"
 [[ -f "$secret_access" && ! -L "$secret_access" ]] || {

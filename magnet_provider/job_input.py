@@ -1,4 +1,4 @@
-"""Exact Server A Job-input values with a current runtime consumer."""
+"""Bind provider API Job-input responses to identities advertised by the feed."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from magnet_provider.resource_ref import is_job_ref
 
 JOB_INPUT_SCHEMA_ID = "nmr.job.specification.text.v1"
 JOB_INPUT_READ_RESPONSE_SCHEMA_ID = "nmr.provider.job_input.read.response.v1"
-# Server A preserves at most 65,536 bytes of exact UTF-8 specification text.
+# The provider API preserves at most 65,536 bytes of exact UTF-8 specification text.
 # This transport boundary admits that complete contract before the provider's
 # narrower, analysis-specific policy runs after attempt start.
 MAX_JOB_SPECIFICATION_BYTES = 65_536
@@ -36,7 +36,7 @@ _RESPONSE_FIELDS = {
 
 
 class JobInputError(ValueError):
-    """Untrusted Server A facts violate the pinned Job-input contract."""
+    """Untrusted provider API facts violate the pinned Job-input contract."""
 
     def __init__(self, reason: str) -> None:
         self.reason = reason
@@ -45,6 +45,8 @@ class JobInputError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class AdmittedFeedInputFacts:
+    """Input identity advertised by the feed but not yet bound to response bytes."""
+
     job_ref: str
     input_schema_id: str
     input_fingerprint: str
@@ -59,6 +61,8 @@ class AdmittedFeedInputFacts:
 
 @dataclass(frozen=True, slots=True)
 class VerifiedJobInput:
+    """UTF-8 input whose text matches its retained length and fingerprint."""
+
     job_ref: str
     input_fingerprint: str
     input_byte_length: int

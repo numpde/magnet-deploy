@@ -3,6 +3,10 @@ set -euo pipefail
 export LC_ALL=C
 shopt -s dotglob nullglob
 
+# Verify common E01 runner declarations and target restart posture without
+# mutation. No arguments prove every target; --target narrows only the
+# target-specific checks used by one selected build or runtime check.
+
 readonly runner_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")")"
 readonly model_root="$(realpath -e -- "$runner_root/..")"
 readonly source_manifest="$runner_root/magnet-closure.sha256"
@@ -20,9 +24,6 @@ require_file() {
 }
 
 selected_target=''
-# The default repository gate proves the complete declaration inventory. Image
-# and runtime operations select one target because sibling target files are not
-# inputs to that component identity and must not block it.
 case "$#" in
     0) ;;
     2)

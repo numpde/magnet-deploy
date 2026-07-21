@@ -146,7 +146,7 @@ _UNAVAILABLE_RESPONSE_STATUSES = frozenset({500, 502, 503, 504})
 
 
 class ProviderHttpClient:
-    """Implement provider Server A ports over one signed HTTPS profile.
+    """Implement provider API ports over one signed HTTPS profile.
 
     The supplied AsyncClient is dedicated to this adapter and remains owned by
     the composition root. That root also owns its TLS trust, proxy, pool, phase
@@ -606,6 +606,9 @@ class ProviderHttpClient:
                         stream=True,
                     )
                 except httpx.UnsupportedProtocol:
+                    # UnsupportedProtocol is a TransportError, but it exposes
+                    # broken local HTTP composition rather than retryable API
+                    # unavailability or mutation uncertainty.
                     raise RuntimeError(
                         "HTTP client does not support the signed HTTPS request"
                     ) from None
