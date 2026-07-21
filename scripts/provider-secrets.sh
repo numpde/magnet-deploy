@@ -152,15 +152,11 @@ for path in "${secret_files[@]}"; do
         fail "file ACL did not converge: $path"
 done
 
-# Verify final authority rather than treating successful mutation calls as
-# proof that the filesystem retained POSIX ACLs.
+# Directory ACLs are mutated directly above, so verify their final state here.
+# File mutation already returns success only after the shared helper verifies it.
 provider_secret_has_acl "$secrets_root" "$provider_secret_root_acl" ||
     fail "secret-root ACL did not converge: $secrets_root"
 provider_secret_has_acl "$interpreter_secrets" "$provider_secret_directory_acl" ||
     fail "directory ACL did not converge: $interpreter_secrets"
-for path in "${secret_files[@]}"; do
-    provider_secret_has_acl "$path" "$provider_secret_file_acl" ||
-        fail "file ACL did not converge: $path"
-done
 
 printf 'Provider secret access prepared for UID %s.\n' "$provider_secret_uid"

@@ -293,8 +293,6 @@ if (( requires_target )); then
         )"
         runner_image_ref="$runner_image_repository:inputs-${runner_input_id#sha256:}"
     fi
-fi
-if (( requires_target )); then
     require_directory "$runner_root/targets"
     require_directory "$target_root"
     require_repository_file "$target_compose"
@@ -377,11 +375,20 @@ runner_compose_image_ref="$runner_image_ref"
 provider_compose_image_ref="$provider_image_ref"
 deployment_compose_snapshot=''
 
-readonly checkout_key="$(
-    printf '%s' "$repo_root" | sha256sum | cut -c1-12
-)"
-readonly runner_check_project="magnet-deploy-$checkout_key-runner-$runner-$target-check"
-readonly provider_check_project="magnet-deploy-$checkout_key-provider-$runner-$target-check"
+checkout_key=''
+runner_check_project=''
+provider_check_project=''
+if [[ "$action" == runner-check || "$action" == check ]]; then
+    checkout_key="$(
+        printf '%s' "$repo_root" | sha256sum | cut -c1-12
+    )"
+    if [[ "$action" == runner-check ]]; then
+        runner_check_project="magnet-deploy-$checkout_key-runner-$runner-$target-check"
+    else
+        provider_check_project="magnet-deploy-$checkout_key-provider-$runner-$target-check"
+    fi
+fi
+readonly checkout_key runner_check_project provider_check_project
 
 acquire_runtime_lock() {
     local runtime_directory
@@ -513,7 +520,7 @@ deployment_status() {
     )"; then
         fail "Cannot complete provider status: Docker could not inspect deployment project $deployment_project."
     fi
-    local -a running_provider_ids=()
+    local running_provider_id=''
     local provider_count=0 runner_count=0
     local row service_field deployment_field id_field image_field inputs_field revision_field target_field
     local state_field status_field checkout_field extra
@@ -543,7 +550,7 @@ deployment_status() {
                     (( provider_count <= 1 )) ||
                         fail "Cannot complete provider status: project $deployment_project has multiple provider containers."
                     [[ "$state_field" != state=running ]] ||
-                        running_provider_ids+=("${id_field#id=}")
+                        running_provider_id="${id_field#id=}"
                     ;;
                 service=runner)
                     ((runner_count += 1))
@@ -571,12 +578,10 @@ deployment_status() {
         printf 'volume=%s\tdeployment=%s\n' "$volume_name" "$volume_deployment"
     done <<< "$volume_snapshot"
 
-    if (( ${#running_provider_ids[@]} == 0 )); then
+    if [[ -z "$running_provider_id" ]]; then
         printf '%s\n' 'provider lifecycle record unavailable: no running provider container'
-    elif (( ${#running_provider_ids[@]} > 1 )); then
-        printf '%s\n' 'provider lifecycle record unavailable: multiple running provider containers'
     else
-        if ! run_bounded 30s docker exec "${running_provider_ids[0]}" \
+        if ! run_bounded 30s docker exec "$running_provider_id" \
             python -P -m magnet_provider.provider_process status; then
             printf '%s\n' \
                 'provider lifecycle record unavailable: the provider was running in the captured Docker snapshot, but its record could not be read'

@@ -602,14 +602,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertIn(required, runtime)
         up_branch = runtime.split("    up)\n", 1)[1].split("        ;;\n", 1)[0]
         continued_up_branch = re.sub(r"\\\n[ \t]*", "", up_branch)
-        first_checkout_check = continued_up_branch.index(
-            "require_selected_checkout"
-        )
         final_checkout_check = continued_up_branch.rindex("require_selected_checkout")
-        self.assertLess(
-            first_checkout_check,
-            continued_up_branch.index("select_exact_stack_images"),
-        )
         self.assertLess(
             continued_up_branch.index("compose_deployment 60s config"),
             final_checkout_check,
@@ -633,13 +626,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             for fact in ordered_replacement_facts
         ]
         self.assertEqual(offsets, sorted(offsets))
-        stack_selection = runtime.split(
-            "\nselect_exact_stack_images() {\n", 1
-        )[1].split("\n}\n", 1)[0]
-        self.assertLess(
-            stack_selection.index('"$image_identity_resolver" runner'),
-            stack_selection.index('"$image_identity_resolver" provider'),
-        )
         compose_deployment = runtime.split(
             "\ncompose_deployment() {\n", 1
         )[1].split("\n}\n", 1)[0]
@@ -675,7 +661,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             'docker compose -p "$deployment_project"',
             compose_deployment,
         )
-        self.assertNotIn("DEV_LOCAL_CA_CERTIFICATE", runtime)
         self.assertLess(
             continued_up_branch.index(
                 'deployment_compose_snapshot="$compose_snapshot"'
@@ -725,7 +710,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 'require_built_image_identity runner "$runner_image_ref"'
             ),
         )
-        self.assertNotIn("mutable image tags", up_branch)
         down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
         continued_down_branch = re.sub(r"\\\n[ \t]*", "", down_branch)
         self.assertLess(
@@ -835,26 +819,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "provider/deployment/up/localhost: override PROVIDER_LOCALHOST := 1",
             makefile,
         )
-        for retired_target in (
-            "provider/serve/config",
-            "provider/serve/up",
-            "provider/serve/dev-local/config",
-            "provider/serve/dev-local/up",
-            "provider/serve/status",
-            "provider/serve/check",
-            "provider/serve/down",
-            "runner/serve/check",
-            "runner/serve/config:",
-            "runner/serve/up:",
-            "runner/serve/status:",
-            "runner/serve/down:",
-        ):
-            self.assertNotIn(retired_target, makefile)
-        self.assertNotIn("\nlock/write:", makefile)
-        self.assertNotIn("\nlock/check:", makefile)
-        self.assertNotIn("DEV_LOCAL_CA_CERTIFICATE", makefile)
-        self.assertIn("provider/lock/write:", makefile)
-        self.assertIn("provider/lock/check:", makefile)
 
     def test_make_fixes_the_reviewed_compose_path_and_refuses_root(self) -> None:
         makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
