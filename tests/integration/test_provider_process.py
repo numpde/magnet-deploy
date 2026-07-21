@@ -738,7 +738,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(pace_stops, [None])
 
-    async def test_waits_for_runner_before_publishing_ready(self) -> None:
+    async def test_ready_requires_runner_and_protocol_valid_feed(self) -> None:
         stop = asyncio.Event()
         processor = _ReadyProcessor((False, True))
         statuses: list[str] = []
@@ -757,7 +757,15 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ):
             exit_code = await _admit_serially(
                 **_admission_arguments(
-                    _FeedClient(()),
+                    _FeedClient(
+                        (
+                            JobFeedPage(
+                                has_provider_execution_attempt=True,
+                                jobs=(),
+                                next_cursor=None,
+                            ),
+                        )
+                    ),
                     stop,
                     Path("/unused"),
                     pace,
@@ -766,7 +774,10 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(exit_code, 0)
         self.assertEqual(processor.readiness_checks, 2)
-        self.assertEqual(statuses, ["unready:runner", "ready"])
+        self.assertEqual(
+            statuses,
+            ["unready:runner", "unready:server_a", "ready"],
+        )
 
     async def test_retains_one_traversal_across_terminal_candidates(self) -> None:
         first, second = _selection("job:first"), _selection("job:second")
@@ -877,7 +888,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processor.readiness_checks, 3)
         self.assertEqual(
             statuses,
-            ["ready", "unready:runner", "ready"],
+            ["unready:server_a", "ready", "unready:runner", "ready"],
         )
 
     async def test_stop_during_runner_recovery_does_not_republish_ready(self) -> None:
@@ -1010,6 +1021,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             statuses,
             [
+                "unready:server_a",
                 "ready",
                 "unready:server_a",
                 "unready:runner",
@@ -1061,7 +1073,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(provider.views, [True, True, False])
-        self.assertEqual(statuses, ["ready", "unready:server_a", "ready"])
+        self.assertEqual(statuses, ["unready:server_a", "ready"])
 
     async def test_page_budget_holds_capacity_without_restarting(self) -> None:
         selection = _selection("job:first")
@@ -1110,7 +1122,10 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 1)
         self.assertEqual(provider.reads, 1)
         run_one.assert_awaited_once()
-        self.assertEqual(statuses, ["ready", "unready:feed_capacity"])
+        self.assertEqual(
+            statuses,
+            ["unready:server_a", "ready", "unready:feed_capacity"],
+        )
         self.assertEqual(
             [record.getMessage() for record in logs.records],
             [
@@ -1139,7 +1154,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         arguments["maximum_pages"] = 1
 
         def publish(_path: Path, value: str) -> None:
-            if value != "ready":
+            if value == "unready:feed_capacity":
                 raise _StatusPublishError()
 
         with (
@@ -1675,19 +1690,25 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ("reconciliation_required",),
         )
 
-    async def test_feed_protocol_failure_is_fatal_without_pacing(self) -> None:
+    async def test_feed_protocol_failure_is_fatal_before_ready(self) -> None:
         failure = ProviderProtocolFailure(
-            ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
             ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
         )
         provider = _FeedClient((failure,))
         pace = AsyncMock()
         with tempfile.TemporaryDirectory() as directory:
             status = Path(directory) / "status"
-            with self.assertLogs(
-                "magnet_provider.provider_process",
-                level="INFO",
-            ) as logs:
+            with (
+                self.assertLogs(
+                    "magnet_provider.provider_process",
+                    level="INFO",
+                ) as logs,
+                patch(
+                    "magnet_provider.provider_process._publish_status",
+                    wraps=_publish_status,
+                ) as publish,
+            ):
                 exit_code = await _admit_serially(
                     **_admission_arguments(
                         provider,  # type: ignore[arg-type]
@@ -1698,11 +1719,15 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
             self.assertEqual(status.read_bytes(), b"unready:fatal\n")
         self.assertEqual(exit_code, 1)
+        self.assertEqual(
+            [published.args[1] for published in publish.call_args_list],
+            ["unready:server_a", "unready:fatal"],
+        )
         pace.assert_not_awaited()
         self.assertEqual(
             logs.records[-1].getMessage(),
             "provider_event=fatal_run "
-            "failure_reason=provider_feed_protocol_failure:authentication_failed",
+            "failure_reason=provider_feed_protocol_failure:unexpected_response",
         )
 
     async def test_status_failure_does_not_attempt_a_repair_write(self) -> None:

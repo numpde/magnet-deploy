@@ -134,7 +134,8 @@ help:
 		'                                and validate current startup inputs.' \
 		'                                Then reconcile that runner, start that provider, and verify both running image IDs.' \
 		'                                Runner startup and provider readiness each have bounded waits.' \
-		'                                Health proves process/runner readiness, not NMR API or interpreter reachability.' \
+		'                                Initial health requires a ready runner and one protocol-valid NMR API feed response.' \
+		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
 		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
 		'                                Restart recovers local processes and retained terminal delivery; it cannot take over an orphaned attempt.' \
 		'  make provider/deployment/config/localhost DEPLOYMENT=<name> RUNNER=<runner> TARGET=<target> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \

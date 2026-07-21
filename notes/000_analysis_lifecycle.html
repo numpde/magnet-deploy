@@ -734,9 +734,10 @@
           while the runner remains. Compare status with the failed command's
           diagnostic, correct the cause, and rerun
           <code>provider/deployment/up</code>. A healthy provider proves its process
-          and loaded runner are ready. Startup contacts Server A only to settle
-          an already-retained terminal command; it does not probe Server A or
-          an interpreter endpoint for general reachability.
+          and loaded runner are ready and that the normal signed feed path has
+          received a protocol-valid provider API response. This is not a separate
+          probe: admission remains unready until its first real feed result.
+          Interpreter reachability is checked only when interpretation is used.
         </p>
         <p>
           <code>provider/test/runtime</code> is a separate isolated proof using

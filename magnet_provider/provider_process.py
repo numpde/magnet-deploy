@@ -766,7 +766,10 @@ async def _admit_serially(
     try:
         if not await _wait_for_processor_ready(
             analysis_processor,
-            processor_available_status="ready",
+            # Runner readiness is necessary but cannot prove the independently
+            # deployed provider API route. The normal feed traversal promotes
+            # the process only after it receives a protocol-valid response.
+            processor_available_status="unready:server_a",
             last_published_status=None,
             status_path=status_path,
             stop_event=stop_event,
@@ -774,7 +777,7 @@ async def _admit_serially(
             pace=pace,
         ):
             return 0
-        feed_unavailable = False
+        feed_unready = True
         # Traverse Jobs with prior provider attempts once so current-generation
         # keys replay or are admitted before steady never-attempted polling.
         # Only a clean exhaustion proves it is safe to switch views.
@@ -793,21 +796,20 @@ async def _admit_serially(
                     return 0
                 if (
                     first_feed_outcome
-                    and feed_unavailable
-                    and type(feed_outcome)
-                    not in {JobFeedUnavailable, ProviderProtocolFailure}
+                    and feed_unready
+                    and type(feed_outcome) in {JobFeedExhausted, SelectedJob}
                 ):
-                    # A fresh feed read is the process root's single recovery
-                    # probe for Server A. Controller calls may recover sooner,
-                    # but they do not acquire a second health-publication seam.
+                    # A fresh feed result is the process root's single readiness
+                    # recovery fact. Controller calls may recover sooner, but
+                    # they do not acquire a second health-publication seam.
                     _publish_if_running(status_path, "ready", stop_event)
-                    feed_unavailable = False
+                    feed_unready = False
                 first_feed_outcome = False
                 match feed_outcome:
                     case JobFeedExhausted():
-                        if feed_unavailable:
+                        if feed_unready:
                             # The selected-Job path already paced this outage.
-                            # Start a fresh traversal now so only a new Server A
+                            # Start a fresh traversal now so only a new provider API
                             # response can restore readiness.
                             break
                         if has_provider_execution_attempt:
@@ -819,15 +821,15 @@ async def _admit_serially(
                     case JobFeedPageBudgetReached():
                         return await _hold(status_path, feed_outcome, stop_event)
                     case JobFeedUnavailable():
-                        feed_unavailable = True
-                        if not await _wait_after_unavailability(
-                            status_path,
-                            "unready:server_a",
-                            "job_feed_unavailable",
-                            stop_event,
-                            poll_interval,
-                            pace,
-                        ):
+                        if not feed_unready:
+                            _publish_if_running(
+                                status_path,
+                                "unready:server_a",
+                                stop_event,
+                            )
+                        feed_unready = True
+                        _event("job_feed_unavailable")
+                        if await pace(stop_event, poll_interval):
                             return 0
                         break
                     case ProviderProtocolFailure(reason=reason):
@@ -836,7 +838,7 @@ async def _admit_serially(
                         )
                     case SelectedJob():
                         processor_available_status = (
-                            "unready:server_a" if feed_unavailable else "ready"
+                            "unready:server_a" if feed_unready else "ready"
                         )
                         action = await _run_selected_job(
                             feed_outcome,
@@ -858,7 +860,7 @@ async def _admit_serially(
                             InputReadUnavailable,
                             StartNotDelivered,
                         }:
-                            feed_unavailable = True
+                            feed_unready = True
                         elif action is not None:
                             return action
                     case _:
