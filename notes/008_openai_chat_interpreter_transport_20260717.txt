@@ -118,10 +118,11 @@ an assistant message that cannot be continued faithfully, or three exhausted
 turns advances to the next configured endpoint. Every fallback endpoint starts
 from a fresh base prompt; it never inherits another model's failed conversation.
 The maximum interpretation-turn count is four endpoints times three turns.
-Every assistant turn has a composition-supplied timeout and a 256-KiB response
-ceiling. Repair and endpoint fallback additionally share one configured
-whole-interpretation timeout, so the twelve-turn ceiling cannot multiply the
-operator's wall-clock budget.
+Every HTTP attempt and assistant turn have separate composition-supplied
+timeouts and a 256-KiB response ceiling. The shorter attempt timeout ensures a
+stalled request leaves time for the turn's retry. Repair and endpoint fallback
+additionally share one configured whole-interpretation timeout, so the
+twelve-turn ceiling cannot multiply the operator's wall-clock budget.
 The request does not inherit the shared HTTP client's per-phase defaults;
 otherwise a hidden shorter timeout could pre-empt that explicit bound.
 
@@ -134,14 +135,15 @@ official OpenAI guidance treats 401 as an authentication failure and recommends
 retrying server failures after a brief wait
 (https://developers.openai.com/api/docs/guides/error-codes#api-errors).
 
-Both attempts and the delay share the existing per-turn deadline; retry does
-not multiply the configured timeout. Exhaustion remains one content-free
-transport failure and advances to the next endpoint without consuming a
-protocol-repair turn. Thus the interpretation limit remains twelve model turns,
-while the absolute HTTP-request ceiling is twenty-four. A permanent 401 spends
-one unnecessary retry, but the transport neither reads its body nor
-converts or hides the terminal status. Depending on undocumented error-envelope
-fields would be a more fragile distinction than this small bounded cost.
+Each attempt has the shorter request deadline. Both attempts and the delay also
+share the enclosing per-turn deadline, so retry does not multiply the turn
+budget. Exhaustion remains one content-free transport failure and advances to
+the next endpoint without consuming a protocol-repair turn. Thus the
+interpretation limit remains twelve model turns, while the absolute
+HTTP-request ceiling is twenty-four. A permanent 401 spends one unnecessary
+retry, but the transport neither reads its body nor converts or hides the
+terminal status. Depending on undocumented error-envelope fields would be a
+more fragile distinction than this small bounded cost.
 
 
 Provenance and failure

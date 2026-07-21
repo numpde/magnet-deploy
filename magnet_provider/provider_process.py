@@ -500,6 +500,7 @@ def _construct_interpreter_endpoints(
         return load_openai_chat_endpoints(
             _INTERPRETER_CONFIG_DIRECTORY,
             http_client=interpreter_http,
+            request_timeout_seconds=config.interpreter_request_timeout_seconds,
             turn_timeout_seconds=config.interpreter_turn_timeout_seconds,
         )
     except (TypeError, ValueError) as error:

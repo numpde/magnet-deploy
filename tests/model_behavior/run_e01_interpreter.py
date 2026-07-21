@@ -29,6 +29,7 @@ from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
 
 _FIXTURE_PATH = Path(__file__).with_name("fixtures") / "e01_interpreter_cases.json"
 _FIXTURE_TEXT_DIRECTORY = _FIXTURE_PATH.with_suffix("")
+_REQUEST_TIMEOUT_SECONDS = 25.0
 _TURN_TIMEOUT_SECONDS = 60.0
 _INTERPRETATION_TIMEOUT_SECONDS = 240.0
 _MAX_REPEATS = 10
@@ -450,6 +451,7 @@ async def _run(config_dir: Path, repeats: int) -> int:
         endpoint_owner = load_openai_chat_endpoints(
             config_dir,
             http_client=client,
+            request_timeout_seconds=_REQUEST_TIMEOUT_SECONDS,
             turn_timeout_seconds=_TURN_TIMEOUT_SECONDS,
         )
         stack.push_async_callback(endpoint_owner.join_response_releases)

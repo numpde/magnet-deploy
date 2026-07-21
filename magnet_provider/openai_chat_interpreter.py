@@ -111,6 +111,7 @@ class _OpenAIChatCall:
         "_model",
         "_reasoning_effort",
         "_pending_response_releases",
+        "_request_timeout_seconds",
         "_turn_timeout_seconds",
         "_url",
     )
@@ -121,6 +122,7 @@ class _OpenAIChatCall:
         *,
         http_client: httpx.AsyncClient,
         pending_response_releases: set[asyncio.Task[None]],
+        request_timeout_seconds: float,
         turn_timeout_seconds: float,
     ) -> None:
         self._api_key = config.api_key
@@ -128,6 +130,7 @@ class _OpenAIChatCall:
         self._model = config.model
         self._reasoning_effort = config.reasoning_effort
         self._pending_response_releases = pending_response_releases
+        self._request_timeout_seconds = request_timeout_seconds
         self._turn_timeout_seconds = turn_timeout_seconds
         self._url = config.url
 
@@ -149,11 +152,17 @@ class _OpenAIChatCall:
                 for attempt in range(_MAX_HTTP_ATTEMPTS):
                     final_attempt = attempt + 1 == _MAX_HTTP_ATTEMPTS
                     try:
-                        status, response_body = await self._post_once(
-                            request_body,
-                            deadline=deadline,
-                        )
-                    except httpx.TransportError:
+                        # A stalled request must leave time for the promised
+                        # retry. The enclosing turn deadline remains the owner
+                        # of both attempts, their backoff, and cleanup.
+                        async with asyncio.timeout(
+                            self._request_timeout_seconds
+                        ):
+                            status, response_body = await self._post_once(
+                                request_body,
+                                deadline=deadline,
+                            )
+                    except (httpx.TransportError, TimeoutError):
                         if final_attempt:
                             raise
                     else:
@@ -291,6 +300,7 @@ def load_openai_chat_endpoints(
     directory: str | Path,
     *,
     http_client: httpx.AsyncClient,
+    request_timeout_seconds: float,
     turn_timeout_seconds: float,
 ) -> OpenAIChatEndpoints:
     """Load one ordered endpoint per TOML file from a runtime directory.
@@ -302,7 +312,19 @@ def load_openai_chat_endpoints(
 
     if not isinstance(http_client, httpx.AsyncClient):
         raise TypeError("http_client must be an httpx.AsyncClient")
-    timeout = _require_timeout(turn_timeout_seconds)
+    request_timeout = _require_timeout(
+        request_timeout_seconds,
+        "request_timeout_seconds",
+    )
+    turn_timeout = _require_timeout(turn_timeout_seconds, "turn_timeout_seconds")
+    minimum_retry_envelope = (
+        _MAX_HTTP_ATTEMPTS * request_timeout + _RETRY_DELAY_SECONDS
+    )
+    if turn_timeout < minimum_retry_envelope:
+        raise ValueError(
+            "turn_timeout_seconds must cover both request attempts and their "
+            "retry delay"
+        )
     config_directory = Path(directory)
     try:
         directory_status = config_directory.stat(follow_symlinks=False)
@@ -326,7 +348,8 @@ def load_openai_chat_endpoints(
             config,
             http_client=http_client,
             pending_response_releases=pending_response_releases,
-            turn_timeout_seconds=timeout,
+            request_timeout_seconds=request_timeout,
+            turn_timeout_seconds=turn_timeout,
         )
         try:
             endpoint = InterpreterEndpoint(
@@ -437,14 +460,14 @@ def _chat_completions_url(value: object) -> str:
         raise ValueError("invalid interpreter base URL") from None
 
 
-def _require_timeout(value: object) -> float:
+def _require_timeout(value: object, field_name: str) -> float:
     if (
         not isinstance(value, (int, float))
         or isinstance(value, bool)
         or not math.isfinite(value)
         or value <= 0
     ):
-        raise ValueError("turn_timeout_seconds must be positive and finite")
+        raise ValueError(f"{field_name} must be positive and finite")
     return float(value)
 
 

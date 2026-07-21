@@ -87,6 +87,7 @@ class ProviderProcessConfig:
     poll_interval_seconds: float
     runner_startup_timeout_seconds: float
     runner_request_timeout_seconds: float
+    interpreter_request_timeout_seconds: float
     interpreter_turn_timeout_seconds: float
     interpretation_timeout_seconds: float
     shutdown_drain_timeout_seconds: float
@@ -166,7 +167,11 @@ def parse_provider_process_config(
     interpreter = _table(
         document,
         "interpreter",
-        {"turn_timeout_seconds", "interpretation_timeout_seconds"},
+        {
+            "request_timeout_seconds",
+            "turn_timeout_seconds",
+            "interpretation_timeout_seconds",
+        },
     )
     shutdown = _table(document, "shutdown", {"drain_timeout_seconds"})
     not_before = _utc_datetime(generation["not_before"], "not_before")
@@ -220,6 +225,10 @@ def parse_provider_process_config(
         runner_request_timeout_seconds=_timeout(
             runner["request_timeout_seconds"],
             "runner request timeout",
+        ),
+        interpreter_request_timeout_seconds=_timeout(
+            interpreter["request_timeout_seconds"],
+            "interpreter request timeout",
         ),
         interpreter_turn_timeout_seconds=_timeout(
             interpreter["turn_timeout_seconds"],

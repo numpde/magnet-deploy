@@ -579,7 +579,9 @@ The operator-supplied provider TOML owns runtime operator policy only:
 - run generation id and creation window;
 - feed page size, page budget, and polling pace;
 - runner startup and request deadlines;
-- `turn_timeout_seconds` for one assistant turn and
+- `request_timeout_seconds` for one LLM HTTP attempt,
+  `turn_timeout_seconds` for that assistant turn including its bounded retry,
+  and
   `interpretation_timeout_seconds` for the whole interpretation;
 - active-operation shutdown drain timeout.
 
@@ -858,11 +860,12 @@ Decisions still required before production
   attempt state. An existing in-progress Attempt therefore still holds for
   operator reconciliation rather than restarting stochastic work.
 - Measure and choose the production runner request and interpreter deadlines.
-  The example's 300-second runner, 60-second assistant-turn, and 240-second
-  whole-interpretation values are operational starting points, not measured
-  acceptance limits. The whole bound includes protocol repair and endpoint
-  fallback; expiry is operational interpreter unavailability and retains the
-  attempted configuration IDs for deliberate operator reporting.
+  The example's 300-second runner, 25-second LLM request, 60-second
+  assistant-turn retry envelope, and 240-second whole-interpretation values are
+  operational starting points, not measured acceptance limits. The whole bound
+  includes protocol repair and endpoint fallback; expiry is operational
+  interpreter unavailability and retains the attempted configuration IDs for
+  deliberate operator reporting.
 - Measure and choose the cancellation-observation gap. The example's 45-second
   value is an unmeasured operational starting point, not an accepted bound on
   how long local analysis may continue without fresh Server A lifecycle facts.

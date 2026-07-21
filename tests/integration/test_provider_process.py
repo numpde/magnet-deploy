@@ -511,6 +511,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(config.server_a_tls_ca_certificate_path)
             self.assertEqual(config.feed_page_size, 50)
             self.assertEqual(config.runner_startup_timeout_seconds, 45.0)
+            self.assertEqual(config.interpreter_request_timeout_seconds, 25.0)
             self.assertEqual(config.interpreter_turn_timeout_seconds, 60.0)
             self.assertEqual(config.interpretation_timeout_seconds, 240.0)
             self.assertIsNone(config.not_after)
@@ -555,6 +556,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 'tls_ca_certificate_path = "relative-ca.crt"',
             ),
             _CONFIG.replace(
+                "request_timeout_seconds = 25\n"
                 "turn_timeout_seconds = 60\n"
                 "interpretation_timeout_seconds = 240",
                 "http_io_timeout_seconds = 60",
@@ -2921,6 +2923,7 @@ def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
         poll_interval_seconds=5,
         runner_startup_timeout_seconds=45,
         runner_request_timeout_seconds=300,
+        interpreter_request_timeout_seconds=25,
         interpreter_turn_timeout_seconds=60,
         interpretation_timeout_seconds=240,
         shutdown_drain_timeout_seconds=drain_timeout,
@@ -2987,6 +2990,7 @@ startup_timeout_seconds = 45
 request_timeout_seconds = 300
 
 [interpreter]
+request_timeout_seconds = 25
 turn_timeout_seconds = 60
 interpretation_timeout_seconds = 240
 

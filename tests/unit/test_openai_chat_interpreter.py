@@ -57,6 +57,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                 endpoint_owner = load_openai_chat_endpoints(
                     directory,
                     http_client=client,
+                    request_timeout_seconds=4,
                     turn_timeout_seconds=10,
                 )
                 endpoints = endpoint_owner.endpoints
@@ -123,6 +124,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                 endpoint = load_openai_chat_endpoints(
                     directory,
                     http_client=client,
+                    request_timeout_seconds=4,
                     turn_timeout_seconds=10,
                 ).endpoints[0]
                 turn = await endpoint.call(
@@ -195,6 +197,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         endpoint = load_openai_chat_endpoints(
                             directory,
                             http_client=client,
+                            request_timeout_seconds=4,
                             turn_timeout_seconds=10,
                         ).endpoints[0]
                         with patch(
@@ -225,33 +228,89 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(requests, len(responses))
                 self.assertEqual(sleep.await_count, len(responses) - 1)
 
-    async def test_turn_timeout_does_not_wait_for_response_cleanup(self) -> None:
+    async def test_request_timeout_leaves_turn_budget_for_retry(self) -> None:
+        requests = 0
+
+        async def handle(_request: httpx.Request) -> httpx.Response:
+            nonlocal requests
+            requests += 1
+            if requests == 1:
+                await asyncio.Future()
+            return httpx.Response(
+                200,
+                json=_completion("submit_interpretation", {"value": 7}),
+            )
+
+        with patch(
+            "magnet_provider.openai_chat_interpreter._RETRY_DELAY_SECONDS",
+            0,
+        ):
+            async with _loaded_endpoints(
+                handle,
+                request_timeout=0.01,
+                turn_timeout=0.1,
+            ) as endpoint_owner:
+                turn = await endpoint_owner.endpoints[0].call(
+                    [{"role": "system", "content": "generic"}]
+                )
+
+        self.assertEqual(requests, 2)
+        self.assertEqual(turn.invocation.arguments, {"value": 7})
+
+    async def test_rejects_turn_budget_that_cannot_fit_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            _write_config(directory / "10-only.toml")
+            async with httpx.AsyncClient() as client:
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "must cover both request attempts",
+                ):
+                    load_openai_chat_endpoints(
+                        directory,
+                        http_client=client,
+                        request_timeout_seconds=5,
+                        turn_timeout_seconds=10,
+                    )
+
+    async def test_request_timeout_does_not_wait_for_response_cleanup(self) -> None:
         stream = _HangingReadAndCloseStream()
 
         async def handle(_request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, stream=stream)
 
-        async with _loaded_endpoints(handle, turn_timeout=0.01) as endpoint_owner:
-            call = asyncio.create_task(
-                endpoint_owner.endpoints[0].call(
-                    [{"role": "system", "content": "generic"}]
+        with patch(
+            "magnet_provider.openai_chat_interpreter._RETRY_DELAY_SECONDS",
+            0,
+        ):
+            async with _loaded_endpoints(
+                handle,
+                request_timeout=0.01,
+                turn_timeout=0.03,
+            ) as endpoint_owner:
+                call = asyncio.create_task(
+                    endpoint_owner.endpoints[0].call(
+                        [{"role": "system", "content": "generic"}]
+                    )
                 )
-            )
-            try:
-                done, _pending = await asyncio.wait({call}, timeout=0.2)
-                self.assertIn(
-                    call,
-                    done,
-                    "turn cancellation waited for response cleanup",
-                )
-                with self.assertRaises(InterpreterTransportError) as raised:
-                    await call
-                self.assertEqual(raised.exception.reason, "endpoint_unavailable")
-                self.assertTrue(stream.close_started.is_set())
-            finally:
-                if not call.done():
-                    call.cancel()
-                await asyncio.gather(call, return_exceptions=True)
+                try:
+                    done, _pending = await asyncio.wait({call}, timeout=0.2)
+                    self.assertIn(
+                        call,
+                        done,
+                        "request cancellation waited for response cleanup",
+                    )
+                    with self.assertRaises(InterpreterTransportError) as raised:
+                        await call
+                    self.assertEqual(
+                        raised.exception.reason,
+                        "endpoint_unavailable",
+                    )
+                    self.assertTrue(stream.close_started.is_set())
+                finally:
+                    if not call.done():
+                        call.cancel()
+                    await asyncio.gather(call, return_exceptions=True)
 
     async def test_close_error_cannot_replace_primary_read_failure(self) -> None:
         requests = 0
@@ -422,6 +481,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     load_openai_chat_endpoints(
                         directory,
                         http_client=client,
+                        request_timeout_seconds=4,
                         turn_timeout_seconds=10,
                     )
 
@@ -449,6 +509,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                             load_openai_chat_endpoints(
                                 directory,
                                 http_client=client,
+                                request_timeout_seconds=4,
                                 turn_timeout_seconds=10,
                             )
 
@@ -470,6 +531,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                             load_openai_chat_endpoints(
                                 directory,
                                 http_client=client,
+                                request_timeout_seconds=4,
                                 turn_timeout_seconds=10,
                             )
 
@@ -486,6 +548,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         load_openai_chat_endpoints(
                             directory,
                             http_client=client,
+                            request_timeout_seconds=4,
                             turn_timeout_seconds=10,
                         )
 
@@ -508,6 +571,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
 async def _loaded_endpoints(
     handler: Callable[[httpx.Request], Awaitable[httpx.Response]],
     *,
+    request_timeout: float = 4,
     turn_timeout: float = 10,
 ) -> AsyncIterator[OpenAIChatEndpoints]:
     with tempfile.TemporaryDirectory() as temporary_directory:
@@ -519,6 +583,7 @@ async def _loaded_endpoints(
             endpoint_owner = load_openai_chat_endpoints(
                 directory,
                 http_client=client,
+                request_timeout_seconds=request_timeout,
                 turn_timeout_seconds=turn_timeout,
             )
             try:

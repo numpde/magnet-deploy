@@ -121,6 +121,7 @@ def _initialize(output: Path) -> None:
         b"startup_timeout_seconds = 45\n"
         b"request_timeout_seconds = 300\n\n"
         b"[interpreter]\n"
+        b"request_timeout_seconds = 10\n"
         b"turn_timeout_seconds = 30\n"
         b"interpretation_timeout_seconds = 90\n\n"
         b"[shutdown]\n"
