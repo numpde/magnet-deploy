@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-import re
 import unittest
 
 from magnet_provider.canonical_json import canonical_json_bytes, parse_canonical_json_bytes
@@ -15,9 +14,6 @@ from magnet_provider.run_generation import (
 
 
 VECTOR_PATH = Path("/contracts/vectors/run_generations.v1.json")
-FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
-
-
 def _utc(value: str) -> datetime:
     if type(value) is not str or not value.endswith("Z"):
         raise ValueError("vector timestamp must be an exact UTC string")
@@ -110,7 +106,6 @@ class RunGenerationVectorTests(unittest.TestCase):
             self.assertEqual(vector["run_generation_fingerprint"], expected_fingerprint)
             fingerprint = run_generation_fingerprint(identity)
             self.assertEqual(fingerprint, expected_fingerprint)
-            self.assertIsNotNone(FINGERPRINT.fullmatch(fingerprint))
             self.assertNotIn(fingerprint, fingerprints)
             fingerprints.add(fingerprint)
 

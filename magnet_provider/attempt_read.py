@@ -9,6 +9,7 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
+from magnet_provider.protocol_values import is_execution_attempt_state
 from magnet_provider.resource_ref import is_job_ref
 
 
@@ -17,7 +18,6 @@ ATTEMPT_READ_RESPONSE_SCHEMA_ID = (
 )
 MAX_ATTEMPT_READ_RESPONSE_BYTES = 65_536
 
-_ATTEMPT_STATES = frozenset({"in_progress", "succeeded", "failed"})
 _JOB_STATES = frozenset({"submitted", "cancelled"})
 _RESPONSE_FIELDS = {
     "execution_attempt_ref",
@@ -56,10 +56,7 @@ class AttemptSnapshot:
             raise InvalidAttemptReadResponse("invalid_execution_attempt_ref")
         if not is_job_ref(self.job_ref):
             raise InvalidAttemptReadResponse("invalid_job_ref")
-        if (
-            type(self.attempt_state) is not str
-            or self.attempt_state not in _ATTEMPT_STATES
-        ):
+        if not is_execution_attempt_state(self.attempt_state):
             raise InvalidAttemptReadResponse("invalid_attempt_state")
         if type(self.job_state) is not str or self.job_state not in _JOB_STATES:
             raise InvalidAttemptReadResponse("invalid_job_state")

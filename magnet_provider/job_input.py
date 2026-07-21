@@ -25,6 +25,14 @@ MAX_JOB_SPECIFICATION_BYTES = 65_536
 # Published response ceiling for the consumed input-read route.
 MAX_JOB_INPUT_READ_RESPONSE_BYTES = 131_072
 _BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?", re.ASCII)
+_RESPONSE_FIELDS = {
+    "canonical_input_base64",
+    "input_byte_length",
+    "input_fingerprint",
+    "input_schema_id",
+    "job_ref",
+    "schema_id",
+}
 
 
 class JobInputError(ValueError):
@@ -95,15 +103,7 @@ def parse_job_input_read_response(
         document = parse_canonical_json_bytes(response_bytes)
     except CanonicalJsonDecodeError:
         raise JobInputError("invalid_response_json") from None
-    required = {
-        "canonical_input_base64",
-        "input_byte_length",
-        "input_fingerprint",
-        "input_schema_id",
-        "job_ref",
-        "schema_id",
-    }
-    if type(document) is not dict or set(document) != required:
+    if type(document) is not dict or set(document) != _RESPONSE_FIELDS:
         raise JobInputError("invalid_response_shape")
     if document["schema_id"] != JOB_INPUT_READ_RESPONSE_SCHEMA_ID:
         raise JobInputError("wrong_response_schema_id")

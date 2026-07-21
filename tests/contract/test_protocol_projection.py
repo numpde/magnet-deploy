@@ -36,7 +36,6 @@ from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.canonical_json import parse_canonical_json_bytes
 from magnet_provider.job_feed import (
     JOBS_LIST_RESPONSE_SCHEMA_ID,
-    MAX_JOB_FEED_PAGE_ITEMS,
     MAX_JOB_FEED_RESPONSE_BYTES,
 )
 from magnet_provider.job_input import (
@@ -53,6 +52,10 @@ from magnet_provider import analysis_kind_ref as analysis_kind_contract
 from magnet_provider import attempt_identity as attempt_identity_contract
 from magnet_provider import attempt_outcome as attempt_outcome_contract
 from magnet_provider import attempt_progress as attempt_progress_contract
+from magnet_provider import attempt_read as attempt_read_contract
+from magnet_provider import attempt_start as attempt_start_contract
+from magnet_provider import job_feed as job_feed_contract
+from magnet_provider import job_input as job_input_contract
 from magnet_provider import resource_ref as resource_ref_contract
 from magnet_provider.resource_ref import MAX_JOB_REF_CHARS, MAX_PROVIDER_REF_CHARS
 
@@ -387,18 +390,6 @@ class ProtocolProjectionTests(unittest.TestCase):
         schema = parse_canonical_json_bytes(raw[:-1])
         self.assertEqual(schema["$id"], JOB_INPUT_READ_RESPONSE_SCHEMA_ID)
         self.assertEqual(
-            set(schema["required"]),
-            {
-                "canonical_input_base64",
-                "input_byte_length",
-                "input_fingerprint",
-                "input_schema_id",
-                "job_ref",
-                "schema_id",
-            },
-        )
-        self.assertIs(schema["additionalProperties"], False)
-        self.assertEqual(
             schema["properties"]["input_schema_id"]["const"],
             JOB_INPUT_SCHEMA_ID,
         )
@@ -447,14 +438,6 @@ class ProtocolProjectionTests(unittest.TestCase):
                 phase.value
                 for phase in attempt_progress_contract.AttemptProgressPhase
             ],
-        )
-        progress_response = _projected_schema(
-            "execution_attempt_progress_response.v1.schema.json"
-        )
-        self.assertIs(progress_response["additionalProperties"], False)
-        self.assertEqual(
-            set(progress_response["required"]),
-            attempt_progress_contract._RESPONSE_FIELDS,
         )
         complete = _projected_schema(
             "execution_attempt_complete_request.v1.schema.json"
@@ -569,6 +552,54 @@ class ProtocolProjectionTests(unittest.TestCase):
         for invalid in (None, "sha256:" + "A" * 64, "sha256:" + "a" * 63):
             self.assertFalse(protocol_values.is_sha256_fingerprint(invalid))
 
+        expected_attempt_states = protocol_values._EXECUTION_ATTEMPT_STATES
+        self.assertEqual(
+            set(start["properties"]["state"]["enum"]),
+            expected_attempt_states,
+        )
+        attempt_read = _projected_schema(
+            "execution_attempt_read_response.v1.schema.json"
+        )
+        self.assertEqual(
+            set(attempt_read["properties"]["state"]["enum"]),
+            expected_attempt_states,
+        )
+
+    def test_response_shapes_match_projected_schemas(self) -> None:
+        response_fields = {
+            "execution_attempt_start_response.v1.schema.json": (
+                attempt_start_contract._RESPONSE_FIELDS
+            ),
+            "execution_attempt_read_response.v1.schema.json": (
+                attempt_read_contract._RESPONSE_FIELDS
+            ),
+            "execution_attempt_progress_response.v1.schema.json": (
+                attempt_progress_contract._RESPONSE_FIELDS
+            ),
+            "execution_attempt_complete_response.v1.schema.json": (
+                attempt_outcome_contract._COMPLETE_RESPONSE_FIELDS
+            ),
+            "execution_attempt_fail_response.v1.schema.json": (
+                attempt_outcome_contract._FAIL_RESPONSE_FIELDS
+            ),
+            "job_input_read_response.v1.schema.json": (
+                job_input_contract._RESPONSE_FIELDS
+            ),
+            "jobs_list_response.v1.schema.json": job_feed_contract._PAGE_FIELDS,
+        }
+        for filename, expected_fields in response_fields.items():
+            with self.subTest(schema=filename):
+                schema = _projected_schema(filename)
+                self.assertIs(schema["additionalProperties"], False)
+                self.assertEqual(set(schema["required"]), expected_fields)
+                self.assertEqual(set(schema["properties"]), expected_fields)
+
+        jobs = _projected_schema("jobs_list_response.v1.schema.json")
+        item = jobs["properties"]["jobs"]["items"]
+        self.assertIs(item["additionalProperties"], False)
+        self.assertEqual(set(item["required"]), job_feed_contract._ITEM_FIELDS)
+        self.assertEqual(set(item["properties"]), job_feed_contract._ITEM_FIELDS)
+
     def test_signing_credential_parser_matches_projected_envelope(self) -> None:
         schema = _projected_schema("provider_private_signing.v1.schema.json")
         self.assertEqual(set(schema["required"]), startup_documents._CREDENTIAL_FIELDS)
@@ -602,38 +633,12 @@ class ProtocolProjectionTests(unittest.TestCase):
         schema = parse_canonical_json_bytes(raw[:-1])
         self.assertEqual(schema["$id"], JOBS_LIST_RESPONSE_SCHEMA_ID)
         self.assertEqual(
-            set(schema["required"]),
-            {
-                "analysis_kind_ref",
-                "has_provider_execution_attempt",
-                "jobs",
-                "next_cursor",
-                "schema_id",
-            },
-        )
-        self.assertEqual(
             schema["properties"]["has_provider_execution_attempt"],
             {"type": "boolean"},
         )
         self.assertEqual(
-            set(schema["properties"]["jobs"]["items"]["required"]),
-            {
-                "analysis_kind_ref",
-                "created_at",
-                "input_byte_length",
-                "input_fingerprint",
-                "input_schema_id",
-                "job_ref",
-            },
-        )
-        self.assertIs(schema["additionalProperties"], False)
-        self.assertEqual(
             schema["properties"]["jobs"]["maxItems"],
-            MAX_JOB_FEED_PAGE_ITEMS,
-        )
-        self.assertIs(
-            schema["properties"]["jobs"]["items"]["additionalProperties"],
-            False,
+            protocol_values.MAX_JOB_FEED_PAGE_ITEMS,
         )
 
 

@@ -31,7 +31,7 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
-from magnet_provider.job_feed import MAX_JOB_FEED_PAGE_ITEMS
+from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 
 
 _MAX_RUNNER_STARTUP_SECONDS = 45

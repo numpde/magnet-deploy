@@ -224,10 +224,6 @@ class ProviderHttpClient:
                 request,
                 success_limit=MAX_JOB_FEED_RESPONSE_BYTES,
             )
-        except httpx.UnsupportedProtocol:
-            raise RuntimeError(
-                "HTTP client does not support the signed HTTPS request"
-            ) from None
         except (httpx.TransportError, TimeoutError):
             return JobFeedUnavailable()
 
@@ -354,10 +350,6 @@ class ProviderHttpClient:
                 request,
                 success_limit=success_limit,
             )
-        except httpx.UnsupportedProtocol:
-            raise RuntimeError(
-                "HTTP client does not support the signed HTTPS request"
-            ) from None
         except (httpx.TransportError, TimeoutError):
             return unavailable
 
@@ -488,10 +480,6 @@ class ProviderHttpClient:
             return ExecutionAttemptUnavailable(
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
             )
-        except httpx.UnsupportedProtocol:
-            raise RuntimeError(
-                "HTTP client does not support the signed HTTPS request"
-            ) from None
         except (httpx.TransportError, TimeoutError):
             return ExecutionAttemptUnavailable(
                 ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
@@ -610,12 +598,17 @@ class ProviderHttpClient:
         )
         try:
             async with asyncio.timeout_at(deadline):
-                response = await self._http_client.send(
-                    request,
-                    auth=None,
-                    follow_redirects=False,
-                    stream=True,
-                )
+                try:
+                    response = await self._http_client.send(
+                        request,
+                        auth=None,
+                        follow_redirects=False,
+                        stream=True,
+                    )
+                except httpx.UnsupportedProtocol:
+                    raise RuntimeError(
+                        "HTTP client does not support the signed HTTPS request"
+                    ) from None
                 limit = (
                     success_limit
                     if response.status_code == 200

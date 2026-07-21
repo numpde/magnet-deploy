@@ -15,7 +15,10 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
-from magnet_provider.protocol_values import parse_api_utc_timestamp
+from magnet_provider.protocol_values import (
+    is_execution_attempt_state,
+    parse_api_utc_timestamp,
+)
 from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
@@ -227,11 +230,7 @@ def _validate_response(value: object) -> None:
     _require_job_ref(value.job_ref)
     _require_analysis_kind_ref(value.analysis_kind_ref)
     _require_provider_ref(value.provider_ref)
-    if type(value.state) is not str or value.state not in {
-        "in_progress",
-        "succeeded",
-        "failed",
-    }:
+    if not is_execution_attempt_state(value.state):
         raise AttemptStartError("invalid_state")
     _require_utc_datetime(value.started_at)
     if type(value.replayed) is not bool:

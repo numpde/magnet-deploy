@@ -15,7 +15,10 @@ from magnet_provider.canonical_json import (
 )
 from magnet_provider.controller import ProviderProtocolFailure, SelectedJob
 from magnet_provider.job_input import AdmittedFeedInputFacts, JobInputError
-from magnet_provider.protocol_values import parse_api_utc_timestamp
+from magnet_provider.protocol_values import (
+    MAX_JOB_FEED_PAGE_ITEMS,
+    parse_api_utc_timestamp,
+)
 from magnet_provider.run_generation import (
     RunGenerationIdentity,
     run_generation_admits,
@@ -23,8 +26,6 @@ from magnet_provider.run_generation import (
 
 
 JOBS_LIST_RESPONSE_SCHEMA_ID = "nmr.provider.jobs.list.response.v1"
-# Reviewed local literal cited to the pinned provider operation in note 005.
-MAX_JOB_FEED_PAGE_ITEMS = 100
 # Local cap for the complete signed target, including the opaque cursor.
 MAX_JOB_FEED_QUERY_BYTES = 2_048
 # Bound to the published route response budget by test_protocol_projection.py.

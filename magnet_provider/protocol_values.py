@@ -1,4 +1,4 @@
-"""Own lexical values shared by otherwise independent API operations."""
+"""Own scalar values shared by otherwise independent API operations."""
 
 from __future__ import annotations
 
@@ -13,6 +13,9 @@ _API_UTC_TIMESTAMP = re.compile(
     re.ASCII,
 )
 _SHA256_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
+_EXECUTION_ATTEMPT_STATES = frozenset({"in_progress", "succeeded", "failed"})
+
+MAX_JOB_FEED_PAGE_ITEMS = 100
 
 
 def parse_api_utc_timestamp(value: object) -> datetime | None:
@@ -34,3 +37,9 @@ def is_sha256_fingerprint(value: object) -> bool:
         type(value) is str
         and _SHA256_FINGERPRINT.fullmatch(value) is not None
     )
+
+
+def is_execution_attempt_state(value: object) -> bool:
+    """Return whether a value is one published execution-attempt state."""
+
+    return type(value) is str and value in _EXECUTION_ATTEMPT_STATES

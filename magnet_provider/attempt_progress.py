@@ -117,7 +117,8 @@ def parse_attempt_progress_response(
             document["execution_attempt_ref"]
         )
         phase = _parse_phase(document["phase"])
-        _parse_server_timestamp(document["updated_at"])
+        if parse_api_utc_timestamp(document["updated_at"]) is None:
+            raise AttemptProgressError("invalid_updated_at")
     except AttemptProgressError as exc:
         raise InvalidProgressResponse(exc.reason) from None
     if execution_attempt_ref != command.execution_attempt_ref:
@@ -165,8 +166,3 @@ def _require_execution_attempt_ref(value: object) -> str:
     if not is_execution_attempt_ref(value):
         raise AttemptProgressError("invalid_execution_attempt_ref")
     return value
-
-
-def _parse_server_timestamp(value: object) -> None:
-    if parse_api_utc_timestamp(value) is None:
-        raise AttemptProgressError("invalid_updated_at") from None
