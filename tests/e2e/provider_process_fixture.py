@@ -205,6 +205,9 @@ class _State:
         self.provider_attempt_key: str | None = None
         self.progress_phases: list[AttemptProgressPhase] = []
         self.feed_views: list[bool] = []
+        # Startup presence remains the scenario obligation after the host removes
+        # the live marker. The OpenAI thread records monotonic outage evidence
+        # before a later completion thread reads it.
         self.unavailability_expected = unavailability_expected
         self.unavailability_observed = False
 
@@ -380,6 +383,9 @@ class _ServerAHandler(_BaseHandler):
     def _start(self, body: bytes, document: object) -> None:
         if type(document) is not dict:
             raise ValueError
+        # Although the production endpoint may replay, this fixture always
+        # returns a fresh-start receipt. Accepting another start would stop this
+        # lane from proving recovery inside the one admitted Attempt.
         if self.server.state.provider_attempt_key is not None:
             raise ValueError("attempt_already_started")
         prepared = prepare_attempt_start(
@@ -509,6 +515,8 @@ class _OpenAIHandler(_BaseHandler):
             if self.headers.get("Authorization") != "Bearer fixture-only":
                 raise ValueError("invalid_fixture_authorization")
             json.loads(self._read_body())
+            # Validate the target, credential, and JSON before honoring the
+            # host-owned fault control, then record evidence before responding.
             if self.server.unavailability_marker.is_file():
                 self.server.server_a.state.unavailability_observed = True
                 self._send_unavailable()
@@ -587,6 +595,8 @@ class _OpenAIServer(ThreadingHTTPServer):
 
 
 def _serve(directory: Path, unavailability_marker: Path) -> int:
+    # Sample the proof obligation before either server starts. The OpenAI server
+    # retains the path solely as the live availability control.
     server = _ServerAServer(
         ("0.0.0.0", 8443),
         unavailability_expected=unavailability_marker.is_file(),

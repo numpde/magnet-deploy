@@ -23,6 +23,9 @@ requires_target=0
 composes_target_runtime=0
 uses_provider_input_identity=0
 uses_docker=1
+# Runtime and resilience use one provider-check topology, fixture-secret
+# contract, and Compose project. Resilience adds only the fixture's
+# outage-and-recovery proof.
 provider_check_variant=0
 log_service=''
 case "$action" in
@@ -169,6 +172,9 @@ readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml
 readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
+# The host derives the marker basename from this container path, while Compose
+# passes the same path inside the read-only fixture mount. One path therefore
+# controls both fault injection and release.
 readonly provider_check_interpreter_unavailability_path="/fixture/interpreter.unavailable"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
@@ -389,9 +395,9 @@ deployment_compose_snapshot=''
 
 check_project=''
 if [[ "$action" == runner-check ]] || (( provider_check_variant )); then
-    # Checkout, check role, runner, and target isolate this bounded project from
-    # both the stable deployment and the other check composition. Teardown is
-    # bounded, so a failed cleanup may leave containers or volumes to inspect.
+    # Checkout, role, runner, and target isolate checks from stable deployments.
+    # Runtime and resilience share the provider role because they own the same
+    # mutable topology; bounded pre-run teardown removes a stale UDS owner.
     checkout_record="$(printf '%s' "$repo_root" | sha256sum)" ||
         fail 'cannot identify this checkout for the runtime check project'
     [[ "$checkout_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
@@ -412,6 +418,8 @@ acquire_runtime_lock() {
         runtime_directory="/run/user/$operator_uid"
     fi
     local lock_scope
+    # Runner and provider checks use distinct projects but share one runner/target
+    # lock, so they cannot claim the selected target's resources concurrently.
     if (( provider_check_variant )); then
         lock_scope="check-$runner-$target"
     else
@@ -427,7 +435,7 @@ acquire_runtime_lock() {
     [[ "$(stat -Lc '%u %a' -- "$runtime_directory")" == "$operator_uid 700" ]] ||
         fail "operator runtime directory must be same-UID mode 0700: $runtime_directory"
 
-    # One designated deployment account owns this stable project across
+    # One designated deployment account owns each stable lock scope across
     # checkouts. Cross-UID arbitration is host administration, not something a
     # caller-created lock file can safely manufacture in a repository script.
     (umask 077; : >> "$lock_path")
@@ -1097,6 +1105,9 @@ case "$action" in
         fixture_directory="$(mktemp -d)"
         interpreter_unavailability_marker=''
         provider_check_configured=0
+        # Preserve the triggering status, read bounded evidence only after the
+        # failed run terminates, and retain fixture files if Docker cannot remove
+        # the project that mounts them.
         cleanup_provider_check() {
             local status=$?
             trap - EXIT
@@ -1104,7 +1115,7 @@ case "$action" in
             local project_removed=0
             if (( provider_check_configured )); then
                 if (( status != 0 )); then
-                    # Freeze every disposable participant before reading failure
+                    # Terminate every disposable participant before reading failure
                     # evidence. A failed assertion after fault release must not
                     # leave the provider mutating the fake API while logs stream.
                     if compose_provider_check 60s kill >/dev/null 2>&1; then
@@ -1115,15 +1126,15 @@ case "$action" in
                         compose_provider_check 60s logs --no-color --tail 80 \
                             fixture provider >&2 || true
                     else
-                        printf 'Warning: could not freeze provider check project %s; skipped mutable failure logs.\n' \
+                        printf 'Warning: could not stop provider check project %s; skipped mutable failure logs.\n' \
                             "$check_project" >&2
                     fi
                 fi
                 local -a down_arguments=(down --volumes --remove-orphans)
                 if (( status != 0 )); then
-                    # Evidence was captured only after an explicit freeze. Keep
-                    # teardown non-graceful as a fallback if that freeze raced
-                    # with a container replacement or partial Compose failure.
+                    # Failed cleanup stays non-graceful even if preliminary
+                    # termination missed a participant, so that participant gets
+                    # no shutdown window in which to mutate the fixture.
                     down_arguments=(down --timeout 0 --volumes --remove-orphans)
                 fi
                 if compose_provider_check 11m "${down_arguments[@]}" \
@@ -1205,6 +1216,8 @@ case "$action" in
         # successful removal is a precondition for observing this run alone.
         compose_provider_check 11m down --volumes --remove-orphans
         compose_provider_check 2m up -d --no-build --pull never
+        # Lifecycle and terminal assertions belong to the containers created by
+        # this run. Capture their IDs once and retain that exact container set.
         fixture_container="$(compose_provider_check 60s ps -q fixture)"
         provider_container="$(compose_provider_check 60s ps -q provider)"
         runner_container="$(compose_provider_check 60s ps -q runner)"
@@ -1213,6 +1226,9 @@ case "$action" in
                 fail 'provider check did not create exactly one container per service'
         done
 
+        # Hold the outage until the pinned provider publishes degradation. The
+        # fixture rejects a second start, so completion after release proves
+        # recovery inside the original Attempt.
         if [[ "$action" == resilience-check ]]; then
             observed_status=''
             status_deadline=$((SECONDS + provider_startup_wait_seconds))
