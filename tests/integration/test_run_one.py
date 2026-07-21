@@ -28,6 +28,7 @@ from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
     AttemptProgressReporter,
     PreparedAttemptProgress,
+    prepare_attempt_progress,
 )
 from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider.attempt_start import (
@@ -50,6 +51,7 @@ from magnet_provider.controller import (
     AnalysisReconciliationReason,
     AnalysisRequest,
     AnalysisSucceeded,
+    AnalysisUnavailable,
     ControllerValueError,
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
@@ -567,6 +569,14 @@ async def _accept_observation_availability(_available: bool) -> bool:
     return True
 
 
+async def _accept_analysis_availability(_available: bool) -> bool:
+    return True
+
+
+async def _reject_unexpected_analysis_retry() -> bool:
+    raise AssertionError("analysis retry was not expected")
+
+
 async def _wait_until_observation_is_cancelled() -> bool:
     await asyncio.Future()
     raise AssertionError("unreachable")
@@ -627,6 +637,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         wait_before_attempt_observation: Callable[
             [], Awaitable[bool]
         ] = _wait_until_observation_is_cancelled,
+        report_analysis_availability: Callable[
+            [bool], Awaitable[bool]
+        ] = _accept_analysis_availability,
+        wait_before_analysis_retry: Callable[
+            [], Awaitable[bool]
+        ] = _reject_unexpected_analysis_retry,
         maximum_cancellation_observation_gap_seconds: float = 45,
         terminal_intents: TerminalIntentStore | None = None,
         wait_before_terminal_retention_retry: Callable[
@@ -653,6 +669,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 report_attempt_observation_availability
             ),
             wait_before_attempt_observation=wait_before_attempt_observation,
+            report_analysis_availability=report_analysis_availability,
+            wait_before_analysis_retry=wait_before_analysis_retry,
             maximum_cancellation_observation_gap_seconds=(
                 maximum_cancellation_observation_gap_seconds
             ),
@@ -1338,6 +1356,111 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.start_command)
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
+
+    async def test_unavailable_analysis_retries_inside_one_started_attempt(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        running_progress = prepare_attempt_progress(
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            phase=AttemptProgressPhase.RUNNING,
+        )
+        client = _ProtocolScript(
+            calls,
+            progress_outcomes=(
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+                _progress_response(running_progress),
+            ),
+        )
+        outcomes = iter(
+            (
+                AnalysisUnavailable(),
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+            )
+        )
+
+        class RecoveringProcessor(_AnalysisScript):
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisOutcome:
+                self._calls.append("analysis.process")
+                self.requests.append(request)
+                await progress.report(AttemptProgressPhase.PREPARING)
+                outcome = next(outcomes)
+                if type(outcome) is AnalysisSucceeded:
+                    await progress.report(AttemptProgressPhase.RUNNING)
+                return outcome
+
+        availability: list[bool] = []
+        retries: list[int] = []
+
+        async def report(available: bool) -> bool:
+            availability.append(available)
+            return True
+
+        async def retry() -> bool:
+            retries.append(len(retries) + 1)
+            return True
+
+        result = await self._run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=RecoveringProcessor(
+                calls,
+                AnalysisIndeterminate(),
+            ),
+            report_analysis_availability=report,
+            wait_before_analysis_retry=retry,
+        )
+
+        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertEqual(calls.count("attempt.start"), 1)
+        self.assertEqual(calls.count("analysis.process"), 2)
+        self.assertEqual(availability, [False, True])
+        self.assertEqual(retries, [1])
+        self.assertEqual(
+            [command.phase for command in client.progress_commands],
+            [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
+        )
+        self.assertEqual(len(client.complete_commands), 1)
+        self.assertEqual(client.fail_commands, [])
+
+    async def test_declined_analysis_retry_preserves_the_started_attempt(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+        availability: list[bool] = []
+
+        async def report(available: bool) -> bool:
+            availability.append(available)
+            return True
+
+        async def decline_retry() -> bool:
+            return False
+
+        result = await self._run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=_AnalysisScript(calls, AnalysisUnavailable()),
+            report_analysis_availability=report,
+            wait_before_analysis_retry=decline_retry,
+        )
+
+        self.assertIs(type(result), AnalysisReconciliationNeeded)
+        self.assertIs(result.reason, AnalysisReconciliationReason.INDETERMINATE)
+        self.assertEqual(availability, [False])
+        self.assertEqual(calls.count("attempt.start"), 1)
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
 
     async def test_indeterminate_analysis_holds_without_terminal_submission(
         self,

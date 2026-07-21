@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from hashlib import sha256
@@ -146,6 +146,15 @@ class AnalysisIndeterminate:
 
 
 @dataclass(frozen=True, slots=True)
+class AnalysisUnavailable:
+    """Certify that re-invoking this immutable request is safe in this Attempt.
+
+    Retry-safe observations or remote calls may have occurred, but a processor
+    must not return this after a non-repeatable analysis effect.
+    """
+
+
+@dataclass(frozen=True, slots=True)
 class ReportedFailurePublication:
     """Authorize one API failure code with the occurrence's reported message."""
 
@@ -214,7 +223,10 @@ class AnalysisFailurePolicy:
 
 
 AnalysisOutcome: TypeAlias = (
-    AnalysisSucceeded | ClassifiedAnalysisFailure | AnalysisIndeterminate
+    AnalysisSucceeded
+    | ClassifiedAnalysisFailure
+    | AnalysisIndeterminate
+    | AnalysisUnavailable
 )
 
 
@@ -709,6 +721,11 @@ class ProviderAnalysisProcessor(Protocol):
         ...
 
 
+@dataclass(slots=True)
+class _AttemptProgressState:
+    last_attempted_phase: AttemptProgressPhase | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class _BoundAttemptProgressReporter:
     """Bind generic phases to one freshly admitted Server A attempt.
@@ -722,12 +739,26 @@ class _BoundAttemptProgressReporter:
     provider_client: ProviderProtocolClient
     provider_attempt_key: str
     execution_attempt_ref: str
+    _state: _AttemptProgressState = field(
+        default_factory=_AttemptProgressState,
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     async def report(self, phase: AttemptProgressPhase, /) -> None:
         command = prepare_attempt_progress(
             execution_attempt_ref=self.execution_attempt_ref,
             phase=phase,
         )
+        if phase is self._state.last_attempted_phase:
+            return
+        if self._state.last_attempted_phase is AttemptProgressPhase.RUNNING:
+            raise _ProgressReportingError
+        # Progress is best-effort observation. Remember the invocation before
+        # I/O because an unconfirmed response may still mean Server A committed
+        # it; replaying that phase would invent operational retry traffic.
+        self._state.last_attempted_phase = phase
         adapter_failed = False
         try:
             delivery = await self.provider_client.report_attempt_progress(command)
@@ -829,6 +860,8 @@ _TerminalStoreRetryWait: TypeAlias = Callable[
 _TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
 _AttemptObservationAvailability: TypeAlias = Callable[[bool], Awaitable[bool]]
 _AttemptObservationWait: TypeAlias = Callable[[], Awaitable[bool]]
+_AnalysisAvailability: TypeAlias = Callable[[bool], Awaitable[bool]]
+_AnalysisRetryWait: TypeAlias = Callable[[], Awaitable[bool]]
 
 
 class _TerminalAdapterRaised(RuntimeError):
@@ -1209,6 +1242,8 @@ async def run_one(
     terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: _AttemptObservationAvailability,
     wait_before_attempt_observation: _AttemptObservationWait,
+    report_analysis_availability: _AnalysisAvailability,
+    wait_before_analysis_retry: _AnalysisRetryWait,
     maximum_cancellation_observation_gap_seconds: float,
     wait_before_terminal_retention_retry: _TerminalStoreRetryWait,
     wait_before_terminal_redelivery: _TerminalRedeliveryWait,
@@ -1231,6 +1266,8 @@ async def run_one(
             report_attempt_observation_availability
         ),
         wait_before_attempt_observation=wait_before_attempt_observation,
+        report_analysis_availability=report_analysis_availability,
+        wait_before_analysis_retry=wait_before_analysis_retry,
         maximum_cancellation_observation_gap_seconds=(
             maximum_cancellation_observation_gap_seconds
         ),
@@ -1249,6 +1286,7 @@ async def run_one(
     del provider_client, analysis_processor, terminal_intents
     del report_attempt_observation_availability
     del wait_before_attempt_observation
+    del report_analysis_availability, wait_before_analysis_retry
     del wait_before_terminal_retention_retry
     del wait_before_terminal_redelivery, wait_before_terminal_retirement_retry
     try:
@@ -1276,6 +1314,8 @@ async def _run_one_lifecycle(
     terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: _AttemptObservationAvailability,
     wait_before_attempt_observation: _AttemptObservationWait,
+    report_analysis_availability: _AnalysisAvailability,
+    wait_before_analysis_retry: _AnalysisRetryWait,
     maximum_cancellation_observation_gap_seconds: float,
     wait_before_terminal_retention_retry: _TerminalStoreRetryWait,
     wait_before_terminal_redelivery: _TerminalRedeliveryWait,
@@ -1452,6 +1492,8 @@ async def _run_one_lifecycle(
                 report_attempt_observation_availability
             ),
             wait_before_observation=wait_before_attempt_observation,
+            report_analysis_availability=report_analysis_availability,
+            wait_before_analysis_retry=wait_before_analysis_retry,
             maximum_observation_gap_seconds=(
                 maximum_cancellation_observation_gap_seconds
             ),
@@ -1611,6 +1653,8 @@ async def _process_while_job_is_active(
     analysis_processor: ProviderAnalysisProcessor,
     report_observation_availability: _AttemptObservationAvailability,
     wait_before_observation: _AttemptObservationWait,
+    report_analysis_availability: _AnalysisAvailability,
+    wait_before_analysis_retry: _AnalysisRetryWait,
     maximum_observation_gap_seconds: float,
     progress: AttemptProgressReporter,
 ) -> AnalysisOutcome:
@@ -1658,7 +1702,13 @@ async def _process_while_job_is_active(
                 raise _AttemptObservationError("control_stopped")
 
     analysis = asyncio.create_task(
-        analysis_processor.process(request, progress=progress),
+        _process_until_available(
+            request,
+            analysis_processor=analysis_processor,
+            progress=progress,
+            report_availability=report_analysis_availability,
+            wait_before_retry=wait_before_analysis_retry,
+        ),
         name="provider-analysis",
     )
     observation = asyncio.create_task(
@@ -1721,6 +1771,31 @@ async def _process_while_job_is_active(
             cancellation_requested=observation_was_running,
         )
         raise
+
+
+async def _process_until_available(
+    request: AnalysisRequest,
+    *,
+    analysis_processor: ProviderAnalysisProcessor,
+    progress: AttemptProgressReporter,
+    report_availability: _AnalysisAvailability,
+    wait_before_retry: _AnalysisRetryWait,
+) -> AnalysisOutcome:
+    """Repeat only when the processor explicitly authorizes re-invocation."""
+
+    unavailable = False
+    while True:
+        outcome = await analysis_processor.process(request, progress=progress)
+        if type(outcome) is not AnalysisUnavailable:
+            if unavailable and not await report_availability(True):
+                return AnalysisIndeterminate()
+            return outcome
+        if not unavailable:
+            unavailable = True
+            if not await report_availability(False):
+                return AnalysisIndeterminate()
+        if not await wait_before_retry():
+            return AnalysisIndeterminate()
 
 
 async def _observe_attempt(

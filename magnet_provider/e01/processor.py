@@ -19,6 +19,7 @@ from magnet_provider.attempt_progress import (
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.controller import (
     AnalysisIndeterminate,
+    AnalysisUnavailable,
     AnalysisOutcome,
     AnalysisRequest,
     AnalysisSucceeded,
@@ -188,9 +189,7 @@ class E01AnalysisProcessor:
                     unavailable.attempted_configuration_ids
                 ),
             )
-            return ClassifiedAnalysisFailure(
-                E01FailureKind.INTERPRETER_UNAVAILABLE.value,
-            )
+            return AnalysisUnavailable()
         _report_interpreter_route(
             provider_attempt_key=request.provider_attempt_key,
             disposition="submitted_interpretation",

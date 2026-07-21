@@ -129,6 +129,9 @@ def _initialize(output: Path) -> None:
         b"request_timeout_seconds = 10\n"
         b"turn_timeout_seconds = 30\n"
         b"interpretation_timeout_seconds = 90\n\n"
+        b"[analysis_unavailable]\n"
+        b"initial_retry_interval_seconds = 1\n"
+        b"maximum_retry_interval_seconds = 4\n\n"
         b"[shutdown]\n"
         b"drain_timeout_seconds = 330\n",
         mode=0o600,

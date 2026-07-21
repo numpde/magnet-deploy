@@ -115,6 +115,7 @@ _STATUS_VALUES = frozenset(
         "unready:server_a",
         "unready:terminal_redelivery",
         "unready:runner",
+        "unready:analysis",
         "unready:feed_capacity",
         "unready:fatal",
         "held:attempt_in_progress",
@@ -580,6 +581,12 @@ async def _serve(
             page_size=config.feed_page_size,
             maximum_pages=config.feed_maximum_pages,
             poll_interval=config.poll_interval_seconds,
+            analysis_retry_initial_interval=(
+                config.analysis_unavailable_initial_retry_interval_seconds
+            ),
+            analysis_retry_maximum_interval=(
+                config.analysis_unavailable_maximum_retry_interval_seconds
+            ),
             maximum_cancellation_observation_gap=(
                 config.maximum_cancellation_observation_gap_seconds
             ),
@@ -756,6 +763,8 @@ async def _admit_serially(
     page_size: int,
     maximum_pages: int,
     poll_interval: float,
+    analysis_retry_initial_interval: float,
+    analysis_retry_maximum_interval: float,
     maximum_cancellation_observation_gap: float,
     status_path: Path,
     stop_event: asyncio.Event,
@@ -852,6 +861,12 @@ async def _admit_serially(
                             stop_event=stop_event,
                             forced_shutdown=forced_shutdown,
                             poll_interval=poll_interval,
+                            analysis_retry_initial_interval=(
+                                analysis_retry_initial_interval
+                            ),
+                            analysis_retry_maximum_interval=(
+                                analysis_retry_maximum_interval
+                            ),
                             maximum_cancellation_observation_gap=(
                                 maximum_cancellation_observation_gap
                             ),
@@ -1061,43 +1076,94 @@ async def _run_selected_job(
     stop_event: asyncio.Event,
     forced_shutdown: asyncio.Event,
     poll_interval: float,
+    analysis_retry_initial_interval: float,
+    analysis_retry_maximum_interval: float,
     maximum_cancellation_observation_gap: float,
     pace: _Pace,
 ) -> int | None | InputReadUnavailable | StartNotDelivered:
     announced_terminal_retry_events: set[str] = set()
     terminal_retry_error: Exception | None = None
     attempt_observation_unready = False
-    attempt_observation_error: Exception | None = None
+    operation_control_error: Exception | None = None
+    analysis_unready = False
+    analysis_retry_count = 0
+    next_analysis_retry_interval = analysis_retry_initial_interval
+    published_operation_status = processor_available_status
+
+    def retain_operation_control_error(error: Exception) -> None:
+        nonlocal operation_control_error
+        if operation_control_error is None:
+            operation_control_error = error
+
+    def publish_operation_status() -> None:
+        nonlocal published_operation_status
+        status = processor_available_status
+        if (
+            processor_available_status == "unready:server_a"
+            or attempt_observation_unready
+        ):
+            status = "unready:server_a"
+        elif analysis_unready:
+            status = "unready:analysis"
+        if status != published_operation_status:
+            _publish_if_running(status_path, status, stop_event)
+            published_operation_status = status
+
     async def report_attempt_observation_availability(
         available: bool,
     ) -> bool:
-        nonlocal attempt_observation_unready, attempt_observation_error
+        nonlocal attempt_observation_unready
         try:
             if not available and not attempt_observation_unready:
                 attempt_observation_unready = True
                 _event("attempt_observation_unavailable")
-                _publish_if_running(
-                    status_path,
-                    "unready:server_a",
-                    stop_event,
-                )
             elif available and attempt_observation_unready:
                 attempt_observation_unready = False
                 _event("attempt_observation_recovered")
-                _publish_if_running(
-                    status_path,
-                    processor_available_status,
-                    stop_event,
-                )
+            publish_operation_status()
             return True
         except Exception as error:
             # Let the controller join analysis and observation before this
             # process root propagates its own status-publication failure.
-            attempt_observation_error = error
+            retain_operation_control_error(error)
+            return False
+
+    async def report_analysis_availability(available: bool) -> bool:
+        nonlocal analysis_unready
+        try:
+            if not available and not analysis_unready:
+                analysis_unready = True
+                _event("analysis_unavailable")
+            elif available and analysis_unready:
+                analysis_unready = False
+                _event(
+                    "analysis_recovered",
+                    retry_count=str(analysis_retry_count),
+                )
+            publish_operation_status()
+            return True
+        except Exception as error:
+            retain_operation_control_error(error)
+            # Once the processor has recovered, preserve its completed outcome.
+            # The process root propagates this operational failure after
+            # run_one has performed the authoritative terminal operation.
+            return available
+
+    async def wait_before_analysis_retry() -> bool:
+        nonlocal analysis_retry_count, next_analysis_retry_interval
+        try:
+            analysis_retry_count += 1
+            interval = next_analysis_retry_interval
+            next_analysis_retry_interval = min(
+                analysis_retry_maximum_interval,
+                interval * 2,
+            )
+            return not await pace(None, interval)
+        except Exception as error:
+            retain_operation_control_error(error)
             return False
 
     async def wait_before_attempt_observation() -> bool:
-        nonlocal attempt_observation_error
         try:
             # None makes this a delay, not a stop-aware admission wait. An
             # already-started Attempt remains owned throughout graceful drain.
@@ -1105,7 +1171,7 @@ async def _run_selected_job(
         except Exception as error:
             # Pacing is process-owned control. Do not let an adapter failure
             # cross the controller boundary disguised as processor failure.
-            attempt_observation_error = error
+            retain_operation_control_error(error)
             return False
 
     def announce_terminal_retry(event_code: str, **facts: str) -> None:
@@ -1193,6 +1259,8 @@ async def _run_selected_job(
                 wait_before_attempt_observation=(
                     wait_before_attempt_observation
                 ),
+                report_analysis_availability=report_analysis_availability,
+                wait_before_analysis_retry=wait_before_analysis_retry,
                 maximum_cancellation_observation_gap_seconds=(
                     maximum_cancellation_observation_gap
                 ),
@@ -1224,9 +1292,9 @@ async def _run_selected_job(
                 raise terminal_retry_error
             if error.reconciliation is None:
                 raise
-            if attempt_observation_error is not None:
+            if operation_control_error is not None:
                 _report_hold(error.reconciliation)
-                raise attempt_observation_error
+                raise operation_control_error
             # The controller has already removed private command/input data
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
@@ -1239,14 +1307,14 @@ async def _run_selected_job(
                 raise FatalRunError("terminal_retry_outcome")
             _report_hold(outcome)
             raise terminal_retry_error
-        if attempt_observation_error is not None:
+        if operation_control_error is not None:
             if type(outcome) in {
                 AnalysisReconciliationNeeded,
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             }:
                 _report_hold(outcome)
-            raise attempt_observation_error
+            raise operation_control_error
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt() | JobCancelled():
                 if type(outcome) is JobCancelled:

@@ -23,6 +23,7 @@ from magnet_provider.controller import (
     AnalysisIndeterminate,
     AnalysisRequest,
     AnalysisSucceeded,
+    AnalysisUnavailable,
 )
 from magnet_provider.e01.processor import (
     E01_ANALYSIS_KIND_REF,
@@ -341,7 +342,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 _RecordingGenerator(),
             ).process(_request(), progress=_RecordingProgress())
 
-        self.assertEqual(outcome.kind, "interpreter_unavailable")
+        self.assertIs(type(outcome), AnalysisUnavailable)
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
         self.assertEqual(call.prompts[1][3], first.assistant_message)
         self.assertEqual(
@@ -683,13 +684,6 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
         assert forwarded is not None
         self.assertEqual(forwarded.failure_code, "input_rejected")
         self.assertEqual(forwarded.failure_message, REPORTED_MESSAGE)
-        self.assertIsNone(
-            policy.resolve(
-                ClassifiedAnalysisFailure(
-                    E01FailureKind.INTERPRETER_UNAVAILABLE.value
-                )
-            )
-        )
 
     def test_policy_requires_every_e01_failure(self) -> None:
         raw = files("magnet_provider").joinpath(

@@ -514,6 +514,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(config.interpreter_request_timeout_seconds, 25.0)
             self.assertEqual(config.interpreter_turn_timeout_seconds, 60.0)
             self.assertEqual(config.interpretation_timeout_seconds, 240.0)
+            self.assertEqual(
+                config.analysis_unavailable_initial_retry_interval_seconds,
+                5.0,
+            )
+            self.assertEqual(
+                config.analysis_unavailable_maximum_retry_interval_seconds,
+                60.0,
+            )
             self.assertIsNone(config.not_after)
 
             path.write_text(
@@ -560,6 +568,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "turn_timeout_seconds = 60\n"
                 "interpretation_timeout_seconds = 240",
                 "http_io_timeout_seconds = 60",
+            ),
+            _CONFIG.replace(
+                "maximum_retry_interval_seconds = 60",
+                "maximum_retry_interval_seconds = 4",
             ),
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -678,6 +690,131 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_analysis_unavailability_backs_off_inside_one_operation(
+        self,
+    ) -> None:
+        delays: list[float] = []
+        statuses: list[str] = []
+
+        async def pace(_stop: asyncio.Event | None, interval: float) -> bool:
+            delays.append(interval)
+            return False
+
+        async def recovering_run(*_args: object, **kwargs: object) -> object:
+            report_analysis = kwargs["report_analysis_availability"]
+            wait_for_retry = kwargs["wait_before_analysis_retry"]
+            report_observation = kwargs[
+                "report_attempt_observation_availability"
+            ]
+            await report_analysis(False)
+            for _ in range(6):
+                await wait_for_retry()
+            await report_observation(False)
+            await report_analysis(True)
+            await report_observation(True)
+            return AttemptCompleteReceipt(
+                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+                analysis_result_ref="analysis_result:sha256:" + "1" * 64,
+                committed_at=datetime(2026, 7, 21, tzinfo=UTC),
+                replayed=False,
+            )
+
+        with (
+            patch(
+                "magnet_provider.provider_process.run_one",
+                side_effect=recovering_run,
+            ) as run,
+            patch(
+                "magnet_provider.provider_process._publish_status",
+                side_effect=lambda _path, value: statuses.append(value),
+            ),
+        ):
+            outcome = await _run_selected_job(
+                _selection("job:first"),
+                authority=_authority(),
+                provider_client=object(),  # type: ignore[arg-type]
+                analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
+                terminal_intents=_NoTerminalIntents(),
+                processor_available_status="ready",
+                status_path=Path("/unused"),
+                stop_event=asyncio.Event(),
+                forced_shutdown=asyncio.Event(),
+                poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
+                maximum_cancellation_observation_gap=45,
+                pace=pace,
+            )
+
+        self.assertIsNone(outcome)
+        self.assertEqual(run.await_count, 1)
+        self.assertEqual(delays, [5, 10, 20, 40, 60, 60])
+        self.assertEqual(
+            statuses,
+            [
+                "unready:analysis",
+                "unready:server_a",
+                "ready",
+                "unready:runner",
+                "ready",
+            ],
+        )
+
+    async def test_recovery_status_failure_preserves_analysis_outcome(
+        self,
+    ) -> None:
+        terminal_outcome_reached = False
+
+        async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
+            return False
+
+        async def recovering_run(*_args: object, **kwargs: object) -> object:
+            nonlocal terminal_outcome_reached
+            report = kwargs["report_analysis_availability"]
+            self.assertTrue(await report(False))
+            self.assertTrue(await report(True))
+            terminal_outcome_reached = True
+            return AttemptCompleteReceipt(
+                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+                analysis_result_ref="analysis_result:sha256:" + "1" * 64,
+                committed_at=datetime(2026, 7, 21, tzinfo=UTC),
+                replayed=False,
+            )
+
+        def publish(_path: Path, status: str) -> None:
+            if status == "ready":
+                raise _StatusPublishError
+
+        with (
+            patch(
+                "magnet_provider.provider_process.run_one",
+                side_effect=recovering_run,
+            ),
+            patch(
+                "magnet_provider.provider_process._publish_status",
+                side_effect=publish,
+            ),
+        ):
+            with self.assertRaises(_StatusPublishError):
+                await _run_selected_job(
+                    _selection("job:first"),
+                    authority=_authority(),
+                    provider_client=object(),  # type: ignore[arg-type]
+                    analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
+                    terminal_intents=_NoTerminalIntents(),
+                    processor_available_status="ready",
+                    status_path=Path("/unused"),
+                    stop_event=asyncio.Event(),
+                    forced_shutdown=asyncio.Event(),
+                    poll_interval=5,
+                    analysis_retry_initial_interval=5,
+                    analysis_retry_maximum_interval=60,
+                    maximum_cancellation_observation_gap=45,
+                    pace=pace,
+                )
+
+        self.assertTrue(terminal_outcome_reached)
+
     async def test_cancellation_after_read_loss_does_not_report_recovery(
         self,
     ) -> None:
@@ -722,6 +859,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=asyncio.Event(),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=pace,
             )
@@ -928,6 +1067,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=stop,
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=pace,
             )
@@ -1450,6 +1591,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         stop_event=stop,
                         forced_shutdown=asyncio.Event(),
                         poll_interval=5,
+                        analysis_retry_initial_interval=5,
+                        analysis_retry_maximum_interval=60,
                         maximum_cancellation_observation_gap=45,
                         pace=AsyncMock(),
                     )
@@ -1492,6 +1635,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=asyncio.Event(),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=AsyncMock(),
             )
@@ -1572,6 +1717,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=asyncio.Event(),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=pace,
             )
@@ -1634,6 +1781,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=stop_event,
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=pace,
             )
@@ -1682,6 +1831,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     stop_event=asyncio.Event(),
                     forced_shutdown=asyncio.Event(),
                     poll_interval=5,
+                    analysis_retry_initial_interval=5,
+                    analysis_retry_maximum_interval=60,
                     maximum_cancellation_observation_gap=45,
                     pace=AsyncMock(),
                 )
@@ -2331,6 +2482,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=stop,
                 forced_shutdown=forced,
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=force_cutoff,
             )
@@ -2412,6 +2565,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=stop,
                 forced_shutdown=forced,
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=force_cutoff,
             )
@@ -2474,6 +2629,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=asyncio.Event(),
                 forced_shutdown=forced,
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=AsyncMock(),
             )
@@ -2532,6 +2689,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 stop_event=stop,
                 forced_shutdown=forced,
                 poll_interval=5,
+                analysis_retry_initial_interval=5,
+                analysis_retry_maximum_interval=60,
                 maximum_cancellation_observation_gap=45,
                 pace=AsyncMock(),
             )
@@ -2901,6 +3060,8 @@ def _admission_arguments(
         "page_size": 50,
         "maximum_pages": 2,
         "poll_interval": 5.0,
+        "analysis_retry_initial_interval": 5.0,
+        "analysis_retry_maximum_interval": 60.0,
         "maximum_cancellation_observation_gap": 45.0,
         "status_path": status,
         "stop_event": stop,
@@ -2926,6 +3087,8 @@ def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
         interpreter_request_timeout_seconds=25,
         interpreter_turn_timeout_seconds=60,
         interpretation_timeout_seconds=240,
+        analysis_unavailable_initial_retry_interval_seconds=5,
+        analysis_unavailable_maximum_retry_interval_seconds=60,
         shutdown_drain_timeout_seconds=drain_timeout,
     )
 
@@ -2993,6 +3156,10 @@ request_timeout_seconds = 300
 request_timeout_seconds = 25
 turn_timeout_seconds = 60
 interpretation_timeout_seconds = 240
+
+[analysis_unavailable]
+initial_retry_interval_seconds = 5
+maximum_retry_interval_seconds = 60
 
 [shutdown]
 drain_timeout_seconds = 330

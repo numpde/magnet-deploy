@@ -35,6 +35,12 @@ request_timeout_seconds = 25
 turn_timeout_seconds = 60
 interpretation_timeout_seconds = 240
 
+[analysis_unavailable]
+# Retry only when a processor explicitly authorizes re-invoking the same
+# immutable request. Intervals are jittered; success or a new Job resets them.
+initial_retry_interval_seconds = 5
+maximum_retry_interval_seconds = 60
+
 [shutdown]
 # This exceeds one runner request so normal shutdown can preserve its outcome.
 # Startup rejects values above the deployment-owned drain maximum. The lower

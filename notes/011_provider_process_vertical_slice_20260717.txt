@@ -396,6 +396,13 @@ The existing typed facts decide the outer action once:
                                               readiness, then retry the same
                                               selected Job
 
+    AnalysisUnavailable                      publish unready:analysis and
+                                              retry the immutable request inside
+                                              the same observed Attempt with a
+                                              capped, jittered backoff; success
+                                              restores the independently known
+                                              Server A status
+
     Job cancellation observed                stop and join local analysis;
                                               submit no terminal mutation;
                                               or, after a completion conflict,
@@ -484,6 +491,7 @@ The status vocabulary is exactly:
     unready:server_a
     unready:terminal_redelivery
     unready:runner
+    unready:analysis
     unready:feed_capacity
     unready:fatal
     held:attempt_in_progress
@@ -520,7 +528,8 @@ Caller / API attempt
 Caller progress
     The provider makes one signed, non-retried `PUT` to
     `/provider/v1/execution-attempts/{execution_attempt_ref}/progress` for each
-    reported phase. A typed remote rejection, unavailable delivery, or invalid
+    distinct reported phase; an immediate repeat is coalesced inside the
+    Attempt-bound reporter. A typed remote rejection, unavailable delivery, or invalid
     receipt emits one bounded operator record and does not replace the analysis
     outcome. Local phase, identity, adapter, or result-type drift remains fatal.
     Each report uses the configured Server A HTTP-I/O bound, so two unavailable
@@ -552,11 +561,11 @@ Deployment operator
     documents, URLs, credentials, prompts, input, assistant messages, canonical
     bodies, candidates, or arbitrary exception text.
 
-An all-endpoint interpreter outage becomes the classified
-`interpreter_unavailable` occurrence. The current policy keeps it local, so it
-cannot spam the API or caller with provider-operational failure. The provider
-holds the attempt for reconciliation and reports only content-free
-endpoint-selection provenance.
+An all-endpoint interpreter outage authorizes re-invoking the immutable request
+inside its already-started Attempt. It cannot become an API failure or caller
+message. The process publishes `unready:analysis`, retries with its configured
+capped backoff while normal cancellation observation continues, and restores
+readiness after a trustworthy analysis outcome.
 
 
 Configuration and credential authority
@@ -583,6 +592,8 @@ The operator-supplied provider TOML owns runtime operator policy only:
   `turn_timeout_seconds` for that assistant turn including its bounded retry,
   and
   `interpretation_timeout_seconds` for the whole interpretation;
+- initial and maximum nominal retry intervals for `AnalysisUnavailable`; each
+  actual wait applies the process root's normal jitter;
 - active-operation shutdown drain timeout.
 
 The separately packaged E01 failure-policy TOML is code-owned product policy:

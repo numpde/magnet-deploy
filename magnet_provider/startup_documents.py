@@ -54,6 +54,7 @@ _CONFIG_TABLES = frozenset(
         "feed",
         "runner",
         "interpreter",
+        "analysis_unavailable",
         "shutdown",
     }
 )
@@ -90,6 +91,8 @@ class ProviderProcessConfig:
     interpreter_request_timeout_seconds: float
     interpreter_turn_timeout_seconds: float
     interpretation_timeout_seconds: float
+    analysis_unavailable_initial_retry_interval_seconds: float
+    analysis_unavailable_maximum_retry_interval_seconds: float
     shutdown_drain_timeout_seconds: float
 
 
@@ -173,6 +176,14 @@ def parse_provider_process_config(
             "interpretation_timeout_seconds",
         },
     )
+    analysis_unavailable = _table(
+        document,
+        "analysis_unavailable",
+        {
+            "initial_retry_interval_seconds",
+            "maximum_retry_interval_seconds",
+        },
+    )
     shutdown = _table(document, "shutdown", {"drain_timeout_seconds"})
     not_before = _utc_datetime(generation["not_before"], "not_before")
     not_after_value = generation.get("not_after")
@@ -200,6 +211,22 @@ def parse_provider_process_config(
         raise ValueError(
             "provider configuration runner startup timeout exceeds its "
             "provider maximum"
+        )
+    analysis_unavailable_initial_retry_interval_seconds = _timeout(
+        analysis_unavailable["initial_retry_interval_seconds"],
+        "analysis-unavailable initial retry interval",
+    )
+    analysis_unavailable_maximum_retry_interval_seconds = _timeout(
+        analysis_unavailable["maximum_retry_interval_seconds"],
+        "analysis-unavailable maximum retry interval",
+    )
+    if (
+        analysis_unavailable_maximum_retry_interval_seconds
+        < analysis_unavailable_initial_retry_interval_seconds
+    ):
+        raise ValueError(
+            "analysis-unavailable maximum retry interval must not be below "
+            "its initial interval"
         )
     return ProviderProcessConfig(
         server_a_origin=_text(server_a["origin"], "origin"),
@@ -237,6 +264,12 @@ def parse_provider_process_config(
         interpretation_timeout_seconds=_timeout(
             interpreter["interpretation_timeout_seconds"],
             "interpretation timeout",
+        ),
+        analysis_unavailable_initial_retry_interval_seconds=(
+            analysis_unavailable_initial_retry_interval_seconds
+        ),
+        analysis_unavailable_maximum_retry_interval_seconds=(
+            analysis_unavailable_maximum_retry_interval_seconds
         ),
         shutdown_drain_timeout_seconds=shutdown_drain_timeout_seconds,
     )
