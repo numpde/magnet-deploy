@@ -20,7 +20,6 @@ import ssl
 import threading
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-import certifi
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
@@ -65,9 +64,13 @@ def _initialize(output: Path) -> None:
     output.mkdir(mode=0o755, exist_ok=True)
     if any(output.iterdir()):
         raise ValueError("fixture output directory must be empty")
+    provider = output / "provider"
+    peer = output / "peer"
+    provider.mkdir(mode=0o700)
+    peer.mkdir(mode=0o700)
     signing_key = ed25519.Ed25519PrivateKey.generate()
     _write(
-        output / "provider.signing.private.json",
+        provider / "provider.signing.private.json",
         canonical_json_bytes(
             {
                 "algorithm": "ed25519",
@@ -91,22 +94,24 @@ def _initialize(output: Path) -> None:
         + b"\n",
         mode=0o600,
     )
-    interpreter = output / "openai-chat-completions.d"
+    interpreter = provider / "openai-chat-completions.d"
     interpreter.mkdir(mode=0o700)
     _write(
         interpreter / "10-fixture.toml",
         b'id = "provider-e2e"\n'
-        b'base_url = "https://fixture:8443/v1"\n'
+        b'base_url = "http://fixture:8080/v1"\n'
         b'api_key = "fixture-only"\n'
         b'model = "scripted-e2e"\n',
         mode=0o600,
     )
     _write(
-        output / "provider.toml",
+        provider / "provider.toml",
         b'schema_id = "magnet.provider.process.config.v1"\n\n'
         b"[server_a]\n"
         b'origin = "https://fixture:8443"\n'
-        b"http_io_timeout_seconds = 30\n\n"
+        b"http_io_timeout_seconds = 30\n"
+        b'tls_ca_certificate_path = '
+        b'"/run/config/magnet-provider/server-a-ca.crt"\n\n'
         b"[attempt_observation]\n"
         b"maximum_gap_seconds = 45\n\n"
         b"[run_generation]\n"
@@ -128,10 +133,10 @@ def _initialize(output: Path) -> None:
         b"drain_timeout_seconds = 330\n",
         mode=0o600,
     )
-    _write_tls_material(output)
+    _write_tls_material(peer=peer, provider=provider)
 
 
-def _write_tls_material(output: Path) -> None:
+def _write_tls_material(*, peer: Path, provider: Path) -> None:
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     server_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "provider-e2e")])
@@ -166,9 +171,9 @@ def _write_tls_material(output: Path) -> None:
         )
         .sign(ca_key, hashes.SHA256())
     )
-    _write(output / "server.crt", server.public_bytes(serialization.Encoding.PEM))
+    _write(peer / "server.crt", server.public_bytes(serialization.Encoding.PEM))
     _write(
-        output / "server.key",
+        peer / "server.key",
         server_key.private_bytes(
             serialization.Encoding.PEM,
             serialization.PrivateFormat.PKCS8,
@@ -176,13 +181,9 @@ def _write_tls_material(output: Path) -> None:
         ),
         mode=0o600,
     )
-    # The check changes trust roots, not provider transport behavior. Preserve
-    # the pinned public bundle and append only this run's ephemeral CA.
     _write(
-        output / "ca-bundle.pem",
-        Path(certifi.where()).read_bytes()
-        + b"\n"
-        + ca.public_bytes(serialization.Encoding.PEM),
+        provider / "server-a-ca.crt",
+        ca.public_bytes(serialization.Encoding.PEM),
     )
 
 
@@ -203,9 +204,46 @@ class _State:
         self.feed_views: list[bool] = []
 
 
-class _Handler(BaseHTTPRequestHandler):
-    server: "_FixtureServer"
+class _BaseHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def log_message(self, _format: str, *_arguments: object) -> None:
+        # BaseHTTPRequestHandler logs caller-controlled targets by default.
+        # Suppress them because this lane deliberately keeps private inputs out
+        # of both terminal output and retained Docker logs.
+        return
+
+    def _read_body(self) -> bytes:
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            raise ValueError
+        length = int(raw_length)
+        if not 0 < length <= 2 * 1024 * 1024:
+            raise ValueError
+        return self.rfile.read(length)
+
+    def _send_json(self, value: JsonValue) -> None:
+        raw = canonical_json_bytes(value)
+        self.send_response(200)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _send_error(self) -> None:
+        raw = b"fixture rejected request\n"
+        self.send_response(500)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+class _ServerAHandler(_BaseHandler):
+    server: "_ServerAServer"
 
     def do_GET(self) -> None:
         try:
@@ -232,39 +270,6 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         try:
             target = urlsplit(self.path)
-            if target.path == "/v1/chat/completions":
-                if self.headers.get("Authorization") != "Bearer fixture-only":
-                    raise ValueError("invalid_fixture_authorization")
-                json.loads(self._read_body())
-                self._send_json(
-                    {
-                        "choices": [
-                            {
-                                "message": {
-                                    "content": None,
-                                    "role": "assistant",
-                                    "tool_calls": [
-                                        {
-                                            "function": {
-                                                "arguments": json.dumps(
-                                                    {
-                                                        "value": json.loads(
-                                                            _SEMANTIC_INPUT_PATH.read_bytes()
-                                                        )
-                                                    }
-                                                ),
-                                                "name": "submit_interpretation",
-                                            },
-                                            "id": "provider-e2e-call",
-                                            "type": "function",
-                                        }
-                                    ],
-                                }
-                            }
-                        ]
-                    }
-                )
-                return
             self._require_signature(body=True)
             body, document = self._read_json()
             if target.path == "/provider/v1/execution-attempts/start":
@@ -294,12 +299,6 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             self.server.fail("invalid_server_a_put")
             self._send_error()
-
-    def log_message(self, _format: str, *_arguments: object) -> None:
-        # BaseHTTPRequestHandler logs caller-controlled targets by default.
-        # Suppress them because this lane deliberately keeps private inputs out
-        # of both terminal output and retained Docker logs.
-        return
 
     def _feed(self, raw_query: str) -> dict[str, object]:
         fields = parse_qsl(raw_query, keep_blank_values=True, strict_parsing=True)
@@ -479,40 +478,54 @@ class _Handler(BaseHTTPRequestHandler):
         raw = self._read_body()
         return raw, parse_canonical_json_bytes(raw)
 
-    def _read_body(self) -> bytes:
-        raw_length = self.headers.get("Content-Length")
-        if raw_length is None:
-            raise ValueError
-        length = int(raw_length)
-        if not 0 < length <= 2 * 1024 * 1024:
-            raise ValueError
-        return self.rfile.read(length)
 
-    def _send_json(self, value: JsonValue) -> None:
-        raw = canonical_json_bytes(value)
-        self.send_response(200)
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.wfile.write(raw)
+class _OpenAIHandler(_BaseHandler):
+    server: "_OpenAIServer"
 
-    def _send_error(self) -> None:
-        raw = b"fixture rejected request\n"
-        self.send_response(500)
-        self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Content-Type", "text/plain")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.wfile.write(raw)
+    def do_POST(self) -> None:
+        try:
+            if urlsplit(self.path).path != "/v1/chat/completions":
+                raise ValueError("unexpected_openai_target")
+            if self.headers.get("Authorization") != "Bearer fixture-only":
+                raise ValueError("invalid_fixture_authorization")
+            json.loads(self._read_body())
+            semantic_input = json.loads(_SEMANTIC_INPUT_PATH.read_bytes())
+            self._send_json(
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "content": None,
+                                "role": "assistant",
+                                "tool_calls": [
+                                    {
+                                        "function": {
+                                            "arguments": json.dumps(
+                                                {
+                                                    "value": semantic_input,
+                                                }
+                                            ),
+                                            "name": "submit_interpretation",
+                                        },
+                                        "id": "provider-e2e-call",
+                                        "type": "function",
+                                    }
+                                ],
+                            }
+                        }
+                    ]
+                }
+            )
+        except Exception:
+            self.server.fail("invalid_openai_post")
+            self._send_error()
 
 
-class _FixtureServer(ThreadingHTTPServer):
+class _ServerAServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, address: tuple[str, int]) -> None:
-        super().__init__(address, _Handler)
+        super().__init__(address, _ServerAHandler)
         self.state = _State()
         self.failure: str | None = None
         self.completed = False
@@ -527,14 +540,38 @@ class _FixtureServer(ThreadingHTTPServer):
         threading.Thread(target=self.shutdown, daemon=True).start()
 
 
+class _OpenAIServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(
+        self,
+        address: tuple[str, int],
+        server_a: _ServerAServer,
+    ) -> None:
+        super().__init__(address, _OpenAIHandler)
+        self.server_a = server_a
+
+    def fail(self, reason: str) -> None:
+        self.server_a.fail(reason)
+
+
 def _serve(directory: Path) -> int:
-    server = _FixtureServer(("0.0.0.0", 8443))
+    server = _ServerAServer(("0.0.0.0", 8443))
+    openai_server = _OpenAIServer(("0.0.0.0", 8080), server)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(directory / "server.crt", directory / "server.key")
     server.socket = context.wrap_socket(server.socket, server_side=True)
+    openai_thread = threading.Thread(
+        target=openai_server.serve_forever,
+        daemon=True,
+    )
+    openai_thread.start()
     try:
         server.serve_forever()
     finally:
+        openai_server.shutdown()
+        openai_thread.join()
+        openai_server.server_close()
         server.server_close()
     if server.failure is not None:
         print(f"provider-e2e fixture failed: {server.failure}", flush=True)
@@ -548,8 +585,8 @@ def _serve(directory: Path) -> int:
 
 def _healthcheck() -> int:
     try:
-        # This only proves that the local fixture listener is ready. The
-        # provider's mounted CA bundle owns the real peer-authentication proof.
+        # This only proves that both local listeners are ready. The mounted CA
+        # supplies trust; the provider's first HTTPS exchange proves the peer.
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
@@ -557,6 +594,8 @@ def _healthcheck() -> int:
             socket.create_connection(("127.0.0.1", 8443), timeout=2) as connection,
             context.wrap_socket(connection, server_hostname="fixture"),
         ):
+            pass
+        with socket.create_connection(("127.0.0.1", 8080), timeout=2):
             return 0
     except OSError:
         return 1

@@ -1124,31 +1124,38 @@ case "$action" in
             --volume "$fixture_directory:/out" \
             --entrypoint python magnet-deploy/python-unit-test:local \
             -P /test-suites/e2e/provider_process_fixture.py init /out
+        provider_fixture_directory="$fixture_directory/provider"
+        peer_fixture_directory="$fixture_directory/peer"
+        fixture_directories=(
+            "$provider_fixture_directory"
+            "$provider_fixture_directory/openai-chat-completions.d"
+            "$peer_fixture_directory"
+        )
         fixture_files=(
-            "$fixture_directory/provider.toml"
-            "$fixture_directory/provider.signing.private.json"
-            "$fixture_directory/ca-bundle.pem"
-            "$fixture_directory/server.crt"
-            "$fixture_directory/server.key"
-            "$fixture_directory/openai-chat-completions.d/10-fixture.toml"
+            "$provider_fixture_directory/provider.toml"
+            "$provider_fixture_directory/provider.signing.private.json"
+            "$provider_fixture_directory/server-a-ca.crt"
+            "$provider_fixture_directory/openai-chat-completions.d/10-fixture.toml"
+            "$peer_fixture_directory/server.crt"
+            "$peer_fixture_directory/server.key"
         )
         setfacl --remove-default -- "$fixture_directory"
         setfacl --remove-all -- \
             "$fixture_directory" \
-            "$fixture_directory/openai-chat-completions.d" \
+            "${fixture_directories[@]}" \
             "${fixture_files[@]}"
         setfacl -m "u::rwx,u:$provider_secret_uid:--x,g::---,m::--x,o::---" \
             "$fixture_directory"
         setfacl -m "$provider_secret_directory_acl" \
-            "$fixture_directory/openai-chat-completions.d"
+            "${fixture_directories[@]}"
         setfacl -m "$provider_secret_file_acl" \
             "${fixture_files[@]}"
 
-        export PROVIDER_CONFIG_PATH="$fixture_directory/provider.toml"
-        export PROVIDER_SIGNING_CREDENTIAL_PATH="$fixture_directory/provider.signing.private.json"
-        export INTERPRETER_CONFIG_PATH="$fixture_directory/openai-chat-completions.d"
-        export PROVIDER_CHECK_CA_BUNDLE="$fixture_directory/ca-bundle.pem"
-        export PROVIDER_CHECK_FIXTURE_DIRECTORY="$fixture_directory"
+        export PROVIDER_CONFIG_PATH="$provider_fixture_directory/provider.toml"
+        export PROVIDER_SIGNING_CREDENTIAL_PATH="$provider_fixture_directory/provider.signing.private.json"
+        export INTERPRETER_CONFIG_PATH="$provider_fixture_directory/openai-chat-completions.d"
+        export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture_directory/server-a-ca.crt"
+        export PROVIDER_CHECK_PEER_DIRECTORY="$peer_fixture_directory"
         require_selected_checkout
         provider_check_configured=1
 

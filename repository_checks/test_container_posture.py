@@ -572,11 +572,15 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "internal: true",
             f'user: "{provider_uid}:{provider_uid}"',
             f"uid={provider_uid},gid={provider_uid}",
-            "PROVIDER_CHECK_CA_BUNDLE",
-            "PROVIDER_CHECK_FIXTURE_DIRECTORY",
+            "PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE",
+            "PROVIDER_CHECK_PEER_DIRECTORY",
         ):
             self.assertIn(required, check_compose)
-        self.assertNotIn("/var/run/docker.sock", check_compose)
+        for forbidden in (
+            "/var/run/docker.sock",
+            "/site-packages/",
+        ):
+            self.assertNotIn(forbidden, check_compose)
 
         runtime = (
             REVIEWED_ROOT / "scripts/provider-deployment.sh"

@@ -12,11 +12,12 @@ services:
       runner:
         condition: service_started
     volumes:
-      # The production client still requires HTTPS. This check changes only
-      # its trust roots, using a run-local CA generated outside the checkout.
+      # The fake API remains behind the production HTTPS boundary. Its
+      # run-local CA enters through the same explicit trust seam used by a
+      # localhost deployment, never through Python package internals.
       - type: bind
-        source: "${PROVIDER_CHECK_CA_BUNDLE:?set PROVIDER_CHECK_CA_BUNDLE through make}"
-        target: /usr/local/lib/python3.11/site-packages/certifi/cacert.pem
+        source: "${PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE:?set PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE through make}"
+        target: /run/config/magnet-provider/server-a-ca.crt
         read_only: true
 
   fixture:
@@ -38,7 +39,7 @@ services:
       - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
       - type: bind
-        source: "${PROVIDER_CHECK_FIXTURE_DIRECTORY:?set PROVIDER_CHECK_FIXTURE_DIRECTORY through make}"
+        source: "${PROVIDER_CHECK_PEER_DIRECTORY:?set PROVIDER_CHECK_PEER_DIRECTORY through make}"
         target: /fixture
         read_only: true
     entrypoint:
