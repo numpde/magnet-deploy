@@ -63,6 +63,28 @@ if [ "${1:-}" = logs ]; then
 fi
 
 if [ "${1:-}" = compose ]; then
+    case " $* " in
+        *" config --variables "*)
+            printf '%s' "${FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT:-}"
+            exit "${FAKE_DOCKER_COMPOSE_VARIABLES_STATUS:-0}"
+            ;;
+        *" config "*)
+            if [ "${FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV:-0}" -eq 1 ]; then
+                printf 'provider=%s\nrunner=%s\ndeployment=%s\ngpu=%s\nca=%s\nconfig=%s\ncredential=%s\ninterpreter=%s\n' \
+                    "${PROVIDER_IMAGE_REF:-}" \
+                    "${RUNNER_IMAGE_REF:-}" \
+                    "${PROVIDER_DEPLOYMENT:-}" \
+                    "${GPU_DEVICE:-}" \
+                    "${LOCALHOST_CA_CERTIFICATE_PATH:-}" \
+                    "${PROVIDER_CONFIG_PATH:-}" \
+                    "${PROVIDER_SIGNING_CREDENTIAL_PATH:-}" \
+                    "${INTERPRETER_CONFIG_PATH:-}"
+            else
+                printf '%s' "${FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT:-}"
+            fi
+            exit "${FAKE_DOCKER_COMPOSE_CONFIG_STATUS:-0}"
+            ;;
+    esac
     for argument in "$@"; do
         case "$argument" in
             build) exit "${FAKE_DOCKER_BUILD_STATUS:-0}" ;;

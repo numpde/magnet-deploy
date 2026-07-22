@@ -31,6 +31,12 @@ done
 cp -- "$source_root/repository_checks/fixtures/fake-docker.sh" \
     "$test_tools/docker"
 chmod 0755 "$test_tools/docker"
+printf '%s\n' \
+    '#!/bin/sh' \
+    'printf '\''%s'\'' "${FAKE_NVIDIA_SMI_OUTPUT:-}"' \
+    'exit "${FAKE_NVIDIA_SMI_STATUS:-0}"' \
+    > "$test_tools/nvidia-smi"
+chmod 0755 "$test_tools/nvidia-smi"
 
 write_fixture() {
     local path=$1 content=$2 parent=${1%/*}
@@ -47,10 +53,23 @@ write_fixture models/test_runner/runner/check-inputs.sh \
     $'#!/usr/bin/env bash\nset -euo pipefail\nprintf \'%s\\n\' "$*" >> "${FAKE_RUNNER_CHECK_LOG:?}"\nif [[ -n ${FAKE_RUNNER_CHECK_MUTATE_PATH:-} ]]; then\n    printf \'\\n# runner-check drift\\n\' >> "$FAKE_RUNNER_CHECK_MUTATE_PATH"\nfi\nif [[ -n ${FAKE_RUNNER_CHECK_COMMIT_REPO:-} ]]; then\n    git -C "$FAKE_RUNNER_CHECK_COMMIT_REPO" commit --quiet --allow-empty -m \'concurrent clean revision\'\nfi\nexit "${FAKE_RUNNER_CHECK_STATUS:-0}"\n'
 chmod 0755 "$fixture/models/test_runner/runner/check-inputs.sh"
 write_fixture models/test_runner/runner/common.py $'COMMON=1\n'
+write_fixture models/test_runner/runner/serve.compose.yml $'services:\n  runner: {}\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
     $'models/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nshared/protocol.py\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1\n'
+write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
+    $'services:\n  runner: {}\n'
 write_fixture models/test_runner/runner/targets/cuda/requirements.lock $'cuda==1\n'
+write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
+    $'services:\n  runner: {}\n'
+write_fixture compose/provider.yml $'services:\n  provider: {}\n'
+write_fixture compose/provider-deployment.yml $'services: {}\n'
+write_fixture compose/provider-localhost.yml $'services: {}\n'
+write_fixture config/deployments/test/provider.toml $'config = 1\n'
+write_fixture secrets/deployments/test/provider.signing.private.json \
+    $'{"fixture": true}\n'
+write_fixture secrets/deployments/test/openai-chat-completions.d/.keep ''
+write_fixture localhost-ca.crt $'fixture CA\n'
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
 
@@ -88,6 +107,10 @@ provider_reference="$(
 runner_reference="$(
     "$fixture/scripts/local-image-reference.sh" runner "$cpu_id" \
         test_runner cpu
+)"
+cuda_reference="$(
+    "$fixture/scripts/local-image-reference.sh" runner "$cuda_id" \
+        test_runner cuda
 )"
 readonly docker_log="$work/provider-build.docker.log"
 readonly build_stdout="$work/provider-build.stdout"
@@ -266,6 +289,102 @@ run_runner_build FAKE_RUNNER_CHECK_COMMIT_REPO="$fixture"
         *'revision changed while the selected runner inputs were checked'* ]] ||
     fail 'runner build admitted a different clean revision after its input check'
 
+readonly config_stdout="$work/deployment-config.stdout"
+readonly config_stderr="$work/deployment-config.stderr"
+readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nIMAGE_PLATFORM true\nRUNNER_IMAGE_REF true\n'
+readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nIMAGE_PLATFORM true\nRUNNER_IMAGE_REF true\nGPU_DEVICE true\n'
+
+run_deployment_config() {
+    : > "$docker_log"
+    : > "$config_stdout"
+    : > "$config_stderr"
+    set +e
+    env \
+        PATH="$test_tools:$PATH" \
+        IMAGE_PLATFORM=linux/amd64 \
+        DEPLOYMENT_INPUT=test \
+        DEPLOYMENT_INPUT_ORIGIN='command line' \
+        RUNNER_INPUT=test_runner \
+        RUNNER_INPUT_ORIGIN='command line' \
+        TARGET_INPUT=cpu \
+        TARGET_INPUT_ORIGIN='command line' \
+        GPU_DEVICE_INPUT_ORIGIN=undefined \
+        LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN=undefined \
+        PROVIDER_LOCALHOST=0 \
+        FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
+        FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV=1 \
+        "$@" \
+        "$fixture/scripts/provider-deployment.sh" config \
+        > "$config_stdout" 2> "$config_stderr"
+    config_status=$?
+    set -e
+}
+
+# A preview names committed image inputs while showing the current worktree's
+# Compose projection; it neither selects a local image nor changes runtime.
+write_fixture unrelated.txt $'dirty preview\n'
+run_deployment_config
+mapfile -t config_commands < "$docker_log"
+[[ "$config_status" == 0 && ! -s "$config_stderr" && \
+    ${#config_commands[@]} -eq 2 && \
+    "${config_commands[0]}" == \
+        *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
+    "${config_commands[1]}" == \
+        *"-p magnet-deploy-provider-test --project-directory $fixture -f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/compose/provider-deployment.yml config"* && \
+    "$(<"$config_stdout")" == \
+        *"provider=$provider_reference"* && \
+    "$(<"$config_stdout")" == *"runner=$runner_reference"* && \
+    "$(<"$config_stdout")" == *"deployment=test"* && \
+    "$(<"$config_stdout")" == *"config=$fixture/config/deployments/test/provider.toml"* && \
+    "$(<"$config_stdout")" == *"credential=$fixture/secrets/deployments/test/provider.signing.private.json"* && \
+    "$(<"$config_stdout")" == *"interpreter=$fixture/secrets/deployments/test/openai-chat-completions.d"* ]] ||
+    fail 'deployment config did not atomically project its exact committed inputs'
+git -C "$fixture" restore -- unrelated.txt
+
+run_deployment_config \
+    TARGET_INPUT=cuda \
+    GPU_DEVICE_INPUT_ORIGIN='command line' \
+    GPU_DEVICE_INPUT=GPU-11111111-2222-3333-4444-555555555555 \
+    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cuda_variables"
+[[ "$config_status" == 0 && ! -s "$config_stderr" && \
+    "$(<"$config_stdout")" == *"runner=$cuda_reference"* && \
+    "$(<"$config_stdout")" == \
+        *'gpu=GPU-11111111-2222-3333-4444-555555555555'* ]] ||
+    fail 'deployment config did not project the target-declared GPU input'
+
+run_deployment_config \
+    GPU_DEVICE_INPUT_ORIGIN='command line' \
+    GPU_DEVICE_INPUT=GPU-11111111-2222-3333-4444-555555555555
+[[ "$config_status" == 2 && ! -s "$config_stdout" && \
+    "$(<"$config_stderr")" == *'GPU_DEVICE is not used'* ]] ||
+    fail 'deployment config admitted an unused GPU input'
+
+run_deployment_config \
+    TARGET_INPUT=cuda \
+    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cuda_variables" \
+    FAKE_NVIDIA_SMI_STATUS=130
+mapfile -t config_commands < "$docker_log"
+[[ "$config_status" == 130 && ! -s "$config_stdout" && \
+    ${#config_commands[@]} -eq 1 ]] ||
+    fail 'deployment config did not preserve GPU discovery cancellation'
+
+run_deployment_config \
+    PROVIDER_LOCALHOST=1 \
+    LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' \
+    LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt"
+mapfile -t config_commands < "$docker_log"
+[[ "$config_status" == 0 && ! -s "$config_stderr" && \
+    "$(<"$config_stdout")" == *"ca=$fixture/localhost-ca.crt"* && \
+    "${config_commands[1]}" == \
+        *"-f $fixture/compose/provider-deployment.yml -f $fixture/compose/provider-localhost.yml config"* ]] ||
+    fail 'localhost config did not add its explicit trust overlay once'
+
+run_deployment_config FAKE_DOCKER_COMPOSE_CONFIG_STATUS=7
+[[ "$config_status" == 7 && ! -s "$config_stdout" && \
+    "$(<"$config_stderr")" == *'no preview was published'* ]] ||
+    fail 'failed deployment config published a partial preview'
+
 # Dirty and remove selected worktree files after capturing the revision. The
 # materialized context must still come exclusively from that Git snapshot.
 write_fixture models/test_runner/runner/common.py $'DIRTY=1\n'
@@ -369,4 +488,5 @@ if input_id "$revision" provider >/dev/null 2>&1; then
     fail 'symlinked image input manifest was accepted'
 fi
 
-printf '%s\n' 'image build input identities and contexts are coherent'
+printf '%s\n' \
+    'image build input identities, contexts, and deployment preview are coherent'

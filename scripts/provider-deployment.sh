@@ -17,7 +17,7 @@ readonly action=$1
 [[ "$action" == init || "$action" == list || "$action" == status || \
     "$action" == provider-logs || "$action" == runner-logs || \
     "$action" == down || "$action" == provider-build || \
-    "$action" == runner-build ]] ||
+    "$action" == runner-build || "$action" == config ]] ||
     fail "unknown repository operation: $action"
 
 reject_command_line_input() {
@@ -47,6 +47,20 @@ case "$action" in
         reject_command_line_input GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}"
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
+        ;;
+    config)
+        [[ "${PROVIDER_LOCALHOST:-0}" == 0 || \
+            "${PROVIDER_LOCALHOST:-0}" == 1 ]] ||
+            fail 'PROVIDER_LOCALHOST must be supplied by make as 0 or 1'
+        if [[ "${PROVIDER_LOCALHOST:-0}" == 1 ]]; then
+            [[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" == \
+                'command line' ]] ||
+                fail 'LOCALHOST_CA_CERTIFICATE must be set on the make command line for a localhost deployment preview'
+        elif [[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" == \
+            'command line' ]]; then
+            fail \
+                'LOCALHOST_CA_CERTIFICATE is accepted only by provider/deployment/config/localhost or provider/deployment/up/localhost'
+        fi
         ;;
 esac
 
@@ -119,9 +133,14 @@ require_source_file "$operator_input"
 source "$operator_input"
 
 readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
+readonly provider_compose="$repo_root/compose/provider.yml"
+readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
+readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
+readonly provider_startup_wait_seconds=120
+readonly provider_maximum_shutdown_drain_seconds=330
 
 exit_external_failure() {
     local status=$1
@@ -419,6 +438,207 @@ build_runner_image() {
         'Rerun the command from the current clean checkout.'
     build_captured_image \
         runner "$build_revision" "$image_platform" "$runner" "$target"
+}
+
+resolve_initialized_deployment() {
+    local -n resolved_deployment=$1
+    local selected inventory
+    local -a choices=()
+    if [[ "${DEPLOYMENT_INPUT_ORIGIN:-}" != 'command line' ]]; then
+        inventory="$(list_initialized_deployments "$repo_root")" || return
+        [[ -z "$inventory" ]] || mapfile -t choices <<< "$inventory"
+        ((${#choices[@]} > 0)) || {
+            operator_input_error \
+                'No initialized provider deployment is available for selection.' \
+                'Run: make provider/deployment/init DEPLOYMENT=<name>'
+            return 2
+        }
+    fi
+    resolve_operator_input selected DEPLOYMENT \
+        "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
+        "${choices[@]}" || return
+    validate_deployment_name "$selected" || return
+    require_initialized_deployment "$repo_root" "$selected" || return
+    resolved_deployment=$selected
+}
+
+render_deployment_config() {
+    local image_platform=${IMAGE_PLATFORM:-}
+    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
+        'Cannot render provider deployment config: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
+    require_source_executable "$image_build_inputs"
+    require_source_executable "$local_image_reference"
+
+    local deployment runner target
+    resolve_initialized_deployment deployment || exit $?
+    resolve_runner_inputs runner target 1 || exit $?
+
+    local runner_root="$repo_root/models/$runner/runner"
+    local shared_compose="$runner_root/serve.compose.yml"
+    local target_compose="$runner_root/targets/$target/serve.compose.yml"
+    local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
+    local signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
+    local interpreter_config="$repo_root/secrets/deployments/$deployment/openai-chat-completions.d"
+    require_source_file "$shared_compose"
+    require_source_file "$target_compose"
+    require_source_file "$provider_compose"
+    require_source_file "$provider_deployment_compose"
+    [[ -f "$provider_config" && ! -L "$provider_config" ]] || fail \
+        "Cannot render provider deployment config: deployment config is unavailable at $provider_config." \
+        "Initialize or repair it with: make provider/deployment/init DEPLOYMENT=$deployment"
+    require_source_file "$provider_config"
+    [[ -f "$signing_credential" && ! -L "$signing_credential" ]] || fail \
+        "Cannot render provider deployment config: provider credential is unavailable at $signing_credential." \
+        "Install it with: make provider/credential/install DEPLOYMENT=$deployment"
+    require_source_file "$signing_credential"
+    [[ -d "$interpreter_config" && ! -L "$interpreter_config" ]] || fail \
+        "Cannot render provider deployment config: interpreter endpoint directory is unavailable at $interpreter_config." \
+        "Initialize it with: make provider/deployment/init DEPLOYMENT=$deployment"
+    require_source_directory "$interpreter_config"
+
+    local localhost=${PROVIDER_LOCALHOST:-0}
+    local localhost_ca_certificate=''
+    if [[ "$localhost" == 1 ]]; then
+        require_source_file "$provider_localhost_compose"
+        local localhost_ca_input=${LOCALHOST_CA_CERTIFICATE_INPUT:-}
+        [[ "$localhost_ca_input" == /* ]] ||
+            fail 'LOCALHOST_CA_CERTIFICATE must be an absolute path'
+        [[ -f "$localhost_ca_input" && ! -L "$localhost_ca_input" ]] ||
+            fail "expected a regular non-symlink localhost CA certificate: $localhost_ca_input"
+        local ca_status=0
+        localhost_ca_certificate="$(
+            realpath -e -- "$localhost_ca_input"
+        )" || ca_status=$?
+        if (( ca_status == 130 || ca_status == 143 )); then
+            exit "$ca_status"
+        fi
+        (( ca_status == 0 )) || fail \
+            "Cannot render provider deployment config: the localhost CA certificate could not be resolved after selection: $localhost_ca_input" \
+            'No runtime state was changed and no preview was published.'
+    fi
+
+    local revision status=0
+    revision="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || fail \
+        'Cannot render provider deployment config: Git could not identify the committed checkout revision.'
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail \
+        'Cannot render provider deployment config: Git returned a malformed checkout revision.'
+
+    local provider_input_id runner_input_id provider_image_ref runner_image_ref
+    status=0
+    provider_input_id="$(
+        "$image_build_inputs" id provider "$revision" "$image_platform"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot render provider deployment config: committed provider inputs could not be identified.'
+    status=0
+    runner_input_id="$(
+        "$image_build_inputs" id runner "$revision" "$image_platform" \
+            "$runner" "$target"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot render provider deployment config: committed runner inputs could not be identified.'
+    provider_image_ref="$(
+        "$local_image_reference" provider "$provider_input_id"
+    )"
+    runner_image_ref="$(
+        "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
+    )"
+
+    export IMAGE_PLATFORM="$image_platform"
+    export RUNNER_IMAGE_REF="$runner_image_ref"
+    local compose_variables
+    status=0
+    # The selected target overlay owns optional runtime inputs such as a GPU;
+    # inspecting Compose's normalized variables avoids a target-name mapping.
+    compose_variables="$(
+        run_bounded 30s docker compose \
+            --project-directory "$repo_root" \
+            -f "$shared_compose" -f "$target_compose" \
+            config --variables
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot render provider deployment config: Docker Compose could not inspect the selected runner inputs. No runtime state was changed and no preview was published.'
+    local variable_name variable_required rest gpu_required=0
+    read -r variable_name variable_required rest <<< "$compose_variables"
+    [[ "$variable_name" == NAME && "$variable_required" == REQUIRED ]] ||
+        fail 'Docker Compose returned an unrecognized variable inventory for the selected runner'
+    while read -r variable_name variable_required rest; do
+        if [[ "$variable_name" == GPU_DEVICE && "$variable_required" == true ]]; then
+            gpu_required=1
+        fi
+    done <<< "${compose_variables#*$'\n'}"
+
+    local gpu_device=''
+    if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
+        (( gpu_required == 1 )) ||
+            fail 'GPU_DEVICE is not used by the selected runner target'
+        gpu_device=${GPU_DEVICE_INPUT:-}
+    elif (( gpu_required == 1 )); then
+        local inventory candidate
+        local -a gpu_choices=()
+        if command -v nvidia-smi >/dev/null 2>&1; then
+            local inventory_status=0
+            inventory="$(
+                run_bounded 10s nvidia-smi \
+                    --query-gpu=uuid --format=csv,noheader 2>/dev/null
+            )" || inventory_status=$?
+            if (( inventory_status == 130 || inventory_status == 143 )); then
+                exit "$inventory_status"
+            fi
+            (( inventory_status == 0 )) || inventory=''
+            while IFS= read -r candidate; do
+                [[ "$candidate" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+                    continue
+                gpu_choices+=("$candidate")
+            done <<< "$inventory"
+        fi
+        resolve_operator_input gpu_device GPU_DEVICE '' '' \
+            "${gpu_choices[@]}" || exit $?
+    fi
+    if (( gpu_required == 1 )); then
+        [[ "$gpu_device" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+            fail 'GPU_DEVICE must be one NVIDIA GPU UUID'
+        export GPU_DEVICE="$gpu_device"
+    fi
+
+    export PROVIDER_IMAGE_REF="$provider_image_ref"
+    export PROVIDER_CONFIG_PATH="$provider_config"
+    export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
+    export INTERPRETER_CONFIG_PATH="$interpreter_config"
+    export PROVIDER_DEPLOYMENT="$deployment"
+    export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
+    export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
+    export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
+    if [[ "$localhost" == 1 ]]; then
+        export LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"
+    fi
+    local -a compose_files=(
+        -f "$shared_compose"
+        -f "$target_compose"
+        -f "$provider_compose"
+        -f "$provider_deployment_compose"
+    )
+    if [[ "$localhost" == 1 ]]; then
+        compose_files+=(-f "$provider_localhost_compose")
+    fi
+
+    local rendered_config
+    status=0
+    rendered_config="$(
+        run_bounded 60s docker compose \
+            -p "$deployment_project_prefix-$deployment" \
+            --project-directory "$repo_root" \
+            "${compose_files[@]}" config
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot render provider deployment config: Docker Compose did not complete successfully. No runtime state was changed and no preview was published.'
+    [[ -n "$rendered_config" ]] || fail \
+        'Cannot render provider deployment config: Docker Compose returned an empty preview. No runtime state was changed.'
+    printf '%s\n' "$rendered_config"
 }
 
 initialization_started=0
@@ -949,6 +1169,7 @@ list_deployments() {
 }
 
 case "$action" in
+    config) render_deployment_config ;;
     down) run_deployment_down ;;
     init) initialize_deployment ;;
     list) list_deployments ;;
