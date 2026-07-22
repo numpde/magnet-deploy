@@ -21,8 +21,18 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
 fi
 
 if [ "${1:-}" = ps ]; then
-    [ "${FAKE_DOCKER_PS_STATUS:-0}" -eq 0 ] || exit "$FAKE_DOCKER_PS_STATUS"
-    printf '%s' "${FAKE_DOCKER_PS_OUTPUT:-}"
+    case " $* " in
+        *" label=com.docker.compose.project="*)
+            [ "${FAKE_DOCKER_PS_STATUS:-0}" -eq 0 ] ||
+                exit "$FAKE_DOCKER_PS_STATUS"
+            printf '%s' "${FAKE_DOCKER_PS_OUTPUT:-}"
+            ;;
+        *)
+            [ "${FAKE_DOCKER_CANDIDATE_STATUS:-0}" -eq 0 ] ||
+                exit "$FAKE_DOCKER_CANDIDATE_STATUS"
+            printf '%s' "${FAKE_DOCKER_CANDIDATE_OUTPUT:-}"
+            ;;
+    esac
     exit 0
 fi
 
@@ -38,6 +48,11 @@ if [ "${1:-}" = exec ]; then
         exit "$FAKE_DOCKER_EXEC_STATUS"
     printf '%s' "${FAKE_DOCKER_EXEC_OUTPUT:-}"
     exit 0
+fi
+
+if [ "${1:-}" = logs ]; then
+    printf '%s' "${FAKE_DOCKER_LOGS_OUTPUT:-}"
+    exit "${FAKE_DOCKER_LOGS_STATUS:-0}"
 fi
 
 case " $* " in

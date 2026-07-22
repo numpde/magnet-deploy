@@ -594,6 +594,205 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("Docker could not inspect deployment project", failed.stderr)
         assert_observation_commands(failed_commands, 1)
 
+    def test_named_deployment_logs_follow_one_owned_container(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "checkout"
+            scripts = root / "scripts"
+            scripts.mkdir(parents=True)
+            for name in ("operator-input.sh", "provider-deployment.sh"):
+                shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
+
+            deployment = "orphan-a"
+            project = f"magnet-deploy-provider-{deployment}"
+            provider_id = "7" * 64
+            runner_id = "8" * 64
+            candidate_id = "9" * 64
+            docker_log = root / "docker.log"
+            environment = {
+                "PATH": f"/test-tools:{os.environ['PATH']}",
+                "DEPLOYMENT_INPUT": deployment,
+                "DEPLOYMENT_INPUT_ORIGIN": "command line",
+                "FAKE_DOCKER_LOG": str(docker_log),
+            }
+
+            def run_logs(
+                action: str,
+                **additions: str,
+            ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+                completed = subprocess.run(
+                    ["bash", str(scripts / "provider-deployment.sh"), action],
+                    env=environment | additions,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                commands = (
+                    docker_log.read_text().splitlines()
+                    if docker_log.exists()
+                    else []
+                )
+                docker_log.unlink(missing_ok=True)
+                return completed, commands
+
+            provider, provider_commands = run_logs(
+                "provider-logs",
+                FAKE_DOCKER_PS_OUTPUT=f"{provider_id}\t{root}",
+                FAKE_DOCKER_LOGS_OUTPUT="provider line\n",
+                FAKE_DOCKER_LOGS_STATUS="9",
+            )
+            runner, runner_commands = run_logs(
+                "runner-logs",
+                FAKE_DOCKER_PS_OUTPUT=f"{runner_id}\t{root}",
+                FAKE_DOCKER_LOGS_OUTPUT="runner line\n",
+            )
+            missing, missing_commands = run_logs(
+                "provider-logs",
+                FAKE_DOCKER_CANDIDATE_OUTPUT=(
+                    f"{candidate_id}\trunning\tmagnet-deploy-provider-other-a\t"
+                    f"{root}\tother-a"
+                ),
+            )
+            candidate_failed, candidate_failed_commands = run_logs(
+                "provider-logs",
+                FAKE_DOCKER_CANDIDATE_STATUS="7",
+            )
+            candidate_cancelled, candidate_cancelled_commands = run_logs(
+                "provider-logs",
+                FAKE_DOCKER_CANDIDATE_STATUS="130",
+            )
+            multiple, multiple_commands = run_logs(
+                "runner-logs",
+                FAKE_DOCKER_PS_OUTPUT=(
+                    f"{runner_id}\t{root}\n{candidate_id}\t{root}"
+                ),
+            )
+            malformed, malformed_commands = run_logs(
+                "provider-logs",
+                FAKE_DOCKER_PS_OUTPUT="malformed",
+            )
+            foreign, foreign_commands = run_logs(
+                "provider-logs",
+                FAKE_DOCKER_PS_OUTPUT=f"{provider_id}\t/other/checkout",
+            )
+            failed, failed_commands = run_logs(
+                "provider-logs",
+                FAKE_DOCKER_PS_STATUS="7",
+            )
+            unused_cases = []
+            for origin in (
+                "RUNNER_INPUT_ORIGIN",
+                "TARGET_INPUT_ORIGIN",
+                "GPU_DEVICE_INPUT_ORIGIN",
+                "LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN",
+            ):
+                completed, commands = run_logs(
+                    "provider-logs",
+                    **{origin: "command line"},
+                )
+                unused_cases.append((origin, completed, commands))
+
+        def expected_selection(service: str) -> str:
+            return (
+                "ps -a --no-trunc "
+                f"--filter label=com.docker.compose.project={project} "
+                f"--filter label=com.docker.compose.service={service} "
+                f"--filter label=io.magnet.deployment={deployment} "
+                "--filter label=com.docker.compose.oneoff=False --format "
+                r'{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}'
+            )
+
+        def expected_candidate_query(service: str) -> str:
+            return (
+                "ps -a --no-trunc "
+                f"--filter label=com.docker.compose.service={service} "
+                "--filter label=com.docker.compose.oneoff=False --format "
+                r'{{.ID}}\t{{.State}}\t{{.Label "com.docker.compose.project"}}\t'
+                r'{{.Label "com.docker.compose.project.working_dir"}}\t'
+                '{{.Label "io.magnet.deployment"}}'
+            )
+
+        def assert_not_followed(completed: subprocess.CompletedProcess[str]) -> None:
+            self.assertEqual(completed.stdout, "")
+            self.assertNotIn("Following ", completed.stderr)
+
+        self.assertEqual(provider.returncode, 9)
+        self.assertEqual(provider.stdout, "provider line\n")
+        self.assertIn("Following provider logs", provider.stderr)
+        self.assertIn("healthy idle polling is intentionally silent", provider.stderr)
+        self.assertEqual(
+            provider_commands,
+            [
+                expected_selection("provider"),
+                f"logs --follow --timestamps --tail 200 {provider_id}",
+            ],
+        )
+
+        self.assertEqual(runner.returncode, 0, runner.stderr)
+        self.assertEqual(runner.stdout, "runner line\n")
+        self.assertIn("Following runner logs", runner.stderr)
+        self.assertNotIn("healthy idle polling", runner.stderr)
+        self.assertEqual(
+            runner_commands,
+            [
+                expected_selection("runner"),
+                f"logs --follow --timestamps --tail 200 {runner_id}",
+            ],
+        )
+
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("has no provider container", missing.stderr)
+        self.assertIn("make provider/logs DEPLOYMENT=other-a", missing.stderr)
+        assert_not_followed(missing)
+        self.assertEqual(
+            missing_commands,
+            [expected_selection("provider"), expected_candidate_query("provider")],
+        )
+
+        self.assertEqual(candidate_failed.returncode, 2)
+        self.assertIn("Potential provider containers unavailable", candidate_failed.stderr)
+        assert_not_followed(candidate_failed)
+        self.assertEqual(
+            candidate_failed_commands,
+            [expected_selection("provider"), expected_candidate_query("provider")],
+        )
+
+        self.assertEqual(candidate_cancelled.returncode, 130)
+        assert_not_followed(candidate_cancelled)
+        self.assertEqual(
+            candidate_cancelled_commands,
+            [expected_selection("provider"), expected_candidate_query("provider")],
+        )
+
+        self.assertEqual(multiple.returncode, 2)
+        self.assertIn("does not identify exactly one runner", multiple.stderr)
+        assert_not_followed(multiple)
+        self.assertEqual(
+            multiple_commands,
+            [expected_selection("runner"), expected_candidate_query("runner")],
+        )
+
+        self.assertEqual(malformed.returncode, 2)
+        self.assertIn("unrecognized log-container record", malformed.stderr)
+        assert_not_followed(malformed)
+        self.assertEqual(malformed_commands, [expected_selection("provider")])
+
+        self.assertEqual(foreign.returncode, 2)
+        self.assertIn("does not belong to this checkout", foreign.stderr)
+        assert_not_followed(foreign)
+        self.assertEqual(foreign_commands, [expected_selection("provider")])
+
+        self.assertEqual(failed.returncode, 7)
+        self.assertIn("Docker could not inspect deployment project", failed.stderr)
+        assert_not_followed(failed)
+        self.assertEqual(failed_commands, [expected_selection("provider")])
+
+        for origin, completed, commands in unused_cases:
+            with self.subTest(origin=origin):
+                self.assertEqual(completed.returncode, 2)
+                self.assertIn(origin.removesuffix("_INPUT_ORIGIN"), completed.stderr)
+                assert_not_followed(completed)
+                self.assertEqual(commands, [])
+
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
         self.assertEqual(lines[0], "*")

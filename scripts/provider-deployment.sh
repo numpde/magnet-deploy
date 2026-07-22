@@ -13,7 +13,8 @@ fail() {
 [[ $# -eq 1 ]] ||
     fail 'provider deployment expects exactly one internal action; use make help for public commands'
 readonly action=$1
-[[ "$action" == init || "$action" == list || "$action" == status ]] ||
+[[ "$action" == init || "$action" == list || "$action" == status || \
+    "$action" == provider-logs || "$action" == runner-logs ]] ||
     fail "unknown provider deployment action: $action"
 
 reject_command_line_input() {
@@ -36,11 +37,12 @@ admit_list_inputs() {
 }
 
 case "$action" in
-    init|status) reject_non_deployment_inputs ;;
+    init|status|provider-logs|runner-logs) reject_non_deployment_inputs ;;
     list) admit_list_inputs ;;
 esac
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
+readonly deployment_project_prefix=magnet-deploy-provider
 readonly operator_uid="$(id -u)"
 [[ "$operator_uid" =~ ^(0|[1-9][0-9]*)$ ]] ||
     fail 'operator UID must be a non-negative integer'
@@ -352,7 +354,7 @@ resolve_observed_deployment() {
 run_deployment_status() {
     local deployment
     resolve_observed_deployment deployment
-    local project="magnet-deploy-provider-$deployment"
+    local project="$deployment_project_prefix-$deployment"
     local container_snapshot container_status=0
     container_snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
@@ -465,6 +467,104 @@ run_deployment_status() {
     printf '%s\n' "$lifecycle_record"
 }
 
+suggest_log_candidates() {
+    local service=$1 snapshot status=0
+    snapshot="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter "label=com.docker.compose.service=$service" \
+            --filter 'label=com.docker.compose.oneoff=False' \
+            --format '{{.ID}}\t{{.State}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}'
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    if (( status != 0 )); then
+        printf 'Potential %s containers unavailable: Docker inspection failed.\n' \
+            "$service" >&2
+        return 0
+    fi
+
+    local row container_id state project checkout candidate_deployment extra
+    local -a candidates=()
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\t' read -r container_id state project checkout \
+            candidate_deployment extra <<< "$row"
+        [[ "$container_id" =~ ^[0-9a-f]{64}$ && \
+            "$state" =~ ^[a-z]+$ && \
+            "$candidate_deployment" =~ ^[a-z0-9][a-z0-9_-]*$ && \
+            "$project" == "$deployment_project_prefix-$candidate_deployment" && \
+            "$checkout" == "$repo_root" && -z "${extra:-}" ]] || continue
+        candidates+=("$candidate_deployment"$'\t'"$state"$'\t'"$container_id")
+    done <<< "$snapshot"
+
+    if ((${#candidates[@]} == 0)); then
+        printf 'Potential %s containers: none found for this checkout.\n' \
+            "$service" >&2
+        return 0
+    fi
+    printf 'Potential %s containers:\n' "$service" >&2
+    local candidate
+    for candidate in "${candidates[@]}"; do
+        IFS=$'\t' read -r candidate_deployment state container_id <<< "$candidate"
+        printf '  DEPLOYMENT=%s state=%s container=%s\n' \
+            "$candidate_deployment" "$state" "${container_id:0:12}" >&2
+        printf '    make %s/logs DEPLOYMENT=%s\n' \
+            "$service" "$candidate_deployment" >&2
+    done
+}
+
+follow_deployment_logs() {
+    local service=$1 deployment
+    [[ "$service" == provider || "$service" == runner ]] ||
+        fail "unknown provider deployment log service: $service"
+    resolve_observed_deployment deployment
+    local project="$deployment_project_prefix-$deployment"
+    local snapshot status=0
+    snapshot="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter "label=com.docker.compose.project=$project" \
+            --filter "label=com.docker.compose.service=$service" \
+            --filter "label=io.magnet.deployment=$deployment" \
+            --filter 'label=com.docker.compose.oneoff=False' \
+            --format '{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}'
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot show $service logs: Docker could not inspect deployment project $project."
+
+    local -a records=()
+    [[ -z "$snapshot" ]] || mapfile -t records <<< "$snapshot"
+    if ((${#records[@]} != 1)); then
+        if ((${#records[@]} == 0)); then
+            printf 'Cannot show %s logs: project %s has no %s container.\n' \
+                "$service" "$project" "$service" >&2
+        else
+            printf 'Cannot show %s logs: project %s does not identify exactly one %s container.\n' \
+                "$service" "$project" "$service" >&2
+        fi
+        suggest_log_candidates "$service"
+        return 2
+    fi
+
+    local container_id checkout extra
+    IFS=$'\t' read -r container_id checkout extra <<< "${records[0]}"
+    [[ "$container_id" =~ ^[0-9a-f]{64}$ && -n "$checkout" && \
+        -z "${extra:-}" ]] ||
+        fail "Cannot show $service logs: Docker returned an unrecognized log-container record."
+    [[ "$checkout" == "$repo_root" ]] ||
+        fail "Cannot show $service logs: the selected container does not belong to this checkout."
+
+    printf 'Following %s logs: DEPLOYMENT=%s container=%s\n' \
+        "$service" "$deployment" "${container_id:0:12}" >&2
+    if [[ "$service" == provider ]]; then
+        printf '%s\n' \
+            'Provider INFO logging is event-driven; healthy idle polling is intentionally silent.' \
+            'No following lines means this container has no retained or new provider events.' >&2
+    fi
+    printf '%s\n' 'Press Ctrl-C to stop following.' >&2
+    exec docker logs --follow --timestamps --tail 200 "$container_id"
+}
+
 list_deployments() {
     local inventory name
     inventory="$(list_initialized_deployments "$repo_root")"
@@ -480,5 +580,7 @@ list_deployments() {
 case "$action" in
     init) initialize_deployment ;;
     list) list_deployments ;;
+    provider-logs) follow_deployment_logs provider ;;
+    runner-logs) follow_deployment_logs runner ;;
     status) run_deployment_status ;;
 esac
