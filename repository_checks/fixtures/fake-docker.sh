@@ -20,6 +20,26 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     exit 0
 fi
 
+if [ "${1:-}" = ps ]; then
+    [ "${FAKE_DOCKER_PS_STATUS:-0}" -eq 0 ] || exit "$FAKE_DOCKER_PS_STATUS"
+    printf '%s' "${FAKE_DOCKER_PS_OUTPUT:-}"
+    exit 0
+fi
+
+if [ "${1:-}" = volume ] && [ "${2:-}" = ls ]; then
+    [ "${FAKE_DOCKER_VOLUME_STATUS:-0}" -eq 0 ] ||
+        exit "$FAKE_DOCKER_VOLUME_STATUS"
+    printf '%s' "${FAKE_DOCKER_VOLUME_OUTPUT:-}"
+    exit 0
+fi
+
+if [ "${1:-}" = exec ]; then
+    [ "${FAKE_DOCKER_EXEC_STATUS:-0}" -eq 0 ] ||
+        exit "$FAKE_DOCKER_EXEC_STATUS"
+    printf '%s' "${FAKE_DOCKER_EXEC_OUTPUT:-}"
+    exit 0
+fi
+
 case " $* " in
     *" run "*" /inspect.py "*)
         if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then

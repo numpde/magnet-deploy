@@ -257,16 +257,95 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("root-owned checkout path", completed.stderr)
         self.assertNotIn("Type prepare", completed.stdout)
 
+    def test_named_deployment_inventory_is_atomic_and_docker_free(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "checkout"
+            scripts = root / "scripts"
+            deployments = root / "config/deployments"
+            tools = root / "tools"
+            scripts.mkdir(parents=True)
+            deployments.mkdir(parents=True)
+            tools.mkdir()
+            for name in ("operator-input.sh", "provider-deployment.sh"):
+                shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
+
+            docker_marker = root / "docker-called"
+            docker = tools / "docker"
+            docker.write_text(
+                '#!/bin/sh\n: > "$FAKE_DOCKER_MARKER"\nexit 99\n',
+                encoding="ascii",
+            )
+            docker.chmod(0o755)
+            environment = {
+                "PATH": f"{tools}:{os.environ['PATH']}",
+                "FAKE_DOCKER_MARKER": str(docker_marker),
+            }
+
+            def run(
+                *arguments: str,
+                additions: dict[str, str] | None = None,
+            ) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["bash", str(scripts / "provider-deployment.sh"), *arguments],
+                    env=environment | (additions or {}),
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+
+            empty = run("list")
+            for name in ("zeta", "alpha"):
+                marker = deployments / name / "provider.toml"
+                marker.parent.mkdir()
+                marker.write_text("config\n", encoding="ascii")
+            populated = run("list")
+            # Sort the malformed name after valid names: empty stdout then
+            # proves the inventory is validated before any record is emitted.
+            invalid = deployments / "zz.invalid" / "provider.toml"
+            invalid.parent.mkdir()
+            invalid.write_text("config\n", encoding="ascii")
+            malformed = run("list")
+
+            (scripts / "operator-input.sh").unlink()
+            unknown = run("unknown")
+            unused = run(
+                "list",
+                additions={"DEPLOYMENT_INPUT_ORIGIN": "command line"},
+            )
+            docker_was_called = docker_marker.exists()
+
+        self.assertEqual(empty.returncode, 0, empty.stderr)
+        self.assertEqual(empty.stdout, "No initialized provider deployments.\n")
+        self.assertEqual(empty.stderr, "")
+        self.assertEqual(populated.returncode, 0, populated.stderr)
+        self.assertEqual(populated.stdout, "DEPLOYMENT=alpha\nDEPLOYMENT=zeta\n")
+        self.assertEqual(populated.stderr, "")
+        self.assertEqual(malformed.returncode, 2)
+        self.assertEqual(malformed.stdout, "")
+        self.assertEqual(
+            malformed.stderr,
+            "DEPLOYMENT must match ^[a-z0-9][a-z0-9_-]*$\n",
+        )
+        self.assertEqual(unknown.returncode, 2)
+        self.assertEqual(unknown.stdout, "")
+        self.assertEqual(
+            unknown.stderr,
+            "unknown provider deployment action: unknown\n",
+        )
+        self.assertEqual(unused.returncode, 2)
+        self.assertEqual(unused.stdout, "")
+        self.assertEqual(
+            unused.stderr,
+            "DEPLOYMENT is not an input to provider deployment action 'list'\n",
+        )
+        self.assertFalse(docker_was_called)
+
     def test_named_deployment_initialization_is_scoped_and_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory) / "checkout"
             scripts = root / "scripts"
             scripts.mkdir(parents=True)
-            for name in (
-                "operator-input.sh",
-                "provider-deployment.sh",
-                "provider-secret-access.sh",
-            ):
+            for name in ("operator-input.sh", "provider-deployment.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
             config = root / "config"
             config.mkdir()
@@ -278,7 +357,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             (endpoint / "10-remote.toml.example").write_text(
                 "endpoint config\n", encoding="ascii"
             )
-            environment = os.environ.copy() | {
+            environment = {
+                "PATH": os.environ["PATH"],
                 "DEPLOYMENT_INPUT": "local-a",
                 "DEPLOYMENT_INPUT_ORIGIN": "command line",
             }
@@ -293,34 +373,226 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     text=True,
                 )
 
-            first = initialize()
-            (config / "deployments/local-a/provider.toml").write_text(
-                "operator config\n", encoding="ascii"
-            )
-            (endpoint / "10-remote.toml.example").write_text(
-                "updated endpoint config\n", encoding="ascii"
-            )
-            second = initialize()
+            def file_state(path: Path) -> tuple[str, int, int]:
+                facts = path.stat()
+                return (
+                    path.read_text(),
+                    facts.st_mode & 0o777,
+                    facts.st_ino,
+                )
+
+            provider_config = config / "deployments/local-a/provider.toml"
             installed_example = (
                 root
                 / "secrets/deployments/local-a/openai-chat-completions.d"
                 / "10-remote.toml.example"
             )
-            example_inode = installed_example.stat().st_ino
-            third = initialize()
 
+            first = initialize()
             self.assertEqual(first.returncode, 0, first.stderr)
-            self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertEqual(third.returncode, 0, third.stderr)
-            self.assertEqual(
-                (root / "config/deployments/local-a/provider.toml").read_text(),
-                "operator config\n",
+            self.assertEqual(provider_config.read_text(), "provider config\n")
+            self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(installed_example.read_text(), "endpoint config\n")
+            self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
+
+            provider_config.write_text("operator config\n", encoding="ascii")
+            provider_config.chmod(0o664)
+            provider_config_inode = provider_config.stat().st_ino
+            (endpoint / "10-remote.toml.example").write_text(
+                "updated endpoint config\n", encoding="ascii"
             )
+            second = initialize()
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(provider_config.read_text(), "operator config\n")
+            self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(provider_config.stat().st_ino, provider_config_inode)
             self.assertEqual(
                 installed_example.read_text(),
                 "updated endpoint config\n",
             )
-            self.assertEqual(installed_example.stat().st_ino, example_inode)
+            self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
+            provider_state = file_state(provider_config)
+            example_state = file_state(installed_example)
+            third = initialize()
+
+            self.assertEqual(third.returncode, 0, third.stderr)
+            self.assertEqual(file_state(provider_config), provider_state)
+            self.assertEqual(file_state(installed_example), example_state)
+
+    def test_named_deployment_status_is_atomic_and_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "checkout"
+            scripts = root / "scripts"
+            scripts.mkdir(parents=True)
+            for name in ("operator-input.sh", "provider-deployment.sh"):
+                shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
+
+            deployment = "orphan-a"
+            provider_id = "1" * 64
+            runner_id = "2" * 64
+            oneoff_id = "3" * 64
+            image_id = f"sha256:{'4' * 64}"
+            input_id = f"sha256:{'5' * 64}"
+            revision = "6" * 40
+            docker_log = root / "docker.log"
+
+            def container_row(
+                service: str,
+                oneoff: str,
+                container_id: str,
+                state: str,
+            ) -> str:
+                return "\t".join(
+                    (
+                        f"service={service}",
+                        f"oneoff={oneoff}",
+                        f"deployment={deployment}",
+                        f"id={container_id}",
+                        f"image={image_id}",
+                        f"inputs={input_id}",
+                        f"revision={revision}",
+                        "target=cpu-x86_64",
+                        f"state={state}",
+                        f"status={'Up' if state == 'running' else 'Exited'}",
+                        f"checkout={root}",
+                    )
+                )
+
+            rows = (
+                container_row("provider", "False", provider_id, "running"),
+                container_row("runner", "False", runner_id, "running"),
+                container_row("provider", "True", oneoff_id, "exited"),
+            )
+            base_environment = {
+                "PATH": f"/test-tools:{os.environ['PATH']}",
+                "DEPLOYMENT_INPUT": deployment,
+                "DEPLOYMENT_INPUT_ORIGIN": "command line",
+                "FAKE_DOCKER_LOG": str(docker_log),
+            }
+
+            def status(
+                **additions: str,
+            ) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    ["bash", str(scripts / "provider-deployment.sh"), "status"],
+                    env=base_environment | additions,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+
+            project = f"magnet-deploy-provider-{deployment}"
+            expected_container_query = (
+                "ps -a --no-trunc "
+                f"--filter label=com.docker.compose.project={project} --format "
+                'service={{.Label "com.docker.compose.service"}}\t'
+                'oneoff={{.Label "com.docker.compose.oneoff"}}\t'
+                'deployment={{.Label "io.magnet.deployment"}}\t'
+                "id={{.ID}}\timage={{.Image}}\t"
+                'inputs={{.Label "io.magnet.image.input-id"}}\t'
+                'revision={{.Label "org.opencontainers.image.revision"}}\t'
+                'target={{.Label "io.magnet.runner.target"}}\t'
+                "state={{.State}}\tstatus={{.Status}}\t"
+                'checkout={{.Label "com.docker.compose.project.working_dir"}}'
+            )
+            expected_volume_query = (
+                "volume ls "
+                f"--filter label=com.docker.compose.project={project} --format "
+                '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t'
+                '{{.Label "io.magnet.deployment"}}'
+            )
+
+            def assert_observation_commands(
+                commands: list[str],
+                expected_count: int,
+            ) -> None:
+                self.assertEqual(len(commands), expected_count)
+                self.assertEqual(commands[0], expected_container_query)
+                if expected_count >= 2:
+                    self.assertEqual(commands[1], expected_volume_query)
+                if expected_count == 3:
+                    self.assertEqual(
+                        commands[2],
+                        f"exec {provider_id} python -P -m "
+                        "magnet_provider.provider_process status",
+                    )
+
+            valid = status(
+                FAKE_DOCKER_PS_OUTPUT="\n".join(rows),
+                FAKE_DOCKER_VOLUME_OUTPUT=(
+                    f"magnet-deploy-provider-{deployment}_provider-state\t"
+                    f"magnet-deploy-provider-{deployment}\t{deployment}"
+                ),
+                FAKE_DOCKER_EXEC_OUTPUT="ready\n",
+            )
+            valid_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            empty = status()
+            empty_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            malformed = status(
+                FAKE_DOCKER_PS_OUTPUT="\n".join((*rows, "malformed")),
+            )
+            malformed_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            bad_volume = status(
+                FAKE_DOCKER_PS_OUTPUT="\n".join(rows),
+                FAKE_DOCKER_VOLUME_OUTPUT="malformed",
+            )
+            bad_volume_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            bad_lifecycle = status(
+                FAKE_DOCKER_PS_OUTPUT="\n".join(rows),
+                FAKE_DOCKER_VOLUME_OUTPUT=(
+                    f"magnet-deploy-provider-{deployment}_provider-state\t"
+                    f"{project}\t{deployment}"
+                ),
+                FAKE_DOCKER_EXEC_OUTPUT="ready\nstopping\n",
+            )
+            bad_lifecycle_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            failed = status(FAKE_DOCKER_PS_STATUS="7")
+            failed_commands = docker_log.read_text().splitlines()
+
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertEqual(
+            valid.stdout,
+            "\n".join(rows)
+            + "\nprovider lifecycle note: 1 Compose one-off container record(s) "
+            "shown above; excluded from durable service state\n"
+            f"volume=magnet-deploy-provider-{deployment}_provider-state\t"
+            f"deployment={deployment}\nready\n",
+        )
+        assert_observation_commands(valid_commands, 3)
+        self.assertNotIn(oneoff_id, "\n".join(valid_commands))
+
+        self.assertEqual(empty.returncode, 0, empty.stderr)
+        self.assertEqual(
+            empty.stdout,
+            "provider lifecycle record unavailable: no running durable "
+            "provider container\n",
+        )
+        assert_observation_commands(empty_commands, 2)
+
+        self.assertEqual(malformed.returncode, 2)
+        self.assertEqual(malformed.stdout, "")
+        self.assertIn("unrecognized container record", malformed.stderr)
+        assert_observation_commands(malformed_commands, 1)
+
+        self.assertEqual(bad_volume.returncode, 2)
+        self.assertEqual(bad_volume.stdout, "")
+        self.assertIn("unrecognized volume record", bad_volume.stderr)
+        assert_observation_commands(bad_volume_commands, 2)
+
+        self.assertEqual(bad_lifecycle.returncode, 2)
+        self.assertEqual(bad_lifecycle.stdout, "")
+        self.assertIn("unrecognized lifecycle record", bad_lifecycle.stderr)
+        assert_observation_commands(bad_lifecycle_commands, 3)
+
+        self.assertEqual(failed.returncode, 7)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn("Docker could not inspect deployment project", failed.stderr)
+        assert_observation_commands(failed_commands, 1)
 
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
