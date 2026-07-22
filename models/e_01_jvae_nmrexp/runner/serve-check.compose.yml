@@ -5,7 +5,7 @@ services:
     restart: "no"
 
   provider-check:
-    image: magnet-deploy/python-unit-test:local
+    image: "${RUNNER_CHECK_IMAGE_REF:?set RUNNER_CHECK_IMAGE_REF through make}"
     pull_policy: never
     platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
     user: "65532:65532"

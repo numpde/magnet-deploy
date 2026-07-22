@@ -17,7 +17,8 @@ readonly action=$1
 [[ "$action" == init || "$action" == list || "$action" == status || \
     "$action" == provider-logs || "$action" == runner-logs || \
     "$action" == down || "$action" == provider-build || \
-    "$action" == runner-build || "$action" == config ]] ||
+    "$action" == runner-build || "$action" == runner-check || \
+    "$action" == config ]] ||
     fail "unknown repository operation: $action"
 
 reject_command_line_input() {
@@ -45,6 +46,11 @@ case "$action" in
     runner-build)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
         reject_command_line_input GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}"
+        reject_command_line_input LOCALHOST_CA_CERTIFICATE \
+            "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
+        ;;
+    runner-check)
+        reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
@@ -155,8 +161,9 @@ run_bounded() {
     timeout --foreground --kill-after=30s "$deadline" "$@"
 }
 
-acquire_deployment_lock() {
-    local project=$1 runtime_directory lock_path status=0
+acquire_runtime_lock() {
+    local lock_scope=$1 busy_operation=$2
+    local runtime_directory lock_path status=0
     if [[ "$operator_uid" == 0 ]]; then
         runtime_directory=/run/magnet-deploy
         install -d -o 0 -g 0 -m 0700 -- "$runtime_directory" || status=$?
@@ -173,28 +180,28 @@ acquire_deployment_lock() {
         "$(stat -Lc '%u %a' -- "$runtime_directory")" == "$operator_uid 700" ]] ||
         fail "expected a same-UID mode-0700 runtime directory: $runtime_directory"
 
-    lock_path="$runtime_directory/$project.lock"
+    lock_path="$runtime_directory/$lock_scope.lock"
     if [[ ! -e "$lock_path" && ! -L "$lock_path" ]]; then
         (umask 077; set -o noclobber; : > "$lock_path") 2>/dev/null || status=$?
         if (( status == 130 || status == 143 )); then
             exit "$status"
         fi
         if (( status != 0 )) && [[ ! -e "$lock_path" && ! -L "$lock_path" ]]; then
-            fail "cannot create the provider deployment lock: $lock_path"
+            fail "cannot create the runtime operation lock: $lock_path"
         fi
     fi
     [[ -f "$lock_path" && ! -L "$lock_path" && \
         "$(stat -Lc '%u %a' -- "$lock_path")" == "$operator_uid 600" ]] ||
-        fail "expected a same-UID mode-0600 deployment lock: $lock_path"
+        fail "expected a same-UID mode-0600 runtime operation lock: $lock_path"
     status=0
     exec 9>>"$lock_path"
     flock -x -w 60 9 || status=$?
     case "$status" in
         0) ;;
-        1) fail "provider deployment operation is busy after 60 seconds: $project" ;;
+        1) fail "$busy_operation is busy after 60 seconds" ;;
         130|143) exit "$status" ;;
         *) exit_external_failure "$status" \
-            "cannot acquire the provider deployment lock: $lock_path" ;;
+            "cannot acquire the runtime operation lock: $lock_path" ;;
     esac
 }
 
@@ -207,18 +214,28 @@ run_teardown_compose() {
 
 capture_clean_checkout_revision() {
     local -n captured_revision=$1
-    local component=$2
-    [[ "$component" == provider || "$component" == runner ]] ||
-        fail "unknown image-build component: $component"
+    local purpose=$2
+    local blocked_operation unchanged_effect
+    case "$purpose" in
+        provider-build)
+            blocked_operation='begin provider image build'
+            unchanged_effect='No Docker image build was started.'
+            ;;
+        runner-proof)
+            blocked_operation='prove selected runner inputs'
+            unchanged_effect='No runner image build or disposable runner service was started.'
+            ;;
+        *) fail "unknown clean-checkout capture purpose: $purpose" ;;
+    esac
     local revision_before revision_after checkout_status status=0
     revision_before="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
     fi
     (( status == 0 )) || fail \
-        "Cannot begin $component image build: Git could not identify the checkout revision. No Docker image build was started."
+        "Cannot $blocked_operation: Git could not identify the checkout revision. $unchanged_effect"
     [[ "$revision_before" =~ ^[0-9a-f]{40}$ ]] || fail \
-        "Cannot begin $component image build: Git returned a malformed checkout revision. No Docker image build was started."
+        "Cannot $blocked_operation: Git returned a malformed checkout revision. $unchanged_effect"
 
     status=0
     checkout_status="$(
@@ -228,7 +245,7 @@ capture_clean_checkout_revision() {
         exit "$status"
     fi
     (( status == 0 )) || fail \
-        "Cannot begin $component image build: Git could not inspect the checkout. No Docker image build was started."
+        "Cannot $blocked_operation: Git could not inspect the checkout. $unchanged_effect"
 
     status=0
     revision_after="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
@@ -236,13 +253,53 @@ capture_clean_checkout_revision() {
         exit "$status"
     fi
     (( status == 0 )) || fail \
-        "Cannot begin $component image build: Git could not confirm the checkout revision. No Docker image build was started."
+        "Cannot $blocked_operation: Git could not confirm the checkout revision. $unchanged_effect"
     [[ "$revision_after" == "$revision_before" ]] || fail \
-        "Cannot begin $component image build: the checkout revision changed during admission. No Docker image build was started."
+        "Cannot $blocked_operation: the checkout revision changed during admission. $unchanged_effect"
     [[ -z "$checkout_status" ]] || fail \
-        "Cannot begin $component image build: the checkout has uncommitted or untracked changes. No Docker image build was started." \
+        "Cannot $blocked_operation: the checkout has uncommitted or untracked changes. $unchanged_effect" \
         'Inspect them with: git status --short'
     captured_revision=$revision_before
+}
+
+capture_checked_runner_revision() {
+    local -n capture_checked_runner_revision_output=$1
+    local runner=$2 target=$3
+    local runner_root="$repo_root/models/$runner/runner"
+    local target_root="$runner_root/targets/$target"
+    local runner_input_check="$runner_root/check-inputs.sh"
+    require_source_directory "$runner_root"
+    require_source_directory "$target_root"
+    require_source_executable "$runner_input_check"
+
+    local proof_revision
+    capture_clean_checkout_revision proof_revision runner-proof
+    local -r runner_input_check_deadline=10m
+    local status=0
+    # This proof is noninteractive. Default timeout process-group ownership is
+    # intentional: its checksum and Compose children must share the deadline.
+    timeout --signal=TERM --kill-after=30s -- "$runner_input_check_deadline" \
+        "$runner_input_check" --target "$target" || status=$?
+    case "$status" in
+        0) ;;
+        124) exit_external_failure 124 \
+            "Cannot prove selected runner inputs for RUNNER=$runner TARGET=$target: the input check did not complete (status 124, also used when outer deadline $runner_input_check_deadline expires). No runner image build or disposable runner service was started." ;;
+        137) exit_external_failure 137 \
+            "Cannot prove selected runner inputs for RUNNER=$runner TARGET=$target: the input check was killed before completion. No runner image build or disposable runner service was started." ;;
+        130|143) exit "$status" ;;
+        *) exit_external_failure "$status" \
+            "Cannot prove selected runner inputs for RUNNER=$runner TARGET=$target: the input check did not complete successfully. No runner image build or disposable runner service was started." ;;
+    esac
+
+    # The runner-owned proof reads declarations beyond the image manifest. A
+    # matching clean revision binds that broader proof to captured inputs.
+    local confirmed_revision
+    capture_clean_checkout_revision confirmed_revision runner-proof
+    [[ "$confirmed_revision" == "$proof_revision" ]] || fail \
+        'Cannot prove selected runner inputs: the checkout revision changed while the selected runner inputs were checked.' \
+        'No runner image build or disposable runner service was started.' \
+        'Rerun the command from the current clean checkout.'
+    capture_checked_runner_revision_output=$confirmed_revision
 }
 
 image_build_context=''
@@ -385,7 +442,7 @@ build_provider_image() {
     require_source_executable "$local_image_reference"
 
     local revision
-    capture_clean_checkout_revision revision provider
+    capture_clean_checkout_revision revision provider-build
     build_captured_image provider "$revision" "$image_platform"
 }
 
@@ -399,45 +456,270 @@ build_runner_image() {
 
     local runner target
     resolve_runner_inputs runner target 1 || exit $?
-    [[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] ||
-        fail 'selected RUNNER has an invalid name'
-    [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-        fail 'selected TARGET has an invalid name'
-    local runner_root="$repo_root/models/$runner/runner"
-    local target_root="$runner_root/targets/$target"
-    local runner_input_check="$runner_root/check-inputs.sh"
-    require_source_directory "$runner_root"
-    require_source_directory "$target_root"
-    require_source_executable "$runner_input_check"
-
-    local proof_revision
-    capture_clean_checkout_revision proof_revision runner
-    local -r runner_input_check_deadline=10m
-    local status=0
-    # This proof is noninteractive. Default timeout process-group ownership is
-    # intentional: its checksum and Compose children must share the deadline.
-    timeout --signal=TERM --kill-after=30s -- "$runner_input_check_deadline" \
-        "$runner_input_check" --target "$target" || status=$?
-    case "$status" in
-        0) ;;
-        124) exit_external_failure 124 \
-            "Cannot begin runner image build: the input check for RUNNER=$runner TARGET=$target did not complete (status 124, also used when outer deadline $runner_input_check_deadline expires). No Docker image build was started." ;;
-        137) exit_external_failure 137 \
-            "Cannot begin runner image build: the input check for RUNNER=$runner TARGET=$target was killed before completion. No Docker image build was started." ;;
-        130|143) exit "$status" ;;
-        *) exit_external_failure "$status" \
-            "Cannot begin runner image build: the input check for RUNNER=$runner TARGET=$target did not complete successfully. No Docker image build was started." ;;
-    esac
-
-    # The runner-owned proof reads declarations beyond the image manifest. A
-    # matching clean revision binds that broader proof to the captured inputs.
     local build_revision
-    capture_clean_checkout_revision build_revision runner
-    [[ "$build_revision" == "$proof_revision" ]] || fail \
-        'Cannot begin runner image build: the checkout revision changed while the selected runner inputs were checked. No Docker image build was started.' \
-        'Rerun the command from the current clean checkout.'
+    capture_checked_runner_revision build_revision "$runner" "$target"
     build_captured_image \
         runner "$build_revision" "$image_platform" "$runner" "$target"
+}
+
+# The EXIT trap runs after the action's dynamic local scope has unwound. Keep
+# only the effect facts it needs here; selection and composition stay local.
+runner_check_project=''
+runner_check_snapshot=''
+runner_check_cleanup_required=0
+runner_check_assertions_passed=0
+
+run_runner_check_compose() {
+    local deadline=$1
+    shift
+    run_bounded "$deadline" docker compose \
+        -p "$runner_check_project" \
+        --project-directory "$repo_root" \
+        -f "$runner_check_snapshot" "$@"
+}
+
+exit_interrupted_runner_check() {
+    local interruption_status=$1 snapshot_status=0
+    if [[ -n "$runner_check_snapshot" ]]; then
+        rm -f -- "$runner_check_snapshot" || snapshot_status=$?
+    fi
+    if (( runner_check_cleanup_required )); then
+        printf '%s\n' \
+            "Runner proof cleanup was interrupted; disposable project $runner_check_project may remain." \
+            'Rerun the same make command to reconcile it before the next proof.' >&2
+    fi
+    if (( snapshot_status != 0 )); then
+        printf 'The private Compose snapshot may also remain: %s\n' \
+            "$runner_check_snapshot" >&2
+    fi
+    exit "$interruption_status"
+}
+
+cleanup_runner_check() {
+    local primary_status=$? cleanup_status=0 evidence_status=0
+    local snapshot_status=0
+    trap - EXIT
+    set +e
+    if (( primary_status == 130 || primary_status == 143 )); then
+        exit_interrupted_runner_check "$primary_status"
+    fi
+
+    if (( primary_status != 0 && runner_check_cleanup_required && \
+        ! runner_check_assertions_passed )); then
+        printf '%s\n' \
+            "Runner proof failed; bounded evidence follows for project $runner_check_project." >&2
+        run_runner_check_compose 60s ps -a >&2 || evidence_status=$?
+        if (( evidence_status == 130 || evidence_status == 143 )); then
+            exit_interrupted_runner_check "$evidence_status"
+        fi
+        evidence_status=0
+        run_runner_check_compose 60s logs --no-color --tail 80 runner >&2 ||
+            evidence_status=$?
+        if (( evidence_status == 130 || evidence_status == 143 )); then
+            exit_interrupted_runner_check "$evidence_status"
+        fi
+    fi
+    if (( runner_check_cleanup_required )); then
+        run_runner_check_compose 2m down --volumes --remove-orphans \
+            >/dev/null 2>&1 || cleanup_status=$?
+        if (( cleanup_status == 130 || cleanup_status == 143 )); then
+            exit_interrupted_runner_check "$cleanup_status"
+        fi
+        if (( cleanup_status == 0 )); then
+            runner_check_cleanup_required=0
+            if (( primary_status != 0 && runner_check_assertions_passed )); then
+                printf '%s\n' \
+                    'Runner assertions passed; cleanup succeeded on retry.' >&2
+            fi
+        fi
+    fi
+    [[ -z "$runner_check_snapshot" ]] ||
+        rm -f -- "$runner_check_snapshot" || snapshot_status=$?
+    if (( snapshot_status == 130 || snapshot_status == 143 )); then
+        exit_interrupted_runner_check "$snapshot_status"
+    fi
+    if (( cleanup_status != 0 )); then
+        printf '%s\n' \
+            "Warning: could not fully remove disposable runner proof project $runner_check_project." \
+            'Rerun the same make command to reconcile it.' >&2
+        (( primary_status != 0 )) || primary_status=$cleanup_status
+    fi
+    if (( snapshot_status != 0 )); then
+        printf 'Warning: could not remove the private Compose snapshot: %s\n' \
+            "$runner_check_snapshot" >&2
+        (( primary_status != 0 )) || primary_status=$snapshot_status
+    fi
+    exit "$primary_status"
+}
+
+run_runner_check() {
+    local image_platform=${IMAGE_PLATFORM:-}
+    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
+        'Cannot begin runner proof: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
+    require_source_executable "$image_build_inputs"
+    require_source_executable "$image_identity_resolver"
+    require_source_executable "$local_image_reference"
+
+    local runner target
+    resolve_runner_inputs runner target 1 || exit $?
+    local runner_root="$repo_root/models/$runner/runner"
+    local shared_compose="$runner_root/serve.compose.yml"
+    local target_compose="$runner_root/targets/$target/serve.compose.yml"
+    local check_compose="$runner_root/serve-check.compose.yml"
+    require_source_file "$shared_compose"
+    require_source_file "$target_compose"
+    require_source_file "$check_compose"
+
+    local checked_revision
+    capture_checked_runner_revision checked_revision "$runner" "$target"
+    local runner_input_id status=0
+    runner_input_id="$(
+        "$image_build_inputs" id runner "$checked_revision" \
+            "$image_platform" "$runner" "$target"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin runner proof for RUNNER=$runner TARGET=$target: committed runner inputs could not be identified." \
+        'No disposable runner service was started.'
+    local runner_image_ref exact_runner_image
+    runner_image_ref="$(
+        "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
+    )"
+    status=0
+    exact_runner_image="$(
+        "$image_identity_resolver" runner "$runner_image_ref" \
+            "$runner_input_id" "$target"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin runner proof: the exact prebuilt image for RUNNER=$runner TARGET=$target could not be selected." \
+        "Build it with: make runner/image/build RUNNER=$runner TARGET=$target" \
+        'No disposable runner service was started.'
+    local -r probe_image_ref=magnet-deploy/python-unit-test:local
+    local exact_probe_image
+    status=0
+    exact_probe_image="$(
+        run_bounded 60s docker image inspect --format '{{.Id}}' "$probe_image_ref"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin runner proof: the reviewed probe image $probe_image_ref is unavailable." \
+        'Prepare it with: make check/test-image' \
+        'No disposable runner service was started.'
+    [[ "$exact_probe_image" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
+        'Cannot begin runner proof: Docker returned a malformed probe image identity.' \
+        'No disposable runner service was started.'
+
+    export IMAGE_PLATFORM="$image_platform"
+    export RUNNER_IMAGE_REF="$exact_runner_image"
+    export RUNNER_CHECK_IMAGE_REF="$exact_probe_image"
+    local gpu_device=''
+    status=0
+    resolve_runner_gpu_device gpu_device "$shared_compose" "$target_compose" \
+        "${GPU_DEVICE_INPUT_ORIGIN:-}" "${GPU_DEVICE_INPUT:-}" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin runner proof: Docker Compose could not inspect the selected runner inputs.' \
+        'No disposable runner service was started.'
+    if [[ -n "$gpu_device" ]]; then
+        export GPU_DEVICE="$gpu_device"
+    fi
+
+    local checkout_key lock_key identity_record
+    identity_record="$(printf '%s' "$repo_root" | sha256sum)"
+    [[ "$identity_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
+        fail 'Cannot begin runner proof: sha256sum returned a malformed checkout identity.'
+    checkout_key=${BASH_REMATCH[1]:0:12}
+    identity_record="$(printf '%s/%s' "$runner" "$target" | sha256sum)"
+    [[ "$identity_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
+        fail 'Cannot begin runner proof: sha256sum returned a malformed runner identity.'
+    lock_key=${BASH_REMATCH[1]:0:12}
+    runner_check_project="magnet-deploy-$checkout_key-runner-$lock_key-check"
+    # The project includes the checkout for cleanup isolation. The lock omits
+    # it deliberately so two checkouts cannot exercise one runner target at
+    # the same time.
+    acquire_runtime_lock \
+        "magnet-deploy-runner-$lock_key-check" \
+        "runner proof for RUNNER=$runner TARGET=$target"
+
+    local rendered_compose
+    status=0
+    rendered_compose="$(
+        run_bounded 60s docker compose \
+            -p "$runner_check_project" \
+            --project-directory "$repo_root" \
+            -f "$shared_compose" -f "$target_compose" -f "$check_compose" \
+            config
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin runner proof: Docker Compose could not render the disposable composition.' \
+        'No disposable runner service was started.'
+    [[ -n "$rendered_compose" ]] || fail \
+        'Cannot begin runner proof: Docker Compose returned an empty disposable composition.' \
+        'No disposable runner service was started.'
+    local runtime_directory=${XDG_RUNTIME_DIR:-/run/user/$operator_uid}
+    [[ "$operator_uid" != 0 ]] || runtime_directory=/run/magnet-deploy
+    runner_check_snapshot="$(
+        umask 077
+        mktemp "$runtime_directory/.magnet-runner-check.XXXXXX.yml"
+    )" || fail \
+        'Cannot begin runner proof: a private Compose snapshot could not be created.' \
+        'No disposable runner service was started.'
+    trap cleanup_runner_check EXIT
+    printf '%s\n' "$rendered_compose" > "$runner_check_snapshot" || fail \
+        'Cannot begin runner proof: the private Compose snapshot could not be written.' \
+        'No disposable runner service was started.'
+
+    local confirmed_revision
+    capture_clean_checkout_revision confirmed_revision runner-proof
+    [[ "$confirmed_revision" == "$checked_revision" ]] || fail \
+        'Cannot begin runner proof: the checkout revision changed after the selected composition was rendered.' \
+        'No disposable runner service was started.' \
+        'Rerun the command from the current clean checkout.'
+
+    # A failed Compose call may have partially committed, so cleanup ownership
+    # begins before the first requested mutation rather than after success.
+    runner_check_cleanup_required=1
+    run_runner_check_compose 2m down --volumes --remove-orphans
+    run_runner_check_compose 3m up -d --no-build --pull never runner
+    local runner_container
+    runner_container="$(run_runner_check_compose 60s ps -q runner)"
+    [[ "$runner_container" =~ ^[0-9a-f]{64}$ ]] || fail \
+        'Cannot complete runner proof: the disposable project did not identify exactly one runner container.'
+    status=0
+    run_runner_check_compose 10m run --rm --no-deps --no-TTY provider-check ||
+        status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete runner proof: the provider-side composition probe did not complete successfully.'
+    local runner_exit_status
+    status=0
+    runner_exit_status="$(run_bounded 30s docker wait "$runner_container")" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete runner proof: the provider probe closed, but the runner terminal status was not observed within 30 seconds.'
+    [[ "$runner_exit_status" == 72 ]] || fail \
+        "Cannot complete runner proof: the runner returned $runner_exit_status after provider owner close; expected owner-loss status 72."
+    runner_check_assertions_passed=1
+    run_runner_check_compose 2m down --volumes --remove-orphans
+    runner_check_cleanup_required=0
+    status=0
+    rm -f -- "$runner_check_snapshot" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot complete runner proof: runtime assertions passed, but the private Compose snapshot could not be removed: $runner_check_snapshot"
+    runner_check_snapshot=''
+    trap - EXIT
+    printf 'Runner composition proved: RUNNER=%s TARGET=%s image=%s\n' \
+        "$runner" "$target" "$exact_runner_image"
 }
 
 resolve_initialized_deployment() {
@@ -460,6 +742,70 @@ resolve_initialized_deployment() {
     validate_deployment_name "$selected" || return
     require_initialized_deployment "$repo_root" "$selected" || return
     resolved_deployment=$selected
+}
+
+resolve_runner_gpu_device() {
+    local -n resolve_runner_gpu_device_output=$1
+    local shared_compose=$2 target_compose=$3
+    local input_origin=$4 input_value=$5
+    local compose_variables status=0
+    # The target overlay declares whether GPU selection is part of this
+    # runtime. Reading Compose's normalized inputs keeps target names out of
+    # the operator policy.
+    compose_variables="$(
+        run_bounded 30s docker compose \
+            --project-directory "$repo_root" \
+            -f "$shared_compose" -f "$target_compose" \
+            config --variables
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || return "$status"
+
+    local variable_name variable_required rest gpu_required=0
+    read -r variable_name variable_required rest <<< "$compose_variables"
+    [[ "$variable_name" == NAME && "$variable_required" == REQUIRED ]] ||
+        fail 'Docker Compose returned an unrecognized variable inventory for the selected runner'
+    while read -r variable_name variable_required rest; do
+        if [[ "$variable_name" == GPU_DEVICE && "$variable_required" == true ]]; then
+            gpu_required=1
+        fi
+    done <<< "${compose_variables#*$'\n'}"
+
+    local selected_gpu_device=''
+    if [[ "$input_origin" == 'command line' ]]; then
+        (( gpu_required == 1 )) ||
+            fail 'GPU_DEVICE is not used by the selected runner target'
+        selected_gpu_device=$input_value
+    elif (( gpu_required == 1 )); then
+        local inventory candidate inventory_status=0
+        local -a gpu_choices=()
+        # Host enumeration is only an operator convenience. An ordinary probe
+        # failure falls back to manual entry; cancellation still aborts.
+        if command -v nvidia-smi >/dev/null 2>&1; then
+            inventory="$(
+                run_bounded 10s nvidia-smi \
+                    --query-gpu=uuid --format=csv,noheader 2>/dev/null
+            )" || inventory_status=$?
+            if (( inventory_status == 130 || inventory_status == 143 )); then
+                exit "$inventory_status"
+            fi
+            (( inventory_status == 0 )) || inventory=''
+            while IFS= read -r candidate; do
+                [[ "$candidate" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+                    continue
+                gpu_choices+=("$candidate")
+            done <<< "$inventory"
+        fi
+        resolve_operator_input selected_gpu_device GPU_DEVICE '' '' \
+            "${gpu_choices[@]}" || exit $?
+    fi
+    if (( gpu_required == 1 )); then
+        [[ "$selected_gpu_device" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+            fail 'GPU_DEVICE must be one NVIDIA GPU UUID'
+    fi
+    resolve_runner_gpu_device_output=$selected_gpu_device
 }
 
 render_deployment_config() {
@@ -550,58 +896,13 @@ render_deployment_config() {
 
     export IMAGE_PLATFORM="$image_platform"
     export RUNNER_IMAGE_REF="$runner_image_ref"
-    local compose_variables
+    local gpu_device=''
     status=0
-    # The selected target overlay owns optional runtime inputs such as a GPU;
-    # inspecting Compose's normalized variables avoids a target-name mapping.
-    compose_variables="$(
-        run_bounded 30s docker compose \
-            --project-directory "$repo_root" \
-            -f "$shared_compose" -f "$target_compose" \
-            config --variables
-    )" || status=$?
+    resolve_runner_gpu_device gpu_device "$shared_compose" "$target_compose" \
+        "${GPU_DEVICE_INPUT_ORIGIN:-}" "${GPU_DEVICE_INPUT:-}" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot render provider deployment config: Docker Compose could not inspect the selected runner inputs. No runtime state was changed and no preview was published.'
-    local variable_name variable_required rest gpu_required=0
-    read -r variable_name variable_required rest <<< "$compose_variables"
-    [[ "$variable_name" == NAME && "$variable_required" == REQUIRED ]] ||
-        fail 'Docker Compose returned an unrecognized variable inventory for the selected runner'
-    while read -r variable_name variable_required rest; do
-        if [[ "$variable_name" == GPU_DEVICE && "$variable_required" == true ]]; then
-            gpu_required=1
-        fi
-    done <<< "${compose_variables#*$'\n'}"
-
-    local gpu_device=''
-    if [[ "${GPU_DEVICE_INPUT_ORIGIN:-}" == 'command line' ]]; then
-        (( gpu_required == 1 )) ||
-            fail 'GPU_DEVICE is not used by the selected runner target'
-        gpu_device=${GPU_DEVICE_INPUT:-}
-    elif (( gpu_required == 1 )); then
-        local inventory candidate
-        local -a gpu_choices=()
-        if command -v nvidia-smi >/dev/null 2>&1; then
-            local inventory_status=0
-            inventory="$(
-                run_bounded 10s nvidia-smi \
-                    --query-gpu=uuid --format=csv,noheader 2>/dev/null
-            )" || inventory_status=$?
-            if (( inventory_status == 130 || inventory_status == 143 )); then
-                exit "$inventory_status"
-            fi
-            (( inventory_status == 0 )) || inventory=''
-            while IFS= read -r candidate; do
-                [[ "$candidate" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
-                    continue
-                gpu_choices+=("$candidate")
-            done <<< "$inventory"
-        fi
-        resolve_operator_input gpu_device GPU_DEVICE '' '' \
-            "${gpu_choices[@]}" || exit $?
-    fi
-    if (( gpu_required == 1 )); then
-        [[ "$gpu_device" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
-            fail 'GPU_DEVICE must be one NVIDIA GPU UUID'
+    if [[ -n "$gpu_device" ]]; then
         export GPU_DEVICE="$gpu_device"
     fi
 
@@ -890,7 +1191,8 @@ run_deployment_down() {
     resolve_observed_deployment deployment
     require_source_file "$provider_teardown_compose"
     local project="$deployment_project_prefix-$deployment"
-    acquire_deployment_lock "$project"
+    acquire_runtime_lock "$project" \
+        "provider deployment operation for DEPLOYMENT=$deployment"
 
     local snapshot status=0
     snapshot="$(
@@ -1176,6 +1478,7 @@ case "$action" in
     provider-build) build_provider_image ;;
     provider-logs) follow_deployment_logs provider ;;
     runner-build) build_runner_image ;;
+    runner-check) run_runner_check ;;
     runner-logs) follow_deployment_logs runner ;;
     status) run_deployment_status ;;
 esac

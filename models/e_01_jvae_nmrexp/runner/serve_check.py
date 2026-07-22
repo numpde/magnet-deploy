@@ -36,7 +36,9 @@ async def _check() -> None:
     interpreted = Client1HNmrInput.from_json_dict(semantic_value)
     owner = E01RunnerBootOwner(
         socket_path=_SOCKET_PATH,
-        startup_timeout=180,
+        # This proof owns the measured provider-attach boundary. Inference may
+        # still consume the independent request timeout below.
+        startup_timeout=45,
         request_timeout=180,
     )
     try:

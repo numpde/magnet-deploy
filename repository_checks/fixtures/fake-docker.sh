@@ -12,6 +12,14 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     if [ "${FAKE_DOCKER_IMAGE_INSPECT_STATUS:-0}" -ne 0 ]; then
         exit "$FAKE_DOCKER_IMAGE_INSPECT_STATUS"
     fi
+    inspected_reference=
+    for argument in "$@"; do
+        inspected_reference=$argument
+    done
+    if [ "${FAKE_DOCKER_PROBE_IMAGE_REFERENCE:-magnet-deploy/python-unit-test:local}" = "$inspected_reference" ]; then
+        printf '%s\n' "${FAKE_DOCKER_PROBE_IMAGE_ID:-sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
+        exit 0
+    fi
     printf '%s|%s|%s|%s\n' \
         "${FAKE_DOCKER_IMAGE_ID-sha256:0000000000000000000000000000000000000000000000000000000000000001}" \
         "${FAKE_DOCKER_IMAGE_INPUT_ID-sha256:0000000000000000000000000000000000000000000000000000000000000003}" \
@@ -62,13 +70,26 @@ if [ "${1:-}" = logs ]; then
     exit "${FAKE_DOCKER_LOGS_STATUS:-0}"
 fi
 
+if [ "${1:-}" = wait ]; then
+    printf '%s\n' "${FAKE_DOCKER_WAIT_OUTPUT:-72}"
+    exit "${FAKE_DOCKER_WAIT_STATUS:-0}"
+fi
+
 if [ "${1:-}" = compose ]; then
     case " $* " in
+        *" ps -q runner "*)
+            printf '%s\n' "${FAKE_DOCKER_RUNNER_CONTAINER_ID:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
+            exit "${FAKE_DOCKER_COMPOSE_PS_STATUS:-0}"
+            ;;
         *" config --variables "*)
             printf '%s' "${FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT:-}"
             exit "${FAKE_DOCKER_COMPOSE_VARIABLES_STATUS:-0}"
             ;;
         *" config "*)
+            if [ -n "${FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH:-}" ]; then
+                printf '\n# concurrent composition drift\n' >> \
+                    "$FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH"
+            fi
             if [ "${FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV:-0}" -eq 1 ]; then
                 printf 'provider=%s\nrunner=%s\ndeployment=%s\ngpu=%s\nca=%s\nconfig=%s\ncredential=%s\ninterpreter=%s\n' \
                     "${PROVIDER_IMAGE_REF:-}" \
@@ -88,6 +109,7 @@ if [ "${1:-}" = compose ]; then
     for argument in "$@"; do
         case "$argument" in
             build) exit "${FAKE_DOCKER_BUILD_STATUS:-0}" ;;
+            run) exit "${FAKE_DOCKER_COMPOSE_RUN_STATUS:-0}" ;;
             stop) exit "${FAKE_DOCKER_STOP_STATUS:-0}" ;;
             down) exit "${FAKE_DOCKER_DOWN_STATUS:-0}" ;;
         esac

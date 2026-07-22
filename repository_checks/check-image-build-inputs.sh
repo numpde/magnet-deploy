@@ -17,6 +17,7 @@ readonly fixture="$work/repo"
 readonly git_template="$work/git-template"
 readonly test_tools="$work/test-tools"
 mkdir -p "$fixture/scripts" "$git_template" "$test_tools"
+mkdir -m 0700 "$work/runtime"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
 for script in \
@@ -54,6 +55,8 @@ write_fixture models/test_runner/runner/check-inputs.sh \
 chmod 0755 "$fixture/models/test_runner/runner/check-inputs.sh"
 write_fixture models/test_runner/runner/common.py $'COMMON=1\n'
 write_fixture models/test_runner/runner/serve.compose.yml $'services:\n  runner: {}\n'
+write_fixture models/test_runner/runner/serve-check.compose.yml \
+    $'services:\n  provider-check: {}\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
     $'models/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nshared/protocol.py\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1\n'
@@ -245,7 +248,8 @@ assert_captured_context_removed \
 run_runner_build FAKE_RUNNER_CHECK_STATUS=7
 [[ "$runner_build_status" == 7 && ! -s "$runner_stdout" && \
     ! -s "$docker_log" && \
-    "$(<"$runner_stderr")" == *'No Docker image build was started'* ]] ||
+    "$(<"$runner_stderr")" == \
+        *'No runner image build or disposable runner service was started'* ]] ||
     fail 'runner build did not preserve its input-check failure'
 
 run_runner_build FAKE_RUNNER_CHECK_STATUS=124
@@ -384,6 +388,86 @@ run_deployment_config FAKE_DOCKER_COMPOSE_CONFIG_STATUS=7
 [[ "$config_status" == 7 && ! -s "$config_stdout" && \
     "$(<"$config_stderr")" == *'no preview was published'* ]] ||
     fail 'failed deployment config published a partial preview'
+
+run_deployment_config FAKE_DOCKER_COMPOSE_VARIABLES_STATUS=7
+[[ "$config_status" == 7 && ! -s "$config_stdout" && \
+    "$(<"$config_stderr")" == *'no preview was published'* ]] ||
+    fail 'runner-input inspection failure lost deployment-preview context'
+
+readonly runner_runtime_stdout="$work/runner-runtime.stdout"
+readonly runner_runtime_stderr="$work/runner-runtime.stderr"
+
+run_runner_runtime() {
+    : > "$docker_log"
+    : > "$runner_check_log"
+    : > "$runner_runtime_stdout"
+    : > "$runner_runtime_stderr"
+    set +e
+    env \
+        PATH="$test_tools:$PATH" \
+        XDG_RUNTIME_DIR="$work/runtime" \
+        IMAGE_PLATFORM=linux/amd64 \
+        RUNNER_INPUT=test_runner \
+        RUNNER_INPUT_ORIGIN='command line' \
+        TARGET_INPUT=cpu \
+        TARGET_INPUT_ORIGIN='command line' \
+        GPU_DEVICE_INPUT_ORIGIN=undefined \
+        DEPLOYMENT_INPUT_ORIGIN=undefined \
+        LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN=undefined \
+        FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" \
+        FAKE_DOCKER_IMAGE_REVISION="$revision" \
+        FAKE_DOCKER_RUNNER_TARGET=cpu \
+        FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
+        FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT=$'services:\n  runner: {}\n' \
+        FAKE_RUNNER_CHECK_LOG="$runner_check_log" \
+        "$@" \
+        "$fixture/scripts/provider-deployment.sh" runner-check \
+        > "$runner_runtime_stdout" 2> "$runner_runtime_stderr"
+    runner_runtime_status=$?
+    set -e
+}
+
+run_runner_runtime
+mapfile -t runtime_commands < "$docker_log"
+[[ "$runner_runtime_status" == 0 && ! -s "$runner_runtime_stderr" && \
+    "$(<"$runner_check_log")" == '--target cpu' && \
+    "$(<"$runner_runtime_stdout")" == \
+        "Runner composition proved: RUNNER=test_runner TARGET=cpu image=sha256:0000000000000000000000000000000000000000000000000000000000000001" && \
+    "${runtime_commands[*]}" == \
+        *'image inspect --format {{.Id}} magnet-deploy/python-unit-test:local'* && \
+    "${runtime_commands[*]}" == *'up -d --no-build --pull never runner'* && \
+    "${runtime_commands[*]}" == *'run --rm --no-deps --no-TTY provider-check'* && \
+    "${runtime_commands[*]}" == *'wait aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'* && \
+    "${runtime_commands[-1]}" == *'down --volumes --remove-orphans'* ]] ||
+    fail 'runner runtime proof did not exercise and remove its exact selected image'
+
+run_runner_runtime FAKE_DOCKER_COMPOSE_RUN_STATUS=7
+mapfile -t runtime_commands < "$docker_log"
+[[ "$runner_runtime_status" == 7 && ! -s "$runner_runtime_stdout" && \
+    "$(<"$runner_runtime_stderr")" == \
+        *'provider-side composition probe did not complete successfully'* && \
+    "$(<"$runner_runtime_stderr")" == *'bounded evidence follows'* && \
+    "${runtime_commands[-1]}" == *'down --volumes --remove-orphans'* ]] ||
+    fail 'failed runner runtime proof did not preserve status and clean up'
+
+run_runner_runtime \
+    FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH="$fixture/unrelated.txt"
+mapfile -t runtime_commands < "$docker_log"
+[[ "$runner_runtime_status" == 2 && ! -s "$runner_runtime_stdout" && \
+    "$(<"$runner_runtime_stderr")" == *'uncommitted or untracked changes'* && \
+    "${runtime_commands[*]}" != *'up -d'* && \
+    -z "$(find "$work/runtime" -maxdepth 1 -name '.magnet-runner-check.*.yml' -print -quit)" ]] ||
+    fail 'runner runtime proof leaked its snapshot or mutated after composition drift'
+git -C "$fixture" restore -- unrelated.txt
+
+run_runner_runtime FAKE_DOCKER_COMPOSE_RUN_STATUS=130
+mapfile -t runtime_commands < "$docker_log"
+[[ "$runner_runtime_status" == 130 && ! -s "$runner_runtime_stdout" && \
+    "$(<"$runner_runtime_stderr")" == *'disposable project '*' may remain'* && \
+    "${runtime_commands[-1]}" == *'run --rm --no-deps --no-TTY provider-check'* && \
+    -z "$(find "$work/runtime" -maxdepth 1 -name '.magnet-runner-check.*.yml' -print -quit)" ]] ||
+    fail 'runner runtime proof swallowed cancellation or leaked its snapshot'
 
 # Dirty and remove selected worktree files after capturing the revision. The
 # materialized context must still come exclusively from that Git snapshot.

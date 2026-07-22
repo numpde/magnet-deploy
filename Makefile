@@ -274,8 +274,8 @@ provider/image/build runner/image/build provider/deployment/init provider/deploy
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
 # The composition proof consumes the selected runner's own input check, the
-# current reviewed provider image, and one exact prebuilt runner image. It
-# neither resolves, rebuilds, nor pulls either image.
+# current reviewed probe image, and one exact prebuilt runner image. It neither
+# rebuilds nor pulls either image; the operation freezes both local identities.
 runner/test/runtime: check/test-image
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"
 
