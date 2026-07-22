@@ -66,7 +66,26 @@ GIT_LITERAL_PATHSPECS=1 GIT_NO_REPLACE_OBJECTS=1 \
     fail "image input revision is not available in this checkout: $revision"
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup_work() {
+    local primary_status=$? cleanup_status=0
+    trap - EXIT
+    if [[ -n "$work" && ( -e "$work" || -L "$work" ) ]]; then
+        rm -rf -- "$work" || cleanup_status=$?
+        if (( cleanup_status != 0 )); then
+            if (( cleanup_status == 130 || cleanup_status == 143 )); then
+                printf 'Image-input scratch cleanup was interrupted; the directory may remain: %s\n' \
+                    "$work" >&2
+                primary_status=$cleanup_status
+            else
+                printf 'Warning: could not remove image-input scratch directory; it may remain: %s\n' \
+                    "$work" >&2
+                (( primary_status != 0 )) || primary_status=$cleanup_status
+            fi
+        fi
+    fi
+    exit "$primary_status"
+}
+trap cleanup_work EXIT
 manifest_entry="$(
     GIT_LITERAL_PATHSPECS=1 GIT_NO_REPLACE_OBJECTS=1 \
         git -C "$repo_root" ls-tree --full-tree "$revision" -- "$manifest"
@@ -232,4 +251,14 @@ if [[ "$action" == materialize ]]; then
     done
 fi
 
+completed_work=$work
+work=''
+trap - EXIT
+cleanup_status=0
+rm -rf -- "$completed_work" || cleanup_status=$?
+(( cleanup_status == 0 )) || {
+    printf 'Cannot publish the image input ID: its scratch directory could not be removed and may remain: %s\n' \
+        "$completed_work" >&2
+    exit "$cleanup_status"
+}
 printf '%s\n' "$input_id"

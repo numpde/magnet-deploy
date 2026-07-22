@@ -108,15 +108,27 @@ readonly image_platform="${IMAGE_PLATFORM:-}"
     fail 'IMAGE_PLATFORM must be supplied by make'
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
+readonly provider_image_reference="$repo_root/scripts/provider-image-reference.sh"
 provider_input_id="$(
     "$image_build_inputs" id provider "$revision" "$image_platform"
 )"
-provider_image_ref="magnet-deploy/provider:inputs-${provider_input_id#sha256:}"
+provider_image_ref="$("$provider_image_reference" "$provider_input_id")"
+parser_status=0
 parser_image="$(
     "$image_identity_resolver" provider "$provider_image_ref" "$provider_input_id"
-)" || fail \
-    'Cannot select the current provider image for credential validation.' \
-    'Build it first with: make provider/image/build'
+)" || parser_status=$?
+case "$parser_status" in
+    0) ;;
+    124|137)
+        printf '%s\n' \
+            'Provider image inspection did not complete; no deployment credential was changed.' >&2
+        exit "$parser_status"
+        ;;
+    130|143) exit "$parser_status" ;;
+    *) fail \
+        'Cannot select the current provider image for credential validation.' \
+        'Build it first with: make provider/image/build' ;;
+esac
 readonly parser_image
 
 require_unchanged_checkout() {

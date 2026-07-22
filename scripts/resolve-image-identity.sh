@@ -40,12 +40,22 @@ if [[ "$role" == runner ]]; then
         fail 'runner target must start with a lowercase letter or digit and contain only lowercase letters, digits, underscores, and hyphens'
 fi
 
+inspection_status=0
 inspection="$(
     timeout --foreground --kill-after=5s 60s docker image inspect \
         --format '{{.Id}}|{{index .Config.Labels "io.magnet.image.input-id"}}|{{index .Config.Labels "org.opencontainers.image.revision"}}|{{index .Config.Labels "io.magnet.runner.target"}}' \
         "$reference"
-)" || fail \
-    "Cannot select the $role image: $reference is not available locally or could not be inspected."
+)" || inspection_status=$?
+case "$inspection_status" in
+    0) ;;
+    124) printf 'Cannot select the %s image: inspection timed out for %s.\n' \
+            "$role" "$reference" >&2; exit 124 ;;
+    137) printf 'Cannot select the %s image: inspection exceeded its deadline and was killed for %s.\n' \
+            "$role" "$reference" >&2; exit 137 ;;
+    130|143) exit "$inspection_status" ;;
+    *) fail \
+        "Cannot select the $role image: $reference is not available locally or could not be inspected." ;;
+esac
 
 [[ "$inspection" == *'|'*'|'*'|'* && "${inspection#*|*|*|}" != *'|'* && \
     "$inspection" != *$'\n'* ]] ||

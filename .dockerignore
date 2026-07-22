@@ -59,6 +59,7 @@ scripts/*
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh
 !scripts/provider-secret-access.sh
+!scripts/provider-image-reference.sh
 !scripts/provider-secrets.sh
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh

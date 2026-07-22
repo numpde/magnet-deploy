@@ -15,12 +15,22 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 readonly fixture="$work/repo"
 readonly git_template="$work/git-template"
-mkdir -p "$fixture/scripts" "$git_template"
+readonly test_tools="$work/test-tools"
+mkdir -p "$fixture/scripts" "$git_template" "$test_tools"
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
-cp -- "$source_root/scripts/image-build-inputs.sh" \
-    "$fixture/scripts/image-build-inputs.sh"
-chmod 0755 "$fixture/scripts/image-build-inputs.sh"
+for script in \
+    image-build-inputs.sh \
+    operator-input.sh \
+    provider-deployment.sh \
+    provider-image-reference.sh \
+    resolve-image-identity.sh; do
+    cp -- "$source_root/scripts/$script" "$fixture/scripts/$script"
+    chmod 0755 "$fixture/scripts/$script"
+done
+cp -- "$source_root/repository_checks/fixtures/fake-docker.sh" \
+    "$test_tools/docker"
+chmod 0755 "$test_tools/docker"
 
 write_fixture() {
     local path=$1 content=$2 parent=${1%/*}
@@ -68,6 +78,89 @@ cuda_id=$(input_id "$revision" runner test_runner cuda)
     "$cuda_id" == sha256:fa3058ffb1472ffe40b1c2b7acb625588bd43d35ba2a9346ed7f3f28910415db ]] ||
     fail 'version-one image input identity semantics drifted'
 [[ "$cpu_id" != "$cuda_id" ]] || fail 'runner target did not affect image input ID'
+
+provider_reference="$(
+    "$fixture/scripts/provider-image-reference.sh" "$provider_id"
+)"
+readonly docker_log="$work/provider-build.docker.log"
+readonly build_stdout="$work/provider-build.stdout"
+readonly build_stderr="$work/provider-build.stderr"
+readonly build_tmp="$work/provider-build-tmp"
+mkdir "$build_tmp"
+
+run_provider_build() {
+    : > "$docker_log"
+    : > "$build_stdout"
+    : > "$build_stderr"
+    set +e
+    env \
+        PATH="$test_tools:$PATH" \
+        TMPDIR="$build_tmp" \
+        IMAGE_PLATFORM=linux/amd64 \
+        FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_DOCKER_IMAGE_INPUT_ID="$provider_id" \
+        FAKE_DOCKER_IMAGE_REVISION="$revision" \
+        "$@" \
+        "$fixture/scripts/provider-deployment.sh" provider-build \
+        > "$build_stdout" 2> "$build_stderr"
+    build_status=$?
+    set -e
+}
+
+assert_captured_context_removed() {
+    local build_command=$1
+    read -ra arguments <<< "$build_command"
+    local context=${arguments[-1]}
+    [[ "$context" == "$build_tmp/"* && ! -e "$context" && \
+        "$build_command" == *"--file $context/containers/provider/Dockerfile"* && \
+        -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
+        fail "provider build context was not removed: $context"
+}
+
+# Worktree movement after immutable capture cannot revoke a verified build.
+run_provider_build FAKE_MUTATE_PATH="$fixture/unrelated.txt"
+[[ "$build_status" == 0 && ! -s "$build_stderr" ]] ||
+    fail 'provider build did not accept its verified captured context'
+mapfile -t build_commands < "$docker_log"
+[[ ${#build_commands[@]} -eq 2 && \
+    "${build_commands[0]}" == *"build --pull --platform linux/amd64"* && \
+    "${build_commands[0]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
+    "${build_commands[0]}" == *"--build-arg IMAGE_INPUT_ID=$provider_id"* && \
+    "${build_commands[0]}" == *"--tag $provider_reference"* && \
+    "${build_commands[1]}" == "image inspect "*" $provider_reference" && \
+    "$(<"$build_stdout")" == \
+        "built and verified $provider_reference image=sha256:0000000000000000000000000000000000000000000000000000000000000001 revision=$revision inputs=$provider_id" ]] ||
+    fail 'provider build did not publish and verify its exact captured identity'
+assert_captured_context_removed "${build_commands[0]}"
+git -C "$fixture" restore -- unrelated.txt
+
+run_provider_build FAKE_DOCKER_BUILD_STATUS=7
+mapfile -t build_commands < "$docker_log"
+[[ "$build_status" == 7 && ! -s "$build_stdout" && \
+    ${#build_commands[@]} -eq 1 && \
+    "$(<"$build_stderr")" == *'identity was not verified'* ]] ||
+    fail 'provider build failure did not preserve its unverified effect state'
+assert_captured_context_removed "${build_commands[0]}"
+
+run_provider_build FAKE_DOCKER_IMAGE_INPUT_ID="sha256:$(printf 'f%.0s' {1..64})"
+mapfile -t build_commands < "$docker_log"
+[[ "$build_status" == 2 && ! -s "$build_stdout" && \
+    ${#build_commands[@]} -eq 2 && \
+    "$(<"$build_stderr")" == *'Docker reported success'* ]] ||
+    fail 'provider build accepted an unverified content-selected tag'
+assert_captured_context_removed "${build_commands[0]}"
+
+write_fixture unrelated.txt $'dirty\n'
+run_provider_build
+[[ "$build_status" == 2 && ! -s "$build_stdout" && ! -s "$docker_log" && \
+    "$(<"$build_stderr")" == *'uncommitted or untracked changes'* ]] ||
+    fail 'provider build admitted a dirty checkout to Docker'
+git -C "$fixture" restore -- unrelated.txt
+
+run_provider_build RUNNER_INPUT_ORIGIN='command line'
+[[ "$build_status" == 2 && ! -s "$build_stdout" && ! -s "$docker_log" && \
+    "$(<"$build_stderr")" == *'RUNNER is not an input'* ]] ||
+    fail 'provider build admitted a runner selector'
 
 # Dirty and remove selected worktree files after capturing the revision. The
 # materialized context must still come exclusively from that Git snapshot.

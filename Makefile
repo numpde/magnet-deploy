@@ -81,7 +81,8 @@ help:
 		'Operating boundary:' \
 		'  Proof lanes refuse root; production operations prefer one designated non-root account per Docker daemon.' \
 		'  A root-operated server is supported only from an all-ancestor root-protected checkout.' \
-		'  Image builds, provider/deployment/up, and both runtime proof lanes require a clean committed checkout.' \
+		'  Image builds capture a clean committed checkout before work; their immutable captured inputs define the artifact.' \
+		'  provider/deployment/up and both runtime proof lanes require a clean committed checkout throughout selection.' \
 		'  Dependency resolution and image preparation may use the network; default checks do not.' \
 		'  Public commands ask for missing required inputs on a terminal; automation passes them explicitly.' \
 		'' \

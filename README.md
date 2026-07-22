@@ -52,8 +52,9 @@ retained terminal-delivery state; provider and runner images remain shared.
 ### Build the deployment images
 
 Both connection modes use the same independently identified provider and runner
-images. Build them from a clean committed checkout; matching existing images may
-be reused:
+images. The checkout must be clean when a build captures its revision. The build
+then consumes only those committed Git bytes, so later checkout movement cannot
+alter or revoke a verified artifact; matching existing images may be reused:
 
 ```sh
 make provider/image/build

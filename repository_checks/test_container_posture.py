@@ -61,6 +61,27 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_provider_image_reference_has_one_canonical_mapping(self) -> None:
+        helper = REVIEWED_ROOT / "scripts/provider-image-reference.sh"
+        digest = "a" * 64
+        valid = subprocess.run(
+            [str(helper), f"sha256:{digest}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        invalid = subprocess.run(
+            [str(helper), digest],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertEqual(valid.stdout, f"magnet-deploy/provider:inputs-{digest}\n")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(invalid.stdout, "")
+
     def test_image_identity_resolver_returns_one_exact_local_identity(self) -> None:
         resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
         image_id = f"sha256:{'1' * 64}"
@@ -138,6 +159,36 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 for diagnostic in diagnostics:
                     self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def test_image_identity_resolver_preserves_bounded_interruption(self) -> None:
+        resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
+        input_id = f"sha256:{'3' * 64}"
+        environment = os.environ.copy() | {
+            "PATH": f"/test-tools:{os.environ['PATH']}",
+        }
+        reference = "provider:test"
+        for status, diagnostics in (
+            (124, ("inspection timed out", reference)),
+            (137, ("exceeded its deadline", "was killed", reference)),
+            (130, ()),
+            (143, ()),
+        ):
+            with self.subTest(status=status):
+                result = subprocess.run(
+                    [str(resolver), "provider", reference, input_id],
+                    env=environment
+                    | {"FAKE_DOCKER_IMAGE_INSPECT_STATUS": str(status)},
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, status)
+                self.assertEqual(result.stdout, "")
+                if diagnostics:
+                    for diagnostic in diagnostics:
+                        self.assertIn(diagnostic, result.stderr)
+                else:
+                    self.assertEqual(result.stderr, "")
 
     def test_runner_image_selection_requires_its_target_label(self) -> None:
         resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
@@ -1249,7 +1300,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         self.assertIn('runtime_directory=/run/magnet-deploy', runtime)
         for required in (
-            'readonly provider_image_repository="magnet-deploy/provider"',
             'readonly provider_startup_wait_seconds=120',
             'readonly runner_startup_wait_seconds=45',
             '--wait-timeout "$provider_startup_wait_seconds"',
@@ -1327,26 +1377,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ),
             continued_up_branch.index("validate-startup"),
         )
-        provider_build = runtime.rsplit("\n    provider-build)\n", 1)[1].split(
-            "\n        ;;", 1
-        )[0]
-        continued_provider_build = re.sub(r"\\\n[ \t]*", "", provider_build)
-        self.assertLess(
-            continued_provider_build.index(
-                '"$image_build_inputs" materialize provider'
-            ),
-            continued_provider_build.index("docker build --pull"),
-        )
-        self.assertLess(
-            provider_build.index("docker build --pull"),
-            provider_build.index(
-                'require_built_image_identity provider "$provider_image_ref"'
-            ),
-        )
-        self.assertNotIn("RUNNER_TARGET", provider_build)
-        self.assertIn('--build-arg "IMAGE_INPUT_ID=$provider_input_id"', provider_build)
-        self.assertIn('"$build_context"', provider_build)
-        self.assertNotIn('"$repo_root"', provider_build)
         runner_build = runtime.rsplit("\n    runner-build)\n", 1)[1].split(
             "\n        ;;", 1
         )[0]

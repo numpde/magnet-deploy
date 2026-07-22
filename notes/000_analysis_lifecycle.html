@@ -694,8 +694,10 @@
             Initialize one named <code>DEPLOYMENT</code>, choose a declared
             <code>RUNNER</code>/<code>TARGET</code> pair, prepare that
             deployment's ignored configuration and secret files, grant the
-            fixed provider UID only its reviewed access, and build both images
-            from a clean committed checkout. The deployment name owns its
+            fixed provider UID only its reviewed access, and admit each image
+            build from one clean committed checkout capture. The build then
+            consumes only that capture; later checkout movement cannot alter or
+            revoke the verified artifact. The deployment name owns its
             Compose project, containers, lock, and retained state; it does not
             enter either image identity. Each image is selected by its own
             declared component-input identity; the exact Docker image ID

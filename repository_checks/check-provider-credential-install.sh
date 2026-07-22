@@ -27,6 +27,7 @@ for name in \
     inspect-provider-credential.py \
     operator-input.sh \
     provider-credential-install.sh \
+    provider-image-reference.sh \
     provider-secret-access.sh \
     resolve-image-identity.sh; do
     install -m 0755 -- "$reviewed_root/scripts/$name" "$checkout/scripts/$name"
@@ -69,6 +70,15 @@ export IMAGE_PLATFORM=linux/amd64
 export FAKE_DOCKER_IMAGE_INPUT_ID="$input_id"
 export FAKE_DOCKER_IMAGE_REVISION="$revision"
 installer="$checkout/scripts/provider-credential-install.sh"
+
+set +e
+FAKE_DOCKER_IMAGE_INSPECT_STATUS=130 \
+    "$installer" > "$work/cancelled.out" 2> "$work/cancelled.err"
+status=$?
+set -e
+[[ "$status" == 130 && ! -s "$work/cancelled.out" && \
+    ! -s "$work/cancelled.err" && ! -e "$destination" ]] ||
+    fail 'credential image-inspection cancellation was not preserved before publication'
 
 "$installer" > "$work/install.out" 2> "$work/install.err" ||
     fail "initial credential installation failed: $(<"$work/install.err")"

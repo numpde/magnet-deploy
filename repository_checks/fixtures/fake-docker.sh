@@ -20,6 +20,13 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     exit 0
 fi
 
+if [ "${1:-}" = build ]; then
+    if [ -n "${FAKE_MUTATE_PATH:-}" ]; then
+        printf '\n# concurrent drift\n' >> "$FAKE_MUTATE_PATH"
+    fi
+    exit "${FAKE_DOCKER_BUILD_STATUS:-0}"
+fi
+
 if [ "${1:-}" = ps ]; then
     case " $* " in
         *" label=com.docker.compose.project="*)
@@ -58,6 +65,7 @@ fi
 if [ "${1:-}" = compose ]; then
     for argument in "$@"; do
         case "$argument" in
+            build) exit "${FAKE_DOCKER_BUILD_STATUS:-0}" ;;
             stop) exit "${FAKE_DOCKER_STOP_STATUS:-0}" ;;
             down) exit "${FAKE_DOCKER_DOWN_STATUS:-0}" ;;
         esac
@@ -73,9 +81,6 @@ case " $* " in
             "${FAKE_CREDENTIAL_PROFILE-run}" \
             "${FAKE_CREDENTIAL_PROVIDER_REF-provider:fw-a}" \
             "${FAKE_CREDENTIAL_REF-credential:run-fw-a-ed25519}"
-        ;;
-    *" build dependency-lock-renderer "*)
-        exit "${FAKE_DOCKER_BUILD_STATUS:-0}"
         ;;
     *" run "*" dependency-lock-renderer "*)
         if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
@@ -96,9 +101,6 @@ case " $* " in
             printf '%s\n' '#    make provider/lock/write'
             printf '%s' "${FAKE_LOCK:-}"
         } > "$output_root/requirements.lock"
-        ;;
-    *" build runner-lock-renderer "*)
-        exit "${FAKE_DOCKER_BUILD_STATUS:-0}"
         ;;
     *" run "*)
         if [ "${FAKE_EXPECT_LOCK_ABSENT:-0}" -eq 1 ] &&
