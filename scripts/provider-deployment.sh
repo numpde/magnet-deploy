@@ -28,6 +28,11 @@ exit_external_failure() {
     exit "$status"
 }
 
+is_cancellation_status() {
+    local status=$1
+    (( status == 130 || status == 143 ))
+}
+
 requires_runner=1
 requires_deployment=0
 requires_target=0
@@ -1095,19 +1100,34 @@ case "$action" in
             "$image_identity_resolver" runner "$runner_image_ref" "$runner_input_id" "$target"
         )"
         require_selected_checkout
+        check_assertions_passed=0
         cleanup_failed_check() {
             local status=$?
             trap - EXIT
             set +e
-            if (( status != 0 )); then
+            if is_cancellation_status "$status"; then
+                printf 'Warning: runner check cancellation returned immediately; Compose project %s may remain.\n' \
+                    "$check_project" >&2
+                exit "$status"
+            fi
+            if (( status != 0 && ! check_assertions_passed )); then
                 # This fixture-only lane may retain bounded runner output before
                 # teardown; it preserves otherwise-detached execution evidence.
                 compose_runner_check 60s ps -a >&2 || true
                 compose_runner_check 60s logs --no-color --tail 80 runner >&2 || true
             fi
-            if ! compose_runner_check 2m down --volumes --remove-orphans \
-                >/dev/null 2>&1; then
+            local check_cleanup_status=0
+            compose_runner_check 2m down --volumes --remove-orphans \
+                >/dev/null 2>&1 || check_cleanup_status=$?
+            if is_cancellation_status "$check_cleanup_status"; then
+                printf 'Warning: runner check cleanup was interrupted; Compose project %s may remain.\n' \
+                    "$check_project" >&2
+                exit "$check_cleanup_status"
+            elif (( check_cleanup_status != 0 )); then
                 printf 'Warning: could not remove runner check project %s; check containers or volumes may remain.\n' \
+                    "$check_project" >&2
+            elif (( status != 0 && check_assertions_passed )); then
+                printf 'Cleanup retry removed runner check project %s.\n' \
                     "$check_project" >&2
             fi
             exit "$status"
@@ -1128,9 +1148,11 @@ case "$action" in
         fi
         [[ "$runner_exit_status" == 72 ]] ||
             fail "runner did not classify provider owner loss: status $runner_exit_status"
-        # Success includes bounded teardown. The EXIT trap is only a
-        # best-effort fallback that preserves an earlier failure.
-        compose_runner_check 2m down --volumes --remove-orphans
+        check_assertions_passed=1
+        compose_runner_check 2m down --volumes --remove-orphans ||
+            exit_external_failure "$?" \
+                'Cannot complete runner check: runtime assertions passed, but removing the disposable check project did not complete successfully.' \
+                'If removal was not interrupted, cleanup will be attempted once more.'
         trap - EXIT
         printf 'checked %s\n' "$runner_image_ref"
         ;;
@@ -1142,6 +1164,7 @@ case "$action" in
         fixture_directory="$(mktemp -d)"
         interpreter_unavailability_marker=''
         provider_check_configured=0
+        check_assertions_passed=0
         # Preserve the triggering status, read bounded evidence only after the
         # failed run terminates, and retain fixture files if Docker cannot remove
         # the project that mounts them.
@@ -1149,9 +1172,14 @@ case "$action" in
             local status=$?
             trap - EXIT
             set +e
+            if is_cancellation_status "$status"; then
+                printf 'Warning: provider check cancellation returned immediately; Compose project %s or fixture directory %s may remain.\n' \
+                    "$check_project" "$fixture_directory" >&2
+                exit "$status"
+            fi
             local project_removed=0
             if (( provider_check_configured )); then
-                if (( status != 0 )); then
+                if (( status != 0 && ! check_assertions_passed )); then
                     # Terminate every disposable participant before reading failure
                     # evidence. A failed assertion after fault release must not
                     # leave the provider mutating the fake API while logs stream.
@@ -1168,24 +1196,41 @@ case "$action" in
                     fi
                 fi
                 local -a down_arguments=(down --volumes --remove-orphans)
-                if (( status != 0 )); then
+                if (( status != 0 && ! check_assertions_passed )); then
                     # Failed cleanup stays non-graceful even if preliminary
                     # termination missed a participant, so that participant gets
                     # no shutdown window in which to mutate the fixture.
                     down_arguments=(down --timeout 0 --volumes --remove-orphans)
                 fi
-                if compose_provider_check 11m "${down_arguments[@]}" \
-                    >/dev/null 2>&1; then
+                local check_cleanup_status=0
+                compose_provider_check 11m "${down_arguments[@]}" \
+                    >/dev/null 2>&1 || check_cleanup_status=$?
+                if is_cancellation_status "$check_cleanup_status"; then
+                    printf 'Warning: provider check cleanup was interrupted; Compose project %s and fixture directory %s may remain.\n' \
+                        "$check_project" "$fixture_directory" >&2
+                    exit "$check_cleanup_status"
+                elif (( check_cleanup_status == 0 )); then
                     project_removed=1
+                    if (( status != 0 && check_assertions_passed )); then
+                        printf 'Cleanup retry removed provider check project %s.\n' \
+                            "$check_project" >&2
+                    fi
                 else
                     printf 'Warning: could not remove provider check project %s; check containers or volumes may remain.\n' \
                         "$check_project" >&2
                 fi
             fi
             if (( ! provider_check_configured || project_removed )); then
-                rm -rf -- "$fixture_directory" ||
+                local fixture_cleanup_status=0
+                rm -rf -- "$fixture_directory" || fixture_cleanup_status=$?
+                if is_cancellation_status "$fixture_cleanup_status"; then
+                    printf 'Warning: provider-check fixture cleanup was interrupted; directory %s may remain.\n' \
+                        "$fixture_directory" >&2
+                    exit "$fixture_cleanup_status"
+                elif (( fixture_cleanup_status != 0 )); then
                     printf 'Warning: could not remove provider-check fixture directory %s; it may still contain check-only credentials.\n' \
                         "$fixture_directory" >&2
+                fi
             else
                 printf 'Warning: preserved provider-check fixture directory %s because its Docker project remains.\n' \
                     "$fixture_directory" >&2
@@ -1326,9 +1371,21 @@ case "$action" in
         [[ "$runner_status" == 72 ]] ||
             fail "runner did not classify provider owner loss: status $runner_status"
 
-        compose_provider_check 11m down --volumes --remove-orphans
-        rm -rf -- "$fixture_directory"
+        check_assertions_passed=1
+        compose_provider_check 11m down --volumes --remove-orphans ||
+            exit_external_failure "$?" \
+                'Cannot complete provider check: runtime assertions passed, but removing the disposable check project did not complete successfully.' \
+                'If removal was not interrupted, cleanup will be attempted once more.'
+        # No container can retain the fixture after successful project removal;
+        # transfer cleanup ownership away from the Docker-aware EXIT trap.
+        provider_check_configured=0
         trap - EXIT
+        fixture_cleanup_status=0
+        rm -rf -- "$fixture_directory" || fixture_cleanup_status=$?
+        (( fixture_cleanup_status == 0 )) ||
+            exit_external_failure "$fixture_cleanup_status" \
+                'Cannot complete provider check: runtime assertions passed and the disposable Docker project was removed, but host fixture-directory removal was not confirmed.' \
+                "Inspect and remove the path if it remains after checking ownership: $fixture_directory"
         printf 'checked %s with %s\n' "$provider_image_ref" "$runner_image_ref"
         ;;
     config)
@@ -1404,7 +1461,7 @@ case "$action" in
             provider_startup_status=$?
             # Preserve bounded evidence before a retry replaces it, but never
             # make SIGINT/SIGTERM wait through two new observation deadlines.
-            if (( provider_startup_status != 130 && provider_startup_status != 143 )); then
+            if ! is_cancellation_status "$provider_startup_status"; then
                 compose_deployment 60s ps -a >&2 || true
                 compose_deployment 60s logs --no-color --tail 80 provider >&2 || true
             fi
