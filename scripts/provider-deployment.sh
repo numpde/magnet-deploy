@@ -2,8 +2,9 @@
 set -euo pipefail
 export LC_ALL=C
 
-# Own named-deployment filesystem setup and read-only runtime observation. Make
-# remains the public operator surface and passes one repository-owned action.
+# Own named-deployment filesystem setup, runtime observation, and bounded
+# teardown. Make remains the public operator surface and passes one
+# repository-owned action.
 
 fail() {
     printf '%s\n' "$@" >&2
@@ -14,7 +15,8 @@ fail() {
     fail 'provider deployment expects exactly one internal action; use make help for public commands'
 readonly action=$1
 [[ "$action" == init || "$action" == list || "$action" == status || \
-    "$action" == provider-logs || "$action" == runner-logs ]] ||
+    "$action" == provider-logs || "$action" == runner-logs || \
+    "$action" == down ]] ||
     fail "unknown provider deployment action: $action"
 
 reject_command_line_input() {
@@ -37,12 +39,13 @@ admit_list_inputs() {
 }
 
 case "$action" in
-    init|status|provider-logs|runner-logs) reject_non_deployment_inputs ;;
+    init|status|provider-logs|runner-logs|down) reject_non_deployment_inputs ;;
     list) admit_list_inputs ;;
 esac
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 readonly deployment_project_prefix=magnet-deploy-provider
+readonly provider_stop_grace_seconds=600
 readonly operator_uid="$(id -u)"
 [[ "$operator_uid" =~ ^(0|[1-9][0-9]*)$ ]] ||
     fail 'operator UID must be a non-negative integer'
@@ -94,6 +97,8 @@ require_source_file "$operator_input"
 # shellcheck source=scripts/operator-input.sh
 source "$operator_input"
 
+readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
+
 exit_external_failure() {
     local status=$1
     shift
@@ -105,6 +110,56 @@ run_bounded() {
     local deadline=$1
     shift
     timeout --foreground --kill-after=30s "$deadline" "$@"
+}
+
+acquire_deployment_lock() {
+    local project=$1 runtime_directory lock_path status=0
+    if [[ "$operator_uid" == 0 ]]; then
+        runtime_directory=/run/magnet-deploy
+        install -d -o 0 -g 0 -m 0700 -- "$runtime_directory" || status=$?
+        if (( status == 130 || status == 143 )); then
+            exit "$status"
+        fi
+        (( status == 0 )) || fail \
+            "cannot prepare the private deployment runtime directory: $runtime_directory"
+    else
+        runtime_directory="${XDG_RUNTIME_DIR:-/run/user/$operator_uid}"
+    fi
+    [[ "$runtime_directory" == /* && -d "$runtime_directory" && \
+        ! -L "$runtime_directory" && \
+        "$(stat -Lc '%u %a' -- "$runtime_directory")" == "$operator_uid 700" ]] ||
+        fail "expected a same-UID mode-0700 runtime directory: $runtime_directory"
+
+    lock_path="$runtime_directory/$project.lock"
+    if [[ ! -e "$lock_path" && ! -L "$lock_path" ]]; then
+        (umask 077; set -o noclobber; : > "$lock_path") 2>/dev/null || status=$?
+        if (( status == 130 || status == 143 )); then
+            exit "$status"
+        fi
+        if (( status != 0 )) && [[ ! -e "$lock_path" && ! -L "$lock_path" ]]; then
+            fail "cannot create the provider deployment lock: $lock_path"
+        fi
+    fi
+    [[ -f "$lock_path" && ! -L "$lock_path" && \
+        "$(stat -Lc '%u %a' -- "$lock_path")" == "$operator_uid 600" ]] ||
+        fail "expected a same-UID mode-0600 deployment lock: $lock_path"
+    status=0
+    exec 9>>"$lock_path"
+    flock -x -w 60 9 || status=$?
+    case "$status" in
+        0) ;;
+        1) fail "provider deployment operation is busy after 60 seconds: $project" ;;
+        130|143) exit "$status" ;;
+        *) exit_external_failure "$status" \
+            "cannot acquire the provider deployment lock: $lock_path" ;;
+    esac
+}
+
+run_teardown_compose() {
+    local project=$1
+    shift
+    run_bounded 11m docker compose -p "$project" \
+        --project-directory "$repo_root" -f "$provider_teardown_compose" "$@"
 }
 
 initialization_started=0
@@ -342,13 +397,70 @@ resolve_observed_deployment() {
         ${#choices[@]} -eq 0 ]]; then
         fail \
             'No initialized provider deployment is available for interactive selection.' \
-            'Supply DEPLOYMENT=<name> to inspect retained runtime state whose config marker is missing.'
+            'Supply DEPLOYMENT=<name> to operate on retained runtime state whose config marker is missing.'
     fi
     resolve_operator_input selected DEPLOYMENT \
         "${DEPLOYMENT_INPUT_ORIGIN:-}" "${DEPLOYMENT_INPUT:-}" \
         "${choices[@]}" || exit $?
     validate_deployment_name "$selected" || exit $?
     resolved_deployment=$selected
+}
+
+run_deployment_down() {
+    local deployment
+    resolve_observed_deployment deployment
+    require_source_file "$provider_teardown_compose"
+    local project="$deployment_project_prefix-$deployment"
+    acquire_deployment_lock "$project"
+
+    local snapshot status=0
+    snapshot="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter "label=com.docker.compose.project=$project" \
+            --format '{{.ID}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "com.docker.compose.oneoff"}}'
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin provider teardown: Docker could not inspect deployment project $project. No container was intentionally changed."
+
+    local row container_id service observed_project checkout
+    local observed_deployment oneoff extra
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\t' read -r container_id service observed_project checkout \
+            observed_deployment oneoff extra <<< "$row"
+        [[ "$container_id" =~ ^[0-9a-f]{64}$ && \
+            "$service" =~ ^[a-z0-9][a-z0-9_.-]*$ && \
+            "$observed_project" == "$project" && \
+            "$checkout" == "$repo_root" && \
+            "$observed_deployment" == "$deployment" && \
+            ( "$oneoff" == True || "$oneoff" == False ) && \
+            -z "${extra:-}" ]] || fail \
+                "Cannot begin provider teardown: project $project contains a container whose ownership record is foreign or malformed." \
+                'No container was intentionally changed.'
+        # Teardown accepts broken but owned topology. In particular, an old
+        # one-off or retired service must not make the recovery operation
+        # depend on the runner definition that originally created it.
+    done <<< "$snapshot"
+
+    status=0
+    run_teardown_compose "$project" \
+        stop --timeout "$provider_stop_grace_seconds" provider || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot continue provider teardown: the provider stop did not complete successfully within its drain fence, so terminal-delivery state is uncertain.' \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+
+    status=0
+    run_teardown_compose "$project" \
+        down --timeout "$provider_stop_grace_seconds" --remove-orphans || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete provider teardown: provider stop was confirmed, but container and network removal may be partial.' \
+        'The teardown did not request removal of retained provider or runner volumes.' \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+
+    printf '%s\n' \
+        "Provider deployment stopped: DEPLOYMENT=$deployment" \
+        'Containers and the project network were removed.' \
+        'No volume removal was requested; any retained deployment volumes remain.'
 }
 
 run_deployment_status() {
@@ -578,6 +690,7 @@ list_deployments() {
 }
 
 case "$action" in
+    down) run_deployment_down ;;
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-logs) follow_deployment_logs provider ;;

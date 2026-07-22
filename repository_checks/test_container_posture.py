@@ -793,6 +793,186 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 assert_not_followed(completed)
                 self.assertEqual(commands, [])
 
+    def test_named_deployment_down_preserves_owned_state_and_failure_truth(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "checkout"
+            scripts = root / "scripts"
+            compose = root / "compose"
+            scripts.mkdir(parents=True)
+            compose.mkdir()
+            runtime_directory = Path(temporary_directory) / "runtime"
+            runtime_directory.mkdir(mode=0o700)
+            for name in ("operator-input.sh", "provider-deployment.sh"):
+                shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
+            shutil.copy2(
+                REVIEWED_ROOT / "compose/provider-teardown.yml",
+                compose / "provider-teardown.yml",
+            )
+
+            deployment = "down-a"
+            project = f"magnet-deploy-provider-{deployment}"
+            provider_id = "a" * 64
+            runner_id = "b" * 64
+            oneoff_id = "c" * 64
+            duplicate_provider_id = "d" * 64
+            docker_log = root / "docker.log"
+            environment = {
+                "PATH": f"/test-tools:{os.environ['PATH']}",
+                "DEPLOYMENT_INPUT": deployment,
+                "DEPLOYMENT_INPUT_ORIGIN": "command line",
+                "FAKE_DOCKER_LOG": str(docker_log),
+                "XDG_RUNTIME_DIR": str(runtime_directory),
+            }
+
+            def run_down(
+                **additions: str,
+            ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+                completed = subprocess.run(
+                    ["bash", str(scripts / "provider-deployment.sh"), "down"],
+                    env=environment | additions,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                )
+                commands = (
+                    docker_log.read_text().splitlines()
+                    if docker_log.exists()
+                    else []
+                )
+                docker_log.unlink(missing_ok=True)
+                return completed, commands
+
+            owned = "\n".join(
+                (
+                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse",
+                    f"{runner_id}\trunner\t{project}\t{root}\t{deployment}\tFalse",
+                    f"{oneoff_id}\tretired-check\t{project}\t{root}\t{deployment}\tTrue",
+                    f"{duplicate_provider_id}\tprovider\t{project}\t{root}\t{deployment}\tFalse",
+                )
+            )
+            succeeded, succeeded_commands = run_down(FAKE_DOCKER_PS_OUTPUT=owned)
+            empty, empty_commands = run_down()
+            inspection_failed, inspection_failed_commands = run_down(
+                FAKE_DOCKER_PS_STATUS="7"
+            )
+            stop_failed, stop_failed_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=owned,
+                FAKE_DOCKER_STOP_STATUS="8",
+            )
+            stop_cancelled, stop_cancelled_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=owned,
+                FAKE_DOCKER_STOP_STATUS="130",
+            )
+            down_failed, down_failed_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=owned,
+                FAKE_DOCKER_DOWN_STATUS="9",
+            )
+            down_cancelled, down_cancelled_commands = run_down(
+                FAKE_DOCKER_PS_OUTPUT=owned,
+                FAKE_DOCKER_DOWN_STATUS="143",
+            )
+            irrelevant, irrelevant_commands = run_down(
+                RUNNER_INPUT_ORIGIN="command line"
+            )
+
+            invalid_lock_deployment = "bad-lock"
+            invalid_lock = (
+                runtime_directory
+                / f"magnet-deploy-provider-{invalid_lock_deployment}.lock"
+            )
+            os.mkfifo(invalid_lock)
+            invalid_lock_result, invalid_lock_commands = run_down(
+                DEPLOYMENT_INPUT=invalid_lock_deployment
+            )
+            malformed_cases = []
+            for label, record in (
+                ("malformed", "malformed"),
+                (
+                    "foreign checkout",
+                    f"{provider_id}\tprovider\t{project}\t/other\t{deployment}\tFalse",
+                ),
+                (
+                    "foreign deployment",
+                    f"{provider_id}\tprovider\t{project}\t{root}\tother-a\tFalse",
+                ),
+                (
+                    "missing oneoff fact",
+                    f"{provider_id}\tprovider\t{project}\t{root}\t{deployment}\t",
+                ),
+            ):
+                completed, commands = run_down(FAKE_DOCKER_PS_OUTPUT=record)
+                malformed_cases.append((label, completed, commands))
+
+        selection = (
+            "ps -a --no-trunc "
+            f"--filter label=com.docker.compose.project={project} --format "
+            r'{{.ID}}\t{{.Label "com.docker.compose.service"}}\t'
+            r'{{.Label "com.docker.compose.project"}}\t'
+            r'{{.Label "com.docker.compose.project.working_dir"}}\t'
+            r'{{.Label "io.magnet.deployment"}}\t'
+            '{{.Label "com.docker.compose.oneoff"}}'
+        )
+        compose_prefix = (
+            f"compose -p {project} --project-directory {root} "
+            f"-f {root}/compose/provider-teardown.yml"
+        )
+        stop = f"{compose_prefix} stop --timeout 600 provider"
+        down = f"{compose_prefix} down --timeout 600 --remove-orphans"
+
+        for completed, commands in (
+            (succeeded, succeeded_commands),
+            (empty, empty_commands),
+        ):
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(commands, [selection, stop, down])
+            self.assertIn("No volume removal was requested", completed.stdout)
+
+        self.assertEqual(inspection_failed.returncode, 7)
+        self.assertEqual(inspection_failed.stdout, "")
+        self.assertEqual(inspection_failed_commands, [selection])
+        self.assertIn("No container was intentionally changed", inspection_failed.stderr)
+
+        self.assertEqual(stop_failed.returncode, 8)
+        self.assertEqual(stop_failed.stdout, "")
+        self.assertEqual(stop_failed_commands, [selection, stop])
+        self.assertIn("terminal-delivery state is uncertain", stop_failed.stderr)
+        self.assertEqual(stop_cancelled.returncode, 130)
+        self.assertEqual(stop_cancelled.stdout, "")
+        self.assertEqual(stop_cancelled_commands, [selection, stop])
+        self.assertIn("terminal-delivery state is uncertain", stop_cancelled.stderr)
+
+        self.assertEqual(down_failed.returncode, 9)
+        self.assertEqual(down_failed.stdout, "")
+        self.assertEqual(down_failed_commands, [selection, stop, down])
+        self.assertIn("removal may be partial", down_failed.stderr)
+        self.assertIn("did not request removal", down_failed.stderr)
+        self.assertEqual(down_cancelled.returncode, 143)
+        self.assertEqual(down_cancelled.stdout, "")
+        self.assertEqual(down_cancelled_commands, [selection, stop, down])
+        self.assertIn("removal may be partial", down_cancelled.stderr)
+        self.assertIn("did not request removal", down_cancelled.stderr)
+
+        self.assertEqual(irrelevant.returncode, 2)
+        self.assertEqual(irrelevant.stdout, "")
+        self.assertEqual(irrelevant_commands, [])
+        self.assertIn("RUNNER is not an input", irrelevant.stderr)
+
+        self.assertEqual(invalid_lock_result.returncode, 2)
+        self.assertEqual(invalid_lock_result.stdout, "")
+        self.assertEqual(invalid_lock_commands, [])
+        self.assertIn("mode-0600 deployment lock", invalid_lock_result.stderr)
+
+        for label, completed, commands in malformed_cases:
+            with self.subTest(label=label):
+                self.assertEqual(completed.returncode, 2)
+                self.assertEqual(completed.stdout, "")
+                self.assertEqual(commands, [selection])
+                self.assertIn("foreign or malformed", completed.stderr)
+                self.assertIn("No container was intentionally changed", completed.stderr)
+
     def test_docker_context_is_deny_by_default(self) -> None:
         lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
         self.assertEqual(lines[0], "*")
@@ -1068,7 +1248,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             runtime,
         )
         self.assertIn('runtime_directory=/run/magnet-deploy', runtime)
-        self.assertIn('runtime_directory="/run/user/$operator_uid"', runtime)
         for required in (
             'readonly provider_image_repository="magnet-deploy/provider"',
             'readonly provider_startup_wait_seconds=120',
@@ -1191,33 +1370,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 'require_built_image_identity runner "$runner_image_ref"'
             ),
         )
-        down_branch = runtime.split("    down)\n", 1)[1].split("        ;;\n", 1)[0]
-        continued_down_branch = re.sub(r"\\\n[ \t]*", "", down_branch)
-        self.assertLess(
-            continued_down_branch.index("require_owned_deployment_project"),
-            continued_down_branch.index("compose_teardown"),
-        )
-        stop_call = (
-            'compose_teardown 11m stop --timeout '
-            '"$provider_stop_grace_seconds" provider'
-        )
-        down_call = (
-            'compose_teardown 11m down --timeout '
-            '"$provider_stop_grace_seconds" --remove-orphans'
-        )
-        self.assertIn(stop_call, continued_down_branch)
-        self.assertIn(down_call, continued_down_branch)
-        self.assertLess(
-            continued_down_branch.index(stop_call),
-            continued_down_branch.index(down_call),
-        )
-        compose_teardown = runtime.split(
-            "\ncompose_teardown() {\n", 1
-        )[1].split("\n}\n", 1)[0]
-        self.assertNotIn("--volumes", continued_down_branch)
-        self.assertIn('-f "$provider_teardown_compose"', compose_teardown)
-        self.assertNotIn('$shared_compose', compose_teardown)
-        self.assertNotIn('$target_compose', compose_teardown)
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
         self.assertIn(
             "readonly provider_maximum_shutdown_drain_seconds=330",

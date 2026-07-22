@@ -55,6 +55,15 @@ if [ "${1:-}" = logs ]; then
     exit "${FAKE_DOCKER_LOGS_STATUS:-0}"
 fi
 
+if [ "${1:-}" = compose ]; then
+    for argument in "$@"; do
+        case "$argument" in
+            stop) exit "${FAKE_DOCKER_STOP_STATUS:-0}" ;;
+            down) exit "${FAKE_DOCKER_DOWN_STATUS:-0}" ;;
+        esac
+    done
+fi
+
 case " $* " in
     *" run "*" /inspect.py "*)
         if [ "${FAKE_DOCKER_RUN_STATUS:-0}" -ne 0 ]; then
@@ -113,8 +122,5 @@ case " $* " in
             printf '#    %s\n' "$RUNNER_LOCK_COMMAND"
             printf '%s' "${FAKE_LOCK:-}"
         fi
-        ;;
-    *" down --remove-orphans "*)
-        exit "${FAKE_DOCKER_DOWN_STATUS:-0}"
         ;;
 esac
