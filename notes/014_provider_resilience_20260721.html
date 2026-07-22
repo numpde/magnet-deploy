@@ -539,12 +539,12 @@
       <div class="runtime-map top-gap">
         <div class="runtime-external-peers">
           <div class="runtime-box runtime-external">
-            <h3>NMR API and edge — external network peer</h3>
-            <p>The API is durable authority for Jobs, Attempts, cancellation, progress, and terminal receipts.</p>
+            <h3><a href="../../nmr-api-v1/nmr_api/provider/routes.py">NMR API</a></h3>
+            <p>External network authority reached through the <a href="../../traefik-nmr-api/tools/render_edge_routes.py">edge</a>. The API owns Jobs, Attempts, cancellation, progress, and terminal receipts.</p>
           </div>
           <div class="runtime-box runtime-external">
-            <h3>OpenAI-compatible endpoint(s) — external network peer</h3>
-            <p>Return an interpreter tool invocation; configured endpoints are tried in order.</p>
+            <h3>OpenAI-compatible endpoint</h3>
+            <p>The <a href="../magnet_provider/openai_chat_interpreter.py">local adapter</a> calls one or more external network peers. They return interpreter tool invocations and are tried in configured order.</p>
           </div>
         </div>
 
@@ -556,38 +556,46 @@
         </div>
 
         <div class="runtime-box runtime-deployment">
-          <h3>Named Compose deployment — on one Docker host</h3>
+          <h3><a href="../scripts/provider-deployment.sh">Named Compose deployment</a></h3>
           <p>
-            Docker applies restart, resource, and bounded-log policy to the two
-            containers below. They are concurrent peers, not parent and child;
-            each keeps at most three 10 MiB log files.
+            Runs on one Docker host. Docker applies restart, resource, and
+            bounded-log policy to the two containers below. They are concurrent
+            peers, not parent and child; each keeps at most three 10 MiB log files.
           </p>
 
           <div class="runtime-group-heading">Concurrent containers</div>
           <div class="runtime-containers">
             <div class="runtime-box runtime-container">
-              <h3><a href="../compose/provider.yml">Provider container — networked</a></h3>
+              <h3><a href="../compose/provider.yml">Provider container</a></h3>
+              <p>
+                Networked; owns <a href="../magnet_provider/provider_http.py">API</a>
+                and <a href="../magnet_provider/interpreter.py">interpreter</a>
+                communication.
+              </p>
 
               <div class="runtime-box runtime-process">
-                <h3>Docker init shim — PID 1 process</h3>
+                <h3><a href="../compose/provider.yml">Docker init shim</a></h3>
+                <p>PID 1 process; forwards signals and reaps children.</p>
 
                 <div class="runtime-box runtime-process">
-                  <h3><a href="../magnet_provider/provider_process.py">Provider process root — application process</a></h3>
-                  <p>Owns serial Job admission, health publication, shutdown drain, and at most one active lifecycle.</p>
+                  <h3><a href="../magnet_provider/provider_process.py">Provider process root</a></h3>
+                  <p>Application process. Owns serial Job admission, health publication, shutdown drain, and at most one active lifecycle.</p>
 
                   <div class="runtime-box runtime-attempt">
-                    <h3><a href="../magnet_provider/controller.py">When active: Started Attempt — at most one lifecycle scope</a></h3>
+                    <h3><a href="../magnet_provider/controller.py">Started Attempt</a></h3>
+                    <p>Conditional lifecycle scope; at most one may be active.</p>
                     <div class="runtime-group-heading">Concurrent asyncio tasks</div>
                     <div class="runtime-tasks">
                       <div class="runtime-box runtime-task">
-                        <h3>Attempt observer — async task, not a process</h3>
-                        <p>Polls the API for cancellation and continued ownership.</p>
+                        <h3><a href="../magnet_provider/controller.py">Attempt observer</a></h3>
+                        <p>Async task, not a process. Polls the API for cancellation and continued ownership.</p>
                       </div>
                       <div class="runtime-box runtime-task">
-                        <h3>Analysis — async task, not a process</h3>
+                        <h3><a href="../magnet_provider/controller.py">Analysis</a></h3>
                         <p>
-                          Sequentially interprets input, invokes the runner over
-                          the UDS, and returns one typed outcome.
+                          Async task, not a process. Sequentially
+                          <a href="../magnet_provider/e01/processor.py">interprets input and invokes the runner</a>
+                          over the UDS, then returns one typed outcome.
                         </p>
                       </div>
                     </div>
@@ -603,34 +611,36 @@
             </div>
 
             <div class="runtime-box runtime-container">
-              <h3><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml">E01 runner container — network disabled</a></h3>
+              <h3><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml">E01 runner container</a></h3>
+              <p>Network disabled; owns the selected model component.</p>
 
               <div class="runtime-box runtime-process">
-                <h3>Docker init shim — PID 1 process</h3>
+                <h3><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml">Docker init shim</a></h3>
+                <p>PID 1 process; forwards signals and reaps children.</p>
 
                 <div class="runtime-box runtime-process">
-                  <h3><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">Owner-session supervisor — application process and child owner</a></h3>
-                  <p>Accepts one provider session and fences the worker to that connection.</p>
+                  <h3><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">Owner-session supervisor</a></h3>
+                  <p>Application process and child owner. Accepts one provider session and fences the worker to that connection.</p>
 
                   <div class="runtime-supervisor-work top-gap">
                     <div class="runtime-box runtime-activity">
-                      <h3>Session watchdog — supervisor activity</h3>
-                      <p>Observes owner hangup, shutdown, and worker exit.</p>
+                      <h3><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">Session watchdog</a></h3>
+                      <p>Supervisor activity. Observes owner hangup, shutdown, and worker exit.</p>
                     </div>
                     <div class="runtime-box runtime-process">
-                      <h3><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">Model worker — child application process</a></h3>
-                      <p>Loads the selected checkpoint and owns request/response bytes.</p>
+                      <h3><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">Model worker</a></h3>
+                      <p>Child application process. Loads the selected checkpoint and owns request/response bytes.</p>
                     </div>
                   </div>
                 </div>
               </div>
 
               <div class="runtime-box runtime-image-content top-gap">
-                <h3>Model component — runner image content</h3>
+                <h3><a href="../models/e_01_jvae_nmrexp/runner/Dockerfile.runner">Model component</a></h3>
                 <p>
-                  Runner code and checkpoint artifacts are baked into the
-                  selected target image. A CUDA deployment additionally grants
-                  the selected GPU device to this container only.
+                  Runner image content. Code and checkpoint artifacts are baked
+                  into the selected target image. A CUDA deployment additionally
+                  grants the selected GPU device to this container only.
                 </p>
               </div>
             </div>
@@ -639,18 +649,19 @@
           <div class="runtime-group-heading">Deployment volumes</div>
           <div class="runtime-volumes">
             <div class="runtime-box runtime-volume">
-              <h3><code>provider-state</code> — provider-only persistent volume</h3>
+              <h3><a href="../compose/provider.yml"><code>provider-state</code></a></h3>
               <p>
-                Stores at most one exact terminal obligation plus the lock and
-                staging metadata needed for crash-safe ownership.
+                Provider-only persistent volume. Stores at most one exact
+                <a href="../magnet_provider/terminal_intent.py">terminal obligation</a>
+                plus the lock and staging metadata needed for crash-safe ownership.
               </p>
             </div>
             <div class="runtime-box runtime-volume runtime-shared-volume">
-              <h3><code>runner-session</code> — shared tmpfs volume</h3>
+              <h3><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml"><code>runner-session</code></a></h3>
               <p>
-                Carries the owner-only Unix-domain socket. The provider owns the
-                session; the supervisor passes the connected stream to exactly
-                one worker.
+                Shared tmpfs volume. Carries the owner-only Unix-domain socket.
+                The <a href="../magnet_provider/e01/runner_boot_owner.py">provider owns the session</a>;
+                the supervisor passes the connected stream to exactly one worker.
               </p>
             </div>
           </div>
