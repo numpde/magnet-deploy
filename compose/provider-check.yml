@@ -21,7 +21,7 @@ services:
         read_only: true
 
   fixture:
-    image: magnet-deploy/python-unit-test:local
+    image: "${PROVIDER_CHECK_FIXTURE_IMAGE_REF:?set by provider proof}"
     pull_policy: never
     platform: "${IMAGE_PLATFORM:?set IMAGE_PLATFORM through make}"
     user: "65532:65532"

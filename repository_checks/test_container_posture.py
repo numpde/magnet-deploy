@@ -1042,7 +1042,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(invalid_lock_result.returncode, 2)
         self.assertEqual(invalid_lock_result.stdout, "")
         self.assertEqual(invalid_lock_commands, [])
-        self.assertIn("mode-0600 deployment lock", invalid_lock_result.stderr)
+        self.assertIn("mode-0600 runtime operation lock", invalid_lock_result.stderr)
 
         for label, completed, commands in malformed_cases:
             with self.subTest(label=label):
@@ -1322,89 +1322,66 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "readonly deployment_project_prefix=magnet-deploy-provider",
             runtime,
         )
-        self.assertIn(
-            'readonly deployment_project="$deployment_project_prefix-$deployment"',
-            runtime,
-        )
         self.assertIn('runtime_directory=/run/magnet-deploy', runtime)
         for required in (
             'readonly provider_startup_wait_seconds=120',
-            'readonly runner_startup_wait_seconds=45',
-            '--wait-timeout "$provider_startup_wait_seconds"',
-            "--force-recreate provider",
-            'RUNNER_IMAGE_REF="$runner_compose_image_ref"',
-            'PROVIDER_IMAGE_REF="$provider_compose_image_ref"',
             'com.docker.compose.project.working_dir',
             '--project-directory "$repo_root"',
+            'up) run_deployment_up ;;',
         ):
             self.assertIn(required, runtime)
-        up_branch = runtime.split("    up)\n", 1)[1].split("        ;;\n", 1)[0]
-        continued_up_branch = re.sub(r"\\\n[ \t]*", "", up_branch)
-        final_checkout_check = continued_up_branch.rindex("require_selected_checkout")
-        self.assertLess(
-            continued_up_branch.index("compose_deployment 60s config"),
-            final_checkout_check,
-        )
-        self.assertLess(
-            final_checkout_check,
-            continued_up_branch.index("validate-startup"),
-        )
-        ordered_replacement_facts = (
-            "select_exact_stack_images",
-            "require_owned_deployment_project up-safe",
-            "validate-startup",
-            "compose_deployment 11m stop provider",
-            "compose_deployment 2m up -d --wait",
-            'require_running_service_image runner "$runner_compose_image_ref"',
-            "compose_deployment 3m up -d --wait",
-            'require_running_service_image provider "$provider_compose_image_ref"',
-        )
-        offsets = [
-            continued_up_branch.index(fact)
-            for fact in ordered_replacement_facts
-        ]
-        self.assertEqual(offsets, sorted(offsets))
-        compose_deployment = runtime.split(
-            "\ncompose_deployment() {\n", 1
-        )[1].split("\n}\n", 1)[0]
-        self.assertIn('-f "$deployment_compose_snapshot"', compose_deployment)
-        base_compose_branch = compose_deployment.split("\n    else\n", 1)[1].split(
-            'if [[ "$localhost" == 1 ]]; then\n', 1
-        )[0]
+
+        renderer = runtime.split(
+            "\nrender_deployment_composition() (\n", 1
+        )[1].split("\n)\n\nrender_deployment_config()", 1)[0]
         for compose_input in (
             '-f "$shared_compose"',
             '-f "$target_compose"',
             '-f "$provider_compose"',
             '-f "$provider_deployment_compose"',
         ):
-            self.assertIn(compose_input, base_compose_branch)
+            self.assertEqual(renderer.count(compose_input), 1)
         self.assertEqual(
-            compose_deployment.count(
+            renderer.count(
                 'compose_files+=(-f "$provider_localhost_compose")'
             ),
             1,
         )
-        localhost_branch = compose_deployment.split(
-            'if [[ "$localhost" == 1 ]]; then\n', 1
-        )[1].split("\n        fi", 1)[0]
         self.assertIn(
             'LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"',
-            localhost_branch,
+            renderer,
         )
+
+        captured_compose = runtime.split(
+            "\nrun_captured_deployment_compose() {\n", 1
+        )[1].split("\n}\n", 1)[0]
         self.assertIn(
-            'compose_files+=(-f "$provider_localhost_compose")',
-            localhost_branch,
+            '--project-directory "$repo_root" -f "$composition"',
+            captured_compose,
         )
-        self.assertIn(
-            'docker compose -p "$deployment_project"',
-            compose_deployment,
+
+        up_body = runtime.split("\nrun_deployment_up() (\n", 1)[1].split(
+            "\n)\n\ninitialization_started=0", 1
+        )[0]
+        continued_up_body = re.sub(r"\\\n[ \t]*", " ", up_body)
+        for required in (
+            '"$image_identity_resolver" provider "$provider_tag" "$provider_input_id"',
+            '"$image_identity_resolver" runner "$runner_tag" "$runner_input_id" "$target"',
+            "validate-startup /run/config/magnet-provider/provider.toml",
+            "stop_provider_and_require_stable_stop",
+            "up -d --no-deps --no-build --pull never runner",
+            'up -d --wait --wait-timeout "$provider_startup_wait_seconds"',
+            '--no-deps --no-build --pull never --force-recreate provider',
+            'runner "$runner_image_id"',
+            'provider "$provider_image_id"',
+        ):
+            self.assertIn(required, continued_up_body)
+        self.assertEqual(
+            continued_up_body.count("require_deployment_resource_ownership"),
+            2,
         )
-        self.assertLess(
-            continued_up_branch.index(
-                'deployment_compose_snapshot="$compose_snapshot"'
-            ),
-            continued_up_branch.index("validate-startup"),
-        )
+        self.assertEqual(continued_up_body.count("require_running_service_image"), 2)
+        self.assertNotIn("--remove-orphans", continued_up_body)
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
         self.assertIn(
             "readonly provider_maximum_shutdown_drain_seconds=330",
@@ -1475,8 +1452,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ("provider/deployment/up/localhost", "up"),
             ("provider/deployment/status", "status"),
             ("provider/deployment/down", "down"),
-            ("provider/test/runtime", "check"),
-            ("provider/test/resilience", "resilience-check"),
+            ("provider/test/runtime", "provider-check"),
+            (
+                "provider/test/resilience",
+                "provider-interpreter-outage-check",
+            ),
             ("runner/test/runtime", "runner-check"),
         ):
             self.assertIn(

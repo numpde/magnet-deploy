@@ -267,8 +267,8 @@ provider/deployment/config/localhost provider/deployment/up/localhost: override 
 provider/deployment/status: override PROVIDER_DEPLOYMENT_ACTION := status
 provider/logs: override PROVIDER_DEPLOYMENT_ACTION := provider-logs
 runner/logs: override PROVIDER_DEPLOYMENT_ACTION := runner-logs
-provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := check
-provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := resilience-check
+provider/test/runtime: override PROVIDER_DEPLOYMENT_ACTION := provider-check
+provider/test/resilience: override PROVIDER_DEPLOYMENT_ACTION := provider-interpreter-outage-check
 provider/deployment/down: override PROVIDER_DEPLOYMENT_ACTION := down
 provider/image/build runner/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/up provider/deployment/config/localhost provider/deployment/up/localhost provider/deployment/status provider/logs provider/deployment/down runner/logs:
 	@scripts/provider-deployment.sh "$(PROVIDER_DEPLOYMENT_ACTION)"

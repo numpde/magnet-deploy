@@ -2,9 +2,9 @@
 set -euo pipefail
 export LC_ALL=C
 
-# Own deployable provider/runner image publication plus named-deployment
-# filesystem setup, runtime observation, and bounded teardown. Make remains
-# the public operator surface and passes one repository-owned action.
+# Own deployable images, disposable composition proofs, and named deployments.
+# Make remains the public operator surface and passes one repository-owned
+# action.
 
 fail() {
     printf '%s\n' "$@" >&2
@@ -14,12 +14,6 @@ fail() {
 [[ $# -eq 1 ]] ||
     fail 'repository operation dispatcher expects exactly one internal action; use make help for public commands'
 readonly action=$1
-[[ "$action" == init || "$action" == list || "$action" == status || \
-    "$action" == provider-logs || "$action" == runner-logs || \
-    "$action" == down || "$action" == provider-build || \
-    "$action" == runner-build || "$action" == runner-check || \
-    "$action" == config ]] ||
-    fail "unknown repository operation: $action"
 
 reject_command_line_input() {
     local name=$1 origin=$2
@@ -49,25 +43,26 @@ case "$action" in
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
-    runner-check)
+    runner-check|provider-check|provider-interpreter-outage-check)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
-    config)
+    config|up)
         [[ "${PROVIDER_LOCALHOST:-0}" == 0 || \
             "${PROVIDER_LOCALHOST:-0}" == 1 ]] ||
             fail 'PROVIDER_LOCALHOST must be supplied by make as 0 or 1'
         if [[ "${PROVIDER_LOCALHOST:-0}" == 1 ]]; then
             [[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" == \
                 'command line' ]] ||
-                fail 'LOCALHOST_CA_CERTIFICATE must be set on the make command line for a localhost deployment preview'
+                fail 'LOCALHOST_CA_CERTIFICATE must be set on the make command line for a localhost deployment operation'
         elif [[ "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}" == \
             'command line' ]]; then
             fail \
                 'LOCALHOST_CA_CERTIFICATE is accepted only by provider/deployment/config/localhost or provider/deployment/up/localhost'
         fi
         ;;
+    *) fail "unknown repository operation: $action" ;;
 esac
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
@@ -142,11 +137,14 @@ readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
 readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
+readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
 readonly provider_startup_wait_seconds=120
 readonly provider_maximum_shutdown_drain_seconds=330
+readonly provider_validation_operation=provider-startup-validation
+readonly provider_fixture_init_operation=provider-proof-fixture-init
 
 exit_external_failure() {
     local status=$1
@@ -159,6 +157,17 @@ run_bounded() {
     local deadline=$1
     shift
     timeout --foreground --kill-after=30s "$deadline" "$@"
+}
+
+# Callers allocate the destination in private owned storage; this helper only
+# freezes already-rendered content.
+freeze_compose_snapshot() {
+    local path=$1 rendered=$2 status=0
+    [[ -n "$rendered" ]] || return 1
+    printf '%s\n' "$rendered" > "$path" || status=$?
+    (( status == 0 )) || return "$status"
+    [[ -s "$path" && -f "$path" && ! -L "$path" ]] || return 1
+    chmod 0400 -- "$path"
 }
 
 acquire_runtime_lock() {
@@ -212,6 +221,54 @@ run_teardown_compose() {
         --project-directory "$repo_root" -f "$provider_teardown_compose" "$@"
 }
 
+run_captured_deployment_compose() {
+    local deadline=$1 project=$2 composition=$3
+    shift 3
+    run_bounded "$deadline" docker compose -p "$project" \
+        --project-directory "$repo_root" -f "$composition" "$@"
+}
+
+require_running_service_image() {
+    local project=$1 composition=$2 service=$3 expected_image=$4
+    local effect_state=$5 deployment=$6
+    local inspection_hint="Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+    local container_id observed_image status=0
+    container_id="$(
+        run_captured_deployment_compose 60s "$project" "$composition" \
+            ps -q --no-trunc --status running "$service"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit_external_failure "$status" \
+            "Cannot verify provider replacement: inspection of the running $service was interrupted." \
+            "$effect_state" "$inspection_hint"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot verify provider replacement: Docker Compose could not inspect the running $service." \
+        "$effect_state" "$inspection_hint"
+    [[ "$container_id" =~ ^[0-9a-f]{64}$ ]] || fail \
+        "Cannot verify provider replacement: Docker Compose did not identify exactly one running $service container." \
+        "$effect_state" "$inspection_hint"
+
+    status=0
+    observed_image="$(
+        run_bounded 60s docker inspect --format '{{.Image}}' "$container_id"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit_external_failure "$status" \
+            "Cannot verify provider replacement: image inspection for the running $service was interrupted." \
+            "$effect_state" "$inspection_hint"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot verify provider replacement: Docker could not inspect the running $service image." \
+        "$effect_state" "$inspection_hint"
+    [[ "$observed_image" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
+        "Cannot verify provider replacement: Docker returned a malformed image identity for the running $service." \
+        "$effect_state" "$inspection_hint"
+    [[ "$observed_image" == "$expected_image" ]] || fail \
+        "Cannot verify provider replacement: $service is running ${observed_image:-an unknown image}, but this operation selected $expected_image." \
+        "$effect_state" "$inspection_hint"
+}
+
 capture_clean_checkout_revision() {
     local -n captured_revision=$1
     local purpose=$2
@@ -224,6 +281,14 @@ capture_clean_checkout_revision() {
         runner-proof)
             blocked_operation='prove selected runner inputs'
             unchanged_effect='No runner image build or disposable runner service was started.'
+            ;;
+        deployment-up)
+            blocked_operation='begin provider replacement'
+            unchanged_effect='No existing provider was stopped.'
+            ;;
+        provider-proof)
+            blocked_operation='begin provider proof scenario'
+            unchanged_effect='No disposable provider or runner service was started.'
             ;;
         *) fail "unknown clean-checkout capture purpose: $purpose" ;;
     esac
@@ -469,6 +534,29 @@ runner_check_snapshot=''
 runner_check_cleanup_required=0
 runner_check_assertions_passed=0
 
+derive_disposable_proof_scope() {
+    local -n derive_disposable_proof_project_output=$1
+    local -n derive_disposable_proof_lock_output=$2
+    local role=$3 runner=$4 target=$5
+    [[ "$role" == runner || "$role" == provider ]] ||
+        fail "unknown disposable proof role: $role"
+
+    local identity_record checkout_key target_key
+    identity_record="$(printf '%s' "$repo_root" | sha256sum)"
+    [[ "$identity_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
+        fail 'Cannot identify this checkout for a disposable proof: sha256sum returned a malformed identity.'
+    checkout_key=${BASH_REMATCH[1]:0:12}
+    identity_record="$(printf '%s/%s' "$runner" "$target" | sha256sum)"
+    [[ "$identity_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
+        fail 'Cannot identify the selected runner for a disposable proof: sha256sum returned a malformed identity.'
+    target_key=${BASH_REMATCH[1]:0:12}
+
+    derive_disposable_proof_project_output="magnet-deploy-$checkout_key-$role-$target_key-check"
+    # Projects include checkout and role for cleanup isolation. The lock omits
+    # both so proofs from any checkout or role cannot claim one target together.
+    derive_disposable_proof_lock_output="magnet-deploy-runner-$target_key-check"
+}
+
 run_runner_check_compose() {
     local deadline=$1
     shift
@@ -630,21 +718,11 @@ run_runner_check() {
         export GPU_DEVICE="$gpu_device"
     fi
 
-    local checkout_key lock_key identity_record
-    identity_record="$(printf '%s' "$repo_root" | sha256sum)"
-    [[ "$identity_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
-        fail 'Cannot begin runner proof: sha256sum returned a malformed checkout identity.'
-    checkout_key=${BASH_REMATCH[1]:0:12}
-    identity_record="$(printf '%s/%s' "$runner" "$target" | sha256sum)"
-    [[ "$identity_record" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]-$ ]] ||
-        fail 'Cannot begin runner proof: sha256sum returned a malformed runner identity.'
-    lock_key=${BASH_REMATCH[1]:0:12}
-    runner_check_project="magnet-deploy-$checkout_key-runner-$lock_key-check"
-    # The project includes the checkout for cleanup isolation. The lock omits
-    # it deliberately so two checkouts cannot exercise one runner target at
-    # the same time.
+    local check_lock
+    derive_disposable_proof_scope \
+        runner_check_project check_lock runner "$runner" "$target"
     acquire_runtime_lock \
-        "magnet-deploy-runner-$lock_key-check" \
+        "$check_lock" \
         "runner proof for RUNNER=$runner TARGET=$target"
 
     local rendered_compose
@@ -674,8 +752,14 @@ run_runner_check() {
         'Cannot begin runner proof: a private Compose snapshot could not be created.' \
         'No disposable runner service was started.'
     trap cleanup_runner_check EXIT
-    printf '%s\n' "$rendered_compose" > "$runner_check_snapshot" || fail \
-        'Cannot begin runner proof: the private Compose snapshot could not be written.' \
+    status=0
+    freeze_compose_snapshot "$runner_check_snapshot" "$rendered_compose" || \
+        status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin runner proof: the private Compose snapshot could not be frozen as one nonempty read-only regular file.' \
         'No disposable runner service was started.'
 
     local confirmed_revision
@@ -721,6 +805,531 @@ run_runner_check() {
     printf 'Runner composition proved: RUNNER=%s TARGET=%s image=%s\n' \
         "$runner" "$target" "$exact_runner_image"
 }
+
+# The deterministic name makes interrupted initialization discoverable; only
+# the complete proof receipt authorizes removal.
+reconcile_owned_provider_fixture_init_container() {
+    local project=$1 container_name=$2 record status=0
+    record="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter "name=^/${container_name}$" \
+            --format '{{.ID}}\t{{.Names}}\t{{.Label "io.magnet.checkout"}}\t{{.Label "io.magnet.proof-project"}}\t{{.Label "io.magnet.operation"}}'
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        return "$status"
+    fi
+    if (( status != 0 )); then
+        printf 'Docker could not inspect reserved provider fixture-init container %s.\n' \
+            "$container_name" >&2
+        return "$status"
+    fi
+    [[ -n "$record" ]] || return 0
+
+    local container_id observed_name checkout observed_project operation extra
+    IFS=$'\t' read -r container_id observed_name checkout observed_project \
+        operation extra <<< "$record"
+    if [[ "$record" == *$'\n'* || \
+        ! "$container_id" =~ ^[0-9a-f]{64}$ || \
+        "$observed_name" != "$container_name" || \
+        "$checkout" != "$repo_root" || \
+        "$observed_project" != "$project" || \
+        "$operation" != "$provider_fixture_init_operation" || \
+        -n "${extra:-}" ]]; then
+        printf '%s\n' \
+            "Reserved provider fixture-init name $container_name is occupied by foreign or malformed state; no container was removed." >&2
+        return 2
+    fi
+
+    local removal_status=0
+    run_bounded 60s docker rm -f "$container_id" >/dev/null || \
+        removal_status=$?
+    if (( removal_status == 130 || removal_status == 143 )); then
+        return "$removal_status"
+    fi
+
+    local remaining
+    status=0
+    remaining="$(
+        run_bounded 60s docker ps -aq --no-trunc \
+            --filter "name=^/${container_name}$"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        return "$status"
+    fi
+    if (( status != 0 )); then
+        printf 'Docker could not confirm removal of reserved provider fixture-init container %s.\n' \
+            "$container_name" >&2
+        return "$status"
+    fi
+    if [[ -n "$remaining" ]]; then
+        (( removal_status != 0 )) || removal_status=2
+        printf 'Reserved provider fixture-init container %s remains after removal was requested.\n' \
+            "$container_name" >&2
+        return "$removal_status"
+    fi
+}
+
+run_provider_check() (
+    [[ $# -eq 1 ]] || fail \
+        'provider proof requires exactly one repository-owned scenario'
+    local scenario=$1
+    [[ "$scenario" == nominal || "$scenario" == interpreter-outage ]] ||
+        fail "unknown provider proof scenario: $scenario"
+    local -r interpreter_outage_observation_seconds=120
+
+    local image_platform=${IMAGE_PLATFORM:-}
+    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
+        'Cannot begin provider proof: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
+    require_source_executable "$image_build_inputs"
+    require_source_executable "$image_identity_resolver"
+    require_source_executable "$local_image_reference"
+    require_source_file "$provider_compose"
+    require_source_file "$provider_check_compose"
+
+    local runner target
+    resolve_runner_inputs runner target 1 || exit $?
+    local runner_root="$repo_root/models/$runner/runner"
+    local shared_compose="$runner_root/serve.compose.yml"
+    local target_compose="$runner_root/targets/$target/serve.compose.yml"
+    require_source_file "$shared_compose"
+    require_source_file "$target_compose"
+
+    local revision
+    capture_checked_runner_revision revision "$runner" "$target"
+
+    local provider_input_id runner_input_id status=0
+    provider_input_id="$(
+        "$image_build_inputs" id provider "$revision" "$image_platform"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: committed provider inputs could not be identified. No disposable service was started.'
+    status=0
+    runner_input_id="$(
+        "$image_build_inputs" id runner "$revision" "$image_platform" \
+            "$runner" "$target"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: committed runner inputs could not be identified. No disposable service was started.'
+
+    local provider_ref runner_ref provider_image_id runner_image_id
+    provider_ref="$("$local_image_reference" provider "$provider_input_id")"
+    runner_ref="$(
+        "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
+    )"
+    status=0
+    provider_image_id="$(
+        "$image_identity_resolver" provider "$provider_ref" "$provider_input_id"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: the required provider image is not ready locally. No disposable service was started.' \
+        'Build it with: make provider/image/build'
+    status=0
+    runner_image_id="$(
+        "$image_identity_resolver" runner "$runner_ref" "$runner_input_id" "$target"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: the required runner image is not ready locally. No disposable service was started.' \
+        "Build it with: make runner/image/build RUNNER=$runner TARGET=$target"
+
+    local -r fixture_ref=magnet-deploy/python-unit-test:local
+    local fixture_image_id
+    status=0
+    fixture_image_id="$(
+        run_bounded 60s docker image inspect --format '{{.Id}}' "$fixture_ref"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin provider proof: the reviewed fixture image $fixture_ref is unavailable. No disposable service was started." \
+        'Prepare it with: make check/test-image'
+    [[ "$fixture_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
+        'Cannot begin provider proof: Docker returned a malformed fixture image identity. No disposable service was started.'
+
+    local gpu_device=''
+    status=0
+    resolve_runner_gpu_device gpu_device "$shared_compose" "$target_compose" \
+        "${GPU_DEVICE_INPUT_ORIGIN:-}" "${GPU_DEVICE_INPUT:-}" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: Docker Compose could not inspect the selected runner inputs. No disposable service was started.'
+
+    local project check_lock
+    derive_disposable_proof_scope \
+        project check_lock provider "$runner" "$target"
+    acquire_runtime_lock "$check_lock" \
+        "provider proof for RUNNER=$runner TARGET=$target"
+
+    local fixture_directory='' composition_snapshot=''
+    local fixture_init_container="$project-fixture-init"
+    local fixture_init_effect_possible=0 project_effect_possible=0
+    local scenario_start_attempted=0
+
+    run_provider_check_compose() {
+        local deadline=$1
+        shift
+        run_bounded "$deadline" docker compose -p "$project" \
+            --project-directory "$repo_root" -f "$composition_snapshot" "$@"
+    }
+
+    finish_provider_check() {
+        local primary_status=$? cleanup_status=0 evidence_status=0
+        trap - EXIT
+        set +e
+        if (( primary_status == 130 || primary_status == 143 )); then
+            if (( ! fixture_init_effect_possible && ! project_effect_possible )) && \
+                [[ -n "$fixture_directory" && \
+                ( -e "$fixture_directory" || -L "$fixture_directory" ) ]]; then
+                rm -rf -- "$fixture_directory" || true
+            fi
+            printf '%s\n' \
+                "Provider proof cancellation returned immediately; init container $fixture_init_container, project $project, or private fixture $fixture_directory may remain." \
+                'Rerun the same make command to reconcile Docker state, then inspect and remove the printed fixture path if it remains.' >&2 || true
+            exit "$primary_status"
+        fi
+
+        if (( fixture_init_effect_possible )); then
+            cleanup_status=0
+            reconcile_owned_provider_fixture_init_container \
+                "$project" "$fixture_init_container" || cleanup_status=$?
+            if (( cleanup_status == 130 || cleanup_status == 143 )); then
+                exit_external_failure "$cleanup_status" \
+                    "Provider fixture-init cleanup was interrupted; container $fixture_init_container and directory $fixture_directory may remain."
+            elif (( cleanup_status == 0 )); then
+                fixture_init_effect_possible=0
+            else
+                printf 'Warning: could not remove provider fixture-init container %s; preserving private fixture %s.\n' \
+                    "$fixture_init_container" "$fixture_directory" >&2 || true
+                (( primary_status != 0 )) || primary_status=$cleanup_status
+            fi
+        fi
+
+        if (( project_effect_possible )); then
+            if (( primary_status != 0 && scenario_start_attempted )); then
+                run_provider_check_compose 60s kill >/dev/null 2>&1 || \
+                    evidence_status=$?
+                if (( evidence_status == 130 || evidence_status == 143 )); then
+                    exit_external_failure "$evidence_status" \
+                        "Provider proof participant termination was interrupted; project $project and fixture $fixture_directory may remain."
+                fi
+                if (( evidence_status == 0 )); then
+                    evidence_status=0
+                    run_provider_check_compose 60s ps -a >&2 || \
+                        evidence_status=$?
+                    if (( evidence_status == 130 || evidence_status == 143 )); then
+                        exit_external_failure "$evidence_status" \
+                            "Provider proof evidence collection was interrupted; project $project and fixture $fixture_directory may remain."
+                    elif (( evidence_status != 0 )); then
+                        printf 'Warning: Docker Compose could not report provider proof service state for project %s.\n' \
+                            "$project" >&2 || true
+                    fi
+                    evidence_status=0
+                    run_provider_check_compose 60s logs --no-color --tail 80 \
+                        fixture provider >&2 || evidence_status=$?
+                    if (( evidence_status == 130 || evidence_status == 143 )); then
+                        exit_external_failure "$evidence_status" \
+                            "Provider proof evidence collection was interrupted; project $project and fixture $fixture_directory may remain."
+                    elif (( evidence_status != 0 )); then
+                        printf 'Warning: Docker Compose could not report bounded provider proof logs for project %s.\n' \
+                            "$project" >&2 || true
+                    fi
+                else
+                    printf 'Warning: could not stop provider proof project %s; skipped mutable failure logs.\n' \
+                        "$project" >&2 || true
+                fi
+            fi
+
+            cleanup_status=0
+            run_provider_check_compose 2m \
+                down --timeout 0 --volumes --remove-orphans || cleanup_status=$?
+            if (( cleanup_status == 130 || cleanup_status == 143 )); then
+                exit_external_failure "$cleanup_status" \
+                    "Provider proof cleanup was interrupted; project $project and fixture $fixture_directory may remain."
+            elif (( cleanup_status == 0 )); then
+                project_effect_possible=0
+            else
+                printf 'Warning: could not remove provider proof project %s; preserving private fixture %s.\n' \
+                    "$project" "$fixture_directory" >&2 || true
+                (( primary_status != 0 )) || primary_status=$cleanup_status
+            fi
+        fi
+
+        if (( ! fixture_init_effect_possible && ! project_effect_possible )) && \
+            [[ -n "$fixture_directory" && \
+            ( -e "$fixture_directory" || -L "$fixture_directory" ) ]]; then
+            cleanup_status=0
+            rm -rf -- "$fixture_directory" || cleanup_status=$?
+            if (( cleanup_status == 130 || cleanup_status == 143 )); then
+                exit_external_failure "$cleanup_status" \
+                    "Provider proof fixture cleanup was interrupted; directory $fixture_directory may remain."
+            elif (( cleanup_status != 0 )); then
+                printf 'Warning: could not remove provider proof fixture directory: %s\n' \
+                    "$fixture_directory" >&2 || true
+                (( primary_status != 0 )) || primary_status=$cleanup_status
+            fi
+        fi
+        if (( primary_status == 0 )); then
+            printf 'Provider composition proved: scenario=%s provider=%s runner=%s fixture=%s\n' \
+                "$scenario" "$provider_image_id" "$runner_image_id" \
+                "$fixture_image_id" || primary_status=$?
+        fi
+        exit "$primary_status"
+    }
+
+    trap finish_provider_check EXIT
+    umask 077
+    fixture_directory="$(mktemp -d)" || fail \
+        'Cannot begin provider proof: a private fixture directory could not be created. No disposable service was started.'
+
+    local operator_gid
+    operator_gid="$(id -g)"
+    [[ "$operator_gid" =~ ^(0|[1-9][0-9]*)$ ]] || fail \
+        'Cannot begin provider proof: operator GID is not a non-negative integer. No disposable service was started.'
+    status=0
+    reconcile_owned_provider_fixture_init_container \
+        "$project" "$fixture_init_container" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: prior fixture initialization state could not be reconciled. No new disposable service was started.'
+
+    fixture_init_effect_possible=1
+    status=0
+    run_bounded 60s docker run --name "$fixture_init_container" \
+        --label "io.magnet.checkout=$repo_root" \
+        --label "io.magnet.proof-project=$project" \
+        --label "io.magnet.operation=$provider_fixture_init_operation" \
+        --network none \
+        --user "$operator_uid:$operator_gid" \
+        --volume "$fixture_directory:/out" \
+        --entrypoint python "$fixture_image_id" \
+        -P /test-suites/e2e/provider_process_fixture.py init /out || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: the reviewed fixture-init container did not initialize private peer material.'
+    status=0
+    reconcile_owned_provider_fixture_init_container \
+        "$project" "$fixture_init_container" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: fixture material was initialized, but the exact init container could not be reconciled.'
+    fixture_init_effect_possible=0
+
+    local provider_fixture="$fixture_directory/provider"
+    local peer_fixture="$fixture_directory/peer"
+    local interpreter_fixture="$provider_fixture/openai-chat-completions.d"
+    local secret_access="$repo_root/scripts/provider-secret-access.sh"
+    require_source_file "$secret_access"
+    # shellcheck source=scripts/provider-secret-access.sh
+    source "$secret_access"
+    command -v setfacl >/dev/null || fail \
+        'Cannot begin provider proof: host command setfacl is required to grant the fixed provider UID access to ephemeral fixture material.'
+    local -a fixture_directories=(
+        "$provider_fixture" "$interpreter_fixture" "$peer_fixture"
+    )
+    local -a fixture_files=(
+        "$provider_fixture/provider.toml"
+        "$provider_fixture/provider.signing.private.json"
+        "$provider_fixture/server-a-ca.crt"
+        "$interpreter_fixture/10-fixture.toml"
+        "$peer_fixture/server.crt"
+        "$peer_fixture/server.key"
+    )
+    local -r interpreter_outage_container_path=/fixture/interpreter.unavailable
+    local interpreter_outage_marker=''
+    if [[ "$scenario" == interpreter-outage ]]; then
+        interpreter_outage_marker="$peer_fixture/${interpreter_outage_container_path##*/}"
+        install -m 0600 /dev/null "$interpreter_outage_marker" || fail \
+            'Cannot begin provider outage proof: the interpreter outage marker could not be created.'
+        [[ -f "$interpreter_outage_marker" && \
+            ! -L "$interpreter_outage_marker" ]] || fail \
+            'Cannot begin provider outage proof: the interpreter outage marker is not a regular file.'
+        fixture_files+=("$interpreter_outage_marker")
+    fi
+    setfacl --remove-default -- "$fixture_directory" || fail \
+        'Cannot begin provider proof: default ACLs could not be removed from the private fixture.'
+    setfacl --remove-all -- "$fixture_directory" \
+        "${fixture_directories[@]}" "${fixture_files[@]}" || fail \
+        'Cannot begin provider proof: inherited ACLs could not be removed from the private fixture.'
+    setfacl -m "u::rwx,u:$provider_secret_uid:--x,g::---,m::--x,o::---" \
+        "$fixture_directory" || fail \
+        'Cannot begin provider proof: provider traversal access could not be granted to the private fixture.'
+    setfacl -m "$provider_secret_directory_acl" \
+        "${fixture_directories[@]}" || fail \
+        'Cannot begin provider proof: provider directory access could not be granted to the private fixture.'
+    setfacl -m "$provider_secret_file_acl" "${fixture_files[@]}" || fail \
+        'Cannot begin provider proof: provider file access could not be granted to the private fixture.'
+
+    export IMAGE_PLATFORM="$image_platform"
+    export RUNNER_IMAGE_REF="$runner_image_id"
+    export PROVIDER_IMAGE_REF="$provider_image_id"
+    export PROVIDER_CHECK_FIXTURE_IMAGE_REF="$fixture_image_id"
+    export PROVIDER_CONFIG_PATH="$provider_fixture/provider.toml"
+    export PROVIDER_SIGNING_CREDENTIAL_PATH="$provider_fixture/provider.signing.private.json"
+    export INTERPRETER_CONFIG_PATH="$interpreter_fixture"
+    export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture/server-a-ca.crt"
+    export PROVIDER_CHECK_PEER_DIRECTORY="$peer_fixture"
+    export PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER="$interpreter_outage_container_path"
+    export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
+    export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
+    export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
+    if [[ -n "$gpu_device" ]]; then
+        export GPU_DEVICE="$gpu_device"
+    fi
+
+    composition_snapshot="$fixture_directory/compose.yml"
+    local rendered_composition
+    status=0
+    rendered_composition="$(
+        run_bounded 60s docker compose -p "$project" \
+            --project-directory "$repo_root" \
+            -f "$shared_compose" -f "$target_compose" \
+            -f "$provider_compose" -f "$provider_check_compose" config
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: Docker Compose could not render the disposable topology. No provider or runner service was started.'
+    [[ -n "$rendered_composition" ]] || fail \
+        'Cannot begin provider proof: Docker Compose returned an empty disposable topology. No provider or runner service was started.'
+    status=0
+    freeze_compose_snapshot "$composition_snapshot" "$rendered_composition" || \
+        status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider proof: the private Compose snapshot could not be frozen as one nonempty read-only regular file.' \
+        'No provider or runner service was started.'
+
+    local confirmed_revision
+    capture_clean_checkout_revision confirmed_revision provider-proof
+    [[ "$confirmed_revision" == "$revision" ]] || fail \
+        'Cannot begin provider proof: the checkout revision changed after the disposable topology was rendered. No provider or runner service was started.'
+
+    # From this point a failed Docker call may have partially committed.
+    project_effect_possible=1
+    run_provider_check_compose 2m down --timeout 0 --volumes --remove-orphans
+    scenario_start_attempted=1
+    run_provider_check_compose 3m up -d --no-build --pull never
+
+    local fixture_container provider_container runner_container
+    fixture_container="$(
+        run_provider_check_compose 60s ps -q --no-trunc --all fixture
+    )"
+    provider_container="$(
+        run_provider_check_compose 60s ps -q --no-trunc --all provider
+    )"
+    runner_container="$(
+        run_provider_check_compose 60s ps -q --no-trunc --all runner
+    )"
+    local observed
+    for observed in "$fixture_container" "$provider_container" "$runner_container"; do
+        [[ "$observed" =~ ^[0-9a-f]{64}$ ]] || fail \
+            'Cannot complete provider proof: the disposable project did not identify exactly one container per service.'
+    done
+
+    local observed_images
+    status=0
+    observed_images="$(
+        run_bounded 60s docker inspect --format '{{.Image}}' \
+            "$fixture_container" "$provider_container" "$runner_container"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete provider proof: Docker could not inspect the exact scenario images.'
+    [[ "$observed_images" == "$fixture_image_id"$'\n'"$provider_image_id"$'\n'"$runner_image_id" ]] || fail \
+        'Cannot complete provider proof: one or more scenario containers did not use the selected immutable image.'
+
+    if [[ "$scenario" == interpreter-outage ]]; then
+        local observed_status='' participant_states last_observation=unavailable
+        local status_observed=0
+        local observation_deadline=$((
+            SECONDS + interpreter_outage_observation_seconds
+        ))
+        while (( SECONDS < observation_deadline )); do
+            status=0
+            observed_status="$(
+                run_bounded 5s docker exec "$provider_container" \
+                    python -P -m magnet_provider.provider_process status \
+                    2>/dev/null
+            )" || status=$?
+            if (( status == 130 || status == 143 )); then
+                exit "$status"
+            elif (( status == 0 )); then
+                status_observed=1
+                last_observation=$observed_status
+            else
+                status_observed=0
+                last_observation="status command failed with $status"
+            fi
+
+            status=0
+            participant_states="$(
+                run_bounded 5s docker inspect --format '{{.State.Running}}' \
+                    "$fixture_container" "$provider_container" "$runner_container"
+            )" || status=$?
+            if (( status == 130 || status == 143 )); then
+                exit "$status"
+            fi
+            (( status == 0 )) || exit_external_failure "$status" \
+                'Cannot complete provider outage proof: Docker could not inspect the exact scenario participants while waiting for degradation.'
+            [[ "$participant_states" == $'true\ntrue\ntrue' ]] || fail \
+                'Cannot complete provider outage proof: a scenario participant stopped before live interpreter degradation was proved.' \
+                "Running states (fixture, provider, runner): ${participant_states//$'\n'/, }"
+            if (( status_observed )) && \
+                [[ "$observed_status" == unready:analysis ]]; then
+                break
+            fi
+            sleep 1
+        done
+        if (( ! status_observed )) || \
+            [[ "$observed_status" != unready:analysis ]]; then
+            fail \
+                "Cannot complete provider outage proof: no status poll begun during the $interpreter_outage_observation_seconds-second observation window observed unready:analysis." \
+                "Last status observation: $last_observation"
+        fi
+        status=0
+        rm -- "$interpreter_outage_marker" || status=$?
+        if (( status == 130 || status == 143 )); then
+            exit "$status"
+        fi
+        (( status == 0 )) || exit_external_failure "$status" \
+            'Cannot continue provider outage proof: the interpreter outage marker could not be removed, so recovery cannot be proved and cleanup will attempt to stop the disposable scenario.'
+    fi
+
+    local fixture_status provider_status runner_status
+    status=0
+    fixture_status="$(run_bounded 10m docker wait "$fixture_container")" || \
+        status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete provider proof: the fixture terminal status was not observed within 10 minutes.'
+    [[ "$fixture_status" == 0 ]] || fail \
+        "Cannot complete provider proof: the fixture rejected or did not observe the completed Job (exit $fixture_status)."
+
+    status=0
+    run_provider_check_compose 11m stop provider || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete provider proof: the fixture accepted the Job, but provider shutdown did not complete successfully.'
+    status=0
+    provider_status="$(run_bounded 30s docker wait "$provider_container")" || \
+        status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete provider proof: provider shutdown returned, but the exact provider terminal status was not observed within 30 seconds.'
+    [[ "$provider_status" == 0 ]] || fail \
+        "Cannot complete provider proof: the provider exited with status $provider_status after completing the Job."
+    status=0
+    runner_status="$(run_bounded 45s docker wait "$runner_container")" || \
+        status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete provider proof: the provider exited cleanly, but runner owner-loss status was not observed within 45 seconds.'
+    [[ "$runner_status" == 72 ]] || fail \
+        "Cannot complete provider proof: the runner returned $runner_status after provider owner close; expected owner-loss status 72."
+)
 
 resolve_initialized_deployment() {
     local -n resolved_deployment=$1
@@ -808,17 +1417,44 @@ resolve_runner_gpu_device() {
     resolve_runner_gpu_device_output=$selected_gpu_device
 }
 
-render_deployment_config() {
-    local image_platform=${IMAGE_PLATFORM:-}
-    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
-        'Cannot render provider deployment config: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
-    require_source_executable "$image_build_inputs"
-    require_source_executable "$local_image_reference"
+resolve_localhost_ca_certificate() {
+    [[ "${PROVIDER_LOCALHOST:-0}" == 1 ]] || return 0
+    local input=${LOCALHOST_CA_CERTIFICATE_INPUT:-}
+    [[ "$input" == /* ]] ||
+        fail 'LOCALHOST_CA_CERTIFICATE must be an absolute path'
+    [[ -f "$input" && ! -L "$input" ]] ||
+        fail "expected a regular non-symlink localhost CA certificate: $input"
 
-    local deployment runner target
-    resolve_initialized_deployment deployment || exit $?
-    resolve_runner_inputs runner target 1 || exit $?
+    local certificate status=0
+    certificate="$(realpath -e -- "$input")" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || fail \
+        "Cannot resolve the selected localhost CA certificate: $input"
+    printf '%s\n' "$certificate"
+}
 
+select_runner_gpu_device() {
+    local runner=$1 target=$2
+    local runner_root="$repo_root/models/$runner/runner"
+    local shared_compose="$runner_root/serve.compose.yml"
+    local target_compose="$runner_root/targets/$target/serve.compose.yml"
+    require_source_file "$shared_compose"
+    require_source_file "$target_compose"
+
+    local selected_device
+    resolve_runner_gpu_device selected_device "$shared_compose" "$target_compose" \
+        "${GPU_DEVICE_INPUT_ORIGIN:-}" "${GPU_DEVICE_INPUT:-}" || return
+    printf '%s\n' "$selected_device"
+}
+
+render_deployment_composition() (
+    [[ $# -eq 8 ]] || fail \
+        'selected deployment renderer received incomplete inputs'
+    local deployment=$1 runner=$2 target=$3
+    local provider_image_ref=$4 runner_image_ref=$5
+    local localhost_ca_certificate=$6 image_platform=$7 gpu_device=$8
     local runner_root="$repo_root/models/$runner/runner"
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
@@ -830,40 +1466,87 @@ render_deployment_config() {
     require_source_file "$provider_compose"
     require_source_file "$provider_deployment_compose"
     [[ -f "$provider_config" && ! -L "$provider_config" ]] || fail \
-        "Cannot render provider deployment config: deployment config is unavailable at $provider_config." \
+        "Cannot render the selected provider deployment: config is unavailable at $provider_config." \
         "Initialize or repair it with: make provider/deployment/init DEPLOYMENT=$deployment"
     require_source_file "$provider_config"
     [[ -f "$signing_credential" && ! -L "$signing_credential" ]] || fail \
-        "Cannot render provider deployment config: provider credential is unavailable at $signing_credential." \
+        "Cannot render the selected provider deployment: credential is unavailable at $signing_credential." \
         "Install it with: make provider/credential/install DEPLOYMENT=$deployment"
     require_source_file "$signing_credential"
     [[ -d "$interpreter_config" && ! -L "$interpreter_config" ]] || fail \
-        "Cannot render provider deployment config: interpreter endpoint directory is unavailable at $interpreter_config." \
+        "Cannot render the selected provider deployment: interpreter endpoint directory is unavailable at $interpreter_config." \
         "Initialize it with: make provider/deployment/init DEPLOYMENT=$deployment"
     require_source_directory "$interpreter_config"
 
-    local localhost=${PROVIDER_LOCALHOST:-0}
-    local localhost_ca_certificate=''
-    if [[ "$localhost" == 1 ]]; then
+    if [[ -n "$localhost_ca_certificate" ]]; then
         require_source_file "$provider_localhost_compose"
-        local localhost_ca_input=${LOCALHOST_CA_CERTIFICATE_INPUT:-}
-        [[ "$localhost_ca_input" == /* ]] ||
-            fail 'LOCALHOST_CA_CERTIFICATE must be an absolute path'
-        [[ -f "$localhost_ca_input" && ! -L "$localhost_ca_input" ]] ||
-            fail "expected a regular non-symlink localhost CA certificate: $localhost_ca_input"
-        local ca_status=0
-        localhost_ca_certificate="$(
-            realpath -e -- "$localhost_ca_input"
-        )" || ca_status=$?
-        if (( ca_status == 130 || ca_status == 143 )); then
-            exit "$ca_status"
-        fi
-        (( ca_status == 0 )) || fail \
-            "Cannot render provider deployment config: the localhost CA certificate could not be resolved after selection: $localhost_ca_input" \
-            'No runtime state was changed and no preview was published.'
+    fi
+    export IMAGE_PLATFORM="$image_platform"
+    export RUNNER_IMAGE_REF="$runner_image_ref"
+    if [[ -n "$gpu_device" ]]; then
+        export GPU_DEVICE="$gpu_device"
     fi
 
-    local revision status=0
+    export PROVIDER_IMAGE_REF="$provider_image_ref"
+    export PROVIDER_CONFIG_PATH="$provider_config"
+    export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
+    export INTERPRETER_CONFIG_PATH="$interpreter_config"
+    export PROVIDER_DEPLOYMENT="$deployment"
+    export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
+    export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
+    export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
+    if [[ -n "$localhost_ca_certificate" ]]; then
+        export LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"
+    fi
+    local -a compose_files=(
+        -f "$shared_compose"
+        -f "$target_compose"
+        -f "$provider_compose"
+        -f "$provider_deployment_compose"
+    )
+    if [[ -n "$localhost_ca_certificate" ]]; then
+        compose_files+=(-f "$provider_localhost_compose")
+    fi
+
+    local rendered_composition
+    local status=0
+    rendered_composition="$(
+        run_bounded 60s docker compose \
+            -p "$deployment_project_prefix-$deployment" \
+            --project-directory "$repo_root" \
+            "${compose_files[@]}" config
+    )" || status=$?
+    (( status == 0 )) || return "$status"
+    [[ -n "$rendered_composition" ]] || fail \
+        'Cannot render the selected provider deployment: Docker Compose returned an empty composition. No runtime state was changed.'
+    printf '%s\n' "$rendered_composition"
+)
+
+render_deployment_config() {
+    local image_platform=${IMAGE_PLATFORM:-}
+    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
+        'Cannot render provider deployment config: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
+    require_source_executable "$image_build_inputs"
+    require_source_executable "$local_image_reference"
+
+    local deployment runner target
+    resolve_initialized_deployment deployment || exit $?
+    resolve_runner_inputs runner target 1 || exit $?
+
+    local localhost_ca_certificate
+    localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
+    local gpu_device status=0
+    gpu_device="$(
+        select_runner_gpu_device "$runner" "$target"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot render provider deployment config: Docker Compose could not inspect the selected runner inputs. No runtime state was changed and no preview was published.'
+
+    local revision
+    status=0
     revision="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -894,53 +1577,453 @@ render_deployment_config() {
         "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
     )"
 
-    export IMAGE_PLATFORM="$image_platform"
-    export RUNNER_IMAGE_REF="$runner_image_ref"
-    local gpu_device=''
-    status=0
-    resolve_runner_gpu_device gpu_device "$shared_compose" "$target_compose" \
-        "${GPU_DEVICE_INPUT_ORIGIN:-}" "${GPU_DEVICE_INPUT:-}" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot render provider deployment config: Docker Compose could not inspect the selected runner inputs. No runtime state was changed and no preview was published.'
-    if [[ -n "$gpu_device" ]]; then
-        export GPU_DEVICE="$gpu_device"
-    fi
-
-    export PROVIDER_IMAGE_REF="$provider_image_ref"
-    export PROVIDER_CONFIG_PATH="$provider_config"
-    export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
-    export INTERPRETER_CONFIG_PATH="$interpreter_config"
-    export PROVIDER_DEPLOYMENT="$deployment"
-    export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
-    export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
-    export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
-    if [[ "$localhost" == 1 ]]; then
-        export LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"
-    fi
-    local -a compose_files=(
-        -f "$shared_compose"
-        -f "$target_compose"
-        -f "$provider_compose"
-        -f "$provider_deployment_compose"
-    )
-    if [[ "$localhost" == 1 ]]; then
-        compose_files+=(-f "$provider_localhost_compose")
-    fi
-
     local rendered_config
     status=0
     rendered_config="$(
-        run_bounded 60s docker compose \
-            -p "$deployment_project_prefix-$deployment" \
-            --project-directory "$repo_root" \
-            "${compose_files[@]}" config
+        render_deployment_composition \
+            "$deployment" "$runner" "$target" \
+            "$provider_image_ref" "$runner_image_ref" \
+            "$localhost_ca_certificate" "$image_platform" "$gpu_device"
     )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot render provider deployment config: Docker Compose did not complete successfully. No runtime state was changed and no preview was published.'
-    [[ -n "$rendered_config" ]] || fail \
-        'Cannot render provider deployment config: Docker Compose returned an empty preview. No runtime state was changed.'
+        'Cannot render provider deployment config: Docker Compose could not inspect or render the selected deployment. No runtime state was changed and no preview was published.'
     printf '%s\n' "$rendered_config"
 }
+
+require_deployment_resource_ownership() {
+    local deployment=$1 project=$2
+    local snapshot status=0
+    snapshot="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter "label=com.docker.compose.project=$project" \
+            --format '{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.oneoff"}}\t{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}'
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin provider replacement: Docker could not inspect targeted services in project $project. No existing provider was stopped."
+
+    local row service oneoff container_id checkout observed_deployment extra
+    local provider_count=0 runner_count=0
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\t' read -r service oneoff container_id checkout \
+            observed_deployment extra <<< "$row"
+        [[ "$oneoff" == False && \
+            "$container_id" =~ ^[0-9a-f]{64}$ && \
+            "$checkout" == "$repo_root" && \
+            "$observed_deployment" == "$deployment" && \
+            -z "${extra:-}" ]] || fail \
+                "Cannot begin provider replacement: project $project contains a one-off, malformed, or foreign container outside the owned durable topology." \
+                'No existing provider was stopped.'
+        case "$service" in
+            provider)
+                ((provider_count += 1))
+                (( provider_count <= 1 )) || fail \
+                    'Cannot begin provider replacement: the project has multiple durable provider services. No existing provider was stopped.'
+                ;;
+            runner)
+                ((runner_count += 1))
+                (( runner_count <= 1 )) || fail \
+                    'Cannot begin provider replacement: the project has multiple durable runner services. No existing provider was stopped.'
+                ;;
+            *) fail \
+                "Cannot begin provider replacement: project $project contains an unknown durable service." \
+                'No existing provider was stopped.' ;;
+        esac
+    done <<< "$snapshot"
+
+    status=0
+    snapshot="$(
+        run_bounded 60s docker volume ls \
+            --filter "name=${project}_" \
+            --format '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.volume"}}\t{{.Label "io.magnet.deployment"}}'
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin provider replacement: Docker could not inspect retained volumes in project $project. No existing provider was stopped."
+
+    local volume_name volume_project logical observed_volume_deployment expected
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\t' read -r volume_name volume_project logical \
+            observed_volume_deployment extra <<< "$row"
+        case "$volume_name" in
+            "${project}_provider-state") expected=provider-state ;;
+            "${project}_runner-session") expected=runner-session ;;
+            *) continue ;;
+        esac
+        [[ "$volume_project" == "$project" && \
+            "$logical" == "$expected" && \
+            "$observed_volume_deployment" == "$deployment" && \
+            -z "${extra:-}" ]] || fail \
+                "Cannot begin provider replacement: retained volume $volume_name is not owned by this deployment." \
+                'No existing provider was stopped.'
+    done <<< "$snapshot"
+}
+
+# A timed-out Compose client can leave its still-running --rm validator behind.
+# Reconcile only that operation's complete receipt; a name collision alone must
+# never become removal authority.
+reconcile_owned_provider_validation_container() {
+    local deployment=$1 project=$2 container_name=$3
+    local record status=0
+    record="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter "name=^/${container_name}$" \
+            --format '{{.ID}}\t{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.docker.compose.oneoff"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}\t{{.Label "io.magnet.operation"}}'
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot reconcile provider startup validation: Docker could not inspect reserved container $container_name. No existing provider was stopped."
+    [[ -n "$record" ]] || return 0
+
+    local container_id observed_name observed_project service oneoff checkout
+    local observed_deployment operation extra
+    IFS=$'\t' read -r container_id observed_name observed_project service \
+        oneoff checkout observed_deployment operation extra <<< "$record"
+    [[ "$record" != *$'\n'* && \
+        "$container_id" =~ ^[0-9a-f]{64}$ && \
+        "$observed_name" == "$container_name" && \
+        "$observed_project" == "$project" && \
+        "$service" == provider && "$oneoff" == True && \
+        "$checkout" == "$repo_root" && \
+        "$observed_deployment" == "$deployment" && \
+        "$operation" == "$provider_validation_operation" && \
+        -z "${extra:-}" ]] || fail \
+            "Cannot reconcile provider startup validation: reserved container name $container_name is occupied by foreign or malformed state. No container was removed and no existing provider was stopped."
+
+    local removal_status=0
+    run_bounded 60s docker rm -f "$container_id" >/dev/null || \
+        removal_status=$?
+    if (( removal_status == 130 || removal_status == 143 )); then
+        exit_external_failure "$removal_status" \
+            "Provider startup-validation cleanup was interrupted; reserved container $container_name may remain. No existing provider was stopped." \
+            'Rerun the same provider deployment operation to reconcile it.'
+    fi
+
+    local remaining
+    status=0
+    remaining="$(
+        run_bounded 60s docker ps -aq --no-trunc \
+            --filter "name=^/${container_name}$"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit_external_failure "$status" \
+            "Provider startup-validation cleanup confirmation was interrupted; removal of reserved container $container_name is uncertain. No existing provider was stopped." \
+            'Rerun the same provider deployment operation to reconcile it.'
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot reconcile provider startup validation: Docker could not confirm removal of $container_name. No existing provider was stopped."
+    if [[ -n "$remaining" ]]; then
+        (( removal_status != 0 )) || removal_status=2
+        exit_external_failure "$removal_status" \
+            "Cannot reconcile provider startup validation: reserved container $container_name remains after removal was requested. No existing provider was stopped."
+    fi
+}
+
+# Ownership was admitted before this call. Compose stop success alone cannot
+# prove graceful drain: any captured provider must be stably non-running, and a
+# provider captured while running must also prove a clean, non-OOM exit before
+# runner work.
+stop_provider_and_require_stable_stop() {
+    local deployment=$1 project=$2 composition=$3
+    local incumbent_record incumbent_id='' incumbent_state='' extra
+    local status=0
+    incumbent_record="$(
+        run_bounded 60s docker ps -a --no-trunc \
+            --filter "label=com.docker.compose.project=$project" \
+            --filter 'label=com.docker.compose.service=provider' \
+            --filter 'label=com.docker.compose.oneoff=False' \
+            --format '{{.ID}}\t{{.State}}'
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin the provider stop: Docker could not capture the incumbent provider state. No existing provider was stopped.'
+    if [[ -n "$incumbent_record" ]]; then
+        IFS=$'\t' read -r incumbent_id incumbent_state extra \
+            <<< "$incumbent_record"
+        [[ "$incumbent_record" != *$'\n'* && \
+            "$incumbent_id" =~ ^[0-9a-f]{64}$ && \
+            -z "${extra:-}" ]] || fail \
+                'Cannot begin the provider stop: Docker returned a malformed incumbent provider record. No existing provider was stopped.'
+        case "$incumbent_state" in
+            created|exited|restarting|running) ;;
+            dead|paused|removing) fail \
+                "Cannot begin the provider stop while the incumbent provider is $incumbent_state. No existing provider was stopped." \
+                "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment" ;;
+            *) fail \
+                'Cannot begin the provider stop: Docker returned an unknown incumbent provider state. No existing provider was stopped.' ;;
+        esac
+    fi
+
+    status=0
+    run_captured_deployment_compose 11m "$project" "$composition" \
+        stop --timeout "$provider_stop_grace_seconds" provider || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot continue provider replacement: stopping the current provider did not complete successfully, so its final state is uncertain.' \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+
+    [[ -n "$incumbent_id" ]] || return 0
+
+    local stopped_record stopped_state stopped_running stopped_restarting
+    local stopped_exit_code stopped_oom_killed
+    status=0
+    stopped_record="$(
+        run_bounded 60s docker inspect \
+            --format '{{.State.Status}}\t{{.State.Running}}\t{{.State.Restarting}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}' \
+            "$incumbent_id"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot continue provider replacement: the provider stop completed, but Docker could not inspect the captured provider afterward.' \
+        'Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+    IFS=$'\t' read -r stopped_state stopped_running stopped_restarting \
+        stopped_exit_code stopped_oom_killed extra <<< "$stopped_record"
+    [[ "$stopped_record" != *$'\n'* && \
+        ( "$stopped_state" == created || "$stopped_state" == exited ) && \
+        "$stopped_running" == false && \
+        "$stopped_restarting" == false && \
+        "$stopped_exit_code" =~ ^(0|[1-9][0-9]*)$ && \
+        ( "$stopped_oom_killed" == false || "$stopped_oom_killed" == true ) && \
+        -z "${extra:-}" ]] || fail \
+            'Cannot continue provider replacement: Docker did not prove that the captured provider became stably non-running.' \
+            'Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \
+            "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+    if [[ "$incumbent_state" == running && \
+        ( "$stopped_exit_code" != 0 || "$stopped_oom_killed" != false ) ]]; then
+        fail \
+            "Cannot continue provider replacement: the running provider stopped with exit code $stopped_exit_code (OOM-killed: $stopped_oom_killed), so graceful drain was not proved." \
+            'The provider is now stopped. Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \
+            'After inspecting provider status and logs, rerun the same up command to recover from the retained state.' \
+            "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+    fi
+}
+
+run_deployment_up() (
+    local image_platform=${IMAGE_PLATFORM:-}
+    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
+        'Cannot begin provider replacement: IMAGE_PLATFORM must be supplied by make as OS/architecture. No existing provider was stopped.'
+    require_source_executable "$image_build_inputs"
+    require_source_executable "$image_identity_resolver"
+    require_source_executable "$local_image_reference"
+
+    local deployment runner target
+    resolve_initialized_deployment deployment || exit $?
+    resolve_runner_inputs runner target 1 || exit $?
+    local localhost_ca_certificate
+    localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
+    local gpu_device status=0
+    gpu_device="$(
+        select_runner_gpu_device "$runner" "$target"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: Docker Compose could not inspect the selected runner inputs. No existing provider was stopped.'
+
+    local project="$deployment_project_prefix-$deployment"
+    acquire_runtime_lock "$project" \
+        "provider deployment operation for DEPLOYMENT=$deployment"
+
+    local secret_access="$repo_root/scripts/provider-secret-access.sh"
+    local secret_directory="$repo_root/secrets/deployments/$deployment"
+    require_source_file "$secret_access"
+    require_source_directory "$secret_directory"
+    # shellcheck source=scripts/provider-secret-access.sh
+    source "$secret_access"
+    local secret_lock_fd
+    status=0
+    provider_secret_lock_directory "$secret_directory" secret_lock_fd || status=$?
+    case "$status" in
+        0) ;;
+        1) fail \
+            'Cannot begin provider replacement: deployment secrets remained busy for 60 seconds. No existing provider was stopped.' ;;
+        130|143) exit "$status" ;;
+        *) exit_external_failure "$status" \
+            'Cannot begin provider replacement: the deployment secret lock could not be acquired. No existing provider was stopped.' ;;
+    esac
+
+    local revision
+    capture_clean_checkout_revision revision deployment-up
+
+    local provider_input_id runner_input_id
+    status=0
+    provider_input_id="$(
+        "$image_build_inputs" id provider "$revision" "$image_platform"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: committed provider inputs could not be identified. No existing provider was stopped.'
+    status=0
+    runner_input_id="$(
+        "$image_build_inputs" id runner "$revision" "$image_platform" \
+            "$runner" "$target"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: committed runner inputs could not be identified. No existing provider was stopped.'
+
+    local provider_tag runner_tag provider_image_id runner_image_id
+    provider_tag="$("$local_image_reference" provider "$provider_input_id")"
+    runner_tag="$(
+        "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
+    )"
+    status=0
+    provider_image_id="$(
+        "$image_identity_resolver" provider "$provider_tag" "$provider_input_id"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: the required provider image is not ready locally. No existing provider was stopped.' \
+        'Build it with: make provider/image/build'
+    status=0
+    runner_image_id="$(
+        "$image_identity_resolver" runner "$runner_tag" "$runner_input_id" "$target"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: the required runner image is not ready locally. No existing provider was stopped.' \
+        "Build it with: make runner/image/build RUNNER=$runner TARGET=$target"
+
+    local snapshot_directory='' composition_snapshot=''
+    cleanup_deployment_up() {
+        local operation_status=$? cleanup_status=0
+        trap - EXIT
+        if [[ -n "$snapshot_directory" && \
+            ( -e "$snapshot_directory" || -L "$snapshot_directory" ) ]]; then
+            rm -rf -- "$snapshot_directory" || cleanup_status=$?
+        fi
+        if (( cleanup_status != 0 )); then
+            if (( cleanup_status == 130 || cleanup_status == 143 )); then
+                printf 'Provider replacement snapshot cleanup was interrupted; the private directory may remain: %s\n' \
+                    "$snapshot_directory" >&2 || true
+                operation_status=$cleanup_status
+            elif (( operation_status == 0 )); then
+                printf 'Provider replacement reached healthy readiness, but the private composition snapshot could not be removed: %s\n' \
+                    "$snapshot_directory" >&2 || true
+            else
+                printf 'Warning: could not remove private deployment composition snapshot: %s\n' \
+                    "$snapshot_directory" >&2 || true
+            fi
+            (( operation_status != 0 )) || operation_status=$cleanup_status
+        fi
+        if (( operation_status == 0 )); then
+            printf 'Provider deployment ready: DEPLOYMENT=%s provider=%s runner=%s\n' \
+                "$deployment" "$provider_image_id" "$runner_image_id" || \
+                operation_status=$?
+        fi
+        exit "$operation_status"
+    }
+
+    trap cleanup_deployment_up EXIT
+    umask 077
+    status=0
+    snapshot_directory="$(mktemp -d)" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: a private composition directory could not be created. No existing provider was stopped.'
+    status=0
+    chmod 0700 "$snapshot_directory" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: the private composition directory could not be secured. No existing provider was stopped.'
+    composition_snapshot="$snapshot_directory/compose.yml"
+    local rendered_composition
+    status=0
+    rendered_composition="$(
+        render_deployment_composition \
+            "$deployment" "$runner" "$target" \
+            "$provider_image_id" "$runner_image_id" \
+            "$localhost_ca_certificate" "$image_platform" "$gpu_device"
+    )" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: Docker Compose could not render the selected deployment. No existing provider was stopped.'
+    status=0
+    freeze_compose_snapshot "$composition_snapshot" "$rendered_composition" || \
+        status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: the private Compose snapshot could not be frozen as one nonempty read-only regular file. No existing provider was stopped.'
+
+    # Later lifecycle commands read only this merged plan, so source overlay or
+    # image-tag changes cannot split one replacement across different inputs.
+    local confirmed_revision
+    capture_clean_checkout_revision confirmed_revision deployment-up
+    [[ "$confirmed_revision" == "$revision" ]] || fail \
+        'Cannot begin provider replacement: the checkout revision changed while the deployment composition was selected. No existing provider was stopped.' \
+        'Rerun the operation from the current clean checkout.'
+    local validation_container="$project-startup-validation"
+    reconcile_owned_provider_validation_container \
+        "$deployment" "$project" "$validation_container"
+    require_deployment_resource_ownership "$deployment" "$project"
+
+    status=0
+    run_captured_deployment_compose 60s "$project" "$composition_snapshot" \
+        run --name "$validation_container" \
+        --label "io.magnet.operation=$provider_validation_operation" \
+        --rm --no-deps --no-TTY provider \
+        validate-startup /run/config/magnet-provider/provider.toml \
+        --maximum-shutdown-drain-seconds \
+        "$provider_maximum_shutdown_drain_seconds" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: startup validation with the selected provider image did not complete successfully. No existing provider was stopped.' \
+        "The reserved validator $validation_container, deployment network, or newly created empty retained volumes may remain." \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+
+    # Successful --rm owns normal validator retirement. Re-admission proves
+    # no foreign or one-off project container remains and any canonical
+    # retained volumes still carry this deployment's ownership receipt.
+    require_deployment_resource_ownership "$deployment" "$project"
+
+    stop_provider_and_require_stable_stop \
+        "$deployment" "$project" "$composition_snapshot"
+
+    status=0
+    run_captured_deployment_compose 2m "$project" "$composition_snapshot" \
+        up -d --no-deps --no-build --pull never runner || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot continue provider replacement: the provider stop completed, but runner reconciliation did not.' \
+        'The provider is stopped or absent; runner state may be partial.' \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+    require_running_service_image \
+        "$project" "$composition_snapshot" runner "$runner_image_id" \
+        'The provider is stopped or absent; provider startup was not attempted.' \
+        "$deployment"
+
+    status=0
+    run_captured_deployment_compose 3m "$project" "$composition_snapshot" \
+        up -d --wait --wait-timeout "$provider_startup_wait_seconds" \
+        --no-deps --no-build --pull never --force-recreate provider || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot complete provider replacement: the exact runner was verified, but healthy provider readiness was not confirmed.' \
+        'Provider startup may be partial; its current state is uncertain.' \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment" \
+        "Follow logs with: make provider/logs DEPLOYMENT=$deployment"
+    require_running_service_image \
+        "$project" "$composition_snapshot" provider "$provider_image_id" \
+        'Provider startup reported healthy readiness and the exact runner was verified; the deployment may already be serving jobs.' \
+        "$deployment"
+)
 
 initialization_started=0
 initialization_stage=''
@@ -1476,9 +2559,13 @@ case "$action" in
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-build) build_provider_image ;;
+    provider-check) run_provider_check nominal ;;
+    provider-interpreter-outage-check) \
+        run_provider_check interpreter-outage ;;
     provider-logs) follow_deployment_logs provider ;;
     runner-build) build_runner_image ;;
     runner-check) run_runner_check ;;
     runner-logs) follow_deployment_logs runner ;;
     status) run_deployment_status ;;
+    up) run_deployment_up ;;
 esac
