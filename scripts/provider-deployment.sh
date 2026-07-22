@@ -33,6 +33,13 @@ is_cancellation_status() {
     (( status == 130 || status == 143 ))
 }
 
+preserve_diagnostic_cancellation() {
+    local status=$1
+    shift
+    is_cancellation_status "$status" || return 0
+    exit_external_failure "$status" "$@"
+}
+
 requires_runner=1
 requires_deployment=0
 requires_target=0
@@ -1122,8 +1129,13 @@ case "$action" in
             if (( status != 0 && ! check_assertions_passed )); then
                 # This fixture-only lane may retain bounded runner output before
                 # teardown; it preserves otherwise-detached execution evidence.
-                compose_runner_check 60s ps -a >&2 || true
-                compose_runner_check 60s logs --no-color --tail 80 runner >&2 || true
+                local runner_evidence_cancellation="Runner check evidence collection was interrupted; Compose project $check_project may remain."
+                compose_runner_check 60s ps -a >&2 ||
+                    preserve_diagnostic_cancellation "$?" \
+                        "$runner_evidence_cancellation"
+                compose_runner_check 60s logs --no-color --tail 80 runner >&2 ||
+                    preserve_diagnostic_cancellation "$?" \
+                        "$runner_evidence_cancellation"
             fi
             local check_cleanup_status=0
             compose_runner_check 2m down --volumes --remove-orphans \
@@ -1192,13 +1204,24 @@ case "$action" in
                     # Terminate every disposable participant before reading failure
                     # evidence. A failed assertion after fault release must not
                     # leave the provider mutating the fake API while logs stream.
-                    if compose_provider_check 60s kill >/dev/null 2>&1; then
+                    local kill_status=0
+                    compose_provider_check 60s kill >/dev/null 2>&1 ||
+                        kill_status=$?
+                    if is_cancellation_status "$kill_status"; then
+                        exit_external_failure "$kill_status" \
+                            "Provider check participant termination was interrupted; Compose project $check_project and fixture directory $fixture_directory may remain."
+                    elif (( kill_status == 0 )); then
                         # Only the fixture and provider are governed by this
                         # lane's content-free logging contract. Copied model code
                         # is deliberately excluded from retained evidence.
-                        compose_provider_check 60s ps -a >&2 || true
+                        local provider_check_evidence_cancellation="Provider check evidence collection was interrupted; Compose project $check_project and fixture directory $fixture_directory may remain."
+                        compose_provider_check 60s ps -a >&2 ||
+                            preserve_diagnostic_cancellation "$?" \
+                                "$provider_check_evidence_cancellation"
                         compose_provider_check 60s logs --no-color --tail 80 \
-                            fixture provider >&2 || true
+                            fixture provider >&2 ||
+                            preserve_diagnostic_cancellation "$?" \
+                                "$provider_check_evidence_cancellation"
                     else
                         printf 'Warning: could not stop provider check project %s; skipped mutable failure logs.\n' \
                             "$check_project" >&2
@@ -1471,8 +1494,15 @@ case "$action" in
             # Preserve bounded evidence before a retry replaces it, but never
             # make SIGINT/SIGTERM wait through two new observation deadlines.
             if ! is_cancellation_status "$provider_startup_status"; then
-                compose_deployment 60s ps -a >&2 || true
-                compose_deployment 60s logs --no-color --tail 80 provider >&2 || true
+                provider_startup_evidence_cancellation='Provider startup evidence collection was interrupted; the provider state remains uncertain.'
+                compose_deployment 60s ps -a >&2 ||
+                    preserve_diagnostic_cancellation "$?" \
+                        "$provider_startup_evidence_cancellation" \
+                        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+                compose_deployment 60s logs --no-color --tail 80 provider >&2 ||
+                    preserve_diagnostic_cancellation "$?" \
+                        "$provider_startup_evidence_cancellation" \
+                        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
             fi
             exit_external_failure "$provider_startup_status" \
                 'Cannot complete provider replacement: the runner was reconciled and its exact image verified, but provider startup did not complete successfully.' \
