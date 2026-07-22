@@ -1,3 +1,5 @@
+"""Prove reviewed container authority and host-side composition declarations."""
+
 from __future__ import annotations
 
 import os

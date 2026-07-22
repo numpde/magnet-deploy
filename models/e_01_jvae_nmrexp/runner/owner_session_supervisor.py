@@ -1,4 +1,9 @@
-"""Linux process fence for one E01 serving worker; it owns no wire bytes."""
+"""Fence one E01 worker process to one provider-owned Unix socket session.
+
+The supervisor owns listener, child, shutdown, and reap lifetimes. It observes
+lifecycle signals but no protocol content; the child alone reads and writes
+wire bytes, preventing supervision from becoming a second protocol owner.
+"""
 
 from __future__ import annotations
 
@@ -27,13 +32,15 @@ _LOG_FORMAT = "%(levelname)s %(name)s %(message)s"
 
 
 class OwnerSessionLost(RuntimeError):
+    """The owner disconnected after the supervisor reaped its worker."""
+
     def __init__(self, worker_returncode: int) -> None:
         super().__init__("owner session lost")
         self.worker_returncode = worker_returncode
 
 
 class WorkerTerminationTimeout(RuntimeError):
-    pass
+    """The worker remained unreaped after the TERM and KILL budgets."""
 
 
 class _SupervisorShutdown(RuntimeError):
@@ -50,7 +57,14 @@ def supervise_owned_worker(
     kill_wait_seconds: float,
     shutdown_fd: int | None = None,
 ) -> int:
-    """Run one worker only while its owning stream remains connected."""
+    """Run and reap one worker only while its owning stream remains connected.
+
+    The epoll set joins owner closure, worker exit, and optional shutdown into
+    one ordering point. Normal worker exit is reaped and returned. Owner loss
+    and shutdown terminate and reap before raising distinct lifecycle signals;
+    ``WorkerTerminationTimeout`` explicitly reports the exceptional path where
+    reaping could not be proved.
+    """
     argv = _validated_worker_argv(worker_argv)
     _require_timeout("terminate_grace_seconds", terminate_grace_seconds, allow_zero=True)
     _require_timeout("kill_wait_seconds", kill_wait_seconds, allow_zero=False)

@@ -1,4 +1,9 @@
-"""Compose E01 policy with generic interpretation and provider lifecycles."""
+"""Own E01 input admission and result projection around generic runtime ports.
+
+This module supplies the E01 prompt and typed constructor, then maps generic
+interpreter and runner outcomes into classified analysis outcomes. Job/Attempt
+mutations, operational retry pacing, and terminal publication remain generic.
+"""
 
 from __future__ import annotations
 
@@ -100,7 +105,13 @@ class E01InterpretationCapability:
 
 
 class E01AnalysisProcessor:
-    """Convert one verified freeform Job input into one provider outcome."""
+    """Apply E01 admission to verified freeform input, then produce an outcome.
+
+    The processor reports generic progress but never performs provider-API
+    mutations. ``AnalysisUnavailable`` means interpretation produced no
+    trustworthy answer before runner execution and therefore authorizes
+    same-request reinvocation.
+    """
 
     def __init__(
         self,
@@ -233,6 +244,8 @@ def _generation_result(
     interpretation: InterpretationResult[Client1HNmrInput],
     response: dict[str, JsonValue],
 ) -> AnalysisSucceeded:
+    """Project validated runner evidence and interpreter provenance as E01 JSON."""
+
     candidates = cast(list[JsonValue], response["candidates"])
     document: dict[str, JsonValue] = {
         "branch": response["branch"],

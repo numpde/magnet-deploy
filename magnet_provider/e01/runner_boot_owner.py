@@ -1,4 +1,9 @@
-"""Provider ownership of the currently attached E01 model boot."""
+"""Own the provider's attachment to one ready E01 model boot.
+
+The owner coordinates startup, generation, and close around the blocking UDS
+connector. Process replacement remains outside one ``generate`` call: a lost
+or failed boot is retired rather than silently replaced beneath that request.
+"""
 
 from __future__ import annotations
 
@@ -27,12 +32,7 @@ _T = TypeVar("_T")
 
 
 class E01RunnerBootOwner:
-    """Attach, use, and retire one ready E01 boot at a time.
-
-    Compose replaces supervisor processes. This object owns only the provider's
-    attachment to the current boot, keeping process replacement out of request
-    semantics and ensuring a failed request is never replayed on another boot.
-    """
+    """Attach, use, and retire one ready E01 boot at a time."""
 
     def __init__(
         self,
@@ -66,7 +66,7 @@ class E01RunnerBootOwner:
         self._close_task: asyncio.Task[None] | None = None
 
     async def ensure_ready(self) -> None:
-        """Attach one loaded boot before the caller selects provider work."""
+        """Ensure one loaded boot is attached and reusable."""
 
         if self._closed:
             raise RuntimeError("E01 runner boot owner is closed")
@@ -153,7 +153,12 @@ class E01RunnerBootOwner:
         client_input: Client1HNmrInput,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
-        """Run one request on the already-ready boot without lazy replacement."""
+        """Run one request on the attached boot without lazy replacement.
+
+        Success and request rejection preserve the boot. Execution failure or
+        an exception retires it so only a later explicit readiness check may
+        attach a replacement.
+        """
 
         if self._closed:
             raise RuntimeError("E01 runner boot owner is closed")
@@ -196,7 +201,7 @@ class E01RunnerBootOwner:
                 active_done.set()
 
     async def aclose(self) -> None:
-        """Close the owner and synchronously finish every resource handoff."""
+        """Return only after startup, request, and cleanup handoffs terminate."""
 
         if self._close_task is None:
             self._closed = True
@@ -208,6 +213,8 @@ class E01RunnerBootOwner:
             raise asyncio.CancelledError()
 
     async def _close(self) -> None:
+        """Join startup and active generation before releasing connector state."""
+
         opening_done = self._opening_done
         if self._opening and opening_done is not None:
             await opening_done.wait()

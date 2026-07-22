@@ -1,3 +1,5 @@
+"""Prove process-root composition, readiness, recovery, and bounded shutdown."""
+
 from __future__ import annotations
 
 import asyncio

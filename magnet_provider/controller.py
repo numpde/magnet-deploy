@@ -1,4 +1,10 @@
-"""One selected Job through the provider lifecycle, without model semantics."""
+"""Own one selected Job's provider-API lifecycle without model semantics.
+
+The controller orders input read, Attempt start, concurrent cancellation
+observation and analysis, and exact terminal retention before delivery. The
+process root supplies pacing and health publication; the injected processor
+supplies analysis-specific interpretation and execution.
+"""
 
 from __future__ import annotations
 
@@ -142,7 +148,7 @@ class AnalysisSucceeded:
 
 @dataclass(frozen=True, slots=True)
 class AnalysisIndeterminate:
-    pass
+    """The provider cannot establish an exact outcome; preserve the Attempt."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -639,6 +645,13 @@ _TerminalDeliveryOutcome: TypeAlias = (
 
 
 class ProviderProtocolClient(Protocol):
+    """Expose typed provider-API effects without transport-specific policy.
+
+    Mutation methods preserve whether failed delivery was proven not committed
+    or may have committed; the controller cannot recover that fact from an
+    undifferentiated exception.
+    """
+
     async def read_job_input(
         self,
         *,
@@ -703,6 +716,13 @@ class ProviderProtocolClient(Protocol):
 
 
 class ProviderAnalysisProcessor(Protocol):
+    """Run opaque analysis while leaving Job and Attempt effects to this module.
+
+    The controller passes one immutable admitted request. ``AnalysisUnavailable``
+    is a positive retry-safety claim about that same request inside the current
+    Attempt, not a generic failure result.
+    """
+
     @property
     def analysis_kind_ref(self) -> str: ...
 
@@ -1781,7 +1801,13 @@ async def _process_until_available(
     report_availability: _AnalysisAvailability,
     wait_before_retry: _AnalysisRetryWait,
 ) -> AnalysisOutcome:
-    """Repeat only when the processor explicitly authorizes re-invocation."""
+    """Repeat only when the processor explicitly authorizes re-invocation.
+
+    A process-root callback may decline retry pacing or availability
+    publication. Lifecycle control then cannot safely advance the started
+    Attempt, even if the processor has just produced determinate evidence, so
+    this boundary returns ``AnalysisIndeterminate`` for reconciliation.
+    """
 
     unavailable = False
     while True:
@@ -1926,7 +1952,12 @@ async def _join_after_cancel(
     *,
     cancellation_requested: bool,
 ) -> tuple[bool, bool]:
-    """Join one task; separate failed cleanup from concurrent completion."""
+    """Join one task and report failed stop separately from owner cancellation.
+
+    The first returned flag means a requested cancellation did not stop the
+    child cleanly. The second preserves cancellation concurrently delivered to
+    the owner while it was still required to join the child.
+    """
 
     owner = asyncio.current_task()
     while not task.done():

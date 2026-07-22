@@ -1,8 +1,11 @@
-"""Compose and own the first production provider process.
+"""Compose and own the production provider process.
 
 This module alone joins startup files, external clients, the E01 runner owner,
 serial Job admission, observable status, signals, and bounded drain policy.
-Domain parsing and one-Job lifecycle decisions remain at their existing owners.
+The controller retains one-Job lifecycle decisions, while model-specific input
+and execution remain behind the processor. The exact terminal command retained
+by the dedicated store is this process's only local recovery record; durable
+Job and Attempt state remains API-owned.
 """
 
 from __future__ import annotations
@@ -1081,6 +1084,16 @@ async def _run_selected_job(
     maximum_cancellation_observation_gap: float,
     pace: _Pace,
 ) -> int | None | InputReadUnavailable | StartNotDelivered:
+    """Own process status and pacing around one controller lifecycle.
+
+    ``run_one`` retains mutation ordering and reconciliation authority. These
+    callbacks expose dependency availability and retry delays to the process
+    root without letting operational control failures masquerade as analysis
+    outcomes. ``None`` resumes admission. ``InputReadUnavailable`` or
+    ``StartNotDelivered`` returns to feed traversal after publishing API
+    unavailability; an integer ends the process operation.
+    """
+
     announced_terminal_retry_events: set[str] = set()
     terminal_retry_error: Exception | None = None
     attempt_observation_unready = False
@@ -1740,6 +1753,8 @@ async def _paced_wait(
 
 
 def _publish_status(path: Path, status_value: str) -> None:
+    """Atomically publish one complete healthcheck-visible status value."""
+
     if status_value not in _STATUS_VALUES:
         raise ValueError("invalid provider status")
     try:
@@ -1801,6 +1816,8 @@ def _load_signing_credential(path: Path) -> ProviderSigningCredential:
 
 
 def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
+    """Read a bounded regular file without following links or blocking on devices."""
+
     descriptor = -1
     try:
         descriptor = os.open(
@@ -1823,6 +1840,8 @@ def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
 
 
 async def _join_task(task: asyncio.Task[object]) -> None:
+    """Join sole-owned cleanup while consuming cancellation at this boundary."""
+
     while not task.done():
         try:
             await asyncio.shield(task)

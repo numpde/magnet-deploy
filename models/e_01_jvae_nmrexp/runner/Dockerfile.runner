@@ -1,4 +1,7 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+# Build one immutable E01 model component from the selected target lock. The
+# runtime image contains model code, verified artifact manifests, and the
+# private-session worker; it needs no network access after construction.
 FROM ghcr.io/astral-sh/uv@sha256:440fd6477af86a2f1b38080c539f1672cd22acb1b1a47e321dba5158ab08864d AS uv
 # CUDA user-space libraries belong to the selected lock; the host contributes
 # only the device and compatible driver. Both targets therefore share one base.
@@ -75,8 +78,8 @@ ENV HOME=/tmp \
     TOKENIZERS_PARALLELISM=false \
     XDG_CACHE_HOME=/tmp/cache
 
-# Torch calls getpwuid() while deriving its cache path. The named deployment
-# identity also owns the private cross-container session directory.
+# Torch calls getpwuid() while deriving its cache path. This fixed non-root UID
+# also matches the ownership Compose assigns to the private runner-session tmpfs.
 USER 65532:65532
 ENTRYPOINT ["/opt/e01/runner/runner-entrypoint.sh"]
 CMD ["/opt/e01/runner/serve.sh"]

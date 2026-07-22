@@ -1,3 +1,5 @@
+"""Prove generic interpretation and its E01 composition without live models."""
+
 from __future__ import annotations
 
 import asyncio

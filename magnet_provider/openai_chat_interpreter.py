@@ -1,4 +1,10 @@
-"""OpenAI Chat Completions transport for generic interpretation turns."""
+"""Adapt generic interpreter turns to bounded OpenAI Chat Completions calls.
+
+This module owns endpoint-file parsing, authenticated HTTP attempts, response
+release, and normalization into transport-neutral turns. Endpoint fallback,
+protocol repair, and model-specific value construction remain with the generic
+interpreter and its injected capability.
+"""
 
 from __future__ import annotations
 
@@ -135,6 +141,13 @@ class _OpenAIChatCall:
         self._url = config.url
 
     async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
+        """Return a normalized turn; classify expected failures without content.
+
+        Both HTTP attempts and their delay share the turn deadline. Any acquired
+        response that cannot be released synchronously remains process-owned
+        for bounded shutdown cleanup.
+        """
+
         request_body: dict[str, object] = {
             "model": self._model,
             "messages": prompt,
@@ -370,6 +383,8 @@ def load_openai_chat_endpoints(
 
 
 def _read_config(path: Path) -> _EndpointConfig:
+    """Read bounded regular-file TOML without following or blocking on devices."""
+
     descriptor = -1
     try:
         descriptor = os.open(

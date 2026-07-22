@@ -1,3 +1,5 @@
+"""Prove the OpenAI transport's config, retry, deadline, and release boundary."""
+
 from __future__ import annotations
 
 import asyncio

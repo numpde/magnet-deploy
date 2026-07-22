@@ -1,3 +1,6 @@
+# Provider half of one named deployment. Host orchestration layers the selected
+# runner Compose file; the services remain peers joined only by the private UDS
+# volume, while provider alone receives network and credential authority.
 services:
   provider:
     image: "${PROVIDER_IMAGE_REF:?set PROVIDER_IMAGE_REF through make}"
@@ -22,6 +25,9 @@ services:
     mem_limit: 256m
     memswap_limit: 256m
     depends_on:
+      # The socket name disappears after attachment, so the runner has no honest
+      # steady Compose healthcheck. The provider's READY handshake proves the
+      # selected model loaded before Job admission.
       runner:
         condition: service_started
     tmpfs:
@@ -29,8 +35,8 @@ services:
       - /run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
       - runner-session:/run/magnet
-      # This volume retains only an exact complete/fail command whose delivery
-      # has not yet received authoritative retirement evidence.
+      # This volume backs the one-slot terminal-intent store, which retains an
+      # exact complete/fail command until local retirement completes.
       - provider-state:/var/lib/magnet-provider
       - type: bind
         source: "${PROVIDER_CONFIG_PATH:?set PROVIDER_CONFIG_PATH through make}"

@@ -1,4 +1,11 @@
-"""Retain the one exact terminal mutation that Server A has not retired."""
+"""Own the single durable terminal-delivery obligation awaiting retirement.
+
+This store is not an Attempt journal: it retains only an exact prepared
+complete/fail command from before first delivery through authoritative
+retirement, including across uncertain delivery. A runtime-held lock
+excludes another cooperating local runtime sharing the slot, while staged
+write, rename, and directory sync establish crash-safe replay authority.
+"""
 
 from __future__ import annotations
 
@@ -69,21 +76,31 @@ class TerminalIntentStore(Protocol):
         provider_attempt_key: str,
         job_ref: str,
         command: TerminalCommand,
-    ) -> TerminalIntent: ...
+    ) -> TerminalIntent:
+        """Durably retain this exact command, idempotently if already present."""
+        ...
 
-    def clear(self, intent: TerminalIntent, /) -> None: ...
+    def clear(self, intent: TerminalIntent, /) -> None:
+        """Retire only the matching durable command; an empty slot is idempotent."""
+        ...
 
 
 class TerminalIntentRecoveryStore(TerminalIntentStore, Protocol):
-    """Process-owned extension that excludes peers and recovers retained work."""
+    """Process-owned extension that fences cooperating peers and recovers work."""
 
-    def acquire_runtime_ownership(self) -> None: ...
+    def acquire_runtime_ownership(self) -> None:
+        """Exclude another cooperating process using this durable slot."""
+        ...
 
-    def load(self) -> TerminalIntent | None: ...
+    def load(self) -> TerminalIntent | None:
+        """Recover one crash-safe command or stabilize a durably empty slot."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
 class TerminalIntent:
+    """Bind one exact terminal command to its API and provider origin."""
+
     server_a_origin: str
     provider_ref: str
     provider_attempt_key: str
@@ -125,8 +142,6 @@ class FileTerminalIntentStore:
         self._lock_descriptor: int | None = None
 
     def acquire_runtime_ownership(self) -> None:
-        """Exclude a second effect-capable provider for this durable slot."""
-
         if self._lock_descriptor is not None:
             raise TerminalIntentError("claim", "already_claimed")
         self._require_directory("claim")
@@ -142,6 +157,8 @@ class FileTerminalIntentStore:
         self._lock_descriptor = descriptor
 
     def close(self) -> None:
+        """Release runtime ownership without altering any retained command."""
+
         descriptor, self._lock_descriptor = self._lock_descriptor, None
         if descriptor is None:
             return
@@ -407,6 +424,8 @@ class FileTerminalIntentStore:
             ) from None
 
     def _require_directory(self, operation: str) -> None:
+        """Require a private owned directory for safe name-based replacement."""
+
         try:
             directory_stat = os.stat(self._path.parent, follow_symlinks=False)
         except (FileNotFoundError, NotADirectoryError, PermissionError):

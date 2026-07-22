@@ -2,9 +2,10 @@
 set -euo pipefail
 export LC_ALL=C
 
-# Own provider-stack executable identity and named production deployments.
+# Own provider-stack executable identity and named provider deployments.
 # Make remains the public operator surface; this script owns action-specific
-# input requirements, single-operator serialization, and bounded Docker effects.
+# input requirements, serialization of deployment mutations and per-target
+# checks, and bounded Docker effects.
 
 readonly action="${1:-}"
 readonly localhost="${PROVIDER_LOCALHOST:-0}"
@@ -28,6 +29,8 @@ uses_docker=1
 # outage-and-recovery proof.
 provider_check_variant=0
 log_service=''
+# Define each action's common selectors and Docker/runtime effects once so
+# unused selector inputs fail before effects.
 case "$action" in
     init)
         requires_deployment=1

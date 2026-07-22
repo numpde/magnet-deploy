@@ -1,7 +1,12 @@
+# Network-isolated runner half of one named deployment. The shared tmpfs is its
+# only provider channel; the supervisor binds each worker boot to one attached
+# provider session.
 services:
   runner:
     image: "${RUNNER_IMAGE_REF:?set RUNNER_IMAGE_REF through make}"
     pull_policy: never
+    # The supervisor deliberately exits after owner loss or a failed boot.
+    # Docker, rather than an inner restart loop, publishes the next listener.
     restart: unless-stopped
     stop_grace_period: 20s
     user: "65532:65532"

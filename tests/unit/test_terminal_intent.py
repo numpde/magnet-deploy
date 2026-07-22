@@ -1,3 +1,5 @@
+"""Prove crash-safe one-slot retention without substituting for API state."""
+
 from __future__ import annotations
 
 import os

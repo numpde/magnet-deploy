@@ -1,4 +1,9 @@
-"""Persistent inference worker for one private E01 owner session."""
+"""Serve checkpoint-backed E01 inference on one inherited private session.
+
+The worker loads the verified model component once, owns all request/response
+bytes, and maps request rejection separately from execution failure. The
+supervisor owns the child/session fence; Docker owns container replacement.
+"""
 
 from __future__ import annotations
 
@@ -70,6 +75,14 @@ class GenerationRejected(ValueError):
 
 
 def serve(connection: socket.socket, *, device: str) -> int:
+    """Load one model boot, publish readiness, and serve until session closure.
+
+    Startup failure occurs before any request is accepted. Once ready, request
+    rejection keeps the boot reusable, while execution failure returns the
+    dedicated status that exits the supervisor/container so Docker may publish
+    a fresh boot.
+    """
+
     started_at = time.monotonic()
     _LOGGER.info("event=model_loading device=%s", device)
     try:
@@ -226,6 +239,12 @@ def _serve_loaded(
 
 
 def _load_inference(*, device: str) -> MoleculeInference:
+    """Load the image-identified checkpoint and config on the selected device.
+
+    Fixed in-image paths prevent runtime configuration from selecting a model
+    component different from the one covered by the image input identity.
+    """
+
     cfg = OmegaConf.load(_RUN_CONFIG_PATH)
     return MoleculeInference.from_checkpoint(
         ckpt_path=_CHECKPOINT_PATH,
@@ -584,6 +603,13 @@ def _json_string_content_bytes(value: str) -> int:
 
 
 def main() -> int:
+    """Project the private session's terminal fact as one process exit status.
+
+    Owner-session closure returns 72, classified execution failure is returned
+    by ``serve`` as 70, and model-startup failure or an unexpected fault
+    returns 1.
+    """
+
     _configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--session-fd", type=int, required=True)

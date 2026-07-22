@@ -1,3 +1,5 @@
+"""Prove one selected Job's ordered Attempt effects and reconciliation races."""
+
 from __future__ import annotations
 
 import asyncio

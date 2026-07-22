@@ -1,4 +1,9 @@
-"""Signed HTTP delivery of the provider lifecycle to nmr-api-v1."""
+"""Deliver provider lifecycle operations over bounded, signed HTTPS.
+
+This adapter owns request signing, wire-envelope validation, bounded response
+reads, and commit-certainty classification. Callers retain lifecycle retry,
+hold, reconciliation, and caller-visible outcome policy.
+"""
 
 from __future__ import annotations
 
@@ -152,6 +157,9 @@ class ProviderHttpClient:
     the composition root. That root also owns its TLS trust, proxy, pool, phase
     timeouts, and closure; this class owns each response stream and HTTP-I/O
     deadline. Local request validation and signing happen before that deadline.
+    Lifecycle delivery methods translate HTTP transport failures into closed
+    availability or commit-certainty facts, so lifecycle code does not infer
+    mutation certainty from HTTP-library exceptions.
     """
 
     def __init__(
@@ -577,6 +585,9 @@ class ProviderHttpClient:
             {_SIGNATURE_LABEL: (signature, {})}
         )
         request = httpx.Request(method, url, headers=headers, content=body)
+        # Signing covers the exact request target and authority assembled above.
+        # Reject target or authority canonicalization instead of sending
+        # different bytes under a signature for the original values.
         if (
             request.url.raw_path != raw_target
             or _single_header(request.headers, "host") != self._authority
@@ -680,6 +691,8 @@ class ProviderHttpClient:
 
 
 async def _read_at_most(response: httpx.Response, maximum_bytes: int) -> bytes:
+    """Read through the caller's overflow sentinel without growing past it."""
+
     body = bytearray()
     remaining = maximum_bytes
     async for chunk in response.aiter_raw():
@@ -705,6 +718,13 @@ def _is_valid_problem(
     headers: httpx.Headers,
     body: bytes,
 ) -> bool:
+    """Accept only a complete API problem that authorizes typed classification.
+
+    A malformed problem remains an unexpected response and cannot authorize a
+    domain classification. The surrounding transport path still owns mutation
+    certainty.
+    """
+
     expected = _PROBLEM_PROFILES.get(status)
     if (
         expected is None

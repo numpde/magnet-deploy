@@ -1,4 +1,9 @@
-"""Generic tool interpretation across an ordered set of model endpoints."""
+"""Run generic tool interpretation across an ordered set of model endpoints.
+
+This module owns prompt assembly, bounded protocol repair, ordered fallback,
+and dispatch of the two generic tools. An injected capability supplies the
+analysis-specific prompt and typed constructor; callers own outcome policy.
+"""
 
 from __future__ import annotations
 
@@ -59,7 +64,7 @@ class InterpreterTransportError(RuntimeError):
 
 
 class InterpreterUnavailable(RuntimeError):
-    """No configured endpoint produced a trustworthy terminal answer."""
+    """Prompt loading failed or no endpoint produced a trustworthy answer."""
 
     def __init__(self, attempted_configuration_ids: tuple[str, ...] = ()) -> None:
         self.attempted_configuration_ids = attempted_configuration_ids
@@ -103,10 +108,10 @@ class InterpreterToolInvocation:
 class InterpreterTurn:
     """One assistant message and its best-effort generic tool projection.
 
-    The complete assistant message is retained only so a rejected invocation
+    The normalized assistant message is retained only so a rejected invocation
     can be followed by the OpenAI-required tool results and a correction. A
-    malformed tool-call carrier sets ``tool_call_ids`` to ``None`` because it
-    cannot be continued faithfully.
+    non-``None`` ``tool_call_ids`` tuple marks a message that can be continued
+    faithfully; malformed tool-call carriers set it to ``None``.
     """
 
     assistant_message: PromptMessage
@@ -171,6 +176,12 @@ class InterpretationResult(Generic[T]):
 
 
 class InterpretationCapability(Protocol[T]):
+    """Supply one analysis-specific prompt and construct its typed value.
+
+    A constructor's ``InterpreterProtocolError`` is protocol evidence that may
+    trigger a repair turn; it is not automatically a caller-input failure.
+    """
+
     @property
     def interpreter_prompt_path(self) -> Path: ...
 
@@ -190,7 +201,13 @@ async def interpret(
     endpoints: tuple[InterpreterEndpoint, ...],
     interpretation_timeout_seconds: float,
 ) -> InterpretationResult[T]:
-    """Return one typed interpretation using bounded repair and fallback."""
+    """Return one typed interpretation using bounded repair and fallback.
+
+    Prompt files are reread for every operation. Endpoints are tried in order
+    under one aggregate deadline, each with bounded protocol-repair turns.
+    Assistant-reported input problems remain distinct from local or endpoint
+    unavailability.
+    """
 
     if type(source_text) is not str or not source_text:
         raise TypeError("source_text must be non-empty text")

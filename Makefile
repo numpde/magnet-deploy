@@ -1,3 +1,7 @@
+# Public operator and verification index. Deployment and runner operations
+# delegate to repository-owned scripts; Make directly owns the explicit
+# build/check recipes and captures command-line inputs without reinterpreting
+# them.
 SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
