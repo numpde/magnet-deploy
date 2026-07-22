@@ -27,7 +27,7 @@ for name in \
     inspect-provider-credential.py \
     operator-input.sh \
     provider-credential-install.sh \
-    provider-image-reference.sh \
+    local-image-reference.sh \
     provider-secret-access.sh \
     resolve-image-identity.sh; do
     install -m 0755 -- "$reviewed_root/scripts/$name" "$checkout/scripts/$name"

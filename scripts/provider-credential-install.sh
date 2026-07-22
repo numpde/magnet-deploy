@@ -108,11 +108,13 @@ readonly image_platform="${IMAGE_PLATFORM:-}"
     fail 'IMAGE_PLATFORM must be supplied by make'
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
-readonly provider_image_reference="$repo_root/scripts/provider-image-reference.sh"
+readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
 provider_input_id="$(
     "$image_build_inputs" id provider "$revision" "$image_platform"
 )"
-provider_image_ref="$("$provider_image_reference" "$provider_input_id")"
+provider_image_ref="$(
+    "$local_image_reference" provider "$provider_input_id"
+)"
 parser_status=0
 parser_image="$(
     "$image_identity_resolver" provider "$provider_image_ref" "$provider_input_id"

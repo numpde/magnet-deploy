@@ -23,7 +23,7 @@ for script in \
     image-build-inputs.sh \
     operator-input.sh \
     provider-deployment.sh \
-    provider-image-reference.sh \
+    local-image-reference.sh \
     resolve-image-identity.sh; do
     cp -- "$source_root/scripts/$script" "$fixture/scripts/$script"
     chmod 0755 "$fixture/scripts/$script"
@@ -43,6 +43,9 @@ write_fixture containers/provider/image-inputs.txt \
     $'containers/provider/Dockerfile\nprovider/\nshared/protocol.py\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
 write_fixture models/test_runner/runner/Dockerfile.runner $'FROM scratch\n'
+write_fixture models/test_runner/runner/check-inputs.sh \
+    $'#!/usr/bin/env bash\nset -euo pipefail\nprintf \'%s\\n\' "$*" >> "${FAKE_RUNNER_CHECK_LOG:?}"\nif [[ -n ${FAKE_RUNNER_CHECK_MUTATE_PATH:-} ]]; then\n    printf \'\\n# runner-check drift\\n\' >> "$FAKE_RUNNER_CHECK_MUTATE_PATH"\nfi\nif [[ -n ${FAKE_RUNNER_CHECK_COMMIT_REPO:-} ]]; then\n    git -C "$FAKE_RUNNER_CHECK_COMMIT_REPO" commit --quiet --allow-empty -m \'concurrent clean revision\'\nfi\nexit "${FAKE_RUNNER_CHECK_STATUS:-0}"\n'
+chmod 0755 "$fixture/models/test_runner/runner/check-inputs.sh"
 write_fixture models/test_runner/runner/common.py $'COMMON=1\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
     $'models/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nshared/protocol.py\n'
@@ -80,7 +83,11 @@ cuda_id=$(input_id "$revision" runner test_runner cuda)
 [[ "$cpu_id" != "$cuda_id" ]] || fail 'runner target did not affect image input ID'
 
 provider_reference="$(
-    "$fixture/scripts/provider-image-reference.sh" "$provider_id"
+    "$fixture/scripts/local-image-reference.sh" provider "$provider_id"
+)"
+runner_reference="$(
+    "$fixture/scripts/local-image-reference.sh" runner "$cpu_id" \
+        test_runner cpu
 )"
 readonly docker_log="$work/provider-build.docker.log"
 readonly build_stdout="$work/provider-build.stdout"
@@ -108,13 +115,13 @@ run_provider_build() {
 }
 
 assert_captured_context_removed() {
-    local build_command=$1
+    local build_command=$1 expected_dockerfile=$2
     read -ra arguments <<< "$build_command"
     local context=${arguments[-1]}
     [[ "$context" == "$build_tmp/"* && ! -e "$context" && \
-        "$build_command" == *"--file $context/containers/provider/Dockerfile"* && \
+        "$build_command" == *"--file $context/$expected_dockerfile"* && \
         -z "$(find "$build_tmp" -mindepth 1 -print -quit)" ]] ||
-        fail "provider build context was not removed: $context"
+        fail "image build context was not removed: $context"
 }
 
 # Worktree movement after immutable capture cannot revoke a verified build.
@@ -131,7 +138,8 @@ mapfile -t build_commands < "$docker_log"
     "$(<"$build_stdout")" == \
         "built and verified $provider_reference image=sha256:0000000000000000000000000000000000000000000000000000000000000001 revision=$revision inputs=$provider_id" ]] ||
     fail 'provider build did not publish and verify its exact captured identity'
-assert_captured_context_removed "${build_commands[0]}"
+assert_captured_context_removed \
+    "${build_commands[0]}" containers/provider/Dockerfile
 git -C "$fixture" restore -- unrelated.txt
 
 run_provider_build FAKE_DOCKER_BUILD_STATUS=7
@@ -140,7 +148,8 @@ mapfile -t build_commands < "$docker_log"
     ${#build_commands[@]} -eq 1 && \
     "$(<"$build_stderr")" == *'identity was not verified'* ]] ||
     fail 'provider build failure did not preserve its unverified effect state'
-assert_captured_context_removed "${build_commands[0]}"
+assert_captured_context_removed \
+    "${build_commands[0]}" containers/provider/Dockerfile
 
 run_provider_build FAKE_DOCKER_IMAGE_INPUT_ID="sha256:$(printf 'f%.0s' {1..64})"
 mapfile -t build_commands < "$docker_log"
@@ -148,7 +157,8 @@ mapfile -t build_commands < "$docker_log"
     ${#build_commands[@]} -eq 2 && \
     "$(<"$build_stderr")" == *'Docker reported success'* ]] ||
     fail 'provider build accepted an unverified content-selected tag'
-assert_captured_context_removed "${build_commands[0]}"
+assert_captured_context_removed \
+    "${build_commands[0]}" containers/provider/Dockerfile
 
 write_fixture unrelated.txt $'dirty\n'
 run_provider_build
@@ -161,6 +171,100 @@ run_provider_build RUNNER_INPUT_ORIGIN='command line'
 [[ "$build_status" == 2 && ! -s "$build_stdout" && ! -s "$docker_log" && \
     "$(<"$build_stderr")" == *'RUNNER is not an input'* ]] ||
     fail 'provider build admitted a runner selector'
+
+readonly runner_check_log="$work/runner-build.check.log"
+readonly runner_stdout="$work/runner-build.stdout"
+readonly runner_stderr="$work/runner-build.stderr"
+
+run_runner_build() {
+    : > "$docker_log"
+    : > "$runner_check_log"
+    : > "$runner_stdout"
+    : > "$runner_stderr"
+    set +e
+    env \
+        PATH="$test_tools:$PATH" \
+        TMPDIR="$build_tmp" \
+        IMAGE_PLATFORM=linux/amd64 \
+        RUNNER_INPUT=test_runner \
+        RUNNER_INPUT_ORIGIN='command line' \
+        TARGET_INPUT=cpu \
+        TARGET_INPUT_ORIGIN='command line' \
+        FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" \
+        FAKE_DOCKER_IMAGE_REVISION="$revision" \
+        FAKE_DOCKER_RUNNER_TARGET=cpu \
+        FAKE_RUNNER_CHECK_LOG="$runner_check_log" \
+        "$@" \
+        "$fixture/scripts/provider-deployment.sh" runner-build \
+        > "$runner_stdout" 2> "$runner_stderr"
+    runner_build_status=$?
+    set -e
+}
+
+run_runner_build
+mapfile -t build_commands < "$docker_log"
+[[ "$runner_build_status" == 0 && ! -s "$runner_stderr" && \
+    "$(<"$runner_check_log")" == '--target cpu' && \
+    ${#build_commands[@]} -eq 2 && \
+    "${build_commands[0]}" == *"build --pull --platform linux/amd64"* && \
+    "${build_commands[0]}" == *"--build-arg RUNNER_TARGET=cpu"* && \
+    "${build_commands[0]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
+    "${build_commands[0]}" == *"--build-arg IMAGE_INPUT_ID=$cpu_id"* && \
+    "${build_commands[0]}" == *"--tag $runner_reference"* && \
+    "${build_commands[1]}" == "image inspect "*" $runner_reference" && \
+    "$(<"$runner_stdout")" == \
+        "built and verified $runner_reference image=sha256:0000000000000000000000000000000000000000000000000000000000000001 revision=$revision inputs=$cpu_id" ]] ||
+    fail 'runner build did not publish and verify its exact selected target'
+assert_captured_context_removed \
+    "${build_commands[0]}" models/test_runner/runner/Dockerfile.runner
+
+run_runner_build FAKE_RUNNER_CHECK_STATUS=7
+[[ "$runner_build_status" == 7 && ! -s "$runner_stdout" && \
+    ! -s "$docker_log" && \
+    "$(<"$runner_stderr")" == *'No Docker image build was started'* ]] ||
+    fail 'runner build did not preserve its input-check failure'
+
+run_runner_build FAKE_RUNNER_CHECK_STATUS=124
+[[ "$runner_build_status" == 124 && ! -s "$runner_stdout" && \
+    ! -s "$docker_log" && \
+    "$(<"$runner_stderr")" == *'status 124'* && \
+    "$(<"$runner_stderr")" == *'outer deadline 10m'* ]] ||
+    fail 'runner build did not explain its bounded input-check failure'
+
+run_runner_build \
+    FAKE_RUNNER_CHECK_MUTATE_PATH="$fixture/unrelated.txt"
+[[ "$runner_build_status" == 2 && ! -s "$runner_stdout" && \
+    ! -s "$docker_log" && \
+    "$(<"$runner_stderr")" == *'uncommitted or untracked changes'* ]] ||
+    fail 'runner build admitted checkout drift after its input check'
+git -C "$fixture" restore -- unrelated.txt
+
+run_runner_build FAKE_DOCKER_BUILD_STATUS=124
+mapfile -t build_commands < "$docker_log"
+[[ "$runner_build_status" == 124 && ! -s "$runner_stdout" && \
+    ${#build_commands[@]} -eq 1 && \
+    "$(<"$runner_stderr")" == *'identity was not verified'* && \
+    "$(<"$runner_stderr")" == *'outer deadline 6h'* ]] ||
+    fail 'runner build did not preserve its six-hour deadline failure'
+assert_captured_context_removed \
+    "${build_commands[0]}" models/test_runner/runner/Dockerfile.runner
+
+run_runner_build FAKE_DOCKER_RUNNER_TARGET=cuda
+mapfile -t build_commands < "$docker_log"
+[[ "$runner_build_status" == 2 && ! -s "$runner_stdout" && \
+    ${#build_commands[@]} -eq 2 && \
+    "$(<"$runner_stderr")" == *'requires target cpu'* ]] ||
+    fail 'runner build accepted an image with the wrong target label'
+assert_captured_context_removed \
+    "${build_commands[0]}" models/test_runner/runner/Dockerfile.runner
+
+run_runner_build FAKE_RUNNER_CHECK_COMMIT_REPO="$fixture"
+[[ "$runner_build_status" == 2 && ! -s "$runner_stdout" && \
+    ! -s "$docker_log" && \
+    "$(<"$runner_stderr")" == \
+        *'revision changed while the selected runner inputs were checked'* ]] ||
+    fail 'runner build admitted a different clean revision after its input check'
 
 # Dirty and remove selected worktree files after capturing the revision. The
 # materialized context must still come exclusively from that Git snapshot.

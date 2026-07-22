@@ -61,26 +61,54 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
-    def test_provider_image_reference_has_one_canonical_mapping(self) -> None:
-        helper = REVIEWED_ROOT / "scripts/provider-image-reference.sh"
+    def test_local_image_reference_has_one_canonical_mapping_per_role(self) -> None:
+        helper = REVIEWED_ROOT / "scripts/local-image-reference.sh"
         digest = "a" * 64
-        valid = subprocess.run(
-            [str(helper), f"sha256:{digest}"],
+        provider = subprocess.run(
+            [str(helper), "provider", f"sha256:{digest}"],
             check=False,
             capture_output=True,
             text=True,
         )
-        invalid = subprocess.run(
-            [str(helper), digest],
+        runner = subprocess.run(
+            [
+                str(helper),
+                "runner",
+                f"sha256:{digest}",
+                "e_01_jvae_nmrexp",
+                "cuda13-x86_64",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        invalid_runner = subprocess.run(
+            [str(helper), "runner", f"sha256:{digest}", "bad/name", "cpu"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        invalid_digest = subprocess.run(
+            [str(helper), "provider", digest],
             check=False,
             capture_output=True,
             text=True,
         )
 
-        self.assertEqual(valid.returncode, 0, valid.stderr)
-        self.assertEqual(valid.stdout, f"magnet-deploy/provider:inputs-{digest}\n")
-        self.assertEqual(invalid.returncode, 2)
-        self.assertEqual(invalid.stdout, "")
+        self.assertEqual(provider.returncode, 0, provider.stderr)
+        self.assertEqual(
+            provider.stdout, f"magnet-deploy/provider:inputs-{digest}\n"
+        )
+        self.assertEqual(runner.returncode, 0, runner.stderr)
+        self.assertEqual(
+            runner.stdout,
+            "magnet-deploy/runner/e_01_jvae_nmrexp/cuda13-x86_64:"
+            f"inputs-{digest}\n",
+        )
+        self.assertEqual(invalid_runner.returncode, 2)
+        self.assertEqual(invalid_runner.stdout, "")
+        self.assertEqual(invalid_digest.returncode, 2)
+        self.assertEqual(invalid_digest.stdout, "")
 
     def test_image_identity_resolver_returns_one_exact_local_identity(self) -> None:
         resolver = REVIEWED_ROOT / "scripts/resolve-image-identity.sh"
@@ -381,13 +409,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(unknown.stdout, "")
         self.assertEqual(
             unknown.stderr,
-            "unknown provider deployment action: unknown\n",
+            "unknown repository operation: unknown\n",
         )
         self.assertEqual(unused.returncode, 2)
         self.assertEqual(unused.stdout, "")
         self.assertEqual(
             unused.stderr,
-            "DEPLOYMENT is not an input to provider deployment action 'list'\n",
+            "DEPLOYMENT is not an input to repository operation 'list'\n",
         )
         self.assertFalse(docker_was_called)
 
@@ -1377,29 +1405,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ),
             continued_up_branch.index("validate-startup"),
         )
-        runner_build = runtime.rsplit("\n    runner-build)\n", 1)[1].split(
-            "\n        ;;", 1
-        )[0]
-        continued_runner_build = re.sub(r"\\\n[ \t]*", "", runner_build)
-        self.assertEqual(
-            runner_build.count('--build-arg "RUNNER_TARGET=$target"'),
-            1,
-        )
-        self.assertLess(
-            continued_runner_build.index(
-                '"$image_build_inputs" materialize runner'
-            ),
-            continued_runner_build.index("docker build --pull"),
-        )
-        self.assertIn('--build-arg "IMAGE_INPUT_ID=$runner_input_id"', runner_build)
-        self.assertIn('"$build_context"', runner_build)
-        self.assertNotIn('"$repo_root"', runner_build)
-        self.assertLess(
-            runner_build.index('--build-arg "RUNNER_TARGET=$target"'),
-            runner_build.index(
-                'require_built_image_identity runner "$runner_image_ref"'
-            ),
-        )
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
         self.assertIn(
             "readonly provider_maximum_shutdown_drain_seconds=330",
@@ -1520,6 +1525,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         self.assertIn(
             "provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build",
+            makefile,
+        )
+        self.assertIn(
+            "runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build",
             makefile,
         )
         self.assertNotIn("magnet-deploy/provider:inputs-", makefile)

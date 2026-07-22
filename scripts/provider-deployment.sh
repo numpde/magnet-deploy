@@ -2,9 +2,9 @@
 set -euo pipefail
 export LC_ALL=C
 
-# Own provider image publication plus named-deployment filesystem setup,
-# runtime observation, and bounded teardown. Make remains the public operator
-# surface and passes one repository-owned action.
+# Own deployable provider/runner image publication plus named-deployment
+# filesystem setup, runtime observation, and bounded teardown. Make remains
+# the public operator surface and passes one repository-owned action.
 
 fail() {
     printf '%s\n' "$@" >&2
@@ -12,17 +12,18 @@ fail() {
 }
 
 [[ $# -eq 1 ]] ||
-    fail 'provider deployment expects exactly one internal action; use make help for public commands'
+    fail 'repository operation dispatcher expects exactly one internal action; use make help for public commands'
 readonly action=$1
 [[ "$action" == init || "$action" == list || "$action" == status || \
     "$action" == provider-logs || "$action" == runner-logs || \
-    "$action" == down || "$action" == provider-build ]] ||
-    fail "unknown provider deployment action: $action"
+    "$action" == down || "$action" == provider-build || \
+    "$action" == runner-build ]] ||
+    fail "unknown repository operation: $action"
 
 reject_command_line_input() {
     local name=$1 origin=$2
     [[ "$origin" != 'command line' ]] ||
-        fail "$name is not an input to provider deployment action '$action'"
+        fail "$name is not an input to repository operation '$action'"
 }
 
 reject_non_deployment_inputs() {
@@ -41,6 +42,12 @@ reject_deployment_and_runner_inputs() {
 case "$action" in
     init|status|provider-logs|runner-logs|down) reject_non_deployment_inputs ;;
     list|provider-build) reject_deployment_and_runner_inputs ;;
+    runner-build)
+        reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
+        reject_command_line_input GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}"
+        reject_command_line_input LOCALHOST_CA_CERTIFICATE \
+            "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
+        ;;
 esac
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
@@ -92,6 +99,14 @@ require_source_file() {
     fi
 }
 
+require_source_directory() {
+    local path=$1
+    [[ -d "$path" && ! -L "$path" && \
+        "$(realpath -e -- "$path")" == "$path" ]] ||
+        fail "expected a regular repository directory: $path"
+    require_controlled_entry "$path" 'repository directory' owner
+}
+
 require_source_executable() {
     local path=$1
     require_source_file "$path"
@@ -106,7 +121,7 @@ source "$operator_input"
 readonly provider_teardown_compose="$repo_root/compose/provider-teardown.yml"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
-readonly provider_image_reference="$repo_root/scripts/provider-image-reference.sh"
+readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
 
 exit_external_failure() {
     local status=$1
@@ -173,15 +188,18 @@ run_teardown_compose() {
 
 capture_clean_checkout_revision() {
     local -n captured_revision=$1
+    local component=$2
+    [[ "$component" == provider || "$component" == runner ]] ||
+        fail "unknown image-build component: $component"
     local revision_before revision_after checkout_status status=0
     revision_before="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
     fi
     (( status == 0 )) || fail \
-        'Cannot begin provider image build: Git could not identify the checkout revision. No Docker build was started.'
+        "Cannot begin $component image build: Git could not identify the checkout revision. No Docker image build was started."
     [[ "$revision_before" =~ ^[0-9a-f]{40}$ ]] || fail \
-        'Cannot begin provider image build: Git returned a malformed checkout revision. No Docker build was started.'
+        "Cannot begin $component image build: Git returned a malformed checkout revision. No Docker image build was started."
 
     status=0
     checkout_status="$(
@@ -191,7 +209,7 @@ capture_clean_checkout_revision() {
         exit "$status"
     fi
     (( status == 0 )) || fail \
-        'Cannot begin provider image build: Git could not inspect the checkout. No Docker build was started.'
+        "Cannot begin $component image build: Git could not inspect the checkout. No Docker image build was started."
 
     status=0
     revision_after="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
@@ -199,36 +217,144 @@ capture_clean_checkout_revision() {
         exit "$status"
     fi
     (( status == 0 )) || fail \
-        'Cannot begin provider image build: Git could not confirm the checkout revision. No Docker build was started.'
+        "Cannot begin $component image build: Git could not confirm the checkout revision. No Docker image build was started."
     [[ "$revision_after" == "$revision_before" ]] || fail \
-        'Cannot begin provider image build: the checkout revision changed during admission. No Docker build was started.'
+        "Cannot begin $component image build: the checkout revision changed during admission. No Docker image build was started."
     [[ -z "$checkout_status" ]] || fail \
-        'Cannot begin provider image build: the checkout has uncommitted or untracked changes. No Docker build was started.' \
+        "Cannot begin $component image build: the checkout has uncommitted or untracked changes. No Docker image build was started." \
         'Inspect them with: git status --short'
     captured_revision=$revision_before
 }
 
-provider_build_context=''
+image_build_context=''
 
-cleanup_provider_build_context() {
+cleanup_image_build_context() {
     local primary_status=$? cleanup_status=0
     trap - EXIT
-    if [[ -n "$provider_build_context" && \
-        ( -e "$provider_build_context" || -L "$provider_build_context" ) ]]; then
-        rm -rf -- "$provider_build_context" || cleanup_status=$?
+    if [[ -n "$image_build_context" && \
+        ( -e "$image_build_context" || -L "$image_build_context" ) ]]; then
+        rm -rf -- "$image_build_context" || cleanup_status=$?
         if (( cleanup_status != 0 )); then
             if (( cleanup_status == 130 || cleanup_status == 143 )); then
-                printf 'Provider build-context cleanup was interrupted; the captured context may remain: %s\n' \
-                    "$provider_build_context" >&2
+                printf 'Image build-context cleanup was interrupted; the captured context may remain: %s\n' \
+                    "$image_build_context" >&2
                 primary_status=$cleanup_status
             else
-                printf 'Warning: could not remove captured provider build context; it may remain: %s\n' \
-                    "$provider_build_context" >&2
+                printf 'Warning: could not remove captured image build context; it may remain: %s\n' \
+                    "$image_build_context" >&2
                 (( primary_status != 0 )) || primary_status=$cleanup_status
             fi
         fi
     fi
     exit "$primary_status"
+}
+
+# An already-admitted Git revision crosses this boundary only as a verified
+# local image identity. Private capture state is removed before success is
+# reported; failures preserve whether Docker may have changed the local tag.
+build_captured_image() {
+    [[ $# -ge 3 ]] || fail 'captured image build received incomplete inputs'
+    local component=$1 revision=$2 image_platform=$3
+    shift 3
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] ||
+        fail 'captured image build received a malformed Git revision'
+
+    local deadline dockerfile rerun runner='' target=''
+    local -a materialize_arguments=(
+        "$component" "$revision" "$image_platform"
+    )
+    local -a reference_arguments resolver_arguments
+    local -a component_build_arguments=()
+    case "$component" in
+        provider)
+            [[ $# -eq 0 ]] || fail \
+                'provider captured image build accepts no component coordinates'
+            deadline=10m
+            dockerfile=containers/provider/Dockerfile
+            rerun='make provider/image/build'
+            ;;
+        runner)
+            [[ $# -eq 2 ]] || fail \
+                'runner captured image build requires RUNNER and TARGET'
+            runner=$1
+            target=$2
+            deadline=6h
+            dockerfile="models/$runner/runner/Dockerfile.runner"
+            rerun="make runner/image/build RUNNER=$runner TARGET=$target"
+            materialize_arguments+=("$runner" "$target")
+            component_build_arguments=(--build-arg "RUNNER_TARGET=$target")
+            ;;
+        *) fail "unknown captured image component: $component" ;;
+    esac
+
+    local status=0
+    image_build_context="$(mktemp -d)" || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || fail \
+        "Cannot begin $component image build: a private build context could not be created. No Docker image build was started."
+    trap cleanup_image_build_context EXIT
+
+    local input_id
+    status=0
+    input_id="$(
+        "$image_build_inputs" materialize \
+            "${materialize_arguments[@]}" "$image_build_context"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin $component image build: committed $component inputs could not be captured. No Docker image build was started."
+    [[ "$input_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
+        "Cannot begin $component image build: input capture returned a malformed identity. No Docker image build was started."
+
+    local image_reference
+    reference_arguments=("$component" "$input_id")
+    if [[ "$component" == runner ]]; then
+        reference_arguments+=("$runner" "$target")
+    fi
+    status=0
+    image_reference="$(
+        "$local_image_reference" "${reference_arguments[@]}"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot begin $component image build: the local image reference could not be derived. No Docker image build was started."
+
+    status=0
+    run_bounded "$deadline" docker build --pull \
+        --platform "$image_platform" \
+        "${component_build_arguments[@]}" \
+        --build-arg "SOURCE_REVISION=$revision" \
+        --build-arg "IMAGE_INPUT_ID=$input_id" \
+        --file "$image_build_context/$dockerfile" \
+        --tag "$image_reference" \
+        "$image_build_context" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot complete $component image build: Docker did not finish successfully within outer deadline $deadline for $image_reference." \
+        'The inputs-tagged image or build cache may exist locally, but its final identity was not verified.' \
+        "Rerun: $rerun"
+
+    local image_id
+    resolver_arguments=("$component" "$image_reference" "$input_id")
+    if [[ "$component" == runner ]]; then
+        resolver_arguments+=("$target")
+    fi
+    status=0
+    image_id="$(
+        "$image_identity_resolver" "${resolver_arguments[@]}"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "Cannot confirm the completed $component image build: Docker reported success, but the content-selected tag did not yield its expected identity." \
+        "The local tag may have changed: $image_reference"
+
+    local completed_context=$image_build_context
+    image_build_context=''
+    trap - EXIT
+    status=0
+    rm -rf -- "$completed_context" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        "The $component image was built and verified, but its captured build context could not be removed and may remain: $completed_context"
+    printf 'built and verified %s image=%s revision=%s inputs=%s\n' \
+        "$image_reference" "$image_id" "$revision" "$input_id"
 }
 
 build_provider_image() {
@@ -237,68 +363,62 @@ build_provider_image() {
         'Cannot begin provider image build: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
     require_source_executable "$image_build_inputs"
     require_source_executable "$image_identity_resolver"
-    require_source_executable "$provider_image_reference"
+    require_source_executable "$local_image_reference"
 
     local revision
-    capture_clean_checkout_revision revision
+    capture_clean_checkout_revision revision provider
+    build_captured_image provider "$revision" "$image_platform"
+}
 
+build_runner_image() {
+    local image_platform=${IMAGE_PLATFORM:-}
+    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
+        'Cannot begin runner image build: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
+    require_source_executable "$image_build_inputs"
+    require_source_executable "$image_identity_resolver"
+    require_source_executable "$local_image_reference"
+
+    local runner target
+    resolve_runner_inputs runner target 1 || exit $?
+    [[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] ||
+        fail 'selected RUNNER has an invalid name'
+    [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+        fail 'selected TARGET has an invalid name'
+    local runner_root="$repo_root/models/$runner/runner"
+    local target_root="$runner_root/targets/$target"
+    local runner_input_check="$runner_root/check-inputs.sh"
+    require_source_directory "$runner_root"
+    require_source_directory "$target_root"
+    require_source_executable "$runner_input_check"
+
+    local proof_revision
+    capture_clean_checkout_revision proof_revision runner
+    local -r runner_input_check_deadline=10m
     local status=0
-    provider_build_context="$(mktemp -d)" || status=$?
-    if (( status == 130 || status == 143 )); then
-        exit "$status"
-    fi
-    (( status == 0 )) || fail \
-        'Cannot begin provider image build: a private build context could not be created. No Docker build was started.'
-    trap cleanup_provider_build_context EXIT
+    # This proof is noninteractive. Default timeout process-group ownership is
+    # intentional: its checksum and Compose children must share the deadline.
+    timeout --signal=TERM --kill-after=30s -- "$runner_input_check_deadline" \
+        "$runner_input_check" --target "$target" || status=$?
+    case "$status" in
+        0) ;;
+        124) exit_external_failure 124 \
+            "Cannot begin runner image build: the input check for RUNNER=$runner TARGET=$target did not complete (status 124, also used when outer deadline $runner_input_check_deadline expires). No Docker image build was started." ;;
+        137) exit_external_failure 137 \
+            "Cannot begin runner image build: the input check for RUNNER=$runner TARGET=$target was killed before completion. No Docker image build was started." ;;
+        130|143) exit "$status" ;;
+        *) exit_external_failure "$status" \
+            "Cannot begin runner image build: the input check for RUNNER=$runner TARGET=$target did not complete successfully. No Docker image build was started." ;;
+    esac
 
-    local input_id
-    status=0
-    input_id="$(
-        "$image_build_inputs" materialize provider "$revision" \
-            "$image_platform" "$provider_build_context"
-    )" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider image build: committed provider inputs could not be captured. No Docker build was started.'
-    [[ "$input_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
-        'Cannot begin provider image build: input capture returned a malformed identity. No Docker build was started.'
-
-    local image_reference
-    status=0
-    image_reference="$("$provider_image_reference" "$input_id")" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider image build: the local image reference could not be derived. No Docker build was started.'
-
-    status=0
-    run_bounded 10m docker build --pull \
-        --platform "$image_platform" \
-        --build-arg "SOURCE_REVISION=$revision" \
-        --build-arg "IMAGE_INPUT_ID=$input_id" \
-        --file "$provider_build_context/containers/provider/Dockerfile" \
-        --tag "$image_reference" \
-        "$provider_build_context" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        "Cannot complete provider image build: Docker did not finish successfully within the 10-minute outer deadline for $image_reference." \
-        'The inputs-tagged image or build cache may exist locally, but its final identity was not verified.' \
-        'Rerun: make provider/image/build'
-
-    local image_id
-    status=0
-    image_id="$(
-        "$image_identity_resolver" provider "$image_reference" "$input_id"
-    )" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot confirm the completed provider image build: Docker reported success, but the content-selected tag did not yield its expected identity.' \
-        "The local tag may have changed: $image_reference"
-
-    local completed_context=$provider_build_context
-    provider_build_context=''
-    trap - EXIT
-    status=0
-    rm -rf -- "$completed_context" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        "The provider image was built and verified, but its captured build context could not be removed and may remain: $completed_context"
-    printf 'built and verified %s image=%s revision=%s inputs=%s\n' \
-        "$image_reference" "$image_id" "$revision" "$input_id"
+    # The runner-owned proof reads declarations beyond the image manifest. A
+    # matching clean revision binds that broader proof to the captured inputs.
+    local build_revision
+    capture_clean_checkout_revision build_revision runner
+    [[ "$build_revision" == "$proof_revision" ]] || fail \
+        'Cannot begin runner image build: the checkout revision changed while the selected runner inputs were checked. No Docker image build was started.' \
+        'Rerun the command from the current clean checkout.'
+    build_captured_image \
+        runner "$build_revision" "$image_platform" "$runner" "$target"
 }
 
 initialization_started=0
@@ -834,6 +954,7 @@ case "$action" in
     list) list_deployments ;;
     provider-build) build_provider_image ;;
     provider-logs) follow_deployment_logs provider ;;
+    runner-build) build_runner_image ;;
     runner-logs) follow_deployment_logs runner ;;
     status) run_deployment_status ;;
 esac
