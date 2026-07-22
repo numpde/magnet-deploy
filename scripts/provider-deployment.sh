@@ -18,6 +18,16 @@ fail() {
     exit 2
 }
 
+# Script-owned contract failures use status 2. Deployment orchestration keeps
+# the command status so interruption, timeout, and engine failure remain
+# distinct to the calling shell while stage-specific context is best-effort.
+exit_external_failure() {
+    local status=$1
+    shift
+    printf '%s\n' "$@" >&2 || true
+    exit "$status"
+}
+
 requires_runner=1
 requires_deployment=0
 requires_target=0
@@ -1349,9 +1359,9 @@ case "$action" in
         # Freeze one fully merged plan before any effect. Exact image IDs and
         # runtime policy then stay coherent through a potentially long stop;
         # mounted operator-file contents remain live and are revalidated below.
-        if ! compose_deployment 60s config > "$compose_snapshot"; then
-            fail 'Cannot begin provider replacement: the selected deployment composition could not be rendered. No existing provider was stopped.'
-        fi
+        compose_deployment 60s config > "$compose_snapshot" ||
+            exit_external_failure "$?" \
+                'Cannot begin provider replacement: rendering the selected deployment composition did not complete successfully. No existing provider was stopped.'
         [[ -s "$compose_snapshot" && -f "$compose_snapshot" && \
             ! -L "$compose_snapshot" ]] ||
             fail 'Cannot begin provider replacement: Compose produced no regular deployment composition. No existing provider was stopped.'
@@ -1364,44 +1374,45 @@ case "$action" in
         # Exercise the replacement image's mounted-file parsers and constructors
         # from the exact image selected above. Mounted operator inputs remain
         # live; the replacement process validates them again at startup.
-        if ! compose_deployment 60s run --rm --no-deps --no-TTY provider \
+        compose_deployment 60s run --rm --no-deps --no-TTY provider \
             validate-startup /run/config/magnet-provider/provider.toml \
             --maximum-shutdown-drain-seconds \
-            "$provider_maximum_shutdown_drain_seconds"; then
-            fail 'Cannot begin provider replacement: startup validation with the selected provider image failed. No existing provider was stopped.'
-        fi
-        if ! compose_deployment 11m stop provider; then
-            fail \
-                'Cannot continue provider replacement: stopping the current provider failed or timed out, so its final state is uncertain.' \
+            "$provider_maximum_shutdown_drain_seconds" ||
+            exit_external_failure "$?" \
+                'Cannot begin provider replacement: startup validation with the selected provider image did not complete successfully. No existing provider was stopped.'
+        compose_deployment 11m stop provider ||
+            exit_external_failure "$?" \
+                'Cannot continue provider replacement: stopping the current provider did not complete successfully, so its final state is uncertain.' \
                 "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-        fi
         # Compose preserves an already-running exact runner and replaces only a
         # missing, stopped, or drifted one. Provider startup then cannot mutate
         # that dependency because it runs with --no-deps.
-        if ! compose_deployment 2m up -d --wait \
+        compose_deployment 2m up -d --wait \
             --wait-timeout "$runner_startup_wait_seconds" \
-            --no-deps --no-build --pull never --remove-orphans runner; then
-            fail \
-                'Cannot continue provider replacement: the stop step completed, but the selected runner did not reach running state.' \
+            --no-deps --no-build --pull never --remove-orphans runner ||
+            exit_external_failure "$?" \
+                'Cannot continue provider replacement: the stop step completed, but running state was not confirmed for the selected runner.' \
                 'Runner replacement may be partial.' \
                 "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-        fi
         require_running_service_image \
             runner "$runner_compose_image_ref" \
             'Runner reconciliation reported success after the stop step; provider startup was not attempted.'
-        if ! compose_deployment 3m up -d --wait \
+        compose_deployment 3m up -d --wait \
             --wait-timeout "$provider_startup_wait_seconds" \
             --no-deps --no-build --pull never --remove-orphans \
-            --force-recreate provider; then
-            # Preserve bounded evidence from the failed replacement before a
-            # later retry can replace the container and its immediate context.
-            compose_deployment 60s ps -a >&2 || true
-            compose_deployment 60s logs --no-color --tail 80 provider >&2 || true
-            fail \
+            --force-recreate provider || {
+            provider_startup_status=$?
+            # Preserve bounded evidence before a retry replaces it, but never
+            # make SIGINT/SIGTERM wait through two new observation deadlines.
+            if (( provider_startup_status != 130 && provider_startup_status != 143 )); then
+                compose_deployment 60s ps -a >&2 || true
+                compose_deployment 60s logs --no-color --tail 80 provider >&2 || true
+            fi
+            exit_external_failure "$provider_startup_status" \
                 'Cannot complete provider replacement: the runner was reconciled and its exact image verified, but provider startup did not complete successfully.' \
                 "The provider's current state is uncertain." \
                 "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-        fi
+        }
         require_running_service_image \
             provider "$provider_compose_image_ref" \
             'The exact runner was verified before provider startup, which reported success, so the deployment may already be active.'
@@ -1417,17 +1428,15 @@ case "$action" in
         ;;
     down)
         require_owned_deployment_project teardown-owned
-        if ! compose_teardown 11m \
-            stop --timeout "$provider_stop_grace_seconds" provider; then
-            fail \
-                'Cannot begin provider teardown: the provider did not stop within its drain fence, so terminal-delivery state is uncertain.' \
+        compose_teardown 11m \
+            stop --timeout "$provider_stop_grace_seconds" provider ||
+            exit_external_failure "$?" \
+                'Cannot begin provider teardown: the provider stop operation did not complete successfully within its drain fence, so terminal-delivery state is uncertain.' \
                 "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-        fi
-        if ! compose_teardown 11m \
-            down --timeout "$provider_stop_grace_seconds" --remove-orphans; then
-            fail \
-                'Cannot complete provider teardown: Compose failed or timed out, so container state and the preserved private terminal-delivery record are uncertain.' \
+        compose_teardown 11m \
+            down --timeout "$provider_stop_grace_seconds" --remove-orphans ||
+            exit_external_failure "$?" \
+                'Cannot complete provider teardown: removing the deployment did not complete successfully, so container state and the preserved private terminal-delivery record are uncertain.' \
                 "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-        fi
         ;;
 esac
