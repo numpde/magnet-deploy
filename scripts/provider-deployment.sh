@@ -184,7 +184,8 @@ readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly provider_config="$repo_root/config/deployments/$deployment/provider.toml"
 readonly signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
 readonly interpreter_config="$repo_root/secrets/deployments/$deployment/openai-chat-completions.d"
-readonly deployment_project="magnet-deploy-provider-$deployment"
+readonly deployment_project_prefix=magnet-deploy-provider
+readonly deployment_project="$deployment_project_prefix-$deployment"
 readonly provider_stop_grace_seconds=600
 readonly runner_startup_wait_seconds=45
 readonly provider_startup_wait_seconds=120
@@ -625,7 +626,8 @@ suggest_log_targets() {
     if ! snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.service=$service" \
-            --format '{{.ID}}\t{{.State}}\t{{.Label "io.magnet.deployment"}}'
+            --filter "label=com.docker.compose.oneoff=False" \
+            --format '{{.ID}}\t{{.State}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "io.magnet.deployment"}}'
     )"; then
         printf '%s\n' \
             "Potential $service containers unavailable: Docker inspection failed." >&2
@@ -633,20 +635,26 @@ suggest_log_targets() {
     fi
 
     local -a candidates=()
-    local row container_id state candidate_deployment extra
+    local row container_id state project working_directory candidate_deployment
+    local expected_project extra
     while IFS= read -r row; do
         [[ -n "$row" ]] || continue
-        IFS=$'\t' read -r container_id state candidate_deployment extra <<< "$row"
+        IFS=$'\t' read -r container_id state project working_directory \
+            candidate_deployment extra <<< "$row"
         [[ "$container_id" =~ ^[0-9a-f]{64}$ && \
             "$state" =~ ^[a-z]+$ && \
+            "$project" =~ ^[a-z0-9][a-z0-9_.-]*$ && \
             "$candidate_deployment" =~ ^[a-z0-9][a-z0-9_-]*$ && \
             -z "${extra:-}" ]] || continue
+        expected_project="$deployment_project_prefix-$candidate_deployment"
+        [[ "$project" == "$expected_project" && \
+            "$working_directory" == "$repo_root" ]] || continue
         candidates+=("$candidate_deployment"$'\t'"$state"$'\t'"$container_id")
     done <<< "$snapshot"
 
     if (( ${#candidates[@]} == 0 )); then
         printf '%s\n' \
-            "Potential $service containers: none found with Magnet Compose labels." >&2
+            "Potential $service containers: none found for this checkout." >&2
         return
     fi
 
@@ -837,7 +845,7 @@ require_checkout_matches_capture() {
 require_selected_checkout() {
     require_checkout_matches_capture \
         'Cannot continue with the selected images: the checkout changed after their inputs were identified.' \
-        "No production container was changed. Wait for Git activity to finish, make the checkout clean, and rerun with DEPLOYMENT=$deployment RUNNER=$runner TARGET=$target." \
+        'No production container was changed. Wait for Git activity to finish, make the checkout clean, and rerun the original make command.' \
         'Cannot continue with the selected images: Git could not inspect the checkout.'
 }
 
@@ -1012,13 +1020,21 @@ case "$action" in
                 "$image_platform" "$build_context"
         )"
         provider_image_ref="$provider_image_repository:inputs-${provider_input_id#sha256:}"
+        build_status=0
         run_bounded 10m docker build --pull \
             --platform "$image_platform" \
             --build-arg "SOURCE_REVISION=$revision" \
             --build-arg "IMAGE_INPUT_ID=$provider_input_id" \
             --file "$build_context/containers/provider/Dockerfile" \
             --tag "$provider_image_ref" \
-            "$build_context"
+            "$build_context" || build_status=$?
+        if (( build_status != 0 )); then
+            printf '%s\n' \
+                "Cannot complete provider image build: the bounded Docker build did not finish successfully for $provider_image_ref (outer deadline: 10 minutes)." \
+                'The inputs-tagged image may exist locally, but its final identity was not verified.' \
+                'Rerun: make provider/image/build' >&2
+            exit "$build_status"
+        fi
         rm -rf "$build_context"
         trap - EXIT
         require_captured_checkout
@@ -1038,6 +1054,7 @@ case "$action" in
                 "$image_platform" "$runner" "$target" "$build_context"
         )"
         runner_image_ref="$runner_image_repository:inputs-${runner_input_id#sha256:}"
+        build_status=0
         run_bounded 6h docker build --pull \
             --platform "$image_platform" \
             --build-arg "RUNNER_TARGET=$target" \
@@ -1045,7 +1062,14 @@ case "$action" in
             --build-arg "IMAGE_INPUT_ID=$runner_input_id" \
             --file "$build_context/models/$runner/runner/Dockerfile.runner" \
             --tag "$runner_image_ref" \
-            "$build_context"
+            "$build_context" || build_status=$?
+        if (( build_status != 0 )); then
+            printf '%s\n' \
+                "Cannot complete runner image build: the bounded Docker build did not finish successfully for $runner_image_ref (outer deadline: 6 hours)." \
+                'The inputs-tagged image may exist locally, but its final identity was not verified.' \
+                "Rerun: make runner/image/build RUNNER=$runner TARGET=$target" >&2
+            exit "$build_status"
+        fi
         rm -rf "$build_context"
         trap - EXIT
         require_captured_checkout

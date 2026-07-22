@@ -589,7 +589,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('readonly provider_compose="$repo_root/compose/provider.yml"', runtime)
         self.assertIn(
-            'readonly deployment_project="magnet-deploy-provider-$deployment"',
+            "readonly deployment_project_prefix=magnet-deploy-provider",
+            runtime,
+        )
+        self.assertIn(
+            'readonly deployment_project="$deployment_project_prefix-$deployment"',
             runtime,
         )
         self.assertIn('runtime_directory=/run/magnet-deploy', runtime)
