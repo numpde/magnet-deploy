@@ -562,19 +562,20 @@ deployment_status() {
     if ! container_snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.project=$deployment_project" \
-            --format 'service={{.Label "com.docker.compose.service"}}\tdeployment={{.Label "io.magnet.deployment"}}\tid={{.ID}}\timage={{.Image}}\tinputs={{.Label "io.magnet.image.input-id"}}\trevision={{.Label "org.opencontainers.image.revision"}}\ttarget={{.Label "io.magnet.runner.target"}}\tstate={{.State}}\tstatus={{.Status}}\tcheckout={{.Label "com.docker.compose.project.working_dir"}}'
+            --format 'service={{.Label "com.docker.compose.service"}}\toneoff={{.Label "com.docker.compose.oneoff"}}\tdeployment={{.Label "io.magnet.deployment"}}\tid={{.ID}}\timage={{.Image}}\tinputs={{.Label "io.magnet.image.input-id"}}\trevision={{.Label "org.opencontainers.image.revision"}}\ttarget={{.Label "io.magnet.runner.target"}}\tstate={{.State}}\tstatus={{.Status}}\tcheckout={{.Label "com.docker.compose.project.working_dir"}}'
     )"; then
         fail "Cannot complete provider status: Docker could not inspect deployment project $deployment_project."
     fi
     local running_provider_id=''
-    local provider_count=0 runner_count=0
-    local row service_field deployment_field id_field image_field inputs_field revision_field target_field
+    local provider_count=0 runner_count=0 oneoff_count=0
+    local row service_field oneoff_field deployment_field id_field image_field inputs_field revision_field target_field
     local state_field status_field checkout_field extra
     if [[ -n "$container_snapshot" ]]; then
         while IFS= read -r row; do
-            IFS=$'\t' read -r service_field deployment_field id_field image_field inputs_field revision_field \
+            IFS=$'\t' read -r service_field oneoff_field deployment_field id_field image_field inputs_field revision_field \
                 target_field state_field status_field checkout_field extra <<< "$row"
-            [[ "$service_field" == service=* && \
+            [[ "$service_field" == service=?* && \
+                ( "$oneoff_field" == oneoff=True || "$oneoff_field" == oneoff=False ) && \
                 "$deployment_field" == "deployment=$deployment" && \
                 "$id_field" =~ ^id=[0-9a-f]{64}$ && \
                 "$image_field" == image=* && \
@@ -585,11 +586,17 @@ deployment_status() {
                 "$status_field" == status=* && \
                 "$checkout_field" == "checkout=$repo_root" && -z "${extra:-}" ]] ||
                 fail "Cannot complete provider status: Docker returned an unrecognized container record for $deployment_project."
-            for field in "$service_field" "$deployment_field" "$image_field" "$inputs_field" "$revision_field" \
+            for field in "$service_field" "$oneoff_field" "$deployment_field" "$image_field" "$inputs_field" "$revision_field" \
                 "$target_field" "$state_field" "$status_field" "$checkout_field"; do
                 [[ "$field" != *[[:cntrl:]]* ]] ||
                     fail "Cannot complete provider status: Docker returned an unsafe container record for $deployment_project."
             done
+            [[ "$service_field" == service=provider || "$service_field" == service=runner ]] ||
+                fail "Cannot complete provider status: project $deployment_project contains an unknown service."
+            if [[ "$oneoff_field" == oneoff=True ]]; then
+                ((oneoff_count += 1))
+                continue
+            fi
             case "$service_field" in
                 service=provider)
                     ((provider_count += 1))
@@ -603,11 +610,13 @@ deployment_status() {
                     (( runner_count <= 1 )) ||
                         fail "Cannot complete provider status: project $deployment_project has multiple runner containers."
                     ;;
-                *) fail "Cannot complete provider status: project $deployment_project contains an unknown service." ;;
             esac
         done <<< "$container_snapshot"
     fi
     [[ -z "$container_snapshot" ]] || printf '%s\n' "$container_snapshot"
+    (( oneoff_count == 0 )) || printf \
+        'provider lifecycle note: %d Compose one-off container record(s) shown above; excluded from durable service state\n' \
+        "$oneoff_count"
 
     local volume_snapshot volume_row volume_name volume_deployment volume_extra
     volume_snapshot="$(
@@ -625,7 +634,7 @@ deployment_status() {
     done <<< "$volume_snapshot"
 
     if [[ -z "$running_provider_id" ]]; then
-        printf '%s\n' 'provider lifecycle record unavailable: no running provider container'
+        printf '%s\n' 'provider lifecycle record unavailable: no running durable provider container'
     else
         if ! run_bounded 30s docker exec "$running_provider_id" \
             python -P -m magnet_provider.provider_process status; then
