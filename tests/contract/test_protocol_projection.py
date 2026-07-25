@@ -87,6 +87,9 @@ PROJECTED_SCHEMA_IDS = {
     "execution_attempt_start_request.v1.schema.json": (
         ATTEMPT_START_REQUEST_SCHEMA_ID
     ),
+    "execution_attempt_start_request.v1-a.schema.json": (
+        "nmr.provider.execution_attempt_start_request.v1-a"
+    ),
     "execution_attempt_start_response.v1.schema.json": (
         ATTEMPT_START_RESPONSE_SCHEMA_ID
     ),
@@ -438,6 +441,31 @@ class ProtocolProjectionTests(unittest.TestCase):
                 phase.value
                 for phase in attempt_progress_contract.AttemptProgressPhase
             ],
+        )
+        progress_response = _projected_schema(
+            "execution_attempt_progress_response.v1.schema.json"
+        )
+        self.assertIn("condition_code", progress_request["required"])
+        self.assertIn("condition_code", progress_response["required"])
+        condition_code = progress_request["properties"]["condition_code"]
+        self.assertEqual(
+            [variant["type"] for variant in condition_code["oneOf"]],
+            ["string", "null"],
+        )
+        self.assertEqual(
+            condition_code["oneOf"][0]["maxLength"],
+            attempt_progress_contract._MAX_CONDITION_CODE_CHARACTERS,
+        )
+        self.assertEqual(
+            condition_code["oneOf"][0]["pattern"],
+            (
+                f"^{attempt_progress_contract._CONDITION_CODE.pattern}"
+                r"(?![\s\S])"
+            ),
+        )
+        self.assertEqual(
+            progress_response["properties"]["condition_code"],
+            condition_code,
         )
         complete = _projected_schema(
             "execution_attempt_complete_request.v1.schema.json"
