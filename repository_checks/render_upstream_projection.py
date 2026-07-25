@@ -32,6 +32,7 @@ SCHEMA_FILENAMES = (
     "execution_attempt_progress_request.v1.schema.json",
     "execution_attempt_progress_response.v1.schema.json",
     "execution_attempt_read_response.v1.schema.json",
+    "execution_attempt_start_request.v1-a.schema.json",
     "execution_attempt_start_request.v1.schema.json",
     "execution_attempt_start_response.v1.schema.json",
     "job_input_read_response.v1.schema.json",
@@ -177,14 +178,12 @@ def _route_fact(
     schemas: dict[str, dict[str, object]],
 ) -> dict[str, object]:
     method, raw_path, document = operation
-    request_schema_id = _optional_text(document, "x-nmr-request-schema-id")
+    request_schema_id, request_content_type, request_schema_ids = _request_facts(
+        document
+    )
     response_schema_id = _required_text(document, "x-nmr-response-schema-id")
     maximum_response_body = _positive_int(document, "x-nmr-max-response-bytes")
     requires_content_digest = document.get("x-nmr-requires-content-digest")
-    request_content_type = _request_content_type(
-        document,
-        request_schema_id=request_schema_id,
-    )
     query_parameters = _query_parameters(document)
     response_content_type, response_cache_control = _success_response_facts(
         document,
@@ -196,7 +195,7 @@ def _route_fact(
         or not raw_path.startswith("/")
         or type(requires_content_digest) is not bool
         or requires_content_digest != (request_content_type is not None)
-        or (request_schema_id is not None and request_schema_id not in schema_ids)
+        or any(schema_id not in schema_ids for schema_id in request_schema_ids)
         or response_schema_id not in schema_ids
     ):
         raise ValueError(f"upstream {route_name} route policy has drifted")
@@ -263,21 +262,82 @@ def _query_parameters(operation: dict[str, object]) -> list[dict[str, object]]:
     return projected
 
 
-def _request_content_type(
+def _request_facts(
     operation: dict[str, object],
-    *,
-    request_schema_id: str | None,
-) -> str | None:
-    request_body = operation.get("requestBody")
-    if request_schema_id is None:
-        if request_body is not None:
+) -> tuple[str | None, str | None, tuple[str, ...]]:
+    """Validate one published request form and project its selected schema."""
+
+    singular_field = "x-nmr-request-schema-id"
+    plural_field = "x-nmr-request-schema-ids"
+    preferred_field = "x-nmr-preferred-request-schema-id"
+    has_singular = singular_field in operation
+    has_plural = plural_field in operation
+    has_preferred = preferred_field in operation
+
+    if not has_singular and not has_plural and not has_preferred:
+        if "requestBody" in operation:
             raise ValueError("bodyless upstream route declares requestBody")
-        return None
-    if type(request_body) is not dict or request_body.get("required") is not True:
+        return None, None, ()
+
+    if has_singular and not has_plural and not has_preferred:
+        schema_id = _required_text(operation, singular_field)
+        _require_request_body(operation, {"$ref": _component_ref(schema_id)})
+        return schema_id, "application/json", (schema_id,)
+
+    if not has_singular and has_plural and has_preferred:
+        raw_schema_ids = operation.get(plural_field)
+        if (
+            type(raw_schema_ids) is not list
+            or len(raw_schema_ids) < 2
+            or any(
+                type(schema_id) is not str or not schema_id
+                for schema_id in raw_schema_ids
+            )
+            or len(set(raw_schema_ids)) != len(raw_schema_ids)
+        ):
+            raise ValueError(f"upstream OpenAPI {plural_field} has drifted")
+        schema_ids = tuple(raw_schema_ids)
+        preferred_schema_id = _required_text(operation, preferred_field)
+        if preferred_schema_id not in schema_ids:
+            raise ValueError(f"upstream OpenAPI {preferred_field} has drifted")
+        _require_request_body(
+            operation,
+            {
+                "discriminator": {
+                    "mapping": {
+                        schema_id: _component_ref(schema_id)
+                        for schema_id in schema_ids
+                    },
+                    "propertyName": "schema_id",
+                },
+                "oneOf": [
+                    {"$ref": _component_ref(schema_id)} for schema_id in schema_ids
+                ],
+            },
+        )
+        return preferred_schema_id, "application/json", schema_ids
+
+    raise ValueError("upstream request schema extensions have drifted")
+
+
+def _require_request_body(
+    operation: dict[str, object], schema: dict[str, object]
+) -> None:
+    request_body = operation.get("requestBody")
+    expected = {
+        "content": {"application/json": {"schema": schema}},
+        "required": True,
+    }
+    if (
+        type(request_body) is not dict
+        or request_body.get("required") is not True
+        or request_body != expected
+    ):
         raise ValueError("upstream request body policy has drifted")
-    content = request_body.get("content")
-    _require_schema_ref(content, "application/json", request_schema_id)
-    return "application/json"
+
+
+def _component_ref(schema_id: str) -> str:
+    return f"#/components/schemas/{schema_id}"
 
 
 def _success_response_facts(
