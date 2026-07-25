@@ -1569,8 +1569,19 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             "unavailability_kind=model_dependency_unavailable",
             joined_logs,
         )
-        self.assertIn("retry_count=1", joined_logs)
-        self.assertIn("retry_count=2", joined_logs)
+        messages = [record.getMessage() for record in logs.records]
+        kind_changed = next(
+            message
+            for message in messages
+            if "provider_event=analysis_retry_kind_changed" in message
+        )
+        recovered = next(
+            message
+            for message in messages
+            if "provider_event=analysis_retry_recovered" in message
+        )
+        self.assertIn("retry_count=1", kind_changed)
+        self.assertIn("retry_count=2", recovered)
 
     async def test_retry_cancellation_is_logged_and_joined(self) -> None:
         calls: list[str] = []
@@ -1592,13 +1603,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 retry_joined.set()
             return True
 
-        observation_waits = 0
-
         async def observe() -> bool:
-            nonlocal observation_waits
-            observation_waits += 1
-            if observation_waits > 1:
-                await retry_entered.wait()
+            await retry_entered.wait()
             return True
 
         processor = _AnalysisScript(
@@ -1616,11 +1622,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIs(type(result), JobCancelled)
+        self.assertTrue(retry_entered.is_set())
         self.assertTrue(retry_joined.is_set())
         self.assertEqual(calls.count("analysis.process"), 1)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
         joined_logs = "\n".join(logs.output)
+        self.assertLess(
+            joined_logs.index("provider_event=analysis_retry_started"),
+            joined_logs.index("control_stage=task_cancelled"),
+        )
         self.assertIn("control_stage=task_cancelled", joined_logs)
         self.assertIn(
             f"provider_attempt_key={client.start_command.provider_attempt_key}",
@@ -1661,7 +1672,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(type(result), AnalysisReconciliationNeeded)
         self.assertEqual(availability, [False])
         self.assertEqual(retries, [])
-        self.assertNotIn("provider_event=analysis_retry_started", logs.output)
+        rendered_logs = "\n".join(logs.output)
+        self.assertNotIn(
+            "provider_event=analysis_retry_started",
+            rendered_logs,
+        )
         self.assertIn("control_stage=unavailable_publication", logs.output[-1])
         self.assertIn("retry_count=0", logs.output[-1])
         self.assertIsNone(client.complete_command)

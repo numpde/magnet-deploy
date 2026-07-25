@@ -1849,6 +1849,7 @@ async def _process_until_available(
 
     unavailable_kind: str | None = None
     retry_count = 0
+    retry_started = False
 
     async def return_after_recovery(
         outcome: AnalysisRetryLoopExit,
@@ -1925,6 +1926,7 @@ async def _process_until_available(
                     execution_attempt_ref,
                     unavailable_kind,
                 )
+                retry_started = True
             elif unavailable_kind != outcome.kind:
                 previous_kind = unavailable_kind
                 unavailable_kind = outcome.kind
@@ -1953,7 +1955,7 @@ async def _process_until_available(
                 )
                 return AnalysisIndeterminate()
     except asyncio.CancelledError:
-        if unavailable_kind is not None:
+        if retry_started:
             _LOGGER.info(
                 "provider_event=analysis_retry_stopped "
                 "provider_attempt_key=%s execution_attempt_ref=%s "

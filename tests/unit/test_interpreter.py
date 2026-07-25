@@ -348,6 +348,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             outcome,
             AnalysisUnavailable("interpreter_unavailable"),
         )
+        self.assertEqual(len(primary.prompts), 1)
+        self.assertEqual(len(fallback.prompts), 1)
         self.assertEqual(generator.calls, [])
         self.assertEqual(
             progress.phases,
