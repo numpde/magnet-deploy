@@ -1612,13 +1612,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             AnalysisUnavailable("interpreter_unavailable"),
         )
         with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
-            result = await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=processor,
-                wait_before_attempt_observation=observe,
-                wait_before_analysis_retry=retry,
+            result = await asyncio.wait_for(
+                self._run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=processor,
+                    wait_before_attempt_observation=observe,
+                    wait_before_analysis_retry=retry,
+                ),
+                timeout=5,
             )
 
         self.assertIs(type(result), JobCancelled)
