@@ -31,6 +31,12 @@ COPY --chown=65532:65532 tests/e2e /test-suites/e2e
 COPY --chown=65532:65532 contracts/vectors/attempt_keys.v1.json /contracts/vectors/attempt_keys.v1.json
 COPY --chown=65532:65532 contracts/vectors/run_generations.v1.json /contracts/vectors/run_generations.v1.json
 COPY --chown=65532:65532 contracts/upstream/nmr_api_v1 /contracts/upstream/nmr_api_v1
+# Contract projection tests require these reviewed JSON artifacts to have
+# stable non-executable publication modes, independent of checkout umask.
+RUN chmod 644 \
+    /contracts/upstream/nmr_api_v1/manifest.json \
+    /contracts/upstream/nmr_api_v1/route_facts/*.json \
+    /contracts/upstream/nmr_api_v1/schemas/*.json
 COPY --chown=65532:65532 repository_checks /test-suites/repository
 # This executable lives in the image because the runtime's writable filesystems
 # are deliberately noexec. It lets repository tests exercise publication and
