@@ -53,6 +53,7 @@ from magnet_provider.job_input import (
 
 
 _JOB_REF = "job:provider-e2e"
+_PROVIDER_REF = "provider:fw-a"
 _EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 _SOURCE_PATH = Path("/test-suites/e2e/fixtures/mestrec_peak_table.txt")
 _SEMANTIC_INPUT_PATH = Path(
@@ -75,7 +76,7 @@ def _initialize(output: Path) -> None:
             {
                 "algorithm": "ed25519",
                 "credential_ref": "credential:run-fw-a-ed25519",
-                "principal_ref": "provider:fw-a",
+                "principal_ref": _PROVIDER_REF,
                 "private_key_pkcs8_pem": signing_key.private_bytes(
                     serialization.Encoding.PEM,
                     serialization.PrivateFormat.PKCS8,
@@ -390,7 +391,7 @@ class _ServerAHandler(_BaseHandler):
             raise ValueError("attempt_already_started")
         prepared = prepare_attempt_start(
             job_ref=document.get("job_ref"),
-            provider_ref=document.get("provider_ref"),
+            provider_ref=_PROVIDER_REF,
             provider_attempt_key=document.get("provider_attempt_key"),
         )
         if prepared.canonical_body != body or prepared.job_ref != _JOB_REF:
@@ -401,7 +402,7 @@ class _ServerAHandler(_BaseHandler):
                 "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
                 "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
                 "job_ref": _JOB_REF,
-                "provider_ref": "provider:fw-a",
+                "provider_ref": _PROVIDER_REF,
                 "replayed": False,
                 "schema_id": ATTEMPT_START_RESPONSE_SCHEMA_ID,
                 "started_at": "2026-07-17T01:00:01Z",
