@@ -1368,7 +1368,17 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         calls: list[str] = []
-        running_progress = prepare_attempt_progress(
+        preparing_condition = prepare_attempt_progress(
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            phase=AttemptProgressPhase.PREPARING,
+            condition_code="interpreter_unavailable",
+        )
+        running_condition = prepare_attempt_progress(
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            phase=AttemptProgressPhase.RUNNING,
+            condition_code="interpreter_unavailable",
+        )
+        running_clear = prepare_attempt_progress(
             execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             phase=AttemptProgressPhase.RUNNING,
             condition_code=None,
@@ -1379,7 +1389,9 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ExecutionAttemptUnavailable(
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
                 ),
-                _progress_response(running_progress),
+                _progress_response(preparing_condition),
+                _progress_response(running_condition),
+                _progress_response(running_clear),
             ),
         )
         outcomes = iter(
@@ -1412,10 +1424,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         async def report(available: bool) -> bool:
             availability.append(available)
+            calls.append(f"analysis.availability:{str(available).lower()}")
             return True
 
         async def retry() -> bool:
             retries.append(len(retries) + 1)
+            calls.append("analysis.retry_wait")
             return True
 
         processor = RecoveringProcessor(
@@ -1448,8 +1462,19 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(availability, [False, True])
         self.assertEqual(retries, [1, 2])
         self.assertEqual(
-            [command.phase for command in client.progress_commands],
-            [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
+            [
+                (command.phase, command.condition_code)
+                for command in client.progress_commands
+            ],
+            [
+                (AttemptProgressPhase.PREPARING, None),
+                (AttemptProgressPhase.PREPARING, "interpreter_unavailable"),
+                (
+                    AttemptProgressPhase.RUNNING,
+                    "interpreter_unavailable",
+                ),
+                (AttemptProgressPhase.RUNNING, None),
+            ],
         )
         joined_logs = "\n".join(logs.output)
         self.assertIn("provider_event=analysis_retry_started", joined_logs)
@@ -1459,6 +1484,52 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             joined_logs.index("provider_event=analysis_retry_started"),
             joined_logs.index("provider_event=analysis_retry_recovered"),
         )
+        progress_messages = [
+            record.getMessage()
+            for record in logs.records
+            if record.getMessage().startswith("provider_event=progress_confirmed")
+        ]
+        self.assertLess(
+            joined_logs.index(progress_messages[0]),
+            joined_logs.index("provider_event=analysis_retry_started"),
+        )
+        self.assertLess(
+            joined_logs.index(progress_messages[-1]),
+            joined_logs.index("provider_event=analysis_retry_recovered"),
+        )
+        self.assertLess(
+            calls.index("analysis.availability:false"),
+            calls.index("analysis.retry_wait"),
+        )
+        preparing_progress = [
+            index
+            for index, call in enumerate(calls)
+            if call == "attempt.progress:preparing"
+        ]
+        self.assertEqual(len(preparing_progress), 2)
+        self.assertLess(
+            calls.index("analysis.availability:false"),
+            preparing_progress[1],
+        )
+        self.assertLess(
+            preparing_progress[1],
+            calls.index("analysis.retry_wait"),
+        )
+        self.assertLess(
+            calls.index("analysis.availability:true"),
+            calls.index("attempt.complete"),
+        )
+        running_progress = [
+            index
+            for index, call in enumerate(calls)
+            if call == "attempt.progress:running"
+        ]
+        self.assertEqual(len(running_progress), 2)
+        self.assertLess(
+            calls.index("analysis.availability:true"),
+            running_progress[1],
+        )
+        self.assertLess(running_progress[1], calls.index("attempt.complete"))
         self.assertIn(
             f"provider_attempt_key={client.start_command.provider_attempt_key}",
             joined_logs,
@@ -1529,6 +1600,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             processor.requests.append(request)
             processor.progress_reporters.append(progress)
             calls.append("analysis.process")
+            await progress.report(AttemptProgressPhase.PREPARING)
             return next(outcomes)
 
         processor.process = process  # type: ignore[method-assign]
@@ -1559,6 +1631,15 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(processor.requests), 3)
         self.assertIs(processor.requests[0], processor.requests[1])
         self.assertIs(processor.requests[1], processor.requests[2])
+        self.assertEqual(
+            [command.condition_code for command in client.progress_commands],
+            [
+                None,
+                "interpreter_unavailable",
+                "model_dependency_unavailable",
+                None,
+            ],
+        )
         joined_logs = "\n".join(logs.output)
         self.assertIn(
             "provider_event=analysis_retry_kind_changed",
@@ -1585,6 +1666,130 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("retry_count=1", kind_changed)
         self.assertIn("retry_count=2", recovered)
+        progress_messages = [
+            message
+            for message in messages
+            if message.startswith("provider_event=progress_confirmed")
+        ]
+        self.assertLess(
+            messages.index(progress_messages[2]),
+            messages.index(kind_changed),
+        )
+        self.assertLess(
+            messages.index(progress_messages[-1]),
+            messages.index(recovered),
+        )
+
+    async def test_retry_condition_failures_do_not_change_terminal_delivery(
+        self,
+    ) -> None:
+        for failure_stage in ("set", "change", "clear"):
+            with self.subTest(failure_stage=failure_stage):
+                calls: list[str] = []
+
+                class FailingConditionClient(_ProtocolScript):
+                    async def report_attempt_progress(
+                        self,
+                        command: PreparedAttemptProgress,
+                        /,
+                    ) -> object:
+                        self._calls.append(
+                            f"attempt.progress:{command.phase.value}"
+                        )
+                        self.progress_commands.append(command)
+                        should_fail = (
+                            failure_stage == "set"
+                            and command.condition_code
+                            == "interpreter_unavailable"
+                        ) or (
+                            failure_stage == "change"
+                            and command.condition_code
+                            == "model_dependency_unavailable"
+                        ) or (
+                            failure_stage == "clear"
+                            and command.condition_code is None
+                            and len(self.progress_commands) > 1
+                        )
+                        if should_fail:
+                            raise RuntimeError("private condition failure")
+                        return _progress_response(command)
+
+                client = FailingConditionClient(calls)
+                outcomes = iter(
+                    (
+                        AnalysisUnavailable("interpreter_unavailable"),
+                        AnalysisUnavailable("model_dependency_unavailable"),
+                        AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                    )
+                )
+                processor = _AnalysisScript(calls, AnalysisIndeterminate())
+
+                async def process(
+                    request: AnalysisRequest,
+                    /,
+                    *,
+                    progress: AttemptProgressReporter,
+                ) -> AnalysisOutcome:
+                    processor.requests.append(request)
+                    processor.progress_reporters.append(progress)
+                    calls.append("analysis.process")
+                    await progress.report(AttemptProgressPhase.PREPARING)
+                    return next(outcomes)
+
+                processor.process = process  # type: ignore[method-assign]
+
+                async def retry() -> bool:
+                    return True
+
+                with self.assertLogs(
+                    "magnet_provider.controller",
+                    logging.INFO,
+                ) as logs:
+                    result = await self._run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                        wait_before_analysis_retry=retry,
+                    )
+
+                self.assertIs(type(result), AttemptCompleteReceipt)
+                self.assertEqual(len(client.complete_commands), 1)
+                self.assertEqual(client.fail_commands, [])
+                self.assertEqual(
+                    [
+                        command.condition_code
+                        for command in client.progress_commands
+                    ],
+                    [
+                        None,
+                        "interpreter_unavailable",
+                        "model_dependency_unavailable",
+                        None,
+                    ],
+                )
+                diagnostics = [
+                    record.getMessage()
+                    for record in logs.records
+                    if record.getMessage().startswith(
+                        "provider_event=progress_unconfirmed"
+                    )
+                ]
+                self.assertEqual(len(diagnostics), 1)
+                expected_condition = {
+                    "set": '"interpreter_unavailable"',
+                    "change": '"model_dependency_unavailable"',
+                    "clear": "null",
+                }[failure_stage]
+                self.assertIn(
+                    f"condition_code={expected_condition}",
+                    diagnostics[0],
+                )
+                self.assertIn(
+                    "reason=condition_reporting_failure",
+                    diagnostics[0],
+                )
+                self.assertNotIn("private", "\n".join(logs.output))
 
     async def test_retry_cancellation_is_logged_and_joined(self) -> None:
         calls: list[str] = []
@@ -1614,6 +1819,20 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             calls,
             AnalysisUnavailable("interpreter_unavailable"),
         )
+
+        async def process(
+            request: AnalysisRequest,
+            /,
+            *,
+            progress: AttemptProgressReporter,
+        ) -> AnalysisOutcome:
+            processor.requests.append(request)
+            processor.progress_reporters.append(progress)
+            calls.append("analysis.process")
+            await progress.report(AttemptProgressPhase.PREPARING)
+            return AnalysisUnavailable("interpreter_unavailable")
+
+        processor.process = process  # type: ignore[method-assign]
         with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
             result = await asyncio.wait_for(
                 self._run_one(
@@ -1631,6 +1850,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(retry_entered.is_set())
         self.assertTrue(retry_joined.is_set())
         self.assertEqual(calls.count("analysis.process"), 1)
+        self.assertEqual(
+            [command.condition_code for command in client.progress_commands],
+            [None, "interpreter_unavailable"],
+        )
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
         joined_logs = "\n".join(logs.output)
@@ -3202,6 +3425,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [command.execution_attempt_ref for command in client.progress_commands],
             [EXECUTION_ATTEMPT_REF, EXECUTION_ATTEMPT_REF],
+        )
+        self.assertEqual(
+            [command.condition_code for command in client.progress_commands],
+            [None, None],
         )
         messages = [record.getMessage() for record in logs.records]
         expected_attempt_key = client.start_commands[0].provider_attempt_key

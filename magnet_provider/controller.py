@@ -1887,6 +1887,27 @@ async def _process_until_available(
     retry_count = 0
     retry_started = False
 
+    async def report_condition_best_effort(
+        condition_code: str | None,
+    ) -> None:
+        try:
+            await progress.report_condition(condition_code)
+        except Exception:
+            # Retry policy owns this observation separately from ordinary phase
+            # reporting: losing it must not change the scientific outcome.
+            _LOGGER.warning(
+                "provider_event=progress_unconfirmed "
+                "provider_attempt_key=%s execution_attempt_ref=%s "
+                "condition_code=%s reason=condition_reporting_failure",
+                request.provider_attempt_key,
+                execution_attempt_ref,
+                (
+                    "null"
+                    if condition_code is None
+                    else f'"{condition_code}"'
+                ),
+            )
+
     async def return_after_recovery(
         outcome: AnalysisRetryLoopExit,
     ) -> AnalysisRetryLoopExit:
@@ -1904,6 +1925,7 @@ async def _process_until_available(
                 retry_count,
             )
             return AnalysisIndeterminate()
+        await report_condition_best_effort(None)
         _LOGGER.info(
             "provider_event=analysis_retry_recovered "
             "provider_attempt_key=%s execution_attempt_ref=%s "
@@ -1954,6 +1976,7 @@ async def _process_until_available(
                         retry_count,
                     )
                     return AnalysisIndeterminate()
+                await report_condition_best_effort(unavailable_kind)
                 _LOGGER.warning(
                     "provider_event=analysis_retry_started "
                     "provider_attempt_key=%s execution_attempt_ref=%s "
@@ -1966,6 +1989,7 @@ async def _process_until_available(
             elif unavailable_kind != outcome.kind:
                 previous_kind = unavailable_kind
                 unavailable_kind = outcome.kind
+                await report_condition_best_effort(unavailable_kind)
                 _LOGGER.warning(
                     "provider_event=analysis_retry_kind_changed "
                     "provider_attempt_key=%s execution_attempt_ref=%s "
