@@ -40,6 +40,7 @@ from magnet_provider.interpreter import (
     InterpreterEndpoint,
     InterpreterProtocolError,
     InterpreterUnavailable,
+    InterpreterUnavailableReason,
     ReportedInputProblem,
     interpret,
 )
@@ -56,6 +57,19 @@ RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
 _LOGGER = logging.getLogger(__name__)
+
+
+def _analysis_unavailability_kind(
+    unavailable: InterpreterUnavailable,
+) -> str:
+    match unavailable.reason:
+        case InterpreterUnavailableReason.PROMPT_UNAVAILABLE:
+            return "interpreter_prompt_unavailable"
+        case InterpreterUnavailableReason.DEADLINE_EXCEEDED:
+            return "interpreter_deadline_exceeded"
+        case InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED:
+            return "interpreter_endpoints_exhausted"
+    raise AssertionError("interpreter unavailable reason was not closed")
 
 
 class E01Generator(Protocol):
@@ -200,7 +214,9 @@ class E01AnalysisProcessor:
                     unavailable.attempted_configuration_ids
                 ),
             )
-            return AnalysisUnavailable("interpreter_unavailable")
+            return AnalysisUnavailable(
+                _analysis_unavailability_kind(unavailable)
+            )
         _report_interpreter_route(
             provider_attempt_key=request.provider_attempt_key,
             disposition="submitted_interpretation",

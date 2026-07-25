@@ -63,10 +63,25 @@ class InterpreterTransportError(RuntimeError):
         super().__init__("interpreter_transport_error")
 
 
+class InterpreterUnavailableReason(StrEnum):
+    """The factual cause known at the interpreter boundary."""
+
+    PROMPT_UNAVAILABLE = "prompt_unavailable"
+    DEADLINE_EXCEEDED = "deadline_exceeded"
+    ENDPOINTS_EXHAUSTED = "endpoints_exhausted"
+
+
 class InterpreterUnavailable(RuntimeError):
     """Prompt loading failed or no endpoint produced a trustworthy answer."""
 
-    def __init__(self, attempted_configuration_ids: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self,
+        reason: InterpreterUnavailableReason,
+        attempted_configuration_ids: tuple[str, ...] = (),
+    ) -> None:
+        if type(reason) is not InterpreterUnavailableReason:
+            raise TypeError("reason must be an InterpreterUnavailableReason")
+        self.reason = reason
         self.attempted_configuration_ids = attempted_configuration_ids
         super().__init__("interpreter_unavailable")
 
@@ -226,7 +241,9 @@ async def interpret(
     except (OSError, UnicodeError, ValueError, TypeError):
         # Prompt files are runtime dependencies. A broken hot reload is an
         # unavailable interpreter, not evidence that caller input was bad.
-        raise InterpreterUnavailable() from None
+        raise InterpreterUnavailable(
+            InterpreterUnavailableReason.PROMPT_UNAVAILABLE
+        ) from None
 
     attempted: list[str] = []
     deadline = asyncio.timeout(timeout)
@@ -320,9 +337,15 @@ async def interpret(
                 failure_kind="timeout",
                 failure_reason="aggregate_timeout",
             )
-        raise InterpreterUnavailable(tuple(attempted)) from None
+        raise InterpreterUnavailable(
+            InterpreterUnavailableReason.DEADLINE_EXCEEDED,
+            attempted_configuration_ids=tuple(attempted),
+        ) from None
 
-    raise InterpreterUnavailable(tuple(attempted)) from None
+    raise InterpreterUnavailable(
+        InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+        attempted_configuration_ids=tuple(attempted),
+    ) from None
 
 
 def _report_endpoint_failure(

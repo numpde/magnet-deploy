@@ -45,6 +45,7 @@ from magnet_provider.interpreter import (
     InterpreterTransportError,
     InterpreterTurn,
     InterpreterUnavailable,
+    InterpreterUnavailableReason,
     interpret,
 )
 from magnet_provider.job_input import VerifiedJobInput
@@ -190,6 +191,24 @@ class _RecordingProgress:
 
 
 class InterpreterEndpointTests(unittest.TestCase):
+    def test_unavailability_requires_a_closed_reason(self) -> None:
+        unavailable = InterpreterUnavailable(
+            InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+            attempted_configuration_ids=("only",),
+        )
+
+        self.assertIs(
+            unavailable.reason,
+            InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED,
+        )
+        self.assertEqual(unavailable.attempted_configuration_ids, ("only",))
+        self.assertEqual(str(unavailable), "interpreter_unavailable")
+        with self.assertRaisesRegex(
+            TypeError,
+            "reason must be an InterpreterUnavailableReason",
+        ):
+            InterpreterUnavailable("endpoints_exhausted")  # type: ignore[arg-type]
+
     def test_provenance_identifiers_are_bounded_and_canonicalizable(self) -> None:
         call = _ScriptedEndpointCall()
         endpoint = InterpreterEndpoint(
@@ -324,7 +343,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             outcome,
-            AnalysisUnavailable("interpreter_unavailable"),
+            AnalysisUnavailable("interpreter_prompt_unavailable"),
         )
         self.assertEqual(call.prompts, [])
         self.assertEqual(generator.calls, [])
@@ -346,7 +365,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             outcome,
-            AnalysisUnavailable("interpreter_unavailable"),
+            AnalysisUnavailable("interpreter_endpoints_exhausted"),
         )
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(len(fallback.prompts), 1)
@@ -376,7 +395,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             outcome,
-            AnalysisUnavailable("interpreter_unavailable"),
+            AnalysisUnavailable("interpreter_deadline_exceeded"),
         )
         self.assertTrue(fallback.cancelled)
         self.assertEqual(generator.calls, [])
@@ -409,15 +428,20 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         third = _unknown_turn("call-3")
         call = _ScriptedEndpointCall(first, second, third)
         generator = _RecordingGenerator()
+        progress = _RecordingProgress()
 
         with self.assertLogs("magnet_provider.interpreter", level="WARNING") as logs:
             outcome = await _processor(
                 _endpoint("only", call),
                 generator,
-            ).process(_request(), progress=_RecordingProgress())
+            ).process(_request(), progress=progress)
 
-        self.assertEqual(outcome, AnalysisUnavailable("interpreter_unavailable"))
+        self.assertEqual(
+            outcome,
+            AnalysisUnavailable("interpreter_endpoints_exhausted"),
+        )
         self.assertEqual(generator.calls, [])
+        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
         self.assertEqual(call.prompts[1][3], first.assistant_message)
         self.assertEqual(
@@ -536,6 +560,10 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             raised.exception.attempted_configuration_ids,
             ("remote", "local"),
+        )
+        self.assertIs(
+            raised.exception.reason,
+            InterpreterUnavailableReason.DEADLINE_EXCEEDED,
         )
         self.assertTrue(fallback.cancelled)
         self.assertEqual(len(primary.prompts), 1)
