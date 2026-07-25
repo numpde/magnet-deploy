@@ -53,6 +53,7 @@ COPY --chown=0:0 magnet_provider/ magnet_provider/
 COPY --chown=0:0 \
     models/e_01_jvae_nmrexp/runner/checkpoint-artifacts.sha256 \
     models/e_01_jvae_nmrexp/runner/magnet-closure.sha256 \
+    models/e_01_jvae_nmrexp/runner/demo_inference_from_clean_input.py \
     models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py \
     models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh \
     models/e_01_jvae_nmrexp/runner/serve.sh \
