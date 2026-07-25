@@ -1,14 +1,15 @@
 """
-demo_direct_inference.py
+demo_inference_from_clean_input.py
 
 Run an NMR inference request with the bundled JVA‑E checkpoint
 without using the provider socket.
 
 Usage:
-    python demo_direct_inference.py <sample.json>
+    python demo_inference_from_clean_input.py [<sample.json>]
+    cat sample.json | python demo_inference_from_clean_input.py
 
 The JSON file must conform to the Client1HNmrInput schema
-(e.g.  models/e_01_jvae_nmrexp/runner/serve-check-input.json).
+(e.g.  serve-check-input.json in this directory).
 """
 
 from __future__ import annotations
@@ -66,12 +67,15 @@ def load_inference(device: str = "cpu") -> MoleculeInference:
     )
 
 
-def main(sample_json: Path) -> None:
+def main(sample_json: Path | None) -> None:
     # Load the inference engine
     inference = load_inference()
 
-    # Load the sample JSON – it must match Client1HNmrInput
-    raw = json.loads(sample_json.read_text())
+    # Load the sample JSON – it must match Client1HNmrInput. With no path,
+    # stdin is the input so the demo can sit in a pipeline.
+    raw = json.loads(
+        sys.stdin.read() if sample_json is None else sample_json.read_text()
+    )
     client_input = Client1HNmrInput.from_json_dict(raw)
 
     # Configure generation (tweak if you like)
@@ -101,12 +105,14 @@ def main(sample_json: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} <sample.json>", file=sys.stderr)
+    if len(sys.argv) > 2:
+        print(f"Usage: {sys.argv[0]} [<sample.json>]", file=sys.stderr)
         sys.exit(1)
+
+    sample_json = None if len(sys.argv) == 1 else Path(sys.argv[1])
 
     with HostSession(level=logging.INFO) as session:
         session.install(logger_names=("magnet", "transformers"))
         
         log.info(f"Starting")
-        main(Path(sys.argv[1]))
+        main(sample_json)
