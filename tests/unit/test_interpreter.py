@@ -311,6 +311,75 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(generator.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
+    async def test_missing_prompt_maps_to_explicit_unavailability(self) -> None:
+        self.e01_prompt_path.unlink()
+        call = _ScriptedEndpointCall()
+        generator = _RecordingGenerator()
+        progress = _RecordingProgress()
+
+        outcome = await _processor(
+            _endpoint("only", call),
+            generator,
+        ).process(_request(), progress=progress)
+
+        self.assertEqual(
+            outcome,
+            AnalysisUnavailable("interpreter_unavailable"),
+        )
+        self.assertEqual(call.prompts, [])
+        self.assertEqual(generator.calls, [])
+        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
+
+    async def test_all_interpreter_endpoints_map_to_explicit_unavailability(
+        self,
+    ) -> None:
+        primary = _ScriptedEndpointCall(InterpreterTransportError())
+        fallback = _ScriptedEndpointCall(InterpreterTransportError())
+        generator = _RecordingGenerator()
+        progress = _RecordingProgress()
+
+        outcome = await _processor(
+            _endpoint("remote", primary),
+            generator,
+            _endpoint("local", fallback),
+        ).process(_request(), progress=progress)
+
+        self.assertEqual(
+            outcome,
+            AnalysisUnavailable("interpreter_unavailable"),
+        )
+        self.assertEqual(generator.calls, [])
+        self.assertEqual(
+            progress.phases,
+            [AttemptProgressPhase.PREPARING],
+        )
+
+    async def test_interpretation_deadline_maps_to_explicit_unavailability(
+        self,
+    ) -> None:
+        primary = _ScriptedEndpointCall(InterpreterTransportError())
+        fallback = _HangingEndpointCall()
+        generator = _RecordingGenerator()
+        progress = _RecordingProgress()
+        processor = E01AnalysisProcessor(
+            interpreter_endpoints=(
+                _endpoint("remote", primary),
+                _endpoint("local", fallback),
+            ),
+            interpretation_timeout_seconds=0.01,
+            generator=generator,
+        )
+
+        outcome = await processor.process(_request(), progress=progress)
+
+        self.assertEqual(
+            outcome,
+            AnalysisUnavailable("interpreter_unavailable"),
+        )
+        self.assertTrue(fallback.cancelled)
+        self.assertEqual(generator.calls, [])
+        self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
+
     async def test_prompts_are_reread_for_each_interpretation(self) -> None:
         call = _ScriptedEndpointCall(
             _submitted_turn(_semantic_input(), call_id="call-1"),
@@ -337,17 +406,16 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         second = _unknown_turn("call-2")
         third = _unknown_turn("call-3")
         call = _ScriptedEndpointCall(first, second, third)
+        generator = _RecordingGenerator()
 
         with self.assertLogs("magnet_provider.interpreter", level="WARNING") as logs:
             outcome = await _processor(
                 _endpoint("only", call),
-                _RecordingGenerator(),
+                generator,
             ).process(_request(), progress=_RecordingProgress())
 
-        self.assertEqual(
-            outcome,
-            AnalysisUnavailable("interpreter_unavailable"),
-        )
+        self.assertEqual(outcome, AnalysisUnavailable("interpreter_unavailable"))
+        self.assertEqual(generator.calls, [])
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
         self.assertEqual(call.prompts[1][3], first.assistant_message)
         self.assertEqual(

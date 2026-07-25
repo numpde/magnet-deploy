@@ -1452,6 +1452,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("provider_event=analysis_retry_started", joined_logs)
         self.assertIn("provider_event=analysis_retry_recovered", joined_logs)
         self.assertIn("retry_count=2", joined_logs)
+        self.assertLess(
+            joined_logs.index("provider_event=analysis_retry_started"),
+            joined_logs.index("provider_event=analysis_retry_recovered"),
+        )
         self.assertIn(
             f"provider_attempt_key={client.start_command.provider_attempt_key}",
             joined_logs,
@@ -1460,6 +1464,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
             joined_logs,
         )
+        self.assertNotIn(JOB_INPUT_TEXT, joined_logs)
         self.assertEqual(len(client.complete_commands), 1)
         self.assertEqual(client.fail_commands, [])
 
@@ -1500,6 +1505,132 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
+    async def test_retry_kind_change_is_correlated_and_counted(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+        outcomes = iter(
+            (
+                AnalysisUnavailable("interpreter_unavailable"),
+                AnalysisUnavailable("model_dependency_unavailable"),
+                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+            )
+        )
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
+
+        async def process(
+            request: AnalysisRequest,
+            /,
+            *,
+            progress: AttemptProgressReporter,
+        ) -> AnalysisOutcome:
+            processor.requests.append(request)
+            processor.progress_reporters.append(progress)
+            calls.append("analysis.process")
+            return next(outcomes)
+
+        processor.process = process  # type: ignore[method-assign]
+        availability: list[bool] = []
+        retries: list[int] = []
+
+        async def report(available: bool) -> bool:
+            availability.append(available)
+            return True
+
+        async def retry() -> bool:
+            retries.append(len(retries) + 1)
+            return True
+
+        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+            result = await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=processor,
+                report_analysis_availability=report,
+                wait_before_analysis_retry=retry,
+            )
+
+        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertEqual(availability, [False, True])
+        self.assertEqual(retries, [1, 2])
+        self.assertEqual(len(processor.requests), 3)
+        self.assertIs(processor.requests[0], processor.requests[1])
+        self.assertIs(processor.requests[1], processor.requests[2])
+        joined_logs = "\n".join(logs.output)
+        self.assertIn(
+            "provider_event=analysis_retry_kind_changed",
+            joined_logs,
+        )
+        self.assertIn(
+            "previous_unavailability_kind=interpreter_unavailable",
+            joined_logs,
+        )
+        self.assertIn(
+            "unavailability_kind=model_dependency_unavailable",
+            joined_logs,
+        )
+        self.assertIn("retry_count=1", joined_logs)
+        self.assertIn("retry_count=2", joined_logs)
+
+    async def test_retry_cancellation_is_logged_and_joined(self) -> None:
+        calls: list[str] = []
+        retry_entered = asyncio.Event()
+        retry_joined = asyncio.Event()
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                _attempt_read_response(job_state="cancelled"),
+            ),
+        )
+
+        async def retry() -> bool:
+            retry_entered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                retry_joined.set()
+            return True
+
+        observation_waits = 0
+
+        async def observe() -> bool:
+            nonlocal observation_waits
+            observation_waits += 1
+            if observation_waits > 1:
+                await retry_entered.wait()
+            return True
+
+        processor = _AnalysisScript(
+            calls,
+            AnalysisUnavailable("interpreter_unavailable"),
+        )
+        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+            result = await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=processor,
+                wait_before_attempt_observation=observe,
+                wait_before_analysis_retry=retry,
+            )
+
+        self.assertIs(type(result), JobCancelled)
+        self.assertTrue(retry_joined.is_set())
+        self.assertEqual(calls.count("analysis.process"), 1)
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+        joined_logs = "\n".join(logs.output)
+        self.assertIn("control_stage=task_cancelled", joined_logs)
+        self.assertIn(
+            f"provider_attempt_key={client.start_command.provider_attempt_key}",
+            joined_logs,
+        )
+        self.assertIn(
+            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
+            joined_logs,
+        )
+
     async def test_declined_unavailable_publication_stops_before_retry(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(calls)
@@ -1530,6 +1661,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(type(result), AnalysisReconciliationNeeded)
         self.assertEqual(availability, [False])
         self.assertEqual(retries, [])
+        self.assertNotIn("provider_event=analysis_retry_started", logs.output)
         self.assertIn("control_stage=unavailable_publication", logs.output[-1])
         self.assertIn("retry_count=0", logs.output[-1])
         self.assertIsNone(client.complete_command)
@@ -2813,9 +2945,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_wrong_analysis_carrier_stops_before_terminal_delivery(
         self,
     ) -> None:
+        class PrivateOutcome:
+            def __repr__(self) -> str:
+                return "private-outcome-sentinel"
+
+            def __str__(self) -> str:
+                return "private-outcome-sentinel"
+
         calls: list[str] = []
         client = _ProtocolScript(calls)
-        processor = _AnalysisScript(calls, object())  # type: ignore[arg-type]
+        processor = _AnalysisScript(calls, PrivateOutcome())  # type: ignore[arg-type]
 
         with self.assertLogs("magnet_provider.controller", logging.ERROR) as logs:
             with self.assertRaises(FatalRunError) as caught:
@@ -2845,6 +2984,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             logs.output[-1],
         )
         self.assertNotIn("object at", logs.output[-1])
+        self.assertNotIn("private-outcome-sentinel", logs.output[-1])
+        self.assertNotIn("private-outcome-sentinel", str(caught.exception))
+        self.assertNotIn("private-outcome-sentinel", repr(caught.exception))
+        self.assertNotIn(
+            "private-outcome-sentinel",
+            repr(caught.exception.reconciliation),
+        )
+        self.assertNotIn("private", "\n".join(logs.output))
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
