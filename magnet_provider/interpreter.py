@@ -83,6 +83,9 @@ class InterpreterUnavailable(RuntimeError):
         if type(reason) is not InterpreterUnavailableReason:
             raise TypeError("reason must be an InterpreterUnavailableReason")
         self.reason = reason
+        # The production interpreter derives these IDs only from validated
+        # endpoints. If an injected interpreter can construct this exception,
+        # validate the tuple and each ID here before logs render the evidence.
         self.attempted_configuration_ids = attempted_configuration_ids
         super().__init__("interpreter_unavailable")
 
