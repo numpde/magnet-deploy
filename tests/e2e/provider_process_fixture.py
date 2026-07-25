@@ -204,13 +204,34 @@ class _State:
         self.input.decode("utf-8", errors="strict")
         self.input_fingerprint = "sha256:" + sha256(self.input).hexdigest()
         self.provider_attempt_key: str | None = None
-        self.progress_phases: list[AttemptProgressPhase] = []
+        self.progress_snapshots: list[tuple[AttemptProgressPhase, str | None]] = []
         self.feed_views: list[bool] = []
         # Startup presence remains the scenario obligation after the host removes
         # the live marker. The OpenAI thread records monotonic outage evidence
         # before a later completion thread reads it.
         self.unavailability_expected = unavailability_expected
         self.unavailability_observed = False
+
+    def expected_progress_snapshots(
+        self,
+    ) -> tuple[tuple[AttemptProgressPhase, str | None], ...]:
+        if not self.unavailability_expected:
+            return (
+                (AttemptProgressPhase.PREPARING, None),
+                (AttemptProgressPhase.RUNNING, None),
+            )
+        return (
+            (AttemptProgressPhase.PREPARING, None),
+            (
+                AttemptProgressPhase.PREPARING,
+                "interpreter_endpoints_exhausted",
+            ),
+            (
+                AttemptProgressPhase.RUNNING,
+                "interpreter_endpoints_exhausted",
+            ),
+            (AttemptProgressPhase.RUNNING, None),
+        )
 
 
 class _BaseHandler(BaseHTTPRequestHandler):
@@ -430,8 +451,8 @@ class _ServerAHandler(_BaseHandler):
             or type(result) is not dict
             or result.get("provider_attempt_key")
             != self.server.state.provider_attempt_key
-            or self.server.state.progress_phases
-            != [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING]
+            or tuple(self.server.state.progress_snapshots)
+            != self.server.state.expected_progress_snapshots()
             or (
                 self.server.state.unavailability_expected
                 and not self.server.state.unavailability_observed
@@ -464,7 +485,7 @@ class _ServerAHandler(_BaseHandler):
         self.server.succeed()
 
     def _progress(self, body: bytes, document: object) -> None:
-        """Require both production phases exactly once and in order."""
+        """Require each complete progress snapshot in scenario order."""
 
         if type(document) is not dict:
             raise ValueError
@@ -474,15 +495,16 @@ class _ServerAHandler(_BaseHandler):
             phase=phase,
             condition_code=document.get("condition_code"),
         )
-        expected = (
-            [AttemptProgressPhase.PREPARING]
-            if phase is AttemptProgressPhase.PREPARING
-            else [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING]
-        )
-        phases = [*self.server.state.progress_phases, phase]
-        if prepared.canonical_body != body or phases != expected:
+        snapshot = (phase, prepared.condition_code)
+        snapshots = (*self.server.state.progress_snapshots, snapshot)
+        expected = self.server.state.expected_progress_snapshots()
+        if (
+            prepared.canonical_body != body
+            or len(snapshots) > len(expected)
+            or snapshots != expected[: len(snapshots)]
+        ):
             raise ValueError
-        self.server.state.progress_phases = phases
+        self.server.state.progress_snapshots = list(snapshots)
         self._send_json(
             {
                 "condition_code": prepared.condition_code,
