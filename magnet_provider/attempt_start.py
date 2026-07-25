@@ -22,7 +22,7 @@ from magnet_provider.protocol_values import (
 from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
-ATTEMPT_START_REQUEST_SCHEMA_ID = "nmr.provider.execution_attempt_start_request.v1"
+ATTEMPT_START_REQUEST_SCHEMA_ID = "nmr.provider.execution_attempt_start_request.v1-a"
 ATTEMPT_START_RESPONSE_SCHEMA_ID = "nmr.provider.execution_attempt_start_response.v1"
 # Published response ceiling for the consumed attempt-start route.
 MAX_ATTEMPT_START_RESPONSE_BYTES = 65_536
@@ -134,7 +134,6 @@ def prepare_attempt_start(
     _require_attempt_key(provider_attempt_key)
     body = _render_body(
         job_ref=job_ref,
-        provider_ref=provider_ref,
         provider_attempt_key=provider_attempt_key,
     )
     return PreparedAttemptStart(
@@ -216,7 +215,6 @@ def _validate_prepared(value: object) -> None:
         raise AttemptStartError("canonical_body_type")
     expected = _render_body(
         job_ref=value.job_ref,
-        provider_ref=value.provider_ref,
         provider_attempt_key=value.provider_attempt_key,
     )
     if value.canonical_body != expected:
@@ -237,12 +235,11 @@ def _validate_response(value: object) -> None:
         raise AttemptStartError("replayed_type")
 
 
-def _render_body(*, job_ref: str, provider_ref: str, provider_attempt_key: str) -> bytes:
+def _render_body(*, job_ref: str, provider_attempt_key: str) -> bytes:
     return canonical_json_bytes(
         {
             "job_ref": job_ref,
             "provider_attempt_key": provider_attempt_key,
-            "provider_ref": provider_ref,
             "schema_id": ATTEMPT_START_REQUEST_SCHEMA_ID,
         }
     )

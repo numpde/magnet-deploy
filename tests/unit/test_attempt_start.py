@@ -57,11 +57,11 @@ class PreparedAttemptStartTests(unittest.TestCase):
                 {
                     "job_ref": JOB_REF,
                     "provider_attempt_key": ATTEMPT_KEY,
-                    "provider_ref": PROVIDER_REF,
                     "schema_id": ATTEMPT_START_REQUEST_SCHEMA_ID,
                 }
             ),
         )
+        self.assertEqual(command.provider_ref, PROVIDER_REF)
         self.assertEqual(command.canonical_body, _command().canonical_body)
 
     def test_rejects_invalid_fields_and_body(self) -> None:
