@@ -36,6 +36,10 @@ COPY --chown=65532:65532 repository_checks /test-suites/repository
 # are deliberately noexec. It lets repository tests exercise publication and
 # cleanup semantics without granting them a Docker daemon.
 COPY --chmod=755 repository_checks/fixtures/fake-docker.sh /test-tools/docker
+# Keep the declarative mode for builders that honor COPY metadata, then apply
+# it explicitly as well: this helper must execute from the image layer because
+# the test container's writable /tmp mount is deliberately noexec.
+RUN chmod 755 /test-tools/docker
 COPY --chown=65532:65532 .dockerignore Makefile pyproject.toml requirements.lock /reviewed-root/
 COPY --chown=65532:65532 compose/test.yml /reviewed-root/compose/test.yml
 COPY --chown=65532:65532 compose/lock.yml /reviewed-root/compose/lock.yml
