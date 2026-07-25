@@ -8,8 +8,8 @@ models/e_01_jvae_nmrexp/magnet/
 models/e_01_jvae_nmrexp/runner/Dockerfile.runner
 models/e_01_jvae_nmrexp/runner/build-requirements.lock
 models/e_01_jvae_nmrexp/runner/checkpoint-artifacts.sha256
-models/e_01_jvae_nmrexp/runner/magnet-closure.sha256
 models/e_01_jvae_nmrexp/runner/demo_inference_from_clean_input.py
+models/e_01_jvae_nmrexp/runner/magnet-closure.sha256
 models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
 models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh
 models/e_01_jvae_nmrexp/runner/serve.sh
