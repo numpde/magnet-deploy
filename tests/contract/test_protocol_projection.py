@@ -57,7 +57,7 @@ from magnet_provider import attempt_start as attempt_start_contract
 from magnet_provider import job_feed as job_feed_contract
 from magnet_provider import job_input as job_input_contract
 from magnet_provider import resource_ref as resource_ref_contract
-from magnet_provider.resource_ref import MAX_JOB_REF_CHARS, MAX_PROVIDER_REF_CHARS
+from magnet_provider.resource_ref import MAX_JOB_REF_CHARS
 
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
@@ -407,23 +407,78 @@ class ProtocolProjectionTests(unittest.TestCase):
 
     def test_attempt_payload_limits_match_projected_schemas(self) -> None:
         start = _projected_schema(
-            "execution_attempt_start_request.v1.schema.json"
+            "execution_attempt_start_request.v1-a.schema.json"
         )
+        minimum_job_ref = "job:a"
+        command = attempt_start_contract.prepare_attempt_start(
+            job_ref=minimum_job_ref,
+            provider_ref="provider:a",
+            provider_attempt_key="magnet-provider.v1:a",
+        )
+        emitted_start = parse_canonical_json_bytes(command.canonical_body)
+        self.assertEqual(
+            set(start),
+            {
+                "$id",
+                "$schema",
+                "additionalProperties",
+                "description",
+                "properties",
+                "required",
+                "type",
+            },
+        )
+        self.assertEqual(start["type"], "object")
+        start_fields = {
+            "schema_id",
+            "job_ref",
+            "provider_attempt_key",
+        }
+        self.assertEqual(set(start["properties"]), start_fields)
+        self.assertEqual(set(start["required"]), start_fields)
+        self.assertEqual(set(emitted_start), set(start["properties"]))
+        self.assertEqual(set(emitted_start), set(start["required"]))
+        self.assertIs(start["additionalProperties"], False)
+        self.assertEqual(set(start["properties"]["schema_id"]), {"const"})
+        self.assertEqual(
+            set(start["properties"]["job_ref"]),
+            {"maxLength", "minLength", "pattern", "type"},
+        )
+        self.assertEqual(
+            set(start["properties"]["provider_attempt_key"]),
+            {"description", "maxLength", "pattern", "type"},
+        )
+        self.assertEqual(
+            start["properties"]["schema_id"]["const"],
+            ATTEMPT_START_REQUEST_SCHEMA_ID,
+        )
+        self.assertEqual(
+            emitted_start["schema_id"],
+            start["properties"]["schema_id"]["const"],
+        )
+        self.assertIs(type(emitted_start["schema_id"]), str)
+        self.assertIs(type(start["properties"]["schema_id"]["const"]), str)
+        self.assertNotIn("provider_ref", start["properties"])
+        self.assertEqual(start["properties"]["job_ref"]["type"], "string")
+        self.assertIs(type(emitted_start["job_ref"]), str)
+        self.assertEqual(
+            start["properties"]["provider_attempt_key"]["type"],
+            "string",
+        )
+        self.assertIs(type(emitted_start["provider_attempt_key"]), str)
+        self.assertEqual(
+            start["properties"]["job_ref"]["minLength"],
+            len(minimum_job_ref),
+        )
+        self.assertTrue(resource_ref_contract.is_job_ref(minimum_job_ref))
+        self.assertFalse(resource_ref_contract.is_job_ref("job:"))
         self.assertEqual(
             start["properties"]["job_ref"]["maxLength"],
             MAX_JOB_REF_CHARS,
         )
         self.assertEqual(
-            start["properties"]["provider_ref"]["maxLength"],
-            MAX_PROVIDER_REF_CHARS,
-        )
-        self.assertEqual(
             start["properties"]["job_ref"]["pattern"],
             f"^{resource_ref_contract._JOB_REF.pattern}(?![\\s\\S])",
-        )
-        self.assertEqual(
-            start["properties"]["provider_ref"]["pattern"],
-            f"^{resource_ref_contract._PROVIDER_REF.pattern}(?![\\s\\S])",
         )
         self.assertEqual(
             start["properties"]["provider_attempt_key"]["pattern"],
@@ -431,6 +486,31 @@ class ProtocolProjectionTests(unittest.TestCase):
                 f"^{attempt_identity_contract._PROVIDER_ATTEMPT_KEY.pattern}"
                 r"(?![\s\S])"
             ),
+        )
+        provider_attempt_key_max_length = start["properties"][
+            "provider_attempt_key"
+        ]["maxLength"]
+        self.assertIs(type(provider_attempt_key_max_length), int)
+        provider_attempt_key_min_length = start["properties"][
+            "provider_attempt_key"
+        ].get("minLength", 1)
+        self.assertIs(type(provider_attempt_key_min_length), int)
+        self.assertEqual(provider_attempt_key_min_length, 1)
+        self.assertTrue(
+            attempt_identity_contract.is_bounded_provider_attempt_key(
+                "a" * provider_attempt_key_max_length
+            )
+        )
+        self.assertFalse(
+            attempt_identity_contract.is_bounded_provider_attempt_key(
+                "a" * (provider_attempt_key_max_length + 1)
+            )
+        )
+        self.assertTrue(
+            attempt_identity_contract.is_bounded_provider_attempt_key("a")
+        )
+        self.assertFalse(
+            attempt_identity_contract.is_bounded_provider_attempt_key("")
         )
         progress_request = _projected_schema(
             "execution_attempt_progress_request.v1.schema.json"
