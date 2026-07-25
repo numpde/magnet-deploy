@@ -65,6 +65,11 @@ class AttemptProgressReporter(Protocol):
 
         ...
 
+    async def report_condition(self, condition_code: str | None, /) -> None:
+        """Observe or clear one condition without acquiring outcome ownership."""
+
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class PreparedAttemptProgress:

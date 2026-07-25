@@ -172,6 +172,7 @@ def _start_response(
 def _progress_response(command: PreparedAttemptProgress) -> bytes:
     return canonical_json_bytes(
         {
+            "condition_code": command.condition_code,
             "execution_attempt_ref": command.execution_attempt_ref,
             "phase": command.phase.value,
             "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
@@ -199,6 +200,7 @@ def _attempt_read_response(
 def _drifting_progress_response(command: PreparedAttemptProgress) -> bytes:
     return canonical_json_bytes(
         {
+            "condition_code": command.condition_code,
             "execution_attempt_ref": "execution_attempt:sha256:" + "f" * 64,
             "phase": command.phase.value,
             "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
@@ -1369,6 +1371,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         running_progress = prepare_attempt_progress(
             execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             phase=AttemptProgressPhase.RUNNING,
+            condition_code=None,
         )
         client = _ProtocolScript(
             calls,
@@ -3304,7 +3307,151 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
                 message = logs.records[0].getMessage()
                 self.assertIn("provider_event=progress_unconfirmed", message)
+                self.assertIn("phase=preparing", message)
+                self.assertIn("condition_code=null", message)
                 self.assertIn(f"reason={expected_reason}", message)
+
+    async def test_progress_methods_submit_complete_retained_snapshots(self) -> None:
+        calls: list[str] = []
+
+        class FirstUnconfirmedClient(_ProtocolScript):
+            async def report_attempt_progress(
+                self,
+                command: PreparedAttemptProgress,
+                /,
+            ) -> object:
+                self._calls.append(f"attempt.progress:{command.phase.value}")
+                self.progress_commands.append(command)
+                if len(self.progress_commands) == 1:
+                    return ExecutionAttemptUnavailable(
+                        ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                    )
+                return _progress_response(command)
+
+        client = FirstUnconfirmedClient(calls)
+
+        class SnapshotProcessor(_AnalysisScript):
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisSucceeded:
+                del request
+                self._calls.append("analysis.process")
+                await progress.report(AttemptProgressPhase.PREPARING)
+                await progress.report(AttemptProgressPhase.PREPARING)
+                await progress.report_condition("interpreter_deadline_exceeded")
+                await progress.report_condition("interpreter_deadline_exceeded")
+                await progress.report(AttemptProgressPhase.RUNNING)
+                await progress.report_condition("null")
+                await progress.report_condition(None)
+                await progress.report_condition(None)
+                return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
+
+        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+            result = await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=SnapshotProcessor(
+                    calls,
+                    AnalysisIndeterminate(),
+                ),
+            )
+
+        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertEqual(
+            [
+                (command.phase, command.condition_code)
+                for command in client.progress_commands
+            ],
+            [
+                (AttemptProgressPhase.PREPARING, None),
+                (
+                    AttemptProgressPhase.PREPARING,
+                    "interpreter_deadline_exceeded",
+                ),
+                (
+                    AttemptProgressPhase.RUNNING,
+                    "interpreter_deadline_exceeded",
+                ),
+                (AttemptProgressPhase.RUNNING, "null"),
+                (AttemptProgressPhase.RUNNING, None),
+            ],
+        )
+        progress_messages = [
+            record.getMessage()
+            for record in logs.records
+            if record.getMessage().startswith("provider_event=progress_confirmed")
+        ]
+        self.assertEqual(len(progress_messages), 4)
+        self.assertIn(
+            'phase=running condition_code="interpreter_deadline_exceeded"',
+            progress_messages[1],
+        )
+        self.assertIn('phase=running condition_code="null"', progress_messages[2])
+        self.assertIn("phase=running condition_code=null", progress_messages[-1])
+        unconfirmed_messages = [
+            record.getMessage()
+            for record in logs.records
+            if record.getMessage().startswith("provider_event=progress_unconfirmed")
+        ]
+        self.assertEqual(len(unconfirmed_messages), 1)
+        self.assertIn(
+            "phase=preparing condition_code=null",
+            unconfirmed_messages[0],
+        )
+
+    async def test_progress_rejects_missing_phase_and_phase_regression(self) -> None:
+        for scenario in ("condition_before_phase", "phase_regression"):
+            with self.subTest(scenario=scenario):
+                calls: list[str] = []
+                client = _ProtocolScript(calls)
+
+                class InvalidProgressProcessor(_AnalysisScript):
+                    async def process(
+                        self,
+                        request: AnalysisRequest,
+                        /,
+                        *,
+                        progress: AttemptProgressReporter,
+                    ) -> AnalysisSucceeded:
+                        del request
+                        self._calls.append("analysis.process")
+                        if scenario == "condition_before_phase":
+                            await progress.report_condition(
+                                "interpreter_deadline_exceeded"
+                            )
+                        else:
+                            await progress.report(AttemptProgressPhase.PREPARING)
+                            await progress.report(AttemptProgressPhase.RUNNING)
+                            await progress.report(AttemptProgressPhase.PREPARING)
+                        return AnalysisSucceeded(
+                            RESULT_SCHEMA_ID,
+                            CANONICAL_RESULT,
+                        )
+
+                with self.assertRaises(FatalRunError) as raised:
+                    await self._run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=InvalidProgressProcessor(
+                            calls,
+                            AnalysisIndeterminate(),
+                        ),
+                    )
+
+                self.assertEqual(
+                    raised.exception.reason,
+                    "progress_reporting_failure",
+                )
+                self.assertEqual(
+                    len(client.progress_commands),
+                    0 if scenario == "condition_before_phase" else 2,
+                )
 
     async def test_impossible_progress_result_requires_reconciliation(self) -> None:
         class ProgressingProcessor(_AnalysisScript):

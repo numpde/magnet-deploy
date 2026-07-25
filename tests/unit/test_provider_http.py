@@ -265,6 +265,7 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
         command = prepare_attempt_progress(
             execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
             phase=AttemptProgressPhase.RUNNING,
+            condition_code="interpreter_deadline_exceeded",
         )
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(handler),

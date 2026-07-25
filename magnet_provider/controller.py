@@ -756,6 +756,7 @@ class ProviderAnalysisProcessor(Protocol):
 @dataclass(slots=True)
 class _AttemptProgressState:
     last_attempted_phase: AttemptProgressPhase | None = None
+    last_attempted_condition_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -779,18 +780,41 @@ class _BoundAttemptProgressReporter:
     )
 
     async def report(self, phase: AttemptProgressPhase, /) -> None:
+        if self._state.last_attempted_phase is AttemptProgressPhase.RUNNING:
+            if phase is not AttemptProgressPhase.RUNNING:
+                raise _ProgressReportingError
         command = prepare_attempt_progress(
             execution_attempt_ref=self.execution_attempt_ref,
             phase=phase,
+            condition_code=self._state.last_attempted_condition_code,
         )
-        if phase is self._state.last_attempted_phase:
+        if (
+            phase is self._state.last_attempted_phase
+            and command.condition_code
+            == self._state.last_attempted_condition_code
+        ):
             return
-        if self._state.last_attempted_phase is AttemptProgressPhase.RUNNING:
+        await self._submit(command)
+
+    async def report_condition(self, condition_code: str | None, /) -> None:
+        phase = self._state.last_attempted_phase
+        if phase is None:
             raise _ProgressReportingError
+        command = prepare_attempt_progress(
+            execution_attempt_ref=self.execution_attempt_ref,
+            phase=phase,
+            condition_code=condition_code,
+        )
+        if condition_code == self._state.last_attempted_condition_code:
+            return
+        await self._submit(command)
+
+    async def _submit(self, command: PreparedAttemptProgress, /) -> None:
         # Progress is best-effort observation. Remember the invocation before
         # I/O because an unconfirmed response may still mean Server A committed
-        # it; replaying that phase would invent operational retry traffic.
-        self._state.last_attempted_phase = phase
+        # it; replaying that snapshot would invent operational retry traffic.
+        self._state.last_attempted_phase = command.phase
+        self._state.last_attempted_condition_code = command.condition_code
         adapter_failed = False
         try:
             delivery = await self.provider_client.report_attempt_progress(command)
@@ -810,10 +834,16 @@ class _BoundAttemptProgressReporter:
             else:
                 _LOGGER.info(
                     "provider_event=progress_confirmed "
-                    "provider_attempt_key=%s execution_attempt_ref=%s phase=%s",
+                    "provider_attempt_key=%s execution_attempt_ref=%s "
+                    "phase=%s condition_code=%s",
                     self.provider_attempt_key,
                     self.execution_attempt_ref,
-                    phase.value,
+                    command.phase.value,
+                    (
+                        "null"
+                        if command.condition_code is None
+                        else f'"{command.condition_code}"'
+                    ),
                 )
                 return
         elif type(delivery) is ExecutionAttemptUnavailable:
@@ -834,10 +864,16 @@ class _BoundAttemptProgressReporter:
         # requirement. The reason retains commit uncertainty for operators.
         _LOGGER.warning(
             "provider_event=progress_unconfirmed "
-            "provider_attempt_key=%s execution_attempt_ref=%s phase=%s reason=%s",
+            "provider_attempt_key=%s execution_attempt_ref=%s "
+            "phase=%s condition_code=%s reason=%s",
             self.provider_attempt_key,
             self.execution_attempt_ref,
-            phase.value,
+            command.phase.value,
+            (
+                "null"
+                if command.condition_code is None
+                else f'"{command.condition_code}"'
+            ),
             reason,
         )
 

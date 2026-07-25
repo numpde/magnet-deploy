@@ -471,6 +471,7 @@ class _ServerAHandler(_BaseHandler):
         prepared = prepare_attempt_progress(
             execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
             phase=phase,
+            condition_code=document.get("condition_code"),
         )
         expected = (
             [AttemptProgressPhase.PREPARING]
@@ -483,6 +484,7 @@ class _ServerAHandler(_BaseHandler):
         self.server.state.progress_phases = phases
         self._send_json(
             {
+                "condition_code": prepared.condition_code,
                 "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
                 "phase": phase.value,
                 "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
