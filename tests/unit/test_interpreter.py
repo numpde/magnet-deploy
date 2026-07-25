@@ -344,7 +344,10 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 _RecordingGenerator(),
             ).process(_request(), progress=_RecordingProgress())
 
-        self.assertIs(type(outcome), AnalysisUnavailable)
+        self.assertEqual(
+            outcome,
+            AnalysisUnavailable("interpreter_unavailable"),
+        )
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
         self.assertEqual(call.prompts[1][3], first.assistant_message)
         self.assertEqual(

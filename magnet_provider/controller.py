@@ -159,6 +159,11 @@ class AnalysisUnavailable:
     must not return this after a non-repeatable analysis effect.
     """
 
+    kind: str
+
+    def __post_init__(self) -> None:
+        _validate_analysis_unavailability(self)
+
 
 @dataclass(frozen=True, slots=True)
 class ReportedFailurePublication:
@@ -233,6 +238,10 @@ AnalysisOutcome: TypeAlias = (
     | ClassifiedAnalysisFailure
     | AnalysisIndeterminate
     | AnalysisUnavailable
+)
+
+AnalysisRetryLoopExit: TypeAlias = (
+    AnalysisSucceeded | ClassifiedAnalysisFailure | AnalysisIndeterminate
 )
 
 
@@ -437,6 +446,9 @@ class AnalysisReconciliationReason(Enum):
     RESULT_SCHEMA_NOT_ALLOWED = "analysis_result_schema_not_allowed"
     RESULT_TOO_LARGE = "analysis_result_too_large"
     INVALID_OUTCOME_TYPE = "analysis_outcome_type"
+    UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY = (
+        "analysis_unavailability_escaped_retry_boundary"
+    )
     FAILURE_HELD = "analysis_failure_held"
     FAILURE_POLICY_DRIFT = "analysis_failure_policy_drift"
     ATTEMPT_OBSERVATION_FAILED = "attempt_observation_failed"
@@ -1551,12 +1563,24 @@ async def _run_one_lifecycle(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         ) from None
+    except _InvalidProcessorAnalysisOutcome:
+        reason = AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
+        raise FatalRunError(
+            reason.value,
+            reconciliation=analysis_reconciliation(reason),
+        ) from None
     except Exception:
         reason = AnalysisReconciliationReason.PROCESSOR_EXCEPTION
         raise FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         ) from None
+    if type(outcome) is AnalysisUnavailable:
+        reason = AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
+        raise FatalRunError(
+            reason.value,
+            reconciliation=analysis_reconciliation(reason),
+        )
     if type(outcome) is AnalysisIndeterminate:
         return analysis_reconciliation(
             AnalysisReconciliationReason.INDETERMINATE
@@ -1664,6 +1688,10 @@ class _AttemptObservationError(Exception):
         self.reason = reason
 
 
+class _InvalidProcessorAnalysisOutcome(RuntimeError):
+    """The processor returned outside its closed outcome vocabulary."""
+
+
 async def _process_while_job_is_active(
     request: AnalysisRequest,
     *,
@@ -1677,7 +1705,7 @@ async def _process_while_job_is_active(
     wait_before_analysis_retry: _AnalysisRetryWait,
     maximum_observation_gap_seconds: float,
     progress: AttemptProgressReporter,
-) -> AnalysisOutcome:
+) -> AnalysisRetryLoopExit:
     """Run opaque analysis only while Server A still reports an active Job.
 
     A successful read is required before work begins. During work, read loss is
@@ -1800,7 +1828,7 @@ async def _process_until_available(
     progress: AttemptProgressReporter,
     report_availability: _AnalysisAvailability,
     wait_before_retry: _AnalysisRetryWait,
-) -> AnalysisOutcome:
+) -> AnalysisRetryLoopExit:
     """Repeat only when the processor explicitly authorizes re-invocation.
 
     A process-root callback may decline retry pacing or availability
@@ -1811,8 +1839,26 @@ async def _process_until_available(
 
     unavailable = False
     while True:
-        outcome = await analysis_processor.process(request, progress=progress)
-        if type(outcome) is not AnalysisUnavailable:
+        outcome: object = await analysis_processor.process(
+            request,
+            progress=progress,
+        )
+        if type(outcome) not in (
+            AnalysisSucceeded,
+            ClassifiedAnalysisFailure,
+            AnalysisIndeterminate,
+            AnalysisUnavailable,
+        ):
+            raise _InvalidProcessorAnalysisOutcome
+        if type(outcome) is AnalysisSucceeded:
+            if unavailable and not await report_availability(True):
+                return AnalysisIndeterminate()
+            return outcome
+        if type(outcome) is ClassifiedAnalysisFailure:
+            if unavailable and not await report_availability(True):
+                return AnalysisIndeterminate()
+            return outcome
+        if type(outcome) is AnalysisIndeterminate:
             if unavailable and not await report_availability(True):
                 return AnalysisIndeterminate()
             return outcome
@@ -2072,6 +2118,15 @@ def _validate_success(value: object) -> None:
     _maximum_result_bytes_for_schema(value.result_schema_id)
     if type(value.canonical_result) is not bytes or not value.canonical_result:
         raise ControllerValueError("invalid_analysis_result")
+
+
+def _validate_analysis_unavailability(value: object) -> None:
+    if (
+        type(value) is not AnalysisUnavailable
+        or type(value.kind) is not str
+        or _SAFE_CODED_REASON.fullmatch(value.kind) is None
+    ):
+        raise ControllerValueError("invalid_analysis_unavailability")
 
 
 def _maximum_result_bytes_for_schema(value: object) -> int:

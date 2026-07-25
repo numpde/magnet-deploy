@@ -200,7 +200,7 @@ class E01AnalysisProcessor:
                     unavailable.attempted_configuration_ids
                 ),
             )
-            return AnalysisUnavailable()
+            return AnalysisUnavailable("interpreter_unavailable")
         _report_interpreter_route(
             provider_attempt_key=request.provider_attempt_key,
             disposition="submitted_interpretation",

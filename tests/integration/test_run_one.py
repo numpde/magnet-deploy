@@ -505,6 +505,7 @@ class _AnalysisScript:
         self._calls = calls
         self._outcome = outcome
         self.requests: list[AnalysisRequest] = []
+        self.progress_reporters: list[AttemptProgressReporter] = []
         self.analysis_kind_ref = ANALYSIS_KIND_REF
 
     async def ensure_ready(self) -> bool:
@@ -521,6 +522,7 @@ class _AnalysisScript:
             raise AssertionError("unexpected analysis call")
         self._calls.append("analysis.process")
         self.requests.append(request)
+        self.progress_reporters.append(progress)
         return self._outcome
 
 
@@ -1378,7 +1380,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         outcomes = iter(
             (
-                AnalysisUnavailable(),
+                AnalysisUnavailable("interpreter_unavailable"),
+                AnalysisUnavailable("interpreter_unavailable"),
                 AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
             )
         )
@@ -1393,6 +1396,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ) -> AnalysisOutcome:
                 self._calls.append("analysis.process")
                 self.requests.append(request)
+                self.progress_reporters.append(progress)
                 await progress.report(AttemptProgressPhase.PREPARING)
                 outcome = next(outcomes)
                 if type(outcome) is AnalysisSucceeded:
@@ -1410,23 +1414,34 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             retries.append(len(retries) + 1)
             return True
 
+        processor = RecoveringProcessor(
+            calls,
+            AnalysisIndeterminate(),
+        )
         result = await self._run_one(
             _selection(),
             authority=_authority(),
             provider_client=client,
-            analysis_processor=RecoveringProcessor(
-                calls,
-                AnalysisIndeterminate(),
-            ),
+            analysis_processor=processor,
             report_analysis_availability=report,
             wait_before_analysis_retry=retry,
         )
 
         self.assertIs(type(result), AttemptCompleteReceipt)
         self.assertEqual(calls.count("attempt.start"), 1)
-        self.assertEqual(calls.count("analysis.process"), 2)
+        self.assertEqual(calls.count("analysis.process"), 3)
+        self.assertIs(processor.requests[0], processor.requests[1])
+        self.assertIs(processor.requests[1], processor.requests[2])
+        self.assertIs(
+            processor.progress_reporters[0],
+            processor.progress_reporters[1],
+        )
+        self.assertIs(
+            processor.progress_reporters[1],
+            processor.progress_reporters[2],
+        )
         self.assertEqual(availability, [False, True])
-        self.assertEqual(retries, [1])
+        self.assertEqual(retries, [1, 2])
         self.assertEqual(
             [command.phase for command in client.progress_commands],
             [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
@@ -1452,7 +1467,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             _selection(),
             authority=_authority(),
             provider_client=client,
-            analysis_processor=_AnalysisScript(calls, AnalysisUnavailable()),
+            analysis_processor=_AnalysisScript(
+                calls,
+                AnalysisUnavailable("interpreter_unavailable"),
+            ),
             report_analysis_availability=report,
             wait_before_analysis_retry=decline_retry,
         )
@@ -2714,6 +2732,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
+
+    def test_analysis_unavailability_requires_a_safe_kind(self) -> None:
+        for kind in ("", "bad-kind", "UPPER", "x" * 65, 1):
+            with self.subTest(kind=kind):
+                with self.assertRaises(ControllerValueError) as caught:
+                    AnalysisUnavailable(kind)  # type: ignore[arg-type]
+                self.assertEqual(
+                    caught.exception.reason,
+                    "invalid_analysis_unavailability",
+                )
 
     async def test_unknown_failure_kind_stops_without_terminal_submission(self) -> None:
         calls: list[str] = []
