@@ -2149,10 +2149,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 {
                     "job_ref": JOB_REF,
                     "provider_attempt_key": expected_attempt_key,
-                    "provider_ref": PROVIDER_REF,
                     "schema_id": ATTEMPT_START_REQUEST_SCHEMA_ID,
                 }
             ),
+        )
+        self.assertEqual(
+            client.start_command.provider_ref,  # type: ignore[union-attr]
+            PROVIDER_REF,
         )
         self.assertEqual(len(processor.requests), 1)
         request = processor.requests[0]
