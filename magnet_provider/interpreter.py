@@ -72,7 +72,8 @@ class InterpreterUnavailableReason(StrEnum):
 
 
 class InterpreterUnavailable(RuntimeError):
-    """Prompt loading failed or no endpoint produced a trustworthy answer."""
+    """Prompts were unavailable, the aggregate deadline expired,
+    or no endpoint produced a trustworthy answer."""
 
     def __init__(
         self,
