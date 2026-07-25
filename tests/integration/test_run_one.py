@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 import logging
 import unittest
+from unittest.mock import AsyncMock, patch
 
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_outcome import (
@@ -1418,14 +1419,15 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             calls,
             AnalysisIndeterminate(),
         )
-        result = await self._run_one(
-            _selection(),
-            authority=_authority(),
-            provider_client=client,
-            analysis_processor=processor,
-            report_analysis_availability=report,
-            wait_before_analysis_retry=retry,
-        )
+        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+            result = await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=processor,
+                report_analysis_availability=report,
+                wait_before_analysis_retry=retry,
+            )
 
         self.assertIs(type(result), AttemptCompleteReceipt)
         self.assertEqual(calls.count("attempt.start"), 1)
@@ -1446,6 +1448,18 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             [command.phase for command in client.progress_commands],
             [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
         )
+        joined_logs = "\n".join(logs.output)
+        self.assertIn("provider_event=analysis_retry_started", joined_logs)
+        self.assertIn("provider_event=analysis_retry_recovered", joined_logs)
+        self.assertIn("retry_count=2", joined_logs)
+        self.assertIn(
+            f"provider_attempt_key={client.start_command.provider_attempt_key}",
+            joined_logs,
+        )
+        self.assertIn(
+            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
+            joined_logs,
+        )
         self.assertEqual(len(client.complete_commands), 1)
         self.assertEqual(client.fail_commands, [])
 
@@ -1463,22 +1477,113 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         async def decline_retry() -> bool:
             return False
 
-        result = await self._run_one(
-            _selection(),
-            authority=_authority(),
-            provider_client=client,
-            analysis_processor=_AnalysisScript(
-                calls,
-                AnalysisUnavailable("interpreter_unavailable"),
-            ),
-            report_analysis_availability=report,
-            wait_before_analysis_retry=decline_retry,
-        )
+        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+            result = await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    AnalysisUnavailable("interpreter_unavailable"),
+                ),
+                report_analysis_availability=report,
+                wait_before_analysis_retry=decline_retry,
+            )
 
         self.assertIs(type(result), AnalysisReconciliationNeeded)
         self.assertIs(result.reason, AnalysisReconciliationReason.INDETERMINATE)
         self.assertEqual(availability, [False])
         self.assertEqual(calls.count("attempt.start"), 1)
+        self.assertIn("provider_event=analysis_retry_stopped", logs.output[-1])
+        self.assertIn("control_stage=retry_wait", logs.output[-1])
+        self.assertIn("retry_count=1", logs.output[-1])
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
+    async def test_declined_unavailable_publication_stops_before_retry(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+        availability: list[bool] = []
+        retries: list[int] = []
+
+        async def report(available: bool) -> bool:
+            availability.append(available)
+            return False
+
+        async def retry() -> bool:
+            retries.append(1)
+            return True
+
+        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+            result = await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    AnalysisUnavailable("interpreter_unavailable"),
+                ),
+                report_analysis_availability=report,
+                wait_before_analysis_retry=retry,
+            )
+
+        self.assertIs(type(result), AnalysisReconciliationNeeded)
+        self.assertEqual(availability, [False])
+        self.assertEqual(retries, [])
+        self.assertIn("control_stage=unavailable_publication", logs.output[-1])
+        self.assertIn("retry_count=0", logs.output[-1])
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
+    async def test_declined_recovery_publication_holds_determinate_result(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+        availability: list[bool] = []
+
+        class RecoveringProcessor(_AnalysisScript):
+            def __init__(self) -> None:
+                super().__init__(
+                    calls,
+                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
+                )
+                self._first = True
+
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisOutcome:
+                self._calls.append("analysis.process")
+                self.requests.append(request)
+                self.progress_reporters.append(progress)
+                if self._first:
+                    self._first = False
+                    return AnalysisUnavailable("interpreter_unavailable")
+                return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
+
+        async def report(available: bool) -> bool:
+            availability.append(available)
+            return available is False
+
+        async def retry() -> bool:
+            return True
+
+        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+            result = await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=RecoveringProcessor(),
+                report_analysis_availability=report,
+                wait_before_analysis_retry=retry,
+            )
+
+        self.assertIs(type(result), AnalysisReconciliationNeeded)
+        self.assertEqual(availability, [False, True])
+        self.assertIn("control_stage=recovery_publication", logs.output[-1])
+        self.assertIn("retry_count=1", logs.output[-1])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
@@ -2712,13 +2817,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(calls)
         processor = _AnalysisScript(calls, object())  # type: ignore[arg-type]
 
-        with self.assertRaises(FatalRunError) as caught:
-            await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=processor,
-            )
+        with self.assertLogs("magnet_provider.controller", logging.ERROR) as logs:
+            with self.assertRaises(FatalRunError) as caught:
+                await self._run_one(
+                    _selection(),
+                    authority=_authority(),
+                    provider_client=client,
+                    analysis_processor=processor,
+                )
 
         self.assertEqual(caught.exception.reason, "analysis_outcome_type")
         self.assertIs(
@@ -2729,6 +2835,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             caught.exception.reconciliation.reason,
             AnalysisReconciliationReason.INVALID_OUTCOME_TYPE,
         )
+        self.assertIn("provider_event=analysis_outcome_invalid", logs.output[-1])
+        self.assertIn(
+            f"provider_attempt_key={client.start_command.provider_attempt_key}",
+            logs.output[-1],
+        )
+        self.assertIn(
+            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
+            logs.output[-1],
+        )
+        self.assertNotIn("object at", logs.output[-1])
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
@@ -2742,6 +2858,45 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     caught.exception.reason,
                     "invalid_analysis_unavailability",
                 )
+
+    async def test_unavailability_cannot_escape_the_retry_boundary(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+
+        with patch(
+            "magnet_provider.controller._process_while_job_is_active",
+            new=AsyncMock(
+                return_value=AnalysisUnavailable("interpreter_unavailable")
+            ),
+        ):
+            with self.assertLogs(
+                "magnet_provider.controller", logging.ERROR
+            ) as logs:
+                with self.assertRaises(FatalRunError) as caught:
+                    await self._run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=_AnalysisScript(
+                            calls,
+                            AnalysisIndeterminate(),
+                        ),
+                    )
+
+        self.assertEqual(
+            caught.exception.reason,
+            "analysis_unavailability_escaped_retry_boundary",
+        )
+        self.assertIs(
+            caught.exception.reconciliation.reason,
+            AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY,
+        )
+        self.assertIn(
+            "provider_event=analysis_retry_boundary_violation",
+            logs.output[-1],
+        )
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
 
     async def test_unknown_failure_kind_stops_without_terminal_submission(self) -> None:
         calls: list[str] = []

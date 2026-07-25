@@ -1577,6 +1577,14 @@ async def _run_one_lifecycle(
         ) from None
     if type(outcome) is AnalysisUnavailable:
         reason = AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
+        _LOGGER.error(
+            "provider_event=analysis_retry_boundary_violation "
+            "provider_attempt_key=%s execution_attempt_ref=%s "
+            "unavailability_kind=%s",
+            attempt_key,
+            start_receipt.execution_attempt_ref,
+            outcome.kind,
+        )
         raise FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
@@ -1752,6 +1760,7 @@ async def _process_while_job_is_active(
     analysis = asyncio.create_task(
         _process_until_available(
             request,
+            execution_attempt_ref=execution_attempt_ref,
             analysis_processor=analysis_processor,
             progress=progress,
             report_availability=report_analysis_availability,
@@ -1824,6 +1833,7 @@ async def _process_while_job_is_active(
 async def _process_until_available(
     request: AnalysisRequest,
     *,
+    execution_attempt_ref: str,
     analysis_processor: ProviderAnalysisProcessor,
     progress: AttemptProgressReporter,
     report_availability: _AnalysisAvailability,
@@ -1837,7 +1847,37 @@ async def _process_until_available(
     this boundary returns ``AnalysisIndeterminate`` for reconciliation.
     """
 
-    unavailable = False
+    unavailable_kind: str | None = None
+    retry_count = 0
+
+    async def return_after_recovery(
+        outcome: AnalysisRetryLoopExit,
+    ) -> AnalysisRetryLoopExit:
+        if unavailable_kind is None:
+            return outcome
+        if not await report_availability(True):
+            _LOGGER.warning(
+                "provider_event=analysis_retry_stopped "
+                "provider_attempt_key=%s execution_attempt_ref=%s "
+                "unavailability_kind=%s retry_count=%s "
+                "control_stage=recovery_publication",
+                request.provider_attempt_key,
+                execution_attempt_ref,
+                unavailable_kind,
+                retry_count,
+            )
+            return AnalysisIndeterminate()
+        _LOGGER.info(
+            "provider_event=analysis_retry_recovered "
+            "provider_attempt_key=%s execution_attempt_ref=%s "
+            "unavailability_kind=%s retry_count=%s",
+            request.provider_attempt_key,
+            execution_attempt_ref,
+            unavailable_kind,
+            retry_count,
+        )
+        return outcome
+
     while True:
         outcome: object = await analysis_processor.process(
             request,
@@ -1849,24 +1889,67 @@ async def _process_until_available(
             AnalysisIndeterminate,
             AnalysisUnavailable,
         ):
+            _LOGGER.error(
+                "provider_event=analysis_outcome_invalid "
+                "provider_attempt_key=%s execution_attempt_ref=%s",
+                request.provider_attempt_key,
+                execution_attempt_ref,
+            )
             raise _InvalidProcessorAnalysisOutcome
         if type(outcome) is AnalysisSucceeded:
-            if unavailable and not await report_availability(True):
-                return AnalysisIndeterminate()
-            return outcome
+            return await return_after_recovery(outcome)
         if type(outcome) is ClassifiedAnalysisFailure:
-            if unavailable and not await report_availability(True):
-                return AnalysisIndeterminate()
-            return outcome
+            return await return_after_recovery(outcome)
         if type(outcome) is AnalysisIndeterminate:
-            if unavailable and not await report_availability(True):
-                return AnalysisIndeterminate()
-            return outcome
-        if not unavailable:
-            unavailable = True
+            return await return_after_recovery(outcome)
+        if unavailable_kind is None:
+            unavailable_kind = outcome.kind
+            _LOGGER.warning(
+                "provider_event=analysis_retry_started "
+                "provider_attempt_key=%s execution_attempt_ref=%s "
+                "unavailability_kind=%s",
+                request.provider_attempt_key,
+                execution_attempt_ref,
+                unavailable_kind,
+            )
             if not await report_availability(False):
+                _LOGGER.warning(
+                    "provider_event=analysis_retry_stopped "
+                    "provider_attempt_key=%s execution_attempt_ref=%s "
+                    "unavailability_kind=%s retry_count=%s "
+                    "control_stage=unavailable_publication",
+                    request.provider_attempt_key,
+                    execution_attempt_ref,
+                    unavailable_kind,
+                    retry_count,
+                )
                 return AnalysisIndeterminate()
+        elif unavailable_kind != outcome.kind:
+            previous_kind = unavailable_kind
+            unavailable_kind = outcome.kind
+            _LOGGER.warning(
+                "provider_event=analysis_retry_kind_changed "
+                "provider_attempt_key=%s execution_attempt_ref=%s "
+                "previous_unavailability_kind=%s unavailability_kind=%s "
+                "retry_count=%s",
+                request.provider_attempt_key,
+                execution_attempt_ref,
+                previous_kind,
+                unavailable_kind,
+                retry_count,
+            )
+        retry_count += 1
         if not await wait_before_retry():
+            _LOGGER.warning(
+                "provider_event=analysis_retry_stopped "
+                "provider_attempt_key=%s execution_attempt_ref=%s "
+                "unavailability_kind=%s retry_count=%s "
+                "control_stage=retry_wait",
+                request.provider_attempt_key,
+                execution_attempt_ref,
+                unavailable_kind,
+                retry_count,
+            )
             return AnalysisIndeterminate()
 
 
