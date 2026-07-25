@@ -73,5 +73,10 @@ COPY --chown=65532:65532 scripts/provider-deployment.sh /reviewed-root/scripts/p
 COPY --chown=65532:65532 models /reviewed-root/models
 
 USER 65532:65532
+# Exercise the helper under the final image identity. Runtime posture tests
+# separately verify the container mount flags, including /tmp noexec.
+RUN test -x /test-tools/docker \
+    && /test-tools/docker image inspect \
+        magnet-deploy/python-unit-test:local >/dev/null
 WORKDIR /tmp
 ENTRYPOINT ["python", "-P", "/test-suites/repository/run_unittest.py"]
