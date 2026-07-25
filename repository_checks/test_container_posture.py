@@ -65,7 +65,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         helper = Path("/test-tools/docker")
         for arguments in (
             ("unexpected-command", "private-sentinel"),
-            ("compose", "up", "private-sentinel"),
+            ("compose", "frobnicate", "private-sentinel"),
         ):
             with self.subTest(arguments=arguments):
                 result = subprocess.run(
