@@ -189,5 +189,9 @@ case " $* " in
             "${FAKE_CREDENTIAL_PROFILE-run}" \
             "${FAKE_CREDENTIAL_PROVIDER_REF-provider:fw-a}" \
             "${FAKE_CREDENTIAL_REF-credential:run-fw-a-ed25519}"
+        exit 0
         ;;
 esac
+
+printf '%s\n' "unexpected fake docker invocation: $*" >&2
+exit "${FAKE_DOCKER_UNEXPECTED_STATUS:-97}"

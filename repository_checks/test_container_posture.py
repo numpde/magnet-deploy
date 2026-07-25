@@ -61,6 +61,26 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_fake_docker_rejects_unmodeled_invocations(self) -> None:
+        helper = Path("/test-tools/docker")
+        for arguments in (
+            ("unexpected-command", "private-sentinel"),
+            ("compose", "up", "private-sentinel"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run(
+                    [str(helper), *arguments],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 97)
+                self.assertIn(
+                    "unexpected fake docker invocation:",
+                    result.stderr,
+                )
+                self.assertIn("private-sentinel", result.stderr)
+
     def test_local_image_reference_has_one_canonical_mapping_per_role(self) -> None:
         helper = REVIEWED_ROOT / "scripts/local-image-reference.sh"
         digest = "a" * 64
