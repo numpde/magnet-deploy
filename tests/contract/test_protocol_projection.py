@@ -85,10 +85,10 @@ PROJECTED_SCHEMA_IDS = {
         ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID
     ),
     "execution_attempt_start_request.v1.schema.json": (
-        ATTEMPT_START_REQUEST_SCHEMA_ID
+        "nmr.provider.execution_attempt_start_request.v1"
     ),
     "execution_attempt_start_request.v1-a.schema.json": (
-        "nmr.provider.execution_attempt_start_request.v1-a"
+        ATTEMPT_START_REQUEST_SCHEMA_ID
     ),
     "execution_attempt_start_response.v1.schema.json": (
         ATTEMPT_START_RESPONSE_SCHEMA_ID
