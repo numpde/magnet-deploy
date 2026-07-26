@@ -12,10 +12,9 @@ import asyncio
 from dataclasses import dataclass, field
 import json
 import math
-import os
 from pathlib import Path
-import stat
 import tomllib
+from typing import Never
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -30,10 +29,16 @@ from magnet_provider.interpreter import (
     InterpreterTransportError,
     InterpreterTurn,
 )
+from magnet_provider.local_input import (
+    LocalInputFailureReason,
+    LocalInputSnapshotError,
+    read_ordered_bounded_regular_files,
+)
 
 
 _MAX_HTTP_ATTEMPTS = 2
 _MAX_CONFIG_BYTES = 64 * 1024
+_MAX_CONFIG_DIRECTORY_ENTRIES = 32
 _MAX_RESPONSE_BYTES = 256 * 1024
 _RETRY_DELAY_SECONDS = 1.0
 # OpenAI documents 401 as permanent. This deployment has also observed it
@@ -338,22 +343,20 @@ def load_openai_chat_endpoints(
             "turn_timeout_seconds must cover both request attempts and their "
             "retry delay"
         )
-    config_directory = Path(directory)
     try:
-        directory_status = config_directory.stat(follow_symlinks=False)
-        if not stat.S_ISDIR(directory_status.st_mode):
-            raise ValueError
-        paths = sorted(config_directory.glob("*.toml"))
-    except (OSError, ValueError):
-        raise ValueError("interpreter configuration directory is unreadable") from None
-    if not paths:
-        raise ValueError("interpreter configuration directory has no TOML files")
-    if len(paths) > MAX_INTERPRETER_ENDPOINTS:
-        raise ValueError(
-            f"at most {MAX_INTERPRETER_ENDPOINTS} interpreter endpoints are supported"
+        raw_configs = read_ordered_bounded_regular_files(
+            Path(directory),
+            filename_suffix=".toml",
+            maximum_directory_entries=_MAX_CONFIG_DIRECTORY_ENTRIES,
+            maximum_files=MAX_INTERPRETER_ENDPOINTS,
+            maximum_file_bytes=_MAX_CONFIG_BYTES,
         )
+    except LocalInputSnapshotError as error:
+        _raise_config_snapshot_error(error.reason)
+    if not raw_configs:
+        raise ValueError("interpreter configuration directory has no TOML files")
 
-    configs = tuple(_read_config(path) for path in paths)
+    configs = tuple(_parse_config(raw) for raw in raw_configs)
     endpoints: list[InterpreterEndpoint] = []
     pending_response_releases: set[asyncio.Task[None]] = set()
     for config in configs:
@@ -382,27 +385,21 @@ def load_openai_chat_endpoints(
     return OpenAIChatEndpoints(tuple(endpoints), pending_response_releases)
 
 
-def _read_config(path: Path) -> _EndpointConfig:
-    """Read bounded regular-file TOML without following or blocking on devices."""
-
-    descriptor = -1
-    try:
-        descriptor = os.open(
-            path,
-            os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
-        )
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise ValueError
-        with os.fdopen(descriptor, "rb") as config_file:
-            descriptor = -1
-            raw = config_file.read(_MAX_CONFIG_BYTES + 1)
-    except (OSError, ValueError):
+def _raise_config_snapshot_error(reason: LocalInputFailureReason) -> Never:
+    if reason is LocalInputFailureReason.TOO_MANY_SELECTED_FILES:
+        raise ValueError(
+            f"at most {MAX_INTERPRETER_ENDPOINTS} interpreter endpoints are supported"
+        ) from None
+    if reason is LocalInputFailureReason.TOO_MANY_DIRECTORY_ENTRIES:
+        raise ValueError(
+            "interpreter configuration directory has too many entries"
+        ) from None
+    if reason is LocalInputFailureReason.INVALID_SELECTED_FILE:
         raise ValueError("invalid interpreter endpoint configuration") from None
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
-    if len(raw) > _MAX_CONFIG_BYTES:
-        raise ValueError("invalid interpreter endpoint configuration")
+    raise ValueError("interpreter configuration directory is unreadable") from None
+
+
+def _parse_config(raw: bytes) -> _EndpointConfig:
     try:
         document = tomllib.loads(raw.decode("utf-8", errors="strict"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError):

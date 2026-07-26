@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import Enum
 import os
 from pathlib import Path
@@ -13,6 +14,10 @@ class LocalInputFailureReason(Enum):
     UNREADABLE = "unreadable"
     NOT_REGULAR = "not_regular"
     TOO_LARGE = "too_large"
+    DIRECTORY_UNREADABLE = "directory_unreadable"
+    TOO_MANY_DIRECTORY_ENTRIES = "too_many_directory_entries"
+    TOO_MANY_SELECTED_FILES = "too_many_selected_files"
+    INVALID_SELECTED_FILE = "invalid_selected_file"
 
 
 class LocalInputSnapshotError(ValueError):
@@ -42,6 +47,71 @@ def read_bounded_regular_file(
     return raw
 
 
+def read_ordered_bounded_regular_files(
+    directory: Path,
+    /,
+    *,
+    filename_suffix: str,
+    maximum_directory_entries: int,
+    maximum_files: int,
+    maximum_file_bytes: int,
+) -> tuple[bytes, ...]:
+    """Snapshot suffix-selected files through one held directory descriptor."""
+
+    _require_directory_request(
+        directory,
+        filename_suffix,
+        maximum_directory_entries,
+        maximum_files,
+        maximum_file_bytes,
+    )
+    return _read_directory_snapshot(
+        _open_directory(directory),
+        filename_suffix,
+        maximum_directory_entries,
+        maximum_files,
+        maximum_file_bytes,
+    )
+
+
+def _read_directory_snapshot(
+    descriptor: int,
+    suffix: str,
+    maximum_entries: int,
+    maximum_files: int,
+    maximum_file_bytes: int,
+) -> tuple[bytes, ...]:
+    operation_succeeded = False
+    try:
+        snapshot = _snapshot_selected_files(
+            descriptor, suffix, maximum_entries, maximum_files, maximum_file_bytes
+        )
+        operation_succeeded = True
+        return snapshot
+    finally:
+        _close_owned(
+            lambda: os.close(descriptor),
+            preserve_failure=not operation_succeeded,
+            failure_reason=LocalInputFailureReason.DIRECTORY_UNREADABLE,
+        )
+
+
+def _snapshot_selected_files(
+    descriptor: int,
+    suffix: str,
+    maximum_entries: int,
+    maximum_files: int,
+    maximum_file_bytes: int,
+) -> tuple[bytes, ...]:
+    names = _read_selected_names(
+        descriptor, suffix, maximum_entries, maximum_files
+    )
+    return tuple(
+        _read_directory_file(descriptor, name, maximum_file_bytes)
+        for name in names
+    )
+
+
 def _require_request(path: object, maximum_bytes: object) -> None:
     if not isinstance(path, Path):
         raise TypeError("path must be a Path")
@@ -49,6 +119,25 @@ def _require_request(path: object, maximum_bytes: object) -> None:
         raise TypeError("maximum_bytes must be an exact int")
     if maximum_bytes <= 0:
         raise ValueError("maximum_bytes must be positive")
+
+
+def _require_directory_request(
+    directory: object,
+    filename_suffix: object,
+    maximum_directory_entries: object,
+    maximum_files: object,
+    maximum_file_bytes: object,
+) -> None:
+    _require_request(directory, maximum_file_bytes)
+    if type(filename_suffix) is not str or not filename_suffix:
+        raise ValueError("filename_suffix must be non-empty text")
+    _require_positive_limit("maximum_directory_entries", maximum_directory_entries)
+    _require_positive_limit("maximum_files", maximum_files)
+
+
+def _require_positive_limit(name: str, value: object) -> None:
+    if type(value) is not int or value <= 0:
+        raise ValueError(f"{name} must be a positive exact int")
 
 
 def _read_open_file(descriptor: int, maximum_bytes: int) -> bytes:
@@ -85,12 +174,13 @@ def _close_owned(
     close: Callable[[], object],
     *,
     preserve_failure: bool,
+    failure_reason: LocalInputFailureReason = LocalInputFailureReason.UNREADABLE,
 ) -> None:
     try:
         close()
     except OSError:
         if not preserve_failure:
-            raise LocalInputSnapshotError(LocalInputFailureReason.UNREADABLE) from None
+            raise LocalInputSnapshotError(failure_reason) from None
 
 
 def _open_file(path: Path) -> int:
@@ -101,3 +191,106 @@ def _open_file(path: Path) -> int:
         )
     except OSError:
         raise LocalInputSnapshotError(LocalInputFailureReason.UNREADABLE) from None
+
+
+def _open_directory(path: Path) -> int:
+    try:
+        descriptor = os.open(
+            path,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+        )
+    except OSError:
+        raise LocalInputSnapshotError(
+            LocalInputFailureReason.DIRECTORY_UNREADABLE
+        ) from None
+    validated = False
+    try:
+        _require_directory_descriptor(descriptor)
+        validated = True
+        return descriptor
+    finally:
+        if not validated:
+            _close_owned(lambda: os.close(descriptor), preserve_failure=True)
+
+
+def _require_directory_descriptor(descriptor: int) -> None:
+    try:
+        is_directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)
+    except OSError:
+        raise LocalInputSnapshotError(
+            LocalInputFailureReason.DIRECTORY_UNREADABLE
+        ) from None
+    if not is_directory:
+        raise LocalInputSnapshotError(LocalInputFailureReason.DIRECTORY_UNREADABLE)
+
+
+def _read_selected_names(
+    descriptor: int,
+    suffix: str,
+    maximum_entries: int,
+    maximum_files: int,
+) -> tuple[str, ...]:
+    try:
+        entries = os.scandir(descriptor)
+    except OSError:
+        raise LocalInputSnapshotError(
+            LocalInputFailureReason.DIRECTORY_UNREADABLE
+        ) from None
+    return _select_and_close(entries, suffix, maximum_entries, maximum_files)
+
+
+def _select_and_close(
+    entries: os.ScandirIterator[str],
+    suffix: str,
+    maximum_entries: int,
+    maximum_files: int,
+) -> tuple[str, ...]:
+    scan_succeeded = False
+    try:
+        names = _select_names(entries, suffix, maximum_entries, maximum_files)
+        scan_succeeded = True
+    finally:
+        _close_owned(
+            entries.close,
+            preserve_failure=not scan_succeeded,
+            failure_reason=LocalInputFailureReason.DIRECTORY_UNREADABLE,
+        )
+    return tuple(sorted(names))
+
+
+def _select_names(
+    entries: Iterable[os.DirEntry[str]],
+    suffix: str,
+    maximum_entries: int,
+    maximum_files: int,
+) -> list[str]:
+    selected: list[str] = []
+    for count, entry in enumerate(entries, start=1):
+        if count > maximum_entries:
+            raise LocalInputSnapshotError(
+                LocalInputFailureReason.TOO_MANY_DIRECTORY_ENTRIES
+            )
+        if entry.name.endswith(suffix):
+            selected.append(entry.name)
+    if len(selected) > maximum_files:
+        raise LocalInputSnapshotError(LocalInputFailureReason.TOO_MANY_SELECTED_FILES)
+    return selected
+
+
+def _read_directory_file(descriptor: int, name: str, maximum_bytes: int) -> bytes:
+    try:
+        file_descriptor = os.open(
+            name,
+            os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
+            dir_fd=descriptor,
+        )
+        raw = _read_open_file(file_descriptor, maximum_bytes)
+    except (OSError, LocalInputSnapshotError):
+        raise LocalInputSnapshotError(
+            LocalInputFailureReason.INVALID_SELECTED_FILE
+        ) from None
+    if len(raw) > maximum_bytes:
+        raise LocalInputSnapshotError(
+            LocalInputFailureReason.INVALID_SELECTED_FILE
+        )
+    return raw

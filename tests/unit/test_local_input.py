@@ -12,6 +12,7 @@ from magnet_provider.local_input import (
     LocalInputFailureReason,
     LocalInputSnapshotError,
     read_bounded_regular_file,
+    read_ordered_bounded_regular_files,
 )
 
 
@@ -204,6 +205,214 @@ class LocalInputSnapshotTests(unittest.TestCase):
                     open_file.assert_not_called()
 
 
+class LocalDirectorySnapshotTests(unittest.TestCase):
+    def test_returns_selected_bytes_in_lexical_name_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "20-second.toml").write_bytes(b"second")
+            (directory / "10-first.toml").write_bytes(b"first")
+            (directory / "ignored.txt").write_bytes(b"ignored")
+            (directory / "ignored.TOML").write_bytes(b"ignored")
+
+            snapshot = _read_directory(directory)
+
+        self.assertEqual(snapshot, (b"first", b"second"))
+
+    def test_enforces_total_and_selected_entry_bounds(self) -> None:
+        cases = (
+            (2, 4, LocalInputFailureReason.TOO_MANY_DIRECTORY_ENTRIES),
+            (3, 1, LocalInputFailureReason.TOO_MANY_SELECTED_FILES),
+            (2, 1, LocalInputFailureReason.TOO_MANY_DIRECTORY_ENTRIES),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "one.toml").write_bytes(b"one")
+            (directory / "two.toml").write_bytes(b"two")
+            (directory / "ignored").write_bytes(b"ignored")
+
+            for maximum_entries, maximum_files, reason in cases:
+                with self.subTest(reason=reason.value):
+                    with self.assertRaises(LocalInputSnapshotError) as raised:
+                        _read_directory(
+                            directory,
+                            maximum_entries=maximum_entries,
+                            maximum_files=maximum_files,
+                        )
+                    self.assertIs(raised.exception.reason, reason)
+
+    def test_rejects_directory_symlink_and_non_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "directory"
+            directory.mkdir()
+            linked = root / "linked"
+            linked.symlink_to(directory, target_is_directory=True)
+            regular = root / "regular"
+            regular.write_bytes(b"input")
+
+            for candidate in (linked, regular):
+                with self.subTest(candidate=candidate.name):
+                    with self.assertRaises(LocalInputSnapshotError) as raised:
+                        _read_directory(candidate)
+                    self.assertIs(
+                        raised.exception.reason,
+                        LocalInputFailureReason.DIRECTORY_UNREADABLE,
+                    )
+
+    def test_selected_symlink_directory_and_oversize_are_invalid(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for kind in ("symlink", "directory", "oversize"):
+                with self.subTest(kind=kind):
+                    directory = root / kind
+                    directory.mkdir()
+                    candidate = directory / "only.toml"
+                    if kind == "symlink":
+                        target = directory / "target"
+                        target.write_bytes(b"target")
+                        candidate.symlink_to(target)
+                    elif kind == "directory":
+                        candidate.mkdir()
+                    else:
+                        candidate.write_bytes(b"large")
+                    with self.assertRaises(LocalInputSnapshotError) as raised:
+                        _read_directory(directory, maximum_file_bytes=4)
+                    self.assertIs(
+                        raised.exception.reason,
+                        LocalInputFailureReason.INVALID_SELECTED_FILE,
+                    )
+
+    def test_directory_replacement_cannot_redirect_selected_files(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "inputs"
+            directory.mkdir()
+            (directory / "only.toml").write_bytes(b"opened")
+            replacement = Path(temporary) / "replacement"
+            replacement.mkdir()
+            (replacement / "only.toml").write_bytes(b"replacement")
+            original_scandir = os.scandir
+
+            def replace_directory(descriptor: int):
+                directory.rename(directory.with_name("opened"))
+                replacement.rename(directory)
+                return original_scandir(descriptor)
+
+            with patch("magnet_provider.local_input.os.scandir", replace_directory):
+                snapshot = _read_directory(directory)
+
+        self.assertEqual(snapshot, (b"opened",))
+
+    def test_selected_fifo_uses_exact_nonblocking_dir_fd_open(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "inputs"
+            directory.mkdir()
+            (directory / "only.toml").write_bytes(b"placeholder")
+            fifo = Path(temporary) / "fifo"
+            os.mkfifo(fifo)
+            fifo_descriptor = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+            selected_call: list[tuple[object, ...]] = []
+            original_open = os.open
+
+            def open_input(path: object, flags: int, *, dir_fd: int | None = None) -> int:
+                if dir_fd is not None:
+                    selected_call.append((path, flags, dir_fd))
+                    return fifo_descriptor
+                return original_open(path, flags)
+
+            with patch("magnet_provider.local_input.os.open", open_input):
+                with self.assertRaises(LocalInputSnapshotError) as raised:
+                    _read_directory(directory)
+
+        flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
+        self.assertEqual(selected_call[0][:2], ("only.toml", flags))
+        self.assertIsInstance(selected_call[0][2], int)
+        self.assertIs(raised.exception.reason, LocalInputFailureReason.INVALID_SELECTED_FILE)
+        with self.assertRaises(OSError):
+            os.fstat(selected_call[0][2])
+
+    def test_unexpected_directory_validation_failure_closes_descriptor(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            descriptors: list[int] = []
+            original_open = os.open
+
+            def capture_open(*args: object, **kwargs: object) -> int:
+                descriptor = original_open(*args, **kwargs)
+                descriptors.append(descriptor)
+                return descriptor
+
+            with patch("magnet_provider.local_input.os.open", capture_open), patch(
+                "magnet_provider.local_input._require_directory_descriptor",
+                side_effect=RuntimeError("sentinel"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "sentinel"):
+                    _read_directory(directory)
+
+            with self.assertRaises(OSError):
+                os.fstat(descriptors[0])
+
+    def test_directory_close_failure_is_classified_or_preserves_primary(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "one.toml").write_bytes(b"one")
+            (directory / "two.toml").write_bytes(b"two")
+            original_close = os.close
+
+            def close_then_fail(descriptor: int) -> None:
+                original_close(descriptor)
+                raise OSError
+
+            for maximum_entries, reason in (
+                (8, LocalInputFailureReason.DIRECTORY_UNREADABLE),
+                (1, LocalInputFailureReason.TOO_MANY_DIRECTORY_ENTRIES),
+            ):
+                with self.subTest(reason=reason.value), patch(
+                    "magnet_provider.local_input.os.close",
+                    close_then_fail,
+                ):
+                    with self.assertRaises(LocalInputSnapshotError) as raised:
+                        _read_directory(directory, maximum_entries=maximum_entries)
+                    self.assertIs(raised.exception.reason, reason)
+
+    def test_scandir_close_failure_is_classified_or_preserves_primary(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "one.toml").write_bytes(b"one")
+            (directory / "two.toml").write_bytes(b"two")
+            original_scandir = os.scandir
+
+            def open_failing_scandir(descriptor: int) -> _CloseFailingScandir:
+                return _CloseFailingScandir(original_scandir(descriptor))
+
+            for maximum_entries, reason in (
+                (8, LocalInputFailureReason.DIRECTORY_UNREADABLE),
+                (1, LocalInputFailureReason.TOO_MANY_DIRECTORY_ENTRIES),
+            ):
+                with self.subTest(reason=reason.value), patch(
+                    "magnet_provider.local_input.os.scandir",
+                    open_failing_scandir,
+                ):
+                    with self.assertRaises(LocalInputSnapshotError) as raised:
+                        _read_directory(directory, maximum_entries=maximum_entries)
+                    self.assertIs(raised.exception.reason, reason)
+
+
+def _read_directory(
+    directory: Path,
+    *,
+    maximum_entries: int = 8,
+    maximum_files: int = 4,
+    maximum_file_bytes: int = 16,
+) -> tuple[bytes, ...]:
+    return read_ordered_bounded_regular_files(
+        directory,
+        filename_suffix=".toml",
+        maximum_directory_entries=maximum_entries,
+        maximum_files=maximum_files,
+        maximum_file_bytes=maximum_file_bytes,
+    )
+
+
 class _FailingSource:
     def __init__(
         self,
@@ -235,6 +444,18 @@ class _FailingSource:
 class _CloseFailingSource(_FailingSource):
     def read(self, _maximum_bytes: int) -> bytes:
         return b"input"
+
+
+class _CloseFailingScandir:
+    def __init__(self, entries: object) -> None:
+        self._entries = entries
+
+    def __iter__(self):
+        return iter(self._entries)  # type: ignore[arg-type]
+
+    def close(self) -> None:
+        self._entries.close()  # type: ignore[attr-defined]
+        raise OSError
 
 
 if __name__ == "__main__":

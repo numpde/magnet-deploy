@@ -16,6 +16,10 @@ from unittest.mock import AsyncMock, patch
 import httpx
 
 from magnet_provider.interpreter import InterpreterTransportError
+from magnet_provider.local_input import (
+    LocalInputFailureReason,
+    LocalInputSnapshotError,
+)
 from magnet_provider.openai_chat_interpreter import (
     OpenAIChatEndpoints,
     load_openai_chat_endpoints,
@@ -554,10 +558,6 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                             turn_timeout_seconds=10,
                         )
 
-                os.mkfifo(path)
-                assert_rejected()
-                path.unlink()
-
                 target = directory / "config-target"
                 _write_config(target)
                 path.symlink_to(target)
@@ -567,6 +567,32 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
 
                 path.write_bytes(b"#" * (1024 * 1024))
                 assert_rejected()
+
+    async def test_maps_directory_snapshot_limits_to_honest_diagnostics(self) -> None:
+        cases = (
+            (
+                LocalInputFailureReason.TOO_MANY_SELECTED_FILES,
+                "at most 4 interpreter endpoints are supported",
+            ),
+            (
+                LocalInputFailureReason.TOO_MANY_DIRECTORY_ENTRIES,
+                "interpreter configuration directory has too many entries",
+            ),
+        )
+        async with httpx.AsyncClient() as client:
+            for reason, message in cases:
+                with self.subTest(reason=reason.value), patch(
+                    "magnet_provider.openai_chat_interpreter."
+                    "read_ordered_bounded_regular_files",
+                    side_effect=LocalInputSnapshotError(reason),
+                ):
+                    with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                        load_openai_chat_endpoints(
+                            Path("unused"),
+                            http_client=client,
+                            request_timeout_seconds=4,
+                            turn_timeout_seconds=10,
+                        )
 
 
 @asynccontextmanager
