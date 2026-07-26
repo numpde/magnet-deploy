@@ -46,6 +46,7 @@ from magnet_provider.interpreter import (
     InterpreterUnavailable,
     InterpreterUnavailableReason,
     interpret,
+    require_interpreter_endpoint_identity,
 )
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.runner_session import (
@@ -226,6 +227,14 @@ class InterpreterEndpointTests(unittest.TestCase):
             with self.subTest(configuration_id=configuration_id, model=model[:16]):
                 with self.assertRaises(TypeError):
                     InterpreterEndpoint(configuration_id, model, call)
+
+    def test_prepared_endpoint_identity_uses_the_live_endpoint_contract(self) -> None:
+        require_interpreter_endpoint_identity("only", "model")
+
+        for configuration_id, model in (("UPPER", "model"), ("only", " ")):
+            with self.subTest(configuration_id=configuration_id, model=model):
+                with self.assertRaises(TypeError):
+                    require_interpreter_endpoint_identity(configuration_id, model)
 
 
 class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):

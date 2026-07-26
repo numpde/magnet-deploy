@@ -167,21 +167,29 @@ class InterpreterEndpoint:
     call: InterpreterCall
 
     def __post_init__(self) -> None:
-        if (
-            type(self.configuration_id) is not str
-            or _CONFIGURATION_ID.fullmatch(self.configuration_id) is None
-        ):
-            raise TypeError("configuration_id must be a bounded safe identifier")
-        if type(self.model) is not str:
-            raise TypeError("model must be bounded non-blank UTF-8 text")
-        try:
-            model_bytes = self.model.encode("utf-8")
-        except UnicodeEncodeError:
-            raise TypeError("model must be bounded non-blank UTF-8 text") from None
-        if not self.model.strip() or len(model_bytes) > MAX_INTERPRETER_MODEL_BYTES:
-            raise TypeError("model must be bounded non-blank UTF-8 text")
+        require_interpreter_endpoint_identity(self.configuration_id, self.model)
         if not callable(self.call):
             raise TypeError("call must be callable")
+
+
+def require_interpreter_endpoint_identity(
+    configuration_id: object,
+    model: object,
+) -> None:
+    """Validate the provenance shared by prepared and live endpoints."""
+
+    if type(configuration_id) is not str or _CONFIGURATION_ID.fullmatch(
+        configuration_id
+    ) is None:
+        raise TypeError("configuration_id must be a bounded safe identifier")
+    if type(model) is not str:
+        raise TypeError("model must be bounded non-blank UTF-8 text")
+    try:
+        model_bytes = model.encode("utf-8")
+    except UnicodeEncodeError:
+        raise TypeError("model must be bounded non-blank UTF-8 text") from None
+    if not model.strip() or len(model_bytes) > MAX_INTERPRETER_MODEL_BYTES:
+        raise TypeError("model must be bounded non-blank UTF-8 text")
 
 
 @dataclass(frozen=True, slots=True)
