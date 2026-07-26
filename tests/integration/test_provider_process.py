@@ -43,6 +43,10 @@ from magnet_provider.attempt_start import (
     StartDisposition,
     ValidatedStartResponse,
 )
+from magnet_provider.analysis_capability import (
+    BoundAnalysisCapability,
+    CapabilityIdentity,
+)
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
     AnalysisProcessorUnavailable,
@@ -81,6 +85,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
     parse_e01_analysis_failure_policy,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
+    RUNNER_CONTRACT_ID as E01_RUNNER_CONTRACT_ID,
 )
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
@@ -1908,6 +1915,25 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    async def test_binding_failure_closes_unbound_runtime_before_serving(self) -> None:
+        events: list[str] = []
+        runtime = _mismatched_runtime()
+        serve = AsyncMock()
+        loop = asyncio.get_running_loop()
+        with (
+            _startup_patches(events),
+            _analysis_binding_patches(runtime, serve),
+            patch.object(loop, "add_signal_handler"),
+            patch.object(loop, "remove_signal_handler"),
+            self.assertRaisesRegex(_StartupValidationError, "analysis_capability"),
+        ):
+            await _run_provider(
+                Path("/unused"), maximum_shutdown_drain_seconds=330
+            )
+
+        runtime.aclose.assert_awaited_once_with()
+        serve.assert_not_awaited()
+
     async def test_httpx_close_failure_still_blocks_later_sends(self) -> None:
         transport = _CloseFailingTransport()
         client = httpx.AsyncClient(transport=transport)
@@ -1983,10 +2009,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         endpoints = _TrackedEndpointOwner(events, fail=True)
         provider = _TrackedProviderClient(events, fail=True)
         primary = RuntimeError("private runtime failure")
+        authority = _authority()
         loop = asyncio.get_running_loop()
-        processor = object()
+        processor = _ReadyProcessor()
         runtime = Mock()
         runtime.processor = processor
+        runtime.runner_ref = "e_01_jvae_nmrexp"
+        runtime.runner_contract_id = E01_RUNNER_CONTRACT_ID
 
         def prepare_runtime(**arguments: object) -> None:
             load = arguments["load_interpreter_endpoints"]
@@ -2026,7 +2055,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             ),
         ), patch(
             "magnet_provider.provider_process._load_analysis_authority",
-            return_value=object(),
+            return_value=authority,
         ), patch(
             "magnet_provider.provider_process.FileTerminalIntentStore",
             return_value=FailingTerminalStore(),
@@ -2075,7 +2104,20 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         construct_endpoints.assert_called_once_with(
             _process_config(drain_timeout=330), interpreter_http=interpreter
         )
-        self.assertIs(serve.call_args.kwargs["analysis_runtime"], runtime)
+        capability = serve.call_args.kwargs["capability"]
+        self.assertIs(capability.authority, authority)
+        self.assertIs(capability.runtime, runtime)
+        self.assertIs(capability.processor, processor)
+        self.assertEqual(
+            capability.identity,
+            CapabilityIdentity(
+                key="e01",
+                analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+                runner_ref="e_01_jvae_nmrexp",
+                runner_contract_id=E01_RUNNER_CONTRACT_ID,
+            ),
+        )
+        self.assertNotIn("analysis_runtime", serve.call_args.kwargs)
         self.assertNotIn("analysis_processor", serve.call_args.kwargs)
         runtime.aclose.assert_awaited_once_with()
         self.assertLess(events.index("endpoint_join"), events.index("interpreter_close"))
@@ -2780,12 +2822,11 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             ):
                 serving = asyncio.create_task(
                     _serve(
-                        authority=_authority(),
+                        capability=_bound_capability(
+                            _CloseOwner(processor=_ReadyProcessor())
+                        ),
                         provider_client=provider,  # type: ignore[arg-type]
                         terminal_intents=_NoTerminalIntents(),
-                        analysis_runtime=_CloseOwner(
-                            processor=_ReadyProcessor()
-                        ),  # type: ignore[arg-type]
                         server_http=_CloseOwner(),  # type: ignore[arg-type]
                         config=_process_config(drain_timeout=1),
                         status_path=status_path,
@@ -2831,6 +2872,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             events=events,
             closed_event=interrupted,
             fail=True,
+            processor=_ReadyProcessor(),
         )
         stop = asyncio.Event()
         stop.set()
@@ -2858,10 +2900,9 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             ) as event:
                 serving = asyncio.create_task(
                     _serve(
-                        authority=_authority(),
+                        capability=_bound_capability(runtime),
                         provider_client=object(),  # type: ignore[arg-type]
                         terminal_intents=_NoTerminalIntents(),
-                        analysis_runtime=runtime,  # type: ignore[arg-type]
                         server_http=server_http,  # type: ignore[arg-type]
                         config=_process_config(drain_timeout=0.001),
                         status_path=Path(directory) / "status",
@@ -2922,6 +2963,9 @@ class _FeedClient:
 
 
 class _CloseOwner:
+    runner_ref = "e_01_jvae_nmrexp"
+    runner_contract_id = E01_RUNNER_CONTRACT_ID
+
     def __init__(
         self,
         closed_event: asyncio.Event | None = None,
@@ -2942,6 +2986,9 @@ class _CloseOwner:
 
 
 class _TrackedCloseOwner:
+    runner_ref = "e_01_jvae_nmrexp"
+    runner_contract_id = E01_RUNNER_CONTRACT_ID
+
     def __init__(
         self,
         name: str,
@@ -3017,6 +3064,8 @@ class _CloseFailingTransport(httpx.AsyncBaseTransport):
 
 
 class _ReadyProcessor:
+    analysis_kind_ref = E01_ANALYSIS_KIND_REF
+
     def __init__(self, readiness: tuple[bool, ...] = (True,)) -> None:
         self._readiness = iter(readiness)
         self.readiness_checks = 0
@@ -3024,6 +3073,55 @@ class _ReadyProcessor:
     async def ensure_ready(self) -> bool:
         self.readiness_checks += 1
         return next(self._readiness)
+
+
+def _bound_capability(runtime: object) -> BoundAnalysisCapability:
+    return BoundAnalysisCapability(
+        identity=CapabilityIdentity(
+            key="e01",
+            analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+            runner_ref="e_01_jvae_nmrexp",
+            runner_contract_id=E01_RUNNER_CONTRACT_ID,
+        ),
+        authority=_authority(),
+        runtime=runtime,  # type: ignore[arg-type]
+    )
+
+
+def _mismatched_runtime() -> Mock:
+    runtime = Mock()
+    runtime.processor.analysis_kind_ref = "other_analysis"
+    runtime.runner_ref = "e_01_jvae_nmrexp"
+    runtime.runner_contract_id = E01_RUNNER_CONTRACT_ID
+    runtime.prepare.return_value = None
+    runtime.aclose = AsyncMock()
+    return runtime
+
+
+def _startup_patches(events: list[str]):
+    return patch.multiple(
+        "magnet_provider.provider_process",
+        _load_startup_inputs=Mock(
+            return_value=(_process_config(drain_timeout=330), _signing_credential())
+        ),
+        _open_server_http_client=Mock(
+            return_value=_TrackedCloseOwner("server", events=events)
+        ),
+        _construct_provider_client=Mock(
+            return_value=_TrackedProviderClient(events)
+        ),
+        FileTerminalIntentStore=Mock(return_value=_NoTerminalIntents(events)),
+        _serve_terminal_recovery=AsyncMock(return_value=None),
+    )
+
+
+def _analysis_binding_patches(runtime: object, serve: AsyncMock):
+    return patch.multiple(
+        "magnet_provider.provider_process",
+        _load_analysis_authority=Mock(return_value=_authority()),
+        E01Runtime=Mock(return_value=runtime),
+        _serve=serve,
+    )
 
 
 def _generation() -> RunGenerationIdentity:

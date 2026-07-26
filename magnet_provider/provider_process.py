@@ -29,6 +29,10 @@ from typing import cast, TypeAlias, TypeVar
 
 import httpx
 
+from magnet_provider.analysis_capability import (
+    BoundAnalysisCapability,
+    CapabilityIdentity,
+)
 from magnet_provider.analysis_runtime import (
     AnalysisRuntime,
     AnalysisRuntimeCleanupError,
@@ -78,7 +82,11 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
     parse_e01_analysis_failure_policy,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import E01Runtime
+from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
+    E01Runtime,
+    RUNNER_CONTRACT_ID as E01_RUNNER_CONTRACT_ID,
+    RUNNER_REF as E01_RUNNER_REF,
+)
 from magnet_provider.job_feed import (
     JobFeedError,
     JobFeedExhausted,
@@ -148,6 +156,12 @@ _INTERPRETER_CONFIG_DIRECTORY = Path(
     "/run/secrets/magnet-provider/openai-chat-completions.d"
 )
 _RUNNER_SOCKET_PATH = "/run/magnet/runner.sock"
+_E01_CAPABILITY_IDENTITY = CapabilityIdentity(
+    key="e01",
+    analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+    runner_ref=E01_RUNNER_REF,
+    runner_contract_id=E01_RUNNER_CONTRACT_ID,
+)
 _STATUS_PATH = Path("/run/magnet-provider/status")
 _LOG_FORMAT = "%(levelname)s %(message)s"
 
@@ -297,7 +311,8 @@ async def _run_provider(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     server_http = _open_server_http_client(config)
-    runtime: E01Runtime | None = None
+    unbound_runtime: E01Runtime | None = None
+    capability: BoundAnalysisCapability | None = None
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
@@ -344,8 +359,8 @@ async def _run_provider(
             # DESIGN-SMELL: The process can assemble only one authority,
             # processor, and runtime. There is no capability-selection boundary
             # for another kind.
-            runtime = E01Runtime()
-            runtime.prepare(
+            unbound_runtime = E01Runtime()
+            unbound_runtime.prepare(
                 load_interpreter_endpoints=lambda **arguments: (
                     _construct_interpreter_endpoints(config, **arguments)
                 ),
@@ -356,11 +371,16 @@ async def _run_provider(
                 ),
                 runner_request_timeout_seconds=config.runner_request_timeout_seconds,
             )
+            capability = _bind_analysis_capability(
+                _E01_CAPABILITY_IDENTITY,
+                authority,
+                unbound_runtime,
+            )
+            unbound_runtime = None
             exit_code = await _serve(
-                authority=authority,
+                capability=capability,
                 provider_client=provider_client,
                 terminal_intents=terminal_intents,
-                analysis_runtime=runtime,
                 server_http=server_http,
                 config=config,
                 status_path=_STATUS_PATH,
@@ -371,7 +391,7 @@ async def _run_provider(
     finally:
         await _close_server_and_runtime(
             server_http,
-            runtime,
+            capability if capability is not None else unbound_runtime,
             failures=cleanup_failures,
         )
         if provider_client is not None:
@@ -402,6 +422,19 @@ async def _run_provider(
     if cleanup_failures:
         return 1
     return exit_code
+
+
+def _bind_analysis_capability(
+    identity: CapabilityIdentity,
+    authority: RunAuthority,
+    runtime: AnalysisRuntime,
+) -> BoundAnalysisCapability:
+    try:
+        return BoundAnalysisCapability(identity, authority, runtime)
+    except (TypeError, ValueError) as error:
+        raise _StartupValidationError(
+            "analysis_capability", str(error)
+        ) from None
 
 
 async def _validate_startup(
@@ -564,10 +597,9 @@ def _open_server_http_client(config: ProviderProcessConfig) -> httpx.AsyncClient
 
 async def _serve(
     *,
-    authority: RunAuthority,
+    capability: BoundAnalysisCapability,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
-    analysis_runtime: AnalysisRuntime,
     server_http: httpx.AsyncClient,
     config: ProviderProcessConfig,
     status_path: Path,
@@ -581,9 +613,9 @@ async def _serve(
 
     async def admit(operation_pace: _Pace) -> int:
         return await _admit_serially(
-            authority=authority,
+            authority=capability.authority,
             provider_client=provider_client,
-            analysis_processor=analysis_runtime.processor,
+            analysis_processor=capability.processor,
             terminal_intents=terminal_intents,
             page_size=config.feed_page_size,
             maximum_pages=config.feed_maximum_pages,
@@ -607,7 +639,7 @@ async def _serve(
         forced_shutdown.set()
         await _close_server_and_runtime(
             server_http,
-            analysis_runtime,
+            capability,
             failures=cleanup_failures,
             interrupt_runtime=True,
         )

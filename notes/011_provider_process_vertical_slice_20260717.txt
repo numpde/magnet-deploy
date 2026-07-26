@@ -50,6 +50,8 @@ Current, implemented boundaries:
   intent through authoritative receipt or reconciliation.
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   process-facing processor, child-lifetime, and cleanup-evidence contract.
+- `~/repos/magnet-deploy/magnet_provider/analysis_capability.py` owns static
+  capability identity and the validated authority/runtime binding.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
   single-slot record, crash-safe replacement, process-lifetime exclusion, and
   reconstruction through the existing complete/fail command types.
