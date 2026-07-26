@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import unittest
 from unittest.mock import Mock
@@ -59,6 +60,16 @@ class ProviderProductTests(unittest.TestCase):
                 ValueError, reason
             ):
                 ProviderProduct(capabilities=(first, second))
+
+    def test_rejects_duplicate_terminal_state_slots(self) -> None:
+        first = _capability()
+        second = replace(
+            _capability(key="other", analysis_kind_ref="other_analysis"),
+            terminal_state_slot=first.terminal_state_slot,
+        )
+
+        with self.assertRaisesRegex(ValueError, "terminal state slots"):
+            ProviderProduct(capabilities=(first, second))
 
     def test_rejects_product_subclass(self) -> None:
         class ProductSubclass(ProviderProduct):

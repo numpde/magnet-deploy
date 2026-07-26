@@ -30,7 +30,12 @@ def _require_unique_product_facts(product: ProviderProduct) -> None:
     analysis_kinds = tuple(
         item.identity.analysis_kind_ref for item in product.capabilities
     )
-    if len(set(keys)) != len(keys):
-        raise ValueError("provider product capability keys must be unique")
-    if len(set(analysis_kinds)) != len(analysis_kinds):
-        raise ValueError("provider product analysis kinds must be unique")
+    state_slots = tuple(item.terminal_state_slot for item in product.capabilities)
+    _require_unique(keys, "capability keys")
+    _require_unique(analysis_kinds, "analysis kinds")
+    _require_unique(state_slots, "terminal state slots")
+
+
+def _require_unique(values: tuple[str, ...], fact_name: str) -> None:
+    if len(set(values)) != len(values):
+        raise ValueError(f"provider product {fact_name} must be unique")
