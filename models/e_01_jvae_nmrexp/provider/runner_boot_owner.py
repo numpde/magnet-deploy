@@ -19,8 +19,8 @@ from typing import TypeVar
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
-from magnet_provider.e01.runner import E01Runner
-from magnet_provider.e01.runner_session import open_ready_runner_session
+from provider.runner import E01Runner
+from provider.runner_session import open_ready_runner_session
 from magnet_provider.runner_session import (
     RunnerSessionClosed,
     RunnerTerminalOutcome,

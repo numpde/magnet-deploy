@@ -30,8 +30,8 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
-from magnet_provider.e01.analysis_failure_policy import E01FailureKind
-from magnet_provider.e01.provider_input import (
+from provider.analysis_failure_policy import E01FailureKind
+from provider.provider_input import (
     ProviderInputError,
     admit_provider_input,
 )

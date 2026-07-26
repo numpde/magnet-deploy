@@ -194,7 +194,7 @@ Model-specific Dockerfiles, entrypoints, verification and serving commands
 remain under the declaration. Generic owner-session attachment, framing,
 terminal categories, and uncertainty live flat under `magnet_provider/`.
 The dependency-light E01 schemas and payload validators remain under
-`magnet_provider/e01/`; the heavy worker remains in the model-owned runner.
+`models/e_01_jvae_nmrexp/provider/`; the heavy worker remains in the model-owned runner.
 This is a narrow mechanics seam, not a generic runner registry or codec.
 
 There is deliberately no target-selection manifest/parser, registry, plugin

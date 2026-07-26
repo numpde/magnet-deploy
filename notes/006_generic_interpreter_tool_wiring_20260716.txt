@@ -42,7 +42,7 @@ Current facts
   now exercises the generic interpreter dispatch and E01 processor from a
   separate provider-side check container. The runner still has no second
   interpretation authority.
-- `~/repos/magnet-deploy/magnet_provider/e01/provider_input.py` owns the
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/provider_input.py` owns the
   currently admitted freeform provider input; its text is the interpreter's
   source, not a substitute typed NMR value.
 - `~/repos/magnet-deploy/magnet_provider/controller.py` already carries
@@ -56,10 +56,10 @@ Current facts
   dispatch, three bounded conversational turns per endpoint, ordered fallback,
   and safe selection provenance. The concrete Chat Completions adapter lives in
   `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py`.
-- `~/repos/magnet-deploy/magnet_provider/e01/processor.py` owns E01
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/processor.py` owns E01
   construction/admission, runner-outcome mapping, and the canonical
   generation-observation result. It depends only on a typed async generation
-  port. `~/repos/magnet-deploy/magnet_provider/e01/runner.py` implements that
+  port. `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/runner.py` implements that
   port and owns projection, fixed decode settings, deterministic seed, request
   correlation, and boot reuse over the generic session owner. Production
   runner startup/readiness composition is implemented by the supervisor,

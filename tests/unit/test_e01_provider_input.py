@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from magnet_provider.e01.provider_input import (
+from provider.provider_input import (
     MAX_PROVIDER_INPUT_TEXT_BYTES,
     ProviderInputError,
     admit_provider_input,

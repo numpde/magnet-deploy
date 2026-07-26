@@ -15,7 +15,6 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import (
     JsonValue,
-    canonical_json_bytes,
     parse_canonical_json_bytes,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
@@ -27,13 +26,13 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     AnalysisUnavailable,
 )
-from magnet_provider.e01.processor import (
+from provider.processor import (
     E01_ANALYSIS_KIND_REF,
     E01AnalysisProcessor,
     E01InterpretationCapability,
     RESULT_SCHEMA_ID,
 )
-from magnet_provider.e01.analysis_failure_policy import (
+from provider.analysis_failure_policy import (
     E01FailureKind,
     parse_e01_analysis_failure_policy,
 )
@@ -248,7 +247,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 self.generic_prompt_path,
             ),
             patch(
-                "magnet_provider.e01.processor._INTERPRETER_PROMPT_PATH",
+                "provider.processor._INTERPRETER_PROMPT_PATH",
                 self.e01_prompt_path,
             ),
             patch(
@@ -609,7 +608,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         primary = _ScriptedEndpointCall(_reported_problem_turn(REPORTED_MESSAGE))
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
-        with self.assertLogs("magnet_provider.e01.processor", level="INFO") as logs:
+        with self.assertLogs("provider.processor", level="INFO") as logs:
             outcome = await _processor(
                 _endpoint("remote", primary),
                 _RecordingGenerator(),
@@ -743,25 +742,30 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
 class PackagedPromptTests(unittest.TestCase):
     def test_all_code_owned_prompts_are_installed_as_markdown(self) -> None:
-        package = files("magnet_provider")
-        for relative_path in (
-            "prompts/interpreter.md",
-            "prompts/protocol_correction.md",
-            "e01/prompts/interpreter.md",
+        for package_name, relative_paths in (
+            (
+                "magnet_provider",
+                ("prompts/interpreter.md", "prompts/protocol_correction.md"),
+            ),
+            ("provider", ("prompts/interpreter.md",)),
         ):
-            with self.subTest(relative_path=relative_path):
-                prompt = package.joinpath(*relative_path.split("/"))
-                self.assertTrue(prompt.is_file())
-                self.assertTrue(prompt.read_text(encoding="utf-8").strip())
+            for relative_path in relative_paths:
+                with self.subTest(
+                    package_name=package_name,
+                    relative_path=relative_path,
+                ):
+                    prompt = files(package_name).joinpath(
+                        *relative_path.split("/")
+                    )
+                    self.assertTrue(prompt.is_file())
+                    self.assertTrue(prompt.read_text(encoding="utf-8").strip())
 
 
 class AnalysisFailurePolicyTests(unittest.TestCase):
     def test_packaged_policy_resolves_fixed_forwarded_and_local_failures(
         self,
     ) -> None:
-        policy_path = files("magnet_provider").joinpath(
-            "e01/analysis_failure_policy.toml"
-        )
+        policy_path = files("provider").joinpath("analysis_failure_policy.toml")
         policy = parse_e01_analysis_failure_policy(policy_path.read_bytes())
 
         fixed = policy.resolve(
@@ -789,9 +793,9 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
         self.assertEqual(forwarded.failure_message, REPORTED_MESSAGE)
 
     def test_policy_requires_every_e01_failure(self) -> None:
-        raw = files("magnet_provider").joinpath(
-            "e01/analysis_failure_policy.toml"
-        ).read_text(encoding="utf-8")
+        raw = files("provider").joinpath("analysis_failure_policy.toml").read_text(
+            encoding="utf-8"
+        )
         incomplete = raw.split("[failures.runner_execution_failed]", 1)[0]
 
         with self.assertRaisesRegex(ValueError, "cover every E01 failure"):

@@ -15,8 +15,8 @@ from magnet_provider.controller import (
     AnalysisRequest,
     AnalysisSucceeded,
 )
-from magnet_provider.e01.processor import E01AnalysisProcessor
-from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
+from provider.processor import E01AnalysisProcessor
+from provider.runner_boot_owner import E01RunnerBootOwner
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
     InterpreterToolInvocation,

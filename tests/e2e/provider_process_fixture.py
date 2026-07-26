@@ -44,7 +44,7 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
-from magnet_provider.e01.processor import E01_ANALYSIS_KIND_REF, RESULT_SCHEMA_ID
+from provider.processor import E01_ANALYSIS_KIND_REF, RESULT_SCHEMA_ID
 from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
 from magnet_provider.job_input import (
     JOB_INPUT_READ_RESPONSE_SCHEMA_ID,

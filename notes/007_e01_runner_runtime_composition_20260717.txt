@@ -32,12 +32,12 @@ current analysis on another model boot.
 Current facts
 -------------
 
-- `~/repos/magnet-deploy/magnet_provider/e01/runner.py` owns one already-ready
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/runner.py` owns one already-ready
   E01 boot. It projects the existing typed `Client1HNmrInput`, derives the
   deterministic seed, applies the fixed E01 decode policy, correlates requests,
   and retires the session after a classified model execution failure. It does
   not discover or replace a boot.
-- `~/repos/magnet-deploy/magnet_provider/e01/runner_session.py` owns the E01
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/runner_session.py` owns the E01
   readiness and request/response wire contracts. Its float-free model-input
   adapter decodes through the existing `Client1HNmrInput` constructor rather
   than maintaining a second semantic parser or value. It delegates private
@@ -60,10 +60,10 @@ Current facts
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/runner/serving_worker.py`
   reports readiness only after model load. A rejected request leaves the worker
   reusable; a classified execution failure is sent before the worker exits.
-- `~/repos/magnet-deploy/magnet_provider/e01/processor.py` already accepts an
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/processor.py` already accepts an
   injected `E01Generator` and independent ordered interpreter endpoints.
   Runner composition must satisfy the former without absorbing the latter.
-- `~/repos/magnet-deploy/magnet_provider/e01/runner_boot_owner.py` owns zero or
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/runner_boot_owner.py` owns zero or
   one attached E01 boot. It establishes readiness before selection, never
   replaces a boot inside `generate()`, reuses success/rejection, and retires
   uncertain or execution-failed exchanges.
@@ -141,7 +141,7 @@ Compose policy, retry loops, environment parsing, or process control.
 `E01RunnerBootOwner`
 ~~~~~~~~~~~~~~~~~~~~
 
-Add `magnet_provider/e01/runner_boot_owner.py` with one concrete
+Add `models/e_01_jvae_nmrexp/provider/runner_boot_owner.py` with one concrete
 `E01RunnerBootOwner`. The name limits its authority: it owns the provider's
 current loaded-boot attachment, while Compose owns runner processes. It is
 E01-scoped because E01 is the only current consumer and because it constructs
@@ -475,7 +475,7 @@ lifecycles.
 Expected implementation tree
 ----------------------------
 
-    magnet_provider/e01/
+    models/e_01_jvae_nmrexp/provider/
       runner.py                         existing one-boot request adapter
       runner_boot_owner.py              current-boot attachment owner
 

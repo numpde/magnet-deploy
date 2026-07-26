@@ -211,10 +211,11 @@ The reviewed e01 Magnet facade owns checkpoint-compatible model construction,
 its client-visible 1H NMR values and codec, tensor assembly, encoding, and
 generation. Its source closure is selected from the pinned
 `~/repos/magnet` Git object by
-`models/e_01_jvae_nmrexp/magnet_closure.paths`. Dependency-light e01 provider
-policy/result code lives under `magnet_provider/e01/`; copied
-model/artifact and runner-build inputs live under
-`models/e_01_jvae_nmrexp/`. This repository owns Server A protocol/lifecycle,
+`models/e_01_jvae_nmrexp/magnet_closure.paths`. The model declaration groups
+dependency-light provider policy/result code under
+`models/e_01_jvae_nmrexp/provider/`, copied model/artifact inputs under
+`models/e_01_jvae_nmrexp/magnet/`, and runner-build inputs under
+`models/e_01_jvae_nmrexp/runner/`. This repository owns Server A protocol/lifecycle,
 freeform and
 interpretation policy, attributable result
 construction, containers, and operational behavior. Model-specific deployment
@@ -449,9 +450,9 @@ request/result meaning. Generic owner-session attachment, bounded canonical
 framing, async request ownership, terminal categories, and delivery ambiguity
 live in `magnet_provider/runner_session.py`. E01 schema ids, request
 and response validation, and frame-cap selection remain in the shared
-`magnet_provider/e01/runner_session.py`. Typed projection, request construction,
+`models/e_01_jvae_nmrexp/provider/runner_session.py`. Typed projection, request construction,
 fixed execution settings, and boot-reuse policy live in the provider-only
-`magnet_provider/e01/runner.py`; heavy service code remains under
+`models/e_01_jvae_nmrexp/provider/runner.py`; heavy service code remains under
 `models/e_01_jvae_nmrexp/runner/`. The provider-side boot owner and production
 runner composition now implement readiness attachment and later replacement;
 the production provider process root remains open. Generic
@@ -562,9 +563,9 @@ Repository and container shape
 ------------------------------
 
 Grow the owning boundary with each delivery slice: deployment-wide Server A
-lifecycle under flat `magnet_provider/`, e01 policy/result code under
-`magnet_provider/e01/`, and model/artifact/runner-build inputs under
-`models/e_01_jvae_nmrexp/`. Copied research/model code lives in its replaceable
+lifecycle under flat `magnet_provider/`, and the E01 provider, model closure,
+and runner-build inputs under `models/e_01_jvae_nmrexp/`. Copied research/model
+code lives in its replaceable
 `magnet/` subtree; the provider wheel includes only its dependency-light
 `client_input` leaf under the authoritative module name. Avoid a generic plugin system, repository
 interfaces without a current replacement seam, or one shared mega-model
@@ -1474,23 +1475,24 @@ Repository file map
 Grow the repository by delivery slice; do not scaffold the final module graph.
 The current ownership tree is intentionally compact:
 
-    magnet_provider/                 dependency-light provider lifecycle
-    magnet_provider/e01/             E01 provider/scientific policy
-    models/e_01_jvae_nmrexp/magnet/  rendered research-owned inference closure
-    models/e_01_jvae_nmrexp/runner/  E01 heavy dependency and target inputs
-    compose/                          reviewed container orchestration
-    contracts/                        pinned upstream and provider vectors
-    repository_checks/                repository/container/lock posture
-    tests/                             product-law tests by owning boundary
+    magnet_provider/                           generic provider lifecycle
+    models/e_01_jvae_nmrexp/provider/          E01 provider/scientific policy
+    models/e_01_jvae_nmrexp/magnet/            rendered inference closure
+    models/e_01_jvae_nmrexp/runner/            E01 runner and target inputs
+    compose/                                    reviewed orchestration
+    contracts/                                  pinned contracts and vectors
+    repository_checks/                          repository/container posture
+    tests/                                       product-law tests
 
 Exact E01 closure identity lives in
 `notes/003_e01_runner_closure_audit_20260713.txt`; generic runner-target lock
 ownership lives in
 `notes/004_runner_declaration_and_target_locks_20260714.txt`.
 
-`magnet_provider/__init__.py` and `magnet_provider/e01/__init__.py` are empty
-package markers, not re-export catalogs. The ownership correction is complete:
-the e01 freeform value/parser lives under `e01/`, while `job_input.py` owns the
+`magnet_provider/__init__.py` and
+`models/e_01_jvae_nmrexp/provider/__init__.py` are empty package markers, not
+re-export catalogs. The ownership correction is complete: the E01 freeform
+value/parser lives under the model's `provider/`, while `job_input.py` owns the
 upstream specification schema and Server A Job-input response without importing
 e01 policy. No compatibility re-export preserves the old lie.
 

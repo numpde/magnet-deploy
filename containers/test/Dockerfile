@@ -6,6 +6,7 @@ FROM ${TEST_BASE_IMAGE} AS python_unit_runner
 WORKDIR /build
 COPY pyproject.toml /build/pyproject.toml
 COPY magnet_provider /build/magnet_provider
+COPY models/e_01_jvae_nmrexp/provider /build/models/e_01_jvae_nmrexp/provider
 # Package the one dependency-light E01 semantic value under its authoritative
 # module name.  The installed-wheel tests therefore exercise the same import
 # boundary as production without acquiring the heavy runner closure.
@@ -21,6 +22,7 @@ RUN --mount=type=bind,source=.,target=/context,ro \
     test -n "$(find /context/models -mindepth 2 -maxdepth 2 -type d -name runner -print -quit)" \
     && test -z "$(find /context/models -mindepth 2 -maxdepth 2 \
         ! -name runner \
+        ! -name provider \
         ! -path /context/models/e_01_jvae_nmrexp/magnet -print -quit)"
 
 COPY --chown=65532:65532 tests/unit /test-suites/unit

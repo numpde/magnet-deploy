@@ -70,6 +70,11 @@ models/*
 models/*/*
 !models/*/runner/
 models/*/runner/*
+!models/*/provider/
+!models/*/provider/*.py
+!models/*/provider/*.toml
+!models/*/provider/prompts/
+!models/*/provider/prompts/*.md
 !models/*/runner/pyproject.toml
 !models/*/runner/Dockerfile.runner
 !models/*/runner/*.py

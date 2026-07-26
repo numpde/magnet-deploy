@@ -23,6 +23,7 @@ where = [".", "models/e_01_jvae_nmrexp"]
 include = [
     "magnet_provider*",
     "magnet.stairway.e_01_jvae_nmrexp.client_input",
+    "provider",
 ]
 namespaces = true
 
@@ -31,6 +32,8 @@ namespaces = true
 # for each interpretation; failure policy is fixed for one provider process.
 magnet_provider = [
     "prompts/*.md",
-    "e01/prompts/*.md",
-    "e01/analysis_failure_policy.toml",
+]
+provider = [
+    "prompts/*.md",
+    "analysis_failure_policy.toml",
 ]

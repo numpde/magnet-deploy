@@ -14,6 +14,7 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
 
 COPY pyproject.toml /build/
 COPY magnet_provider /build/magnet_provider
+COPY models/e_01_jvae_nmrexp/provider /build/models/e_01_jvae_nmrexp/provider
 # The provider needs only the dependency-light typed E01 input. Model code and
 # artifacts remain exclusively in the runner image and trust boundary.
 COPY models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input \

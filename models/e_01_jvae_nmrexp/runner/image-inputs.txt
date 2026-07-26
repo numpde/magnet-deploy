@@ -1,7 +1,7 @@
 magnet_provider/__init__.py
 magnet_provider/canonical_json.py
-magnet_provider/e01/__init__.py
-magnet_provider/e01/runner_session.py
+models/e_01_jvae_nmrexp/provider/__init__.py
+models/e_01_jvae_nmrexp/provider/runner_session.py
 magnet_provider/owner_session_endpoint.py
 magnet_provider/runner_session.py
 models/e_01_jvae_nmrexp/magnet/

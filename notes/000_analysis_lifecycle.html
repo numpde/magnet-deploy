@@ -511,12 +511,12 @@
             <span class="tag current">implemented and proof-composed</span>
           </div>
           <p>
-            The <a href="../magnet_provider/e01/processor.py">E01 processor</a> turns
+            The <a href="../models/e_01_jvae_nmrexp/provider/processor.py">E01 processor</a> turns
             <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a>
             into a typed E01 input and one generic
             <code>AnalysisSucceeded</code>, <code>ClassifiedAnalysisFailure</code>,
             or <code>AnalysisIndeterminate</code> value. The
-            <a href="../magnet_provider/e01/analysis_failure_policy.toml">E01
+            <a href="../models/e_01_jvae_nmrexp/provider/analysis_failure_policy.toml">E01
             failure policy</a> is the single authority that decides whether each
             classified failure becomes an API failure or remains a local hold.
             The typed runner owner owns projection and execution settings.
@@ -567,7 +567,7 @@
             A component is a module or object with one decision-making job. The
             <a href="../magnet_provider/controller.py">controller</a>, E01
             processor, interpreter, result builder, and
-            <a href="../magnet_provider/e01/runner.py">typed runner</a>
+            <a href="../models/e_01_jvae_nmrexp/provider/runner.py">typed runner</a>
             are components; in the production shape they all live in the
             same provider process. They are not five services.
           </p>
@@ -586,7 +586,7 @@
           <div class="card-title"><h3>Wire contract</h3><span class="tag boundary">process boundary</span></div>
           <p>
             A wire contract is needed only when memory is not shared. The E01
-            <a href="../magnet_provider/e01/runner_session.py">canonical-JSON session</a>
+            <a href="../models/e_01_jvae_nmrexp/provider/runner_session.py">canonical-JSON session</a>
             exists because provider and model worker are
             separate processes. Internal provider components should pass typed
             values directly rather than invent another serialization layer.
@@ -646,7 +646,7 @@
           </div>
           <ol class="flow">
             <li><strong>Construct typed input.</strong> The probe routes its local vector through the existing <a href="../models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/__init__.py"><code>Client1HNmrInput</code></a> constructor.</li>
-            <li><strong>Start the fence.</strong> Compose starts the production <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">supervisor</a>; the separate provider probe attaches through <a href="../magnet_provider/e01/runner_boot_owner.py"><code>E01RunnerBootOwner</code></a>.</li>
+            <li><strong>Start the fence.</strong> Compose starts the production <a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py">supervisor</a>; the separate provider probe attaches through <a href="../models/e_01_jvae_nmrexp/provider/runner_boot_owner.py"><code>E01RunnerBootOwner</code></a>.</li>
             <li><strong>Start and load worker.</strong> After accepting that one owner, the supervisor spawns the heavy worker on the inherited connected descriptor.</li>
             <li><strong>Require readiness.</strong> The worker loads the verified model and sends one bounded ready frame before requests are admitted.</li>
             <li><strong>Exchange serial requests.</strong> The <a href="../models/e_01_jvae_nmrexp/runner/serve_check.py">proof</a> covers loaded-vocabulary rejection, boot reuse, deterministic interpretation, and processor success; focused unit tests own synthetic execution-failure and capacity cases.</li>
@@ -664,7 +664,7 @@
         <p>
           The runner probe is not the recurring provider process. It exercises the
           E01-specific text admission, generic interpretation dispatch,
-          <a href="../magnet_provider/e01/processor.py">processor</a>, boot owner,
+          <a href="../models/e_01_jvae_nmrexp/provider/processor.py">processor</a>, boot owner,
           and real worker, but injects a deterministic interpreter callable and
           does not contact Server A or execute <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>.
           The separate <a href="../tests/e2e/provider_process_fixture.py">aggregate provider check</a>
@@ -818,7 +818,7 @@
               <td>Keep the stateful session owner plus its framing functions; do not turn either into a service, codec hierarchy, registry, or plugin framework.</td>
             </tr>
             <tr>
-              <td><strong><a href="../magnet_provider/e01/runner_session.py">E01 wire contract</a></strong></td>
+              <td><strong><a href="../models/e_01_jvae_nmrexp/provider/runner_session.py">E01 wire contract</a></strong></td>
               <td>E01 peers must agree on readiness, request, response, correlation, decode, and candidate evidence.</td>
               <td>The generic kernel must not learn E01 schema ids or payload meaning; the processor must not parse raw response bytes.</td>
               <td>Keep the thin cap-binding send/receive/open/exchange wrappers while both E01 peers consume them.</td>
@@ -848,7 +848,7 @@
               <td>Keep one E01 builder. Remove any second E01 parser in generic code; retain generic outer bounds for every analysis kind.</td>
             </tr>
             <tr>
-              <td><strong><a href="../magnet_provider/interpreter.py">Generic interpreter</a> + <a href="../magnet_provider/e01/processor.py">E01 capability</a></strong></td>
+              <td><strong><a href="../magnet_provider/interpreter.py">Generic interpreter</a> + <a href="../models/e_01_jvae_nmrexp/provider/processor.py">E01 capability</a></strong></td>
               <td>The generic layer owns the two-tool invocation and one protocol repair; E01 alone owns construction and product admission.</td>
               <td>Tool mechanics contain no E01 facts, while the capability imports the authoritative typed constructor without the heavy runner.</td>
               <td>Keep this split because generic invocation policy and E01 construction have different owners today. Do not add a registry before a second real capability exists.</td>
@@ -980,9 +980,9 @@
         <li><strong>Provider controller → Server A.</strong> Only after readiness succeeds, start the execution attempt. This ordering is owned inside <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>, not by the outer admission loop.</li>
         <li><strong>Generic controller → Server A and E01 processor.</strong> First bind a fresh <a href="../magnet_provider/attempt_read.py">Attempt snapshot</a>. Then run the processor while paced signed reads of that exact Attempt continue in parallel. Authoritative Job cancellation stops and joins local analysis without sending complete or fail; prolonged observation loss holds the started Attempt.</li>
         <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedJobInput</code></a>. Generic code preserves the text but stops interpreting it here.</li>
-        <li><strong>E01 processor: admit input.</strong> Apply E01's narrower size and control-character policy through <a href="../magnet_provider/e01/provider_input.py">E01 input admission</a>. Rejected text becomes a classified <code>provider_input_rejected</code> occurrence, not an interpreter or runner call; publication policy later supplies the exact API failure.</li>
-        <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> uses the ordered <a href="../magnet_provider/openai_chat_interpreter.py">Chat Completions endpoints</a>, preserving rejected assistant turns for at most two conversational repairs per endpoint. The <a href="../magnet_provider/e01/processor.py">E01 capability</a> supplies its code-owned prompt, read from its in-container file at the start of each interpretation, constructs the existing typed input, and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
-        <li><strong>E01 runner: project request.</strong> The <a href="../magnet_provider/e01/runner.py">typed runner owner</a> combines the existing <code>Client1HNmrInput</code> with its derived seed, fixed decode policy, and serial request id. The shared <a href="../magnet_provider/e01/runner_session.py">wire validator</a> checks the resulting command.</li>
+        <li><strong>E01 processor: admit input.</strong> Apply E01's narrower size and control-character policy through <a href="../models/e_01_jvae_nmrexp/provider/provider_input.py">E01 input admission</a>. Rejected text becomes a classified <code>provider_input_rejected</code> occurrence, not an interpreter or runner call; publication policy later supplies the exact API failure.</li>
+        <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> uses the ordered <a href="../magnet_provider/openai_chat_interpreter.py">Chat Completions endpoints</a>, preserving rejected assistant turns for at most two conversational repairs per endpoint. The <a href="../models/e_01_jvae_nmrexp/provider/processor.py">E01 capability</a> supplies its code-owned prompt, read from its in-container file at the start of each interpretation, constructs the existing typed input, and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
+        <li><strong>E01 runner: project request.</strong> The <a href="../models/e_01_jvae_nmrexp/provider/runner.py">typed runner owner</a> combines the existing <code>Client1HNmrInput</code> with its derived seed, fixed decode policy, and serial request id. The shared <a href="../models/e_01_jvae_nmrexp/provider/runner_session.py">wire validator</a> checks the resulting command.</li>
         <li><strong>Provider ↔ worker.</strong> The <a href="../magnet_provider/runner_session.py">generic session owner</a> sends one bounded canonical-JSON frame and requires the configured E01 validator to accept one exact correlated response. The supervisor remains off the data path.</li>
         <li><strong>Worker: execute.</strong> Recheck loaded vocabulary and capacity, run the model once, and return success, deterministic rejection, or classified execution failure. Requests within one boot are handled serially.</li>
         <li><strong>E01 processor → generic controller.</strong> Consume the session's already-correlated runner observation and construct exactly one generic success, classified failure, or indeterminate outcome. The boot owner and production composition establish startup and later replacement.</li>
@@ -1110,7 +1110,7 @@
               <td>Implemented with prompts read from in-container files for each interpretation and OpenAI-compatible Chat Completions transport</td>
             </tr>
             <tr>
-              <td><strong><a href="../magnet_provider/runner_session.py">Generic session</a> + <a href="../magnet_provider/e01/runner.py">typed E01 runner</a> + <a href="../magnet_provider/e01/runner_session.py">E01 wire</a></strong></td>
+              <td><strong><a href="../magnet_provider/runner_session.py">Generic session</a> + <a href="../models/e_01_jvae_nmrexp/provider/runner.py">typed E01 runner</a> + <a href="../models/e_01_jvae_nmrexp/provider/runner_session.py">E01 wire</a></strong></td>
               <td>Session: private attachment, bounded framing, serialized async ownership, terminal categories, transport ambiguity. Typed runner: projection, request construction, correlation, and boot reuse. Wire: E01 schemas, limits, and payload evidence.</td>
               <td>Scientific policy, runtime startup and replacement, worker lifetime</td>
               <td>Implemented, unit-proven, and exercised through the production runner composition</td>
@@ -1175,7 +1175,7 @@
             </tr>
             <tr>
               <td>E01 input admission → interpreter</td>
-              <td><a href="../magnet_provider/e01/provider_input.py">validated source text</a></td>
+              <td><a href="../models/e_01_jvae_nmrexp/provider/provider_input.py">validated source text</a></td>
               <td>Exact text accepted by E01's narrower size and control policy</td>
               <td><span class="tag current">admission implemented</span></td>
             </tr>
@@ -1187,13 +1187,13 @@
             </tr>
             <tr>
               <td>Provider process → model worker</td>
-              <td><a href="../magnet_provider/e01/runner_session.py"><code>magnet.e01.runner.generate.request.v1</code></a></td>
+              <td><a href="../models/e_01_jvae_nmrexp/provider/runner_session.py"><code>magnet.e01.runner.generate.request.v1</code></a></td>
               <td>Minimal model input plus seed, decode settings, request id, and schema id</td>
               <td><span class="tag current">contract and async owner exercised through runner and provider composition</span></td>
             </tr>
             <tr>
               <td>Model worker → provider process</td>
-              <td><a href="../magnet_provider/e01/runner_session.py">success / rejected / execution-failed response</a></td>
+              <td><a href="../models/e_01_jvae_nmrexp/provider/runner_session.py">success / rejected / execution-failed response</a></td>
               <td>Exact correlated observation; success echoes the executed input and settings</td>
               <td><span class="tag current">implemented</span></td>
             </tr>
@@ -1230,10 +1230,10 @@
             Invalid provider input, model-reported input problems, unavailable
             interpretation, runner request rejection, and runner execution
             failure become explicit occurrence kinds in the
-            <a href="../magnet_provider/e01/processor.py">E01 processor</a>.
+            <a href="../models/e_01_jvae_nmrexp/provider/processor.py">E01 processor</a>.
             The generic <a href="../magnet_provider/controller.py">controller</a>
             applies the complete parsed
-            <a href="../magnet_provider/e01/analysis_failure_policy.py">policy</a>.
+            <a href="../models/e_01_jvae_nmrexp/provider/analysis_failure_policy.py">policy</a>.
             A rule either retains the attempt locally or supplies the exact API
             failure code and a fixed or deliberately forwarded message.
           </p>
@@ -1247,10 +1247,10 @@
             The <a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">worker</a>
             emits one reasonless execution-failure response and exits when the
             model call or returned facade value is unusable. The current
-            <a href="../magnet_provider/e01/processor.py">E01 processor</a> maps
+            <a href="../models/e_01_jvae_nmrexp/provider/processor.py">E01 processor</a> maps
             that classification to <code>runner_execution_failed</code> without
             exposing an exception or generated value. The current
-            <a href="../magnet_provider/e01/analysis_failure_policy.toml">policy</a>
+            <a href="../models/e_01_jvae_nmrexp/provider/analysis_failure_policy.toml">policy</a>
             keeps this operational failure local rather than reporting it to the
             API.
           </p>
@@ -1340,13 +1340,13 @@
         <article class="card">
           <h3>E01 analysis and serving boundary</h3>
           <ul class="boundary-list">
-            <li><a href="../magnet_provider/e01/processor.py"><code>magnet_provider/e01/processor.py</code></a> — interpretation admission, runner outcome mapping, and result construction</li>
-            <li><a href="../magnet_provider/e01/provider_input.py"><code>magnet_provider/e01/provider_input.py</code></a> — E01-specific text admission</li>
+            <li><a href="../models/e_01_jvae_nmrexp/provider/processor.py"><code>models/e_01_jvae_nmrexp/provider/processor.py</code></a> — interpretation admission, runner outcome mapping, and result construction</li>
+            <li><a href="../models/e_01_jvae_nmrexp/provider/provider_input.py"><code>models/e_01_jvae_nmrexp/provider/provider_input.py</code></a> — E01-specific text admission</li>
             <li><a href="../magnet_provider/runner_session.py"><code>magnet_provider/runner_session.py</code></a> — generic attachment, framing, async ownership, terminal outcomes, and uncertainty</li>
             <li><a href="../magnet_provider/owner_session_endpoint.py"><code>magnet_provider/owner_session_endpoint.py</code></a> — private filesystem endpoint trust</li>
-            <li><a href="../magnet_provider/e01/runner.py"><code>magnet_provider/e01/runner.py</code></a> — typed projection, correlation, settings, and boot-reuse policy</li>
-            <li><a href="../magnet_provider/e01/runner_boot_owner.py"><code>magnet_provider/e01/runner_boot_owner.py</code></a> — current ready-boot attachment and replacement boundary</li>
-            <li><a href="../magnet_provider/e01/runner_session.py"><code>magnet_provider/e01/runner_session.py</code></a> — shared E01 schemas, limits, and payload validators</li>
+            <li><a href="../models/e_01_jvae_nmrexp/provider/runner.py"><code>models/e_01_jvae_nmrexp/provider/runner.py</code></a> — typed projection, correlation, settings, and boot-reuse policy</li>
+            <li><a href="../models/e_01_jvae_nmrexp/provider/runner_boot_owner.py"><code>models/e_01_jvae_nmrexp/provider/runner_boot_owner.py</code></a> — current ready-boot attachment and replacement boundary</li>
+            <li><a href="../models/e_01_jvae_nmrexp/provider/runner_session.py"><code>models/e_01_jvae_nmrexp/provider/runner_session.py</code></a> — shared E01 schemas, limits, and payload validators</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py"><code>owner_session_supervisor.py</code></a> — process lifetime fence</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py"><code>serving_worker.py</code></a> — heavy model service</li>
             <li><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml"><code>serve.compose.yml</code></a> — shared production runner composition</li>

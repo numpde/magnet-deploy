@@ -12,8 +12,8 @@ from unittest.mock import patch
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
-from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
-from magnet_provider.e01.runner_session import (
+from provider.runner_boot_owner import E01RunnerBootOwner
+from provider.runner_session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
@@ -49,7 +49,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             request_timeout=1,
         )
         with patch(
-            "magnet_provider.e01.runner_boot_owner.os.pipe2",
+            "provider.runner_boot_owner.os.pipe2",
             side_effect=OSError("too many open files"),
         ):
             for _ in range(2):

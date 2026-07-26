@@ -65,17 +65,17 @@ from magnet_provider.controller import (
     deliver_retained_terminal_intent,
     run_one,
 )
-from magnet_provider.e01.processor import (
+from provider.processor import (
     E01_ANALYSIS_KIND_REF,
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
     E01AnalysisProcessor,
 )
-from magnet_provider.e01.analysis_failure_policy import (
+from provider.analysis_failure_policy import (
     POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
     parse_e01_analysis_failure_policy,
 )
-from magnet_provider.e01.runner_boot_owner import E01RunnerBootOwner
+from provider.runner_boot_owner import E01RunnerBootOwner
 from magnet_provider.job_feed import (
     JobFeedError,
     JobFeedExhausted,
