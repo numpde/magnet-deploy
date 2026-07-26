@@ -36,9 +36,8 @@ def _definition(*hooks: Mock) -> CapabilityDefinition:
         maximum_result_bytes=1024,
         failure_policy_path=Path("/reviewed/failure-policy.toml"),
         parse_failure_policy=hooks[0],
-        construct_runtime=hooks[1],
-        prepare_runtime=hooks[2],
-        validate_startup=hooks[3],
+        prepare_binding=hooks[1],
+        validate_startup=hooks[2],
         terminal_state_slot="terminal-intent.fixture.v1.json",
     )
 
@@ -86,7 +85,7 @@ def _bound_capability(
 
 
 def _context_inputs() -> tuple[tuple[object, ...], Mock]:
-    hooks = tuple(Mock() for _ in range(4))
+    hooks = tuple(Mock() for _ in range(3))
     definition = _definition(*hooks)
     runtime = _runtime(definition)
     stop = asyncio.Event()
@@ -105,7 +104,7 @@ def _context_inputs() -> tuple[tuple[object, ...], Mock]:
 
 class CapabilityLaneSpecTests(unittest.TestCase):
     def test_retains_inputs_without_invoking_definition_hooks(self) -> None:
-        hooks = tuple(Mock() for _ in range(4))
+        hooks = tuple(Mock() for _ in range(3))
         definition = _definition(*hooks)
         policy = _policy()
 
@@ -117,14 +116,14 @@ class CapabilityLaneSpecTests(unittest.TestCase):
             hook.assert_not_called()
 
     def test_is_frozen(self) -> None:
-        hooks = tuple(Mock() for _ in range(4))
+        hooks = tuple(Mock() for _ in range(3))
         spec = CapabilityLaneSpec(_definition(*hooks), _policy())
 
         with self.assertRaises(FrozenInstanceError):
             spec.policy = _policy()  # type: ignore[misc]
 
     def test_rejects_non_exact_inputs(self) -> None:
-        hooks = tuple(Mock() for _ in range(4))
+        hooks = tuple(Mock() for _ in range(3))
         definition = _definition(*hooks)
         for candidate_definition, policy in (
             (object(), _policy()),

@@ -6,7 +6,17 @@ import unittest
 
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
-from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.capability_definition import (
+    AnalysisContract,
+    CapabilityDefinition,
+    PreparedCapabilityBinding,
+)
+from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRule
+
+
+_FAILURE_POLICY = AnalysisFailurePolicy(
+    (AnalysisFailureRule("fixture_failure", None),)
+)
 
 
 def _callable(*_args: object, **_kwargs: object) -> None:
@@ -27,8 +37,7 @@ def _definition_values() -> dict[str, object]:
         "maximum_result_bytes": 1024,
         "failure_policy_path": Path("/reviewed/failure-policy.toml"),
         "parse_failure_policy": _callable,
-        "construct_runtime": _callable,
-        "prepare_runtime": _callable,
+        "prepare_binding": _callable,
         "validate_startup": _callable,
         "terminal_state_slot": "terminal-intent.fixture.v1.json",
     }
@@ -68,8 +77,7 @@ class CapabilityDefinitionTests(unittest.TestCase):
     def test_rejects_non_callable_hooks(self) -> None:
         for field in (
             "parse_failure_policy",
-            "construct_runtime",
-            "prepare_runtime",
+            "prepare_binding",
             "validate_startup",
         ):
             with self.subTest(field=field), self.assertRaises(TypeError):
@@ -81,6 +89,69 @@ class CapabilityDefinitionTests(unittest.TestCase):
 
         with self.assertRaisesRegex(TypeError, "exact CapabilityDefinition"):
             DefinitionSubclass(**_definition_values())  # type: ignore[arg-type]
+
+
+class PreparedCapabilityBindingTests(unittest.TestCase):
+    def test_retains_one_exact_contract_and_resource_plan(self) -> None:
+        contract = AnalysisContract(
+            result_schema_id="fixture.result.v1",
+            maximum_result_bytes=1024,
+            failure_policy=_FAILURE_POLICY,
+        )
+        prepared = PreparedCapabilityBinding(
+            identity=CapabilityIdentity(
+                "fixture",
+                "fixture_analysis",
+                "fixture_runner",
+                "fixture.runner.v1",
+            ),
+            analysis_contract=contract,
+            construct_runtime=_callable,
+            prepare_runtime=_callable,
+        )
+
+        self.assertIs(prepared.analysis_contract, contract)
+        with self.assertRaises(FrozenInstanceError):
+            prepared.analysis_contract = contract  # type: ignore[misc]
+
+    def test_rejects_invalid_contract_members(self) -> None:
+        with self.assertRaises((TypeError, ValueError)):
+            AnalysisContract(
+                result_schema_id="",
+                maximum_result_bytes=1024,
+                failure_policy=_FAILURE_POLICY,
+            )
+        with self.assertRaises(TypeError):
+            AnalysisContract(  # type: ignore[arg-type]
+                result_schema_id="fixture.result.v1",
+                maximum_result_bytes=1024,
+                failure_policy=object(),
+            )
+
+    def test_rejects_invalid_prepared_members(self) -> None:
+        identity = CapabilityIdentity(
+            "fixture", "fixture_analysis", "fixture_runner", "fixture.runner.v1"
+        )
+        contract = AnalysisContract(
+            result_schema_id="fixture.result.v1",
+            maximum_result_bytes=1024,
+            failure_policy=_FAILURE_POLICY,
+        )
+        for changes in (
+            {"identity": object()},
+            {"analysis_contract": object()},
+            {"construct_runtime": object()},
+            {"prepare_runtime": object()},
+        ):
+            values = {
+                "identity": identity,
+                "analysis_contract": contract,
+                "construct_runtime": _callable,
+                "prepare_runtime": _callable,
+                **changes,
+            }
+            with self.subTest(changes=changes), self.assertRaises(TypeError):
+                PreparedCapabilityBinding(**values)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

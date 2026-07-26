@@ -45,7 +45,11 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptComplete,
     PreparedAttemptFail,
 )
-from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.capability_definition import (
+    AnalysisContract,
+    CapabilityDefinition,
+    PreparedCapabilityBinding,
+)
 from magnet_provider.capability_lane import (
     CapabilityLaneContext,
     CapabilityLanePace as _Pace,
@@ -554,15 +558,33 @@ class _CapabilityRuntimeBinding:
     runtime_owner: NamedCapabilityOwner | None = field(init=False, default=None)
 
     def bind(self) -> BoundAnalysisCapability:
-        authority = _load_analysis_authority(
-            self.spec.definition, self.spec.policy, self.credential
+        prepared = self._prepare()
+        authority = _construct_run_authority(
+            prepared.identity,
+            self.spec.policy,
+            self.credential,
+            prepared.analysis_contract,
         )
-        runtime = self.spec.definition.construct_runtime()
-        self.runtime_owner = NamedCapabilityOwner(
-            self.spec.definition.identity, "runtime", runtime
+        owner = self._activate(prepared)
+        return _bind_analysis_capability(authority, owner)
+
+    def _prepare(self) -> PreparedCapabilityBinding:
+        contract = _load_analysis_contract(self.spec.definition)
+        return _prepare_capability_binding(
+            self.spec.definition,
+            self.binding_config,
+            contract,
         )
-        _prepare_analysis_runtime(self.spec.definition, runtime, self.binding_config)
-        return _bind_analysis_capability(authority, self.runtime_owner)
+
+    def _activate(
+        self,
+        prepared: PreparedCapabilityBinding,
+    ) -> NamedCapabilityOwner:
+        runtime = prepared.construct_runtime()
+        owner = NamedCapabilityOwner(prepared.identity, "runtime", runtime)
+        self.runtime_owner = owner
+        _activate_prepared_runtime(prepared, runtime)
+        return owner
 
 
 async def _run_capability_lane(
@@ -771,17 +793,32 @@ def _bind_analysis_capability(
         ) from None
 
 
-def _prepare_analysis_runtime(
-    definition: CapabilityDefinition,
+def _activate_prepared_runtime(
+    prepared: PreparedCapabilityBinding,
     runtime: AnalysisRuntime,
-    config: CapabilityProcessConfig,
 ) -> None:
     try:
-        definition.prepare_runtime(runtime, config)
+        prepared.prepare_runtime(runtime)
     except (TypeError, ValueError) as error:
-        raise _StartupValidationError(
-            "interpreter_endpoints", str(error)
-        ) from None
+        raise _StartupValidationError("capability_activation", str(error)) from None
+
+
+def _prepare_capability_binding(
+    definition: CapabilityDefinition,
+    config: CapabilityProcessConfig,
+    contract: AnalysisContract,
+) -> PreparedCapabilityBinding:
+    try:
+        prepared = definition.prepare_binding(config, contract)
+    except (TypeError, ValueError) as error:
+        raise _StartupValidationError("capability_preparation", str(error)) from None
+    if type(prepared) is not PreparedCapabilityBinding:
+        raise _StartupValidationError("analysis_capability", "invalid prepared binding")
+    if prepared.identity is not definition.identity:
+        raise _StartupValidationError("analysis_capability", "prepared identity drift")
+    if prepared.analysis_contract is not contract:
+        raise _StartupValidationError("analysis_capability", "prepared contract drift")
+    return prepared
 
 
 async def _validate_startup(
@@ -853,13 +890,27 @@ def _load_analysis_authority(
 ) -> RunAuthority:
     """Load new-analysis authority after retained recovery no longer needs it."""
 
-    failure_policy = _load_failure_policy(definition)
+    contract = _load_analysis_contract(definition)
     return _construct_run_authority(
-        definition,
+        definition.identity,
         policy,
         credential,
-        failure_policy,
+        contract,
     )
+
+
+def _load_analysis_contract(
+    definition: CapabilityDefinition,
+) -> AnalysisContract:
+    failure_policy = _load_failure_policy(definition)
+    try:
+        return AnalysisContract(
+            result_schema_id=definition.result_schema_id,
+            maximum_result_bytes=definition.maximum_result_bytes,
+            failure_policy=failure_policy,
+        )
+    except (TypeError, ValueError) as error:
+        raise _StartupValidationError("run_authority", str(error)) from None
 
 
 def _load_failure_policy(
@@ -880,23 +931,23 @@ def _load_failure_policy(
 
 
 def _construct_run_authority(
-    definition: CapabilityDefinition,
+    identity: CapabilityIdentity,
     policy: CapabilityLanePolicy,
     credential: ProviderSigningCredential,
-    failure_policy: AnalysisFailurePolicy,
+    contract: AnalysisContract,
 ) -> RunAuthority:
     try:
         generation = RunGenerationIdentity(
             provider_ref=credential.provider_ref,
-            analysis_kind_ref=definition.identity.analysis_kind_ref,
+            analysis_kind_ref=identity.analysis_kind_ref,
             generation_id=policy.generation_id,
             scope=CreatedAtWindow(policy.not_before, policy.not_after),
         )
         return RunAuthority(
             generation=generation,
-            result_schema_id=definition.result_schema_id,
-            maximum_result_bytes=definition.maximum_result_bytes,
-            failure_policy=failure_policy,
+            result_schema_id=contract.result_schema_id,
+            maximum_result_bytes=contract.maximum_result_bytes,
+            failure_policy=contract.failure_policy,
         )
     except (TypeError, ValueError) as error:
         raise _StartupValidationError("run_authority", str(error)) from None

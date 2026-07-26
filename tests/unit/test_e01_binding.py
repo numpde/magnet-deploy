@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
 from magnet_provider.analysis_capability import CapabilityIdentity
-from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.capability_definition import (
+    AnalysisContract,
+    CapabilityDefinition,
+    PreparedCapabilityBinding,
+)
+from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRule
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider.startup_documents import CapabilityProcessConfig
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
@@ -13,6 +19,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_CAPABILITY
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
+_RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
 
 
 def _runtime_config() -> CapabilityProcessConfig:
@@ -22,6 +29,16 @@ def _runtime_config() -> CapabilityProcessConfig:
         interpreter_request_timeout_seconds=30.0,
         interpreter_turn_timeout_seconds=90.0,
         interpretation_timeout_seconds=240.0,
+    )
+
+
+def _analysis_contract() -> AnalysisContract:
+    return AnalysisContract(
+        result_schema_id="magnet.e01.generation_observation.v1",
+        maximum_result_bytes=786_432,
+        failure_policy=AnalysisFailurePolicy(
+            (AnalysisFailureRule("fixture_failure", None),)
+        ),
     )
 
 
@@ -56,10 +73,36 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
     def test_constructs_runtime_only_when_invoked(self) -> None:
         runtime = object()
         with patch(f"{_BINDING_MODULE}.E01Runtime", return_value=runtime) as build:
-            constructed = E01_CAPABILITY.construct_runtime()
+            with patch(
+                f"{_BINDING_MODULE}._prepare_endpoint_binding",
+                return_value=((object(),), object()),
+            ):
+                prepared = E01_CAPABILITY.prepare_binding(
+                    _runtime_config(), _analysis_contract()
+                )
+            build.assert_not_called()
+            constructed = prepared.construct_runtime()
 
         self.assertIs(constructed, runtime)
+        self.assertIs(type(prepared), PreparedCapabilityBinding)
         build.assert_called_once_with()
+
+    def test_runtime_construction_acquires_no_child_resources(self) -> None:
+        with patch(
+            f"{_BINDING_MODULE}._prepare_endpoint_binding",
+            return_value=((object(),), object()),
+        ):
+            prepared = E01_CAPABILITY.prepare_binding(
+                _runtime_config(), _analysis_contract()
+            )
+        with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient") as http, patch(
+            f"{_RUNTIME_MODULE}.E01RunnerBootOwner"
+        ) as runner, patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor") as processor:
+            prepared.construct_runtime()
+
+        http.assert_not_called()
+        runner.assert_not_called()
+        processor.assert_not_called()
 
     def test_prepares_runtime_with_e01_resource_facts(self) -> None:
         runtime = Mock()
@@ -70,7 +113,10 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}._prepare_endpoint_binding",
             return_value=(specs, policy),
         ):
-            E01_CAPABILITY.prepare_runtime(runtime, config)
+            prepared_binding = E01_CAPABILITY.prepare_binding(
+                config, _analysis_contract()
+            )
+            prepared_binding.prepare_runtime(runtime)
 
         prepared = runtime.prepare.call_args.kwargs
         self.assertEqual(prepared["runner_socket_path"], "/run/magnet/runner.sock")
@@ -105,17 +151,36 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
         self.assertEqual(policy.request_timeout_seconds, 30.0)
         self.assertEqual(policy.turn_timeout_seconds, 90.0)
 
-    def test_endpoint_preparation_failure_precedes_runtime_preparation(self) -> None:
-        runtime = Mock()
+    def test_endpoint_preparation_failure_precedes_runtime_construction(self) -> None:
         with patch(
             f"{_BINDING_MODULE}._prepare_endpoint_binding",
             side_effect=ValueError("invalid endpoint configuration"),
-        ), self.assertRaisesRegex(ValueError, "invalid endpoint configuration"):
-            E01_CAPABILITY.prepare_runtime(runtime, _runtime_config())
+        ), patch(f"{_BINDING_MODULE}.E01Runtime") as construct, self.assertRaisesRegex(
+            ValueError, "invalid endpoint configuration"
+        ):
+            E01_CAPABILITY.prepare_binding(
+                _runtime_config(), _analysis_contract()
+            )
 
-        runtime.prepare.assert_not_called()
+        construct.assert_not_called()
 
-    def test_runtime_and_startup_share_prepared_endpoint_facts(self) -> None:
+    def test_rejects_invalid_runtime_policy_before_endpoint_reads(self) -> None:
+        invalid = (
+            ("interpretation_timeout_seconds", 0),
+            ("runner_startup_timeout_seconds", 46),
+            ("runner_request_timeout_seconds", float("inf")),
+        )
+        with patch(f"{_BINDING_MODULE}._prepare_endpoint_binding") as prepare:
+            for field, value in invalid:
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    E01_CAPABILITY.prepare_binding(
+                        replace(_runtime_config(), **{field: value}),
+                        _analysis_contract(),
+                    )
+
+        prepare.assert_not_called()
+
+    def test_runtime_binds_only_the_prepared_endpoint_snapshot(self) -> None:
         config = _runtime_config()
         interpreter_http = Mock()
         endpoints = object()
@@ -130,16 +195,15 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             autospec=True,
             return_value=endpoints,
         ) as bind:
-            E01_CAPABILITY.prepare_runtime(runtime, config)
+            prepared_binding = E01_CAPABILITY.prepare_binding(
+                config, _analysis_contract()
+            )
+            prepared_binding.prepare_runtime(runtime)
             callback = runtime.prepare.call_args.kwargs["bind_interpreter_endpoints"]
             self.assertIs(callback(http_client=interpreter_http), endpoints)
-            E01_CAPABILITY.validate_startup(
-                config, interpreter_http=interpreter_http
-            )
 
-        self.assertEqual(prepare.call_count, 2)
-        self.assertEqual(bind.call_count, 2)
-        bind.assert_called_with(specs, policy, http_client=interpreter_http)
+        prepare.assert_called_once_with(config)
+        bind.assert_called_once_with(specs, policy, http_client=interpreter_http)
 
 
 if __name__ == "__main__":

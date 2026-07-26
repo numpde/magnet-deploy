@@ -38,9 +38,51 @@ class RuntimePreparer(Protocol):
     def __call__(
         self,
         runtime: AnalysisRuntime,
-        config: CapabilityProcessConfig,
         /,
     ) -> None: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AnalysisContract:
+    result_schema_id: str
+    maximum_result_bytes: int
+    failure_policy: AnalysisFailurePolicy
+
+    def __post_init__(self) -> None:
+        require_result_schema_id(self.result_schema_id)
+        _validate_result_limit(self.maximum_result_bytes)
+        if type(self.failure_policy) is not AnalysisFailurePolicy:
+            raise TypeError("failure_policy must be an exact AnalysisFailurePolicy")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PreparedCapabilityBinding:
+    """Retain a validated contract and a resource-free activation plan.
+
+    ``construct_runtime`` must acquire no live resources. Resource acquisition
+    belongs to ``prepare_runtime``, after the process has published the owner.
+    """
+
+    identity: CapabilityIdentity
+    analysis_contract: AnalysisContract
+    construct_runtime: RuntimeConstructor
+    prepare_runtime: RuntimePreparer
+
+    def __post_init__(self) -> None:
+        if type(self.identity) is not CapabilityIdentity:
+            raise TypeError("identity must be an exact CapabilityIdentity")
+        if type(self.analysis_contract) is not AnalysisContract:
+            raise TypeError("analysis_contract must be an exact AnalysisContract")
+        _validate_hooks(self, ("construct_runtime", "prepare_runtime"))
+
+
+class CapabilityBindingPreparer(Protocol):
+    def __call__(
+        self,
+        config: CapabilityProcessConfig,
+        analysis_contract: AnalysisContract,
+        /,
+    ) -> PreparedCapabilityBinding: ...
 
 
 class StartupValidator(Protocol):
@@ -60,8 +102,7 @@ class CapabilityDefinition:
     maximum_result_bytes: int
     failure_policy_path: Path
     parse_failure_policy: FailurePolicyParser
-    construct_runtime: RuntimeConstructor
-    prepare_runtime: RuntimePreparer
+    prepare_binding: CapabilityBindingPreparer
     validate_startup: StartupValidator
     terminal_state_slot: str
 
@@ -96,8 +137,12 @@ def _validate_failure_policy_source(definition: CapabilityDefinition) -> None:
 
 
 def _validate_runtime_hooks(definition: CapabilityDefinition) -> None:
-    for name in ("construct_runtime", "prepare_runtime", "validate_startup"):
-        if not callable(getattr(definition, name)):
+    _validate_hooks(definition, ("prepare_binding", "validate_startup"))
+
+
+def _validate_hooks(owner: object, names: tuple[str, ...]) -> None:
+    for name in names:
+        if not callable(getattr(owner, name)):
             raise TypeError(f"{name} must be callable")
 
 
