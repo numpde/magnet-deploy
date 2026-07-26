@@ -56,7 +56,12 @@ def read_ordered_bounded_regular_files(
     maximum_files: int,
     maximum_file_bytes: int,
 ) -> tuple[bytes, ...]:
-    """Snapshot suffix-selected files through one held directory descriptor."""
+    """Read selected files through one held directory descriptor.
+
+    Names are enumerated once, then leaves are opened sequentially relative to
+    the descriptor. A regular replacement may win before its leaf opens, so
+    the returned bytes are not an atomic multi-file generation.
+    """
 
     _require_directory_request(
         directory,
@@ -247,7 +252,12 @@ def _select_and_close(
 ) -> tuple[str, ...]:
     scan_succeeded = False
     try:
-        names = _select_names(entries, suffix, maximum_entries, maximum_files)
+        names = _select_names_or_unreadable(
+            entries,
+            suffix,
+            maximum_entries,
+            maximum_files,
+        )
         scan_succeeded = True
     finally:
         _close_owned(
@@ -256,6 +266,20 @@ def _select_and_close(
             failure_reason=LocalInputFailureReason.DIRECTORY_UNREADABLE,
         )
     return tuple(sorted(names))
+
+
+def _select_names_or_unreadable(
+    entries: Iterable[os.DirEntry[str]],
+    suffix: str,
+    maximum_entries: int,
+    maximum_files: int,
+) -> list[str]:
+    try:
+        return _select_names(entries, suffix, maximum_entries, maximum_files)
+    except OSError:
+        raise LocalInputSnapshotError(
+            LocalInputFailureReason.DIRECTORY_UNREADABLE
+        ) from None
 
 
 def _select_names(

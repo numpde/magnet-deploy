@@ -396,6 +396,32 @@ class LocalDirectorySnapshotTests(unittest.TestCase):
                         _read_directory(directory, maximum_entries=maximum_entries)
                     self.assertIs(raised.exception.reason, reason)
 
+    def test_scandir_iteration_failure_is_path_free_and_closed(self) -> None:
+        self._assert_scandir_iteration_failure(close_error=None)
+
+    def test_scandir_iteration_failure_survives_close_failure(self) -> None:
+        self._assert_scandir_iteration_failure(
+            close_error=OSError("private close path")
+        )
+
+    def _assert_scandir_iteration_failure(
+        self,
+        *,
+        close_error: OSError | None,
+    ) -> None:
+        entries = _IterationFailingScandir(close_error)
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            "magnet_provider.local_input.os.scandir", return_value=entries
+        ):
+            with self.assertRaises(LocalInputSnapshotError) as raised:
+                _read_directory(Path(temporary))
+        self.assertIs(
+            raised.exception.reason,
+            LocalInputFailureReason.DIRECTORY_UNREADABLE,
+        )
+        self.assertNotIn("private", repr(raised.exception))
+        self.assertTrue(entries.close_attempted)
+
 
 def _read_directory(
     directory: Path,
@@ -456,6 +482,23 @@ class _CloseFailingScandir:
     def close(self) -> None:
         self._entries.close()  # type: ignore[attr-defined]
         raise OSError
+
+
+class _IterationFailingScandir:
+    def __init__(self, close_error: OSError | None) -> None:
+        self._close_error = close_error
+        self.close_attempted = False
+
+    def __iter__(self) -> _IterationFailingScandir:
+        return self
+
+    def __next__(self) -> os.DirEntry[str]:
+        raise OSError("private iteration path")
+
+    def close(self) -> None:
+        self.close_attempted = True
+        if self._close_error is not None:
+            raise self._close_error
 
 
 if __name__ == "__main__":
