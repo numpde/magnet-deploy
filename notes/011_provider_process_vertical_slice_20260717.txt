@@ -54,6 +54,8 @@ Current, implemented boundaries:
   authority/runtime binding.
 - `~/repos/magnet-deploy/magnet_provider/capability_definition.py` owns the
   immutable declaration contract consumed by the process root.
+- `~/repos/magnet-deploy/magnet_provider/capability_lane.py` pairs one selected
+  definition with its parsed, resource-free capability process configuration.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
   capability tuple selected for one provider product.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_products/default/__init__.py`

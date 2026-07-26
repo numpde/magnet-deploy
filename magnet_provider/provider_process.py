@@ -39,13 +39,14 @@ from magnet_provider.analysis_runtime import (
     AnalysisRuntime,
     AnalysisRuntimeCleanupError,
 )
-from magnet_provider.capability_definition import CapabilityDefinition
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
     PreparedAttemptComplete,
     PreparedAttemptFail,
 )
+from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.capability_lane import CapabilityLaneSpec
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisProcessorUnavailable,
@@ -332,6 +333,7 @@ async def _run_provider(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
+    spec = CapabilityLaneSpec(definition, config.capability)
     server_http = _open_server_http_client(config.shared)
     runtime_owner: NamedCapabilityOwner | None = None
     capability: BoundAnalysisCapability | None = None
@@ -353,12 +355,12 @@ async def _run_provider(
             server_http=server_http,
         )
         terminal_intents = FileTerminalIntentStore(
-            _terminal_intent_path(definition),
+            _terminal_intent_path(spec.definition),
             server_a_origin=provider_client.origin,
             provider_ref=credential.provider_ref,
         )
         recovery_exit = await _serve_terminal_recovery(
-            identity=definition.identity,
+            identity=spec.definition.identity,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
             server_http=server_http,
@@ -379,22 +381,22 @@ async def _run_provider(
             # for replaying an already-prepared API terminal command. Load them
             # only after that older obligation has been retired.
             authority = _load_analysis_authority(
-                definition,
-                config.capability,
+                spec.definition,
+                spec.config,
                 credential,
             )
             # DESIGN-SMELL: The product can select several definitions, but the
             # process still assembles and serves only one capability runtime.
-            runtime = definition.construct_runtime()
+            runtime = spec.definition.construct_runtime()
             runtime_owner = NamedCapabilityOwner(
-                definition.identity,
+                spec.definition.identity,
                 "runtime",
                 runtime,
             )
             _prepare_analysis_runtime(
-                definition,
+                spec.definition,
                 runtime,
-                config.capability,
+                spec.config,
             )
             capability = _bind_analysis_capability(
                 authority,
@@ -406,7 +408,7 @@ async def _run_provider(
                 terminal_intents=terminal_intents,
                 server_http=server_http,
                 shared_config=config.shared,
-                capability_config=config.capability,
+                capability_config=spec.config,
                 status_path=_STATUS_PATH,
                 stop_event=stop_event,
                 pace=_paced_wait,
@@ -486,7 +488,8 @@ async def _validate_startup(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    _load_analysis_authority(definition, config.capability, credential)
+    spec = CapabilityLaneSpec(definition, config.capability)
+    _load_analysis_authority(spec.definition, spec.config, credential)
     server_http = _open_server_http_client(config.shared)
     interpreter_http: httpx.AsyncClient | None = None
     cleanup_failures: set[_CleanupFailureKey] = set()
@@ -498,8 +501,8 @@ async def _validate_startup(
         )
         interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
         _validate_capability_startup(
-            definition,
-            config.capability,
+            spec.definition,
+            spec.config,
             interpreter_http=interpreter_http,
         )
     finally:
