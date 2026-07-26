@@ -3062,6 +3062,88 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(unavailable.readiness_checks, 1)
         self.assertGreaterEqual(available.readiness_checks, 2)
 
+    async def test_analysis_retry_does_not_block_another_lane(self) -> None:
+        product = _multi_capability_product()
+        first, second = product.capabilities
+        stop = asyncio.Event()
+        forced_shutdown = asyncio.Event()
+        analysis_waiting = asyncio.Event()
+
+        first_processor = _TrackingProcessor(
+            first.identity.analysis_kind_ref, ready=True
+        )
+        second_processor = _TrackingProcessor(
+            second.identity.analysis_kind_ref, ready=True
+        )
+        first_selection = _selection_for_definition(first, "job:first")
+        second_selection = _selection_for_definition(second, "job:second")
+
+        async def pace(
+            interrupt: asyncio.Event | None, _interval: float
+        ) -> bool:
+            if interrupt is None:
+                analysis_waiting.set()
+            else:
+                self.assertIs(interrupt, stop)
+            await stop.wait()
+            return True
+
+        async def run_selected_job(
+            selected: SelectedJob, **arguments: object
+        ) -> object:
+            if arguments["capability_key"] == first.identity.key:
+                self.assertIs(selected, first_selection)
+                self.assertIs(arguments["analysis_processor"], first_processor)
+                report = arguments["report_analysis_availability"]
+                wait = arguments["wait_before_analysis_retry"]
+                self.assertTrue(callable(report) and callable(wait))
+                await report(False)
+                self.assertFalse(await wait())
+                return _job_cancelled()
+            self.assertEqual(arguments["capability_key"], second.identity.key)
+            self.assertIs(selected, second_selection)
+            self.assertIs(arguments["analysis_processor"], second_processor)
+            await analysis_waiting.wait()
+            return _attempt_complete_receipt()
+
+        with tempfile.TemporaryDirectory() as directory:
+            status_board = _ProviderStatusBoard(
+                Path(directory) / "status",
+                tuple(item.identity.key for item in product.capabilities),
+                stop,
+            )
+            operations = (
+                _lane_admission_operation(
+                    first,
+                    first_processor,
+                    _completion_feed(first_selection),
+                    status_board,
+                    forced_shutdown,
+                ),
+                _lane_admission_operation(
+                    second,
+                    second_processor,
+                    _completion_feed(second_selection),
+                    status_board,
+                    forced_shutdown,
+                ),
+            )
+            with patch(
+                "magnet_provider.provider_process.run_one",
+                side_effect=run_selected_job,
+            ) as run_one_call:
+                result = await _run_collection_until(
+                    pace,
+                    operations,
+                    stop,
+                    analysis_waiting,
+                    second_processor.second_readiness,
+                )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(run_one_call.await_count, 2)
+        self.assertGreaterEqual(second_processor.readiness_checks, 2)
+
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
@@ -4333,6 +4415,13 @@ def _attempt_complete_receipt() -> AttemptCompleteReceipt:
         analysis_result_ref="analysis_result:sha256:" + "1" * 64,
         committed_at=datetime(2026, 7, 26, tzinfo=UTC),
         replayed=False,
+    )
+
+
+def _job_cancelled() -> JobCancelled:
+    return JobCancelled(
+        provider_attempt_key="magnet-provider.v1:" + "2" * 64,
+        execution_attempt_ref="execution_attempt:sha256:" + "3" * 64,
     )
 
 
