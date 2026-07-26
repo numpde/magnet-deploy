@@ -148,6 +148,12 @@ E01-scoped because E01 is the only current consumer and because it constructs
 `E01Runner`; do not introduce a generic lifecycle base class, runner registry,
 factory, or plug-in framework.
 
+DESIGN-SMELL: The single-consumer premise no longer settles this boundary once
+one provider may compose runners for several analysis kinds. The prohibition
+currently leaves reusable per-runner cancellation and ownership mechanics
+inside the E01 binding; revisiting that seam does not imply a registry, base
+class, or plug-in framework.
+
 The owner holds zero or one `E01Runner` and structurally satisfies the existing
 `E01Generator` protocol. Its public surface is deliberately small:
 
@@ -297,6 +303,10 @@ real same-runner deployment exists. CPU and CUDA overlays must refine the same
 single runner service and project-scoped UDS volume. `TARGET` changes the
 implementation of that service; it must not create a second project or permit
 CPU and CUDA supervisors to run concurrently for the same provider.
+
+DESIGN-SMELL: The one-selected-runner rule correctly excludes concurrent CPU
+and CUDA targets for the same runner implementation, but the topology has no
+separate axis for distinct analysis-kind runners owned by one provider.
 
 The explicit check uses a separate ephemeral project derived from the checkout,
 runner, and target. It disables production restart behavior, owns its own UDS

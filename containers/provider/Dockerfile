@@ -14,6 +14,9 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
 
 COPY pyproject.toml /build/
 COPY magnet_provider /build/magnet_provider
+# DESIGN-SMELL: The repository-global provider image hard-codes E01 source
+# inputs. A second provider product or a multi-kind product must edit this
+# central image rather than supplying its model binding at build composition.
 COPY models/e_01_jvae_nmrexp/provider /build/models/e_01_jvae_nmrexp/provider
 # The provider needs only the dependency-light typed E01 input. Model code and
 # artifacts remain exclusively in the runner image and trust boundary.

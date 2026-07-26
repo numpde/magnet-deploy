@@ -29,6 +29,9 @@ from magnet_provider.runner_session import (
 )
 
 
+# DESIGN-SMELL: E01 wire fixtures carry runner-neutral cancellation, joining,
+# serialization, replacement, and idempotent-close laws. Another lifecycle
+# implementation could copy those laws without inheriting their proof.
 class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
     def test_rejects_invalid_composition_timeouts(self) -> None:
         for value in (True, 0, float("inf"), 10**1000):

@@ -24,6 +24,12 @@ one selected Job to the existing controller. The process root also owns pacing,
 status, signals, and teardown because they are one lifetime policy. Do not add
 a polling facade, task registry, or status service for this first consumer.
 
+DESIGN-SMELL: This authoritative slice fuses reusable process lifetime policy
+with the first E01 capability. One provider cannot compose independently bound
+analysis-kind resources. Another provider cannot reuse that lifetime through a
+public composition seam without first modifying this module or importing its
+private machinery.
+
 
 Current facts and target facts
 ------------------------------

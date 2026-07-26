@@ -24,6 +24,9 @@ services:
     cpus: 1.0
     mem_limit: 256m
     memswap_limit: 256m
+    # DESIGN-SMELL: One fixed runner service and socket volume leave no
+    # addressable endpoint for a second analysis-kind runner in this provider
+    # deployment.
     depends_on:
       # The socket name disappears after attachment, so the runner has no honest
       # steady Compose healthcheck. The provider's READY handshake proves the

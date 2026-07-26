@@ -76,6 +76,8 @@ _CREDENTIAL_FIELDS = frozenset(
 class ProviderProcessConfig:
     """Closed startup policy with every duration expressed in seconds."""
 
+    # DESIGN-SMELL: Generation, runner, and interpreter settings are anonymous
+    # process-wide singletons, so configuration cannot bind resources to kinds.
     server_a_origin: str
     server_a_http_io_timeout_seconds: float
     maximum_cancellation_observation_gap_seconds: float

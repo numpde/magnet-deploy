@@ -34,6 +34,11 @@ _T = TypeVar("_T")
 class E01RunnerBootOwner:
     """Attach, use, and retire one ready E01 boot at a time."""
 
+    # DESIGN-SMELL: Attachment, cancellation, serialized use, replacement, and
+    # close below do not depend on E01, but concrete E01 construction and
+    # generate arguments keep this per-runner lifecycle from being reused by
+    # another runner implementation. The reusable ownership boundary and model
+    # binding are currently fused.
     def __init__(
         self,
         *,
@@ -179,6 +184,9 @@ class E01RunnerBootOwner:
                 client_input=client_input,
                 provider_attempt_key=provider_attempt_key,
             )
+            # DESIGN-SMELL: E01Runner.generate maps this outcome to session
+            # retirement, while this owner independently maps it to boot
+            # retirement. Repeating that reuse-policy decision can diverge.
             retire = outcome is RunnerTerminalOutcome.EXECUTION_FAILED
             return outcome, response
         except BaseException:

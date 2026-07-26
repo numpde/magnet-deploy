@@ -224,6 +224,9 @@ async def _attempt_cleanup(
         )
 
 
+# DESIGN-SMELL: Cleanup accepts one concrete runner owner and labels its failure
+# only as ``runner_close``. It has no collection/join contract or owner-specific
+# evidence for several runner resources.
 async def _close_clients_and_runner(
     server_http: httpx.AsyncClient,
     interpreter_http: httpx.AsyncClient | None = None,
@@ -329,6 +332,9 @@ async def _run_provider(
                 config,
                 interpreter_http=interpreter_http,
             )
+            # DESIGN-SMELL: The process can assemble only one authority,
+            # processor, and runner owner. There is no capability-selection
+            # boundary for another kind.
             runner_owner = E01RunnerBootOwner(
                 socket_path=_RUNNER_SOCKET_PATH,
                 startup_timeout=config.runner_startup_timeout_seconds,
@@ -757,6 +763,9 @@ async def _serve_terminal_recovery(
         return 1
 
 
+# DESIGN-SMELL: Admission traverses one generation and forwards every selected
+# Job to one processor. Retry and post-terminal readiness for that processor
+# suspend this entire loop, so this seam cannot isolate availability across kinds.
 async def _admit_serially(
     *,
     authority: RunAuthority,
@@ -1433,6 +1442,10 @@ async def _wait_for_processor_ready(
             raise FatalRunError("analysis_processor_readiness_result")
         if stop_event.is_set():
             return False
+        # DESIGN-SMELL: One processor's capability-specific readiness controls
+        # process-wide runner status, while ``runner_unavailable`` carries no
+        # capability or runner identity. Several processors have no aggregation
+        # rule or attributable unavailable event.
         desired_status = (
             processor_available_status if processor_ready else "unready:runner"
         )

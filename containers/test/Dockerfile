@@ -6,6 +6,9 @@ FROM ${TEST_BASE_IMAGE} AS python_unit_runner
 WORKDIR /build
 COPY pyproject.toml /build/pyproject.toml
 COPY magnet_provider /build/magnet_provider
+# DESIGN-SMELL: Installed-package tests copy only the E01 binding and typed
+# input. Another model binding cannot enter this lane without editing the
+# central image assembly and package inventory.
 COPY models/e_01_jvae_nmrexp/provider /build/models/e_01_jvae_nmrexp/provider
 # Package the one dependency-light E01 semantic value under its authoritative
 # module name.  The installed-wheel tests therefore exercise the same import

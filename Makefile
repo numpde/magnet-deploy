@@ -425,6 +425,9 @@ interpreter/model-behavior:
 		/test-suites/model_behavior/run_e01_interpreter.py \
 		--config-dir /run/interpreter-config --repeats "$$repeats"
 
+# DESIGN-SMELL: The aggregate gate names the first runner's input check instead
+# of deriving runner-owned checks from the declaration inventory. Each
+# additional runner otherwise requires another central prerequisite edit.
 check: check/e01-runner-inputs check/image-build-inputs check/provider-credential-install check/runner-selector check/container-posture test/unit test/contract test/integration
 
 test: check

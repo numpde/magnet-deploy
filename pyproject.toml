@@ -23,6 +23,9 @@ where = [".", "models/e_01_jvae_nmrexp"]
 include = [
     "magnet_provider*",
     "magnet.stairway.e_01_jvae_nmrexp.client_input",
+    # DESIGN-SMELL: E01 owns the unqualified top-level ``provider`` package. A
+    # second model package cannot coexist until the import namespace preserves
+    # model identity.
     "provider",
 ]
 namespaces = true

@@ -869,6 +869,9 @@ reconcile_owned_provider_fixture_init_container() {
     fi
 }
 
+# DESIGN-SMELL: This proof accepts any runner selector, but its peer fixture and
+# semantic input are E01-specific. Runner declarations cannot yet supply the
+# provider-level proof case required for another analysis kind.
 run_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
@@ -1449,6 +1452,9 @@ select_runner_gpu_device() {
     printf '%s\n' "$selected_device"
 }
 
+# DESIGN-SMELL: Deployment composition accepts one runner, target, and image
+# tuple and renders one fixed runner service. Supporting several kind-specific
+# runners cuts across selection, ownership, status, logs, and replacement.
 render_deployment_composition() (
     [[ $# -eq 8 ]] || fail \
         'selected deployment renderer received incomplete inputs'
@@ -1810,6 +1816,10 @@ stop_provider_and_require_stable_stop() {
     fi
 }
 
+# DESIGN-SMELL: Replacement validates provider and runner images independently;
+# no admitted fact binds the selected RUNNER/TARGET wire contract to the fixed
+# provider's E01 capability. Incompatibility is observable only after incumbent
+# shutdown and replacement startup.
 run_deployment_up() (
     local image_platform=${IMAGE_PLATFORM:-}
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \

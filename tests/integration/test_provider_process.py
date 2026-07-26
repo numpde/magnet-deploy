@@ -1,5 +1,9 @@
 """Prove process-root composition, readiness, recovery, and bounded shutdown."""
 
+# DESIGN-SMELL: This suite proves lifecycle laws through private process stages
+# and concrete E01 constructors. It has no replaceable capability-composition
+# seam; another binding changes private patch targets and setup throughout.
+
 from __future__ import annotations
 
 import asyncio
