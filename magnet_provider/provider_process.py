@@ -319,6 +319,51 @@ class _ProcessOperationFailed(RuntimeError):
     """A process-owned operation could not reach its native result."""
 
 
+class _LaneCollectionStop(RuntimeError):
+    """A lane exited before the process entered its shared stop state."""
+
+
+class _LaneExitedEarly(RuntimeError):
+    """A capability lane returned while the provider was still serving."""
+
+
+@dataclass(slots=True)
+class _LaneCollectionState:
+    stop_event: asyncio.Event
+    owner: asyncio.Task[object] | None
+    results: list[int]
+    failures: list[BaseException | None]
+    stopping_siblings: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def stop_siblings(self, index: int, failure: BaseException | None) -> None:
+        self.failures[index] = failure
+        self.stopping_siblings.set()
+        raise _LaneCollectionStop
+
+    async def run(
+        self, index: int, operation: _ProcessOperation[int], pace: _Pace
+    ) -> None:
+        try:
+            self.results[index] = await operation(pace)
+        except asyncio.CancelledError as error:
+            if self.owner is not None and self.owner.cancelling():
+                raise
+            if self.stopping_siblings.is_set():
+                raise
+            self.stop_siblings(index, error)
+        except Exception as error:
+            self.stop_siblings(index, error)
+        if not self.stop_event.is_set():
+            failure = _LaneExitedEarly() if self.results[index] == 0 else None
+            self.stop_siblings(index, failure)
+
+    def result(self) -> int:
+        for failure in self.failures:
+            if failure is not None:
+                raise failure
+        return 1 if any(self.results) else 0
+
+
 class _TerminalRetryCutoff(RuntimeError):
     """Forced shutdown cut off delivery or retirement after durable retention."""
 
@@ -561,6 +606,32 @@ async def _run_capability_lane(
     )
 
 
+async def _run_lane_collection(
+    pace: _Pace,
+    *,
+    operations: tuple[tuple[str, _ProcessOperation[int]], ...],
+    stop_event: asyncio.Event,
+) -> int:
+    """Join every lane and preserve product-order failure identity."""
+
+    state = _LaneCollectionState(
+        stop_event,
+        asyncio.current_task(),
+        [0] * len(operations),
+        [None] * len(operations),
+    )
+
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            for index, (key, operation) in enumerate(operations):
+                tasks.create_task(
+                    state.run(index, operation, pace), name=f"provider-lane:{key}"
+                )
+    except* _LaneCollectionStop:
+        pass
+    return state.result()
+
+
 async def _run_provider(
     product: ProviderProduct,
     config_path: Path,
@@ -628,7 +699,11 @@ async def _run_provider(
 
         try:
             exit_code = await _run_with_shutdown_drain(
-                run_lane,
+                partial(
+                    _run_lane_collection,
+                    operations=((definition.identity.key, run_lane),),
+                    stop_event=stop_event,
+                ),
                 pace=_paced_wait,
                 task_name="provider-capability-lanes",
                 task_failure_event="capability_lanes_failed",

@@ -94,6 +94,7 @@ from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import (
     _CapabilityRuntimeBinding,
+    _LaneExitedEarly,
     _ProviderStatusBoard,
     _ProcessOperationFailed,
     _StartupValidationError,
@@ -112,6 +113,7 @@ from magnet_provider.provider_process import (
     _read_status,
     _report_cleanup_failure,
     _run_capability_lane,
+    _run_lane_collection,
     _run_provider,
     _run_selected_job,
     _run_with_shutdown_drain,
@@ -2260,6 +2262,124 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         context.assert_not_called()
         serve.assert_not_called()
 
+    async def test_lane_collection_starts_and_joins_every_lane(self) -> None:
+        stop = asyncio.Event()
+        all_started = asyncio.Event()
+        started: set[str] = set()
+        joined: list[str] = []
+
+        def operation(key: str):
+            async def run(_pace: object) -> int:
+                started.add(key)
+                if len(started) == 2:
+                    all_started.set()
+                await stop.wait()
+                joined.append(key)
+                return 0
+
+            return run
+
+        operations = tuple(
+            (key, operation(key)) for key in ("fixture_one", "fixture_two")
+        )
+        collection = asyncio.create_task(
+            _run_lane_collection(
+                AsyncMock(),  # type: ignore[arg-type]
+                operations=operations,
+                stop_event=stop,
+            )
+        )
+        try:
+            await asyncio.wait_for(all_started.wait(), timeout=1)
+            active_names = {task.get_name() for task in asyncio.all_tasks()}
+            self.assertTrue(
+                {"provider-lane:fixture_one", "provider-lane:fixture_two"}
+                <= active_names
+            )
+        finally:
+            stop.set()
+            result = await _join_test_task(collection)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(set(joined), {"fixture_one", "fixture_two"})
+        remaining_names = {task.get_name() for task in asyncio.all_tasks()}
+        self.assertFalse(any(name.startswith("provider-lane:") for name in remaining_names))
+
+    async def test_lane_collection_rejects_early_exit_after_joining_sibling(
+        self,
+    ) -> None:
+        sibling_started = asyncio.Event()
+        sibling_joined = asyncio.Event()
+        emergency_release = asyncio.Event()
+
+        async def block(_pace: object) -> int:
+            sibling_started.set()
+            try:
+                await emergency_release.wait()
+            finally:
+                sibling_joined.set()
+            return 0
+
+        async def exit_early(_pace: object) -> int:
+            await sibling_started.wait()
+            return 0
+
+        collection = asyncio.create_task(
+            _run_lane_collection(
+                AsyncMock(),  # type: ignore[arg-type]
+                operations=(("blocking", block), ("early", exit_early)),
+                stop_event=asyncio.Event(),
+            )
+        )
+        try:
+            with self.assertRaises(_LaneExitedEarly):
+                await _join_test_task(collection)
+        finally:
+            emergency_release.set()
+            if not collection.done():
+                await _join_test_task(collection)
+
+        self.assertTrue(sibling_joined.is_set())
+
+    async def test_lane_collection_classifies_self_cancellation(self) -> None:
+        sibling_started = asyncio.Event()
+        sibling_joined = asyncio.Event()
+        emergency_release = asyncio.Event()
+
+        async def block(_pace: object) -> int:
+            sibling_started.set()
+            try:
+                await emergency_release.wait()
+            finally:
+                sibling_joined.set()
+            return 0
+
+        async def cancel_self(_pace: object) -> int:
+            await sibling_started.wait()
+            task = asyncio.current_task()
+            if task is None:
+                raise AssertionError("lane operation must have an owned task")
+            task.cancel()
+            await asyncio.sleep(0)
+            raise AssertionError("self-cancelled lane resumed")
+
+        collection = asyncio.create_task(
+            _run_lane_collection(
+                AsyncMock(),  # type: ignore[arg-type]
+                operations=(("blocking", block), ("cancelled", cancel_self)),
+                stop_event=asyncio.Event(),
+            )
+        )
+        try:
+            with self.assertRaises(asyncio.CancelledError):
+                await _join_test_task(collection)
+        finally:
+            emergency_release.set()
+            if not collection.done():
+                await _join_test_task(collection)
+
+        self.assertTrue(sibling_joined.is_set())
+
     async def test_binding_failure_closes_unbound_runtime_before_serving(self) -> None:
         events: list[str] = []
         runtime = _mismatched_runtime()
@@ -2309,7 +2429,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         events: list[str] = []
         runtime = _ready_runtime()
         definition = _analysis_definition(runtime, events)
-        serve = AsyncMock(side_effect=lambda **_arguments: events.append("serve") or 0)
+
+        async def serve_lane(**arguments: object) -> int:
+            events.append("serve")
+            arguments["lane"].stop_event.set()  # type: ignore[union-attr]
+            return 0
+
+        serve = AsyncMock(side_effect=serve_lane)
 
         exit_code = await _run_with_definition(definition, serve, events)
 
@@ -3950,6 +4076,7 @@ def _definition_process_patches(
     return patch.multiple(
         "magnet_provider.provider_process",
         _load_analysis_authority=Mock(side_effect=load_authority),
+        _publish_status=Mock(),
         _serve=serve,
     )
 
@@ -4108,6 +4235,15 @@ def _lane_executor_binding() -> Mock:
     binding = Mock(spec=_CapabilityRuntimeBinding)
     binding.spec = CapabilityLaneSpec(E01_CAPABILITY, _capability_config())
     return binding
+
+
+async def _join_test_task(task: asyncio.Task[object]) -> object:
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), timeout=1)
+    except TimeoutError:
+        task.cancel()
+        await _join_task(task)
+        raise
 
 
 class _ProviderIdentity:
