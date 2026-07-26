@@ -19,7 +19,10 @@ from magnet_provider.controller import AnalysisFailurePolicy
 from magnet_provider.startup_documents import CapabilityProcessConfig
 
 
-_STATE_SLOT = re.compile(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*", re.ASCII)
+_STATE_SLOT = re.compile(
+    r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*[.]json",
+    re.ASCII,
+)
 _MAX_STATE_SLOT_CHARACTERS = 128
 
 
@@ -104,4 +107,4 @@ def _validate_state_slot(value: object) -> None:
         or len(value) > _MAX_STATE_SLOT_CHARACTERS
         or _STATE_SLOT.fullmatch(value) is None
     ):
-        raise ValueError("terminal_state_slot must be a bounded filename")
+        raise ValueError("terminal_state_slot must be a bounded .json filename")

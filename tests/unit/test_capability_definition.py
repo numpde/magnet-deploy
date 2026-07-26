@@ -56,6 +56,9 @@ class CapabilityDefinitionTests(unittest.TestCase):
             ("failure_policy_path", "/not/a/path"),
             ("failure_policy_path", Path("relative-policy.toml")),
             ("terminal_state_slot", "../escape"),
+            ("terminal_state_slot", "terminal-intent.fixture.v1"),
+            ("terminal_state_slot", "terminal-intent.fixture.v1.json.lock"),
+            ("terminal_state_slot", "terminal-intent.fixture.v1.json.pending"),
         ):
             with self.subTest(field=field), self.assertRaises(
                 (TypeError, ValueError)
