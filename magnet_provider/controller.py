@@ -56,6 +56,7 @@ from magnet_provider.attempt_progress import (
     InvalidProgressResponse,
     PreparedAttemptProgress,
     ProgressResponseDrift,
+    is_attempt_progress_condition_code,
     parse_attempt_progress_response,
     prepare_attempt_progress,
 )
@@ -2282,8 +2283,7 @@ def _validate_success(value: object) -> None:
 def _validate_analysis_unavailability(value: object) -> None:
     if (
         type(value) is not AnalysisUnavailable
-        or type(value.kind) is not str
-        or _SAFE_CODED_REASON.fullmatch(value.kind) is None
+        or not is_attempt_progress_condition_code(value.kind)
     ):
         raise ControllerValueError("invalid_analysis_unavailability")
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol
+from typing import Protocol, TypeGuard
 
 from magnet_provider.attempt_start import is_execution_attempt_ref
 from magnet_provider.canonical_json import (
@@ -33,6 +33,16 @@ _RESPONSE_FIELDS = {
 }
 _CONDITION_CODE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 _MAX_CONDITION_CODE_CHARACTERS = 128
+
+
+def is_attempt_progress_condition_code(value: object) -> TypeGuard[str]:
+    """Return whether a non-null value satisfies the exact wire contract."""
+
+    return (
+        type(value) is str
+        and 1 <= len(value) <= _MAX_CONDITION_CODE_CHARACTERS
+        and _CONDITION_CODE.fullmatch(value) is not None
+    )
 
 
 class AttemptProgressError(ValueError):
@@ -193,11 +203,7 @@ def _require_phase(value: object) -> None:
 def _require_condition_code(value: object) -> str | None:
     if value is None:
         return None
-    if (
-        type(value) is not str
-        or not 1 <= len(value) <= _MAX_CONDITION_CODE_CHARACTERS
-        or _CONDITION_CODE.fullmatch(value) is None
-    ):
+    if not is_attempt_progress_condition_code(value):
         raise AttemptProgressError("invalid_condition_code")
     return value
 

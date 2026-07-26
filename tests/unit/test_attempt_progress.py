@@ -9,6 +9,7 @@ from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
     InvalidProgressResponse,
     ProgressResponseDrift,
+    is_attempt_progress_condition_code,
     parse_attempt_progress_response,
     prepare_attempt_progress,
 )
@@ -19,6 +20,32 @@ EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 
 
 class AttemptProgressContractTests(unittest.TestCase):
+    def test_condition_code_predicate_enforces_exact_non_null_contract(self) -> None:
+        class StringSubclass(str):
+            pass
+
+        for condition_code in ("a", "a0_b1_c2", "x" * 128):
+            with self.subTest(condition_code=condition_code):
+                self.assertTrue(
+                    is_attempt_progress_condition_code(condition_code)
+                )
+
+        for condition_code in (
+            None,
+            "",
+            "not-valid",
+            "Uppercase",
+            "two__segments",
+            "trailing_",
+            "x" * 129,
+            1,
+            StringSubclass("looks_valid"),
+        ):
+            with self.subTest(condition_code=condition_code):
+                self.assertFalse(
+                    is_attempt_progress_condition_code(condition_code)
+                )
+
     def test_prepares_path_identity_and_exact_body(self) -> None:
         command = prepare_attempt_progress(
             execution_attempt_ref=EXECUTION_ATTEMPT_REF,

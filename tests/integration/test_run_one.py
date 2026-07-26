@@ -3244,7 +3244,15 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.fail_command)
 
     def test_analysis_unavailability_requires_a_safe_kind(self) -> None:
-        for kind in ("", "bad-kind", "UPPER", "x" * 65, 1):
+        for kind in (
+            "",
+            "bad-kind",
+            "UPPER",
+            "two__segments",
+            "trailing_",
+            "x" * 129,
+            1,
+        ):
             with self.subTest(kind=kind):
                 with self.assertRaises(ControllerValueError) as caught:
                     AnalysisUnavailable(kind)  # type: ignore[arg-type]
@@ -3252,6 +3260,23 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     caught.exception.reason,
                     "invalid_analysis_unavailability",
                 )
+
+    def test_analysis_unavailability_kinds_are_progress_conditions(self) -> None:
+        for kind in (
+            "a",
+            "interpreter_unavailable",
+            "a0_b1_c2",
+            "x" * 128,
+        ):
+            with self.subTest(kind=kind):
+                unavailable = AnalysisUnavailable(kind)
+                command = prepare_attempt_progress(
+                    execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                    phase=AttemptProgressPhase.PREPARING,
+                    condition_code=unavailable.kind,
+                )
+
+                self.assertEqual(command.condition_code, unavailable.kind)
 
     async def test_unavailability_cannot_escape_the_retry_boundary(self) -> None:
         calls: list[str] = []
