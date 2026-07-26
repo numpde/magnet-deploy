@@ -13,7 +13,9 @@ from time import monotonic
 import httpx
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
-from provider.processor import E01InterpretationCapability
+from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
+    E01InterpretationCapability,
+)
 from magnet_provider.interpreter import (
     InterpretationCapability,
     InterpreterEndpoint,

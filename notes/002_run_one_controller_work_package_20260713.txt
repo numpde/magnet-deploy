@@ -100,7 +100,7 @@ mechanics:
 Model-specific code has two different deployment owners:
 
 - dependency-light e01 provider policy, interpretation, and result construction
-  live under the explicit `models/e_01_jvae_nmrexp/provider/` application package;
+  live under the explicit `models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/` application package;
 - copied model/artifact and runner-build inputs live under
   `models/e_01_jvae_nmrexp/`.
 
@@ -120,7 +120,7 @@ Model boundary and closure
 --------------------------
 
 Generic Server A input handling lives in `magnet_provider/job_input.py`.
-E01 freeform policy lives in `models/e_01_jvae_nmrexp/provider/provider_input.py`; the
+E01 freeform policy lives in `models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/provider_input.py`; the
 generic controller never imports it. Prepared start and terminal values live in
 their operation modules, not in the controller. This ownership is current
 architecture, not a compatibility promise for deleted module names.

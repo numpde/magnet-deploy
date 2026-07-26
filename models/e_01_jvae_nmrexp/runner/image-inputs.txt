@@ -3,8 +3,8 @@ magnet_provider/canonical_json.py
 magnet_provider/owner_session_endpoint.py
 magnet_provider/runner_session.py
 models/e_01_jvae_nmrexp/magnet/
-models/e_01_jvae_nmrexp/provider/__init__.py
-models/e_01_jvae_nmrexp/provider/runner_session.py
+models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/__init__.py
+models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_session.py
 models/e_01_jvae_nmrexp/runner/Dockerfile.runner
 models/e_01_jvae_nmrexp/runner/build-requirements.lock
 models/e_01_jvae_nmrexp/runner/checkpoint-artifacts.sha256

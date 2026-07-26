@@ -26,13 +26,13 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     AnalysisUnavailable,
 )
-from provider.processor import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01_ANALYSIS_KIND_REF,
     E01AnalysisProcessor,
     E01InterpretationCapability,
     RESULT_SCHEMA_ID,
 )
-from provider.analysis_failure_policy import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
     parse_e01_analysis_failure_policy,
 )
@@ -247,7 +247,8 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 self.generic_prompt_path,
             ),
             patch(
-                "provider.processor._INTERPRETER_PROMPT_PATH",
+                "magnet_provider_bindings.e_01_jvae_nmrexp.processor."
+                "_INTERPRETER_PROMPT_PATH",
                 self.e01_prompt_path,
             ),
             patch(
@@ -608,7 +609,10 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         primary = _ScriptedEndpointCall(_reported_problem_turn(REPORTED_MESSAGE))
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
-        with self.assertLogs("provider.processor", level="INFO") as logs:
+        with self.assertLogs(
+            "magnet_provider_bindings.e_01_jvae_nmrexp.processor",
+            level="INFO",
+        ) as logs:
             outcome = await _processor(
                 _endpoint("remote", primary),
                 _RecordingGenerator(),
@@ -747,7 +751,10 @@ class PackagedPromptTests(unittest.TestCase):
                 "magnet_provider",
                 ("prompts/interpreter.md", "prompts/protocol_correction.md"),
             ),
-            ("provider", ("prompts/interpreter.md",)),
+            (
+                "magnet_provider_bindings.e_01_jvae_nmrexp",
+                ("prompts/interpreter.md",),
+            ),
         ):
             for relative_path in relative_paths:
                 with self.subTest(
@@ -765,7 +772,9 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
     def test_packaged_policy_resolves_fixed_forwarded_and_local_failures(
         self,
     ) -> None:
-        policy_path = files("provider").joinpath("analysis_failure_policy.toml")
+        policy_path = files(
+            "magnet_provider_bindings.e_01_jvae_nmrexp"
+        ).joinpath("analysis_failure_policy.toml")
         policy = parse_e01_analysis_failure_policy(policy_path.read_bytes())
 
         fixed = policy.resolve(
@@ -793,9 +802,9 @@ class AnalysisFailurePolicyTests(unittest.TestCase):
         self.assertEqual(forwarded.failure_message, REPORTED_MESSAGE)
 
     def test_policy_requires_every_e01_failure(self) -> None:
-        raw = files("provider").joinpath("analysis_failure_policy.toml").read_text(
-            encoding="utf-8"
-        )
+        raw = files("magnet_provider_bindings.e_01_jvae_nmrexp").joinpath(
+            "analysis_failure_policy.toml"
+        ).read_text(encoding="utf-8")
         incomplete = raw.split("[failures.runner_execution_failed]", 1)[0]
 
         with self.assertRaisesRegex(ValueError, "cover every E01 failure"):

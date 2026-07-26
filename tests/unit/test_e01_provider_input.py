@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from provider.provider_input import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.provider_input import (
     MAX_PROVIDER_INPUT_TEXT_BYTES,
     ProviderInputError,
     admit_provider_input,

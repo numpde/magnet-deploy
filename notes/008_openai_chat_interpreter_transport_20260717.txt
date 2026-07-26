@@ -80,7 +80,7 @@ The code-owned prompts are ordinary packaged Markdown files:
 
 - `~/repos/magnet-deploy/magnet_provider/prompts/interpreter.md` is the generic
   system prompt;
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/prompts/interpreter.md` is the E01
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/prompts/interpreter.md` is the E01
   capability user message;
 - `~/repos/magnet-deploy/magnet_provider/prompts/protocol_correction.md` is the
   generic repair user message.

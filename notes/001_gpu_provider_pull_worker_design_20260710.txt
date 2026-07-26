@@ -213,7 +213,7 @@ generation. Its source closure is selected from the pinned
 `~/repos/magnet` Git object by
 `models/e_01_jvae_nmrexp/magnet_closure.paths`. The model declaration groups
 dependency-light provider policy/result code under
-`models/e_01_jvae_nmrexp/provider/`, copied model/artifact inputs under
+`models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/`, copied model/artifact inputs under
 `models/e_01_jvae_nmrexp/magnet/`, and runner-build inputs under
 `models/e_01_jvae_nmrexp/runner/`. This repository owns Server A protocol/lifecycle,
 freeform and
@@ -450,9 +450,9 @@ request/result meaning. Generic owner-session attachment, bounded canonical
 framing, async request ownership, terminal categories, and delivery ambiguity
 live in `magnet_provider/runner_session.py`. E01 schema ids, request
 and response validation, and frame-cap selection remain in the shared
-`models/e_01_jvae_nmrexp/provider/runner_session.py`. Typed projection, request construction,
+`models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_session.py`. Typed projection, request construction,
 fixed execution settings, and boot-reuse policy live in the provider-only
-`models/e_01_jvae_nmrexp/provider/runner.py`; heavy service code remains under
+`models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner.py`; heavy service code remains under
 `models/e_01_jvae_nmrexp/runner/`. The provider-side boot owner and production
 runner composition now implement readiness attachment and later replacement;
 the production provider process root remains open. Generic
@@ -1476,7 +1476,7 @@ Grow the repository by delivery slice; do not scaffold the final module graph.
 The current ownership tree is intentionally compact:
 
     magnet_provider/                           generic provider lifecycle
-    models/e_01_jvae_nmrexp/provider/          E01 provider/scientific policy
+    models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/          E01 provider/scientific policy
     models/e_01_jvae_nmrexp/magnet/            rendered inference closure
     models/e_01_jvae_nmrexp/runner/            E01 runner and target inputs
     compose/                                    reviewed orchestration
@@ -1490,7 +1490,7 @@ ownership lives in
 `notes/004_runner_declaration_and_target_locks_20260714.txt`.
 
 `magnet_provider/__init__.py` and
-`models/e_01_jvae_nmrexp/provider/__init__.py` are empty package markers, not
+`models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/__init__.py` are empty package markers, not
 re-export catalogs. The ownership correction is complete: the E01 freeform
 value/parser lives under the model's `provider/`, while `job_input.py` owns the
 upstream specification schema and Server A Job-input response without importing

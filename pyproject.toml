@@ -19,14 +19,11 @@ dependencies = [
 build = ["setuptools==79.0.1"]
 
 [tool.setuptools.packages.find]
-where = [".", "models/e_01_jvae_nmrexp"]
+where = [".", "models/e_01_jvae_nmrexp", "models/e_01_jvae_nmrexp/provider"]
 include = [
-    "magnet_provider*",
+    "magnet_provider",
     "magnet.stairway.e_01_jvae_nmrexp.client_input",
-    # DESIGN-SMELL: E01 owns the unqualified top-level ``provider`` package. A
-    # second model package cannot coexist until the import namespace preserves
-    # model identity.
-    "provider",
+    "magnet_provider_bindings.e_01_jvae_nmrexp",
 ]
 namespaces = true
 
@@ -36,7 +33,7 @@ namespaces = true
 magnet_provider = [
     "prompts/*.md",
 ]
-provider = [
+"magnet_provider_bindings.e_01_jvae_nmrexp" = [
     "prompts/*.md",
     "analysis_failure_policy.toml",
 ]

@@ -10,7 +10,7 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
 from magnet_provider.canonical_json import JsonValue
-from provider.runner_session import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MAX_FRAME_BYTES,
     MAX_REQUEST_ID,

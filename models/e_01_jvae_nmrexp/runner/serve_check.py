@@ -15,8 +15,10 @@ from magnet_provider.controller import (
     AnalysisRequest,
     AnalysisSucceeded,
 )
-from provider.processor import E01AnalysisProcessor
-from provider.runner_boot_owner import E01RunnerBootOwner
+from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
+    E01RunnerBootOwner,
+)
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
     InterpreterToolInvocation,

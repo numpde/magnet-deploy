@@ -31,7 +31,7 @@ from magnet.stairway.e_01_jvae_nmrexp.inference import (
 from magnet.tokenizers.output_token_contract import OutputTokenContract
 from magnet.utils.files import resolve_path
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from provider.runner_session import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,

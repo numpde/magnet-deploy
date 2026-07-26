@@ -48,7 +48,7 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv,ro \
 WORKDIR /opt/e01
 COPY --chown=0:0 models/e_01_jvae_nmrexp/magnet/ magnet/
 COPY --chown=0:0 magnet_provider/ magnet_provider/
-COPY --chown=0:0 models/e_01_jvae_nmrexp/provider/ provider/
+COPY --chown=0:0 models/e_01_jvae_nmrexp/provider/ ./
 # Keep dependency locks out of the runtime tree. The build context contains
 # only the selected target's lock, at the path consumed above.
 COPY --chown=0:0 \

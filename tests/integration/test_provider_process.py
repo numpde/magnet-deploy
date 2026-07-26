@@ -73,12 +73,12 @@ from magnet_provider.controller import (
     StaleSelection,
     TerminalReconciliationReason,
 )
-from provider.processor import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01_ANALYSIS_KIND_REF,
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
 )
-from provider.analysis_failure_policy import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
     parse_e01_analysis_failure_policy,
 )

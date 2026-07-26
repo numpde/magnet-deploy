@@ -30,8 +30,10 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
-from provider.analysis_failure_policy import E01FailureKind
-from provider.provider_input import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
+    E01FailureKind,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.provider_input import (
     ProviderInputError,
     admit_provider_input,
 )

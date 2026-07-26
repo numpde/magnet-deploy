@@ -12,8 +12,8 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     ClientInputError,
 )
 from magnet_provider.canonical_json import JsonValue
-from provider.runner import E01Runner
-from provider.runner_session import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,

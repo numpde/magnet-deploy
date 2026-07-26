@@ -594,7 +594,7 @@
                         <h3><a href="../magnet_provider/controller.py">Analysis</a></h3>
                         <p>
                           Async task, not a process. Sequentially
-                          <a href="../models/e_01_jvae_nmrexp/provider/processor.py">interprets input and invokes the runner</a>
+                          <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">interprets input and invokes the runner</a>
                           over the UDS, then returns one typed outcome.
                         </p>
                       </div>
@@ -660,7 +660,7 @@
               <h3><a href="../models/e_01_jvae_nmrexp/runner/serve.compose.yml"><code>runner-session</code></a></h3>
               <p>
                 Shared tmpfs volume. Carries the owner-only Unix-domain socket.
-                The <a href="../models/e_01_jvae_nmrexp/provider/runner_boot_owner.py">provider owns the session</a>;
+                The <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_boot_owner.py">provider owns the session</a>;
                 the supervisor passes the connected stream to exactly one worker.
               </p>
             </div>
@@ -722,7 +722,7 @@
               <td>E01 policy, runner execution, or an operational outage relabelled as bad caller input.</td>
             </tr>
             <tr>
-              <td><strong><a href="../models/e_01_jvae_nmrexp/provider/processor.py">E01 processor</a></strong></td>
+              <td><strong><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">E01 processor</a></strong></td>
               <td>Nothing by itself; it maps exhausted interpreter availability to generic <code>AnalysisUnavailable</code>.</td>
               <td>The processor owns E01 interpretation and runner mapping, but the generic controller owns retry and API lifecycle policy.</td>
               <td>A second Attempt, a Server A failure mutation, or generic endpoint policy.</td>

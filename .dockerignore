@@ -71,10 +71,12 @@ models/*/*
 !models/*/runner/
 models/*/runner/*
 !models/*/provider/
-!models/*/provider/*.py
-!models/*/provider/*.toml
-!models/*/provider/prompts/
-!models/*/provider/prompts/*.md
+!models/*/provider/magnet_provider_bindings/
+!models/*/provider/magnet_provider_bindings/*/
+!models/*/provider/magnet_provider_bindings/*/*.py
+!models/*/provider/magnet_provider_bindings/*/*.toml
+!models/*/provider/magnet_provider_bindings/*/prompts/
+!models/*/provider/magnet_provider_bindings/*/prompts/*.md
 !models/*/runner/pyproject.toml
 !models/*/runner/Dockerfile.runner
 !models/*/runner/*.py

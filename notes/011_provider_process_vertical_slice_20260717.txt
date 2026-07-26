@@ -54,11 +54,11 @@ Current, implemented boundaries:
   tool-call conversation and bounded protocol repair.
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
   OpenAI-compatible transport and ordered endpoint configuration.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/processor.py` owns E01 input
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py` owns E01 input
   interpretation, runner outcome classification, and result construction.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/analysis_failure_policy.toml` owns
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/analysis_failure_policy.toml` owns
   which classified E01 failures become exact API failures.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/runner_boot_owner.py` owns E01
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_boot_owner.py` owns E01
   runner boot attachment and replacement.
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
   persisted process-configuration and signing-credential document contracts.
