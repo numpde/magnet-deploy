@@ -251,6 +251,19 @@ def _complete_response(**changes: object) -> bytes:
     return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
 
 
+def _assert_retry_attribution(
+    test_case: unittest.TestCase,
+    records: list[logging.LogRecord],
+) -> None:
+    messages = [record.getMessage() for record in records]
+    retry_messages = [m for m in messages if "provider_event=analysis_retry_" in m]
+    test_case.assertTrue(retry_messages)
+    for message in retry_messages:
+        test_case.assertIn("capability_key=e01", message)
+        test_case.assertIn(f"analysis_kind_ref={ANALYSIS_KIND_REF}", message)
+        test_case.assertNotIn("runner_ref=", message)
+
+
 def _generation() -> RunGenerationIdentity:
     return RunGenerationIdentity(
         provider_ref=PROVIDER_REF,
@@ -635,6 +648,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self,
         selection: SelectedJob,
         *,
+        capability_key: str = "e01",
         authority: RunAuthority,
         provider_client: ProviderProtocolClient,
         analysis_processor: ProviderAnalysisProcessor,
@@ -664,6 +678,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     ) -> object:
         return await run_one(
             selection,
+            capability_key=capability_key,
             authority=authority,
             provider_client=provider_client,
             analysis_processor=analysis_processor,
@@ -1278,6 +1293,20 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
+    async def test_capability_key_is_checked_before_provider_io(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+        with self.assertRaises(FatalRunError) as caught:
+            await self._run_one(
+                _selection(),
+                capability_key="two__segments",
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(calls, AnalysisIndeterminate()),
+            )
+        self.assertEqual(caught.exception.reason, "capability_key")
+        self.assertEqual(calls, [])
+
     async def test_processor_kind_is_checked_before_provider_io(self) -> None:
         for processor_kind, reason in (
             (object(), "processor_analysis_kind_ref"),
@@ -1477,6 +1506,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         joined_logs = "\n".join(logs.output)
+        _assert_retry_attribution(self, logs.records)
         self.assertIn("provider_event=analysis_retry_started", joined_logs)
         self.assertIn("provider_event=analysis_retry_recovered", joined_logs)
         self.assertIn("retry_count=2", joined_logs)
@@ -1592,6 +1622,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("provider_event=analysis_retry_stopped", logs.output[-1])
         self.assertIn("control_stage=retry_wait", logs.output[-1])
         self.assertIn("retry_count=1", logs.output[-1])
+        _assert_retry_attribution(self, logs.records)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
@@ -1670,6 +1701,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             joined_logs,
         )
         messages = [record.getMessage() for record in logs.records]
+        _assert_retry_attribution(self, logs.records)
         kind_changed = next(
             message
             for message in messages
@@ -1805,6 +1837,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "reason=condition_delivery_exception",
                     diagnostics[0],
                 )
+                self.assertIn("capability_key=e01", diagnostics[0])
+                self.assertIn(
+                    f"analysis_kind_ref={ANALYSIS_KIND_REF}", diagnostics[0]
+                )
+                self.assertNotIn("runner_ref=", diagnostics[0])
+                _assert_retry_attribution(self, logs.records)
                 self.assertNotIn("private", "\n".join(logs.output))
 
     async def test_unavailability_before_preparing_requires_reconciliation(
@@ -1966,6 +2004,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
         joined_logs = "\n".join(logs.output)
+        _assert_retry_attribution(self, logs.records)
         self.assertLess(
             joined_logs.index("provider_event=analysis_retry_started"),
             joined_logs.index("control_stage=task_cancelled"),
@@ -2088,6 +2127,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("control_stage=unavailable_publication", logs.output[-1])
         self.assertIn("retry_count=0", logs.output[-1])
+        _assert_retry_attribution(self, logs.records)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
@@ -2141,6 +2181,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(availability, [False, True])
         self.assertIn("control_stage=recovery_publication", logs.output[-1])
         self.assertIn("retry_count=1", logs.output[-1])
+        _assert_retry_attribution(self, logs.records)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
@@ -3495,6 +3536,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             "provider_event=analysis_retry_boundary_violation",
             logs.output[-1],
         )
+        _assert_retry_attribution(self, logs.records)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 

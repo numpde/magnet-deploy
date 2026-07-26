@@ -11,7 +11,6 @@ from magnet_provider.analysis_runtime import AnalysisRuntime, CapabilityResource
 from magnet_provider.controller import ProviderAnalysisProcessor, RunAuthority
 
 
-_CAPABILITY_KEY = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
 _RUNNER_REF = re.compile(r"[a-z0-9][a-z0-9_]*", re.ASCII)
 _CONTRACT_ID = re.compile(r"[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*", re.ASCII)
 _RESOURCE_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
@@ -77,7 +76,10 @@ def _validate_named_owner(owner: NamedCapabilityOwner) -> None:
 def _validate_identity(identity: CapabilityIdentity) -> None:
     if type(identity) is not CapabilityIdentity:
         raise TypeError("identity must be an exact CapabilityIdentity")
-    _require_key("key", identity.key, _CAPABILITY_KEY)
+    if type(identity.key) is not str:
+        raise TypeError("key must be an exact str")
+    if not is_analysis_kind_ref(identity.key):
+        raise ValueError("key must be a bounded reviewed identifier")
     if not is_analysis_kind_ref(identity.analysis_kind_ref):
         raise ValueError("analysis_kind_ref must be a bounded lower-snake key")
     _require_key("runner_ref", identity.runner_ref, _RUNNER_REF)

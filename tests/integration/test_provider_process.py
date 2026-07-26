@@ -843,6 +843,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(outcome)
         self.assertEqual(run.await_count, 1)
+        self.assertEqual(run.call_args.kwargs["capability_key"], "e01")
         self.assertEqual(delays, [5, 10, 20, 40, 60, 60])
         self.assertEqual(
             event.call_args_list,

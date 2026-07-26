@@ -1383,6 +1383,7 @@ async def _run_selected_job(
         try:
             outcome = await run_one(
                 selection,
+                capability_key=identity.key,
                 authority=authority,
                 provider_client=provider_client,
                 analysis_processor=analysis_processor,

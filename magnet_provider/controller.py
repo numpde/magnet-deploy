@@ -1322,6 +1322,7 @@ _RunOneOutcome: TypeAlias = (
 async def run_one(
     selection: SelectedJob,
     *,
+    capability_key: str,
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
@@ -1344,6 +1345,7 @@ async def run_one(
 
     operation = _run_one_lifecycle(
         selection,
+        capability_key=capability_key,
         authority=authority,
         provider_client=provider_client,
         analysis_processor=analysis_processor,
@@ -1368,7 +1370,7 @@ async def run_one(
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and reconciliation evidence through this frame.
-    del selection, authority
+    del selection, capability_key, authority
     del provider_client, analysis_processor, terminal_intents
     del report_attempt_observation_availability
     del wait_before_attempt_observation
@@ -1394,6 +1396,7 @@ async def run_one(
 async def _run_one_lifecycle(
     selection: SelectedJob,
     *,
+    capability_key: str,
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
@@ -1413,6 +1416,8 @@ async def _run_one_lifecycle(
         raise FatalRunError("selection_type")
     if type(authority) is not RunAuthority:
         raise FatalRunError("authority_type")
+    if not is_analysis_kind_ref(capability_key):
+        raise FatalRunError("capability_key")
     feed = selection.input_facts
     selected_analysis_kind = selection.analysis_kind_ref
     generation = authority.generation
@@ -1570,6 +1575,8 @@ async def _run_one_lifecycle(
         # the opaque processor without entering the model-specific interface.
         outcome = await _process_while_job_is_active(
             request,
+            capability_key=capability_key,
+            analysis_kind_ref=analysis_kind_ref,
             job_ref=feed.job_ref,
             execution_attempt_ref=start_receipt.execution_attempt_ref,
             provider_client=provider_client,
@@ -1634,10 +1641,13 @@ async def _run_one_lifecycle(
         _LOGGER.error(
             "provider_event=analysis_retry_boundary_violation "
             "provider_attempt_key=%s execution_attempt_ref=%s "
-            "unavailability_kind=%s",
+            "unavailability_kind=%s "
+            "capability_key=%s analysis_kind_ref=%s",
             attempt_key,
             start_receipt.execution_attempt_ref,
             outcome.kind,
+            capability_key,
+            analysis_kind_ref,
         )
         raise FatalRunError(
             reason.value,
@@ -1757,6 +1767,8 @@ class _InvalidProcessorAnalysisOutcome(RuntimeError):
 async def _process_while_job_is_active(
     request: AnalysisRequest,
     *,
+    capability_key: str,
+    analysis_kind_ref: str,
     job_ref: str,
     execution_attempt_ref: str,
     provider_client: ProviderProtocolClient,
@@ -1814,6 +1826,8 @@ async def _process_while_job_is_active(
     analysis = asyncio.create_task(
         _process_until_available(
             request,
+            capability_key=capability_key,
+            analysis_kind_ref=analysis_kind_ref,
             execution_attempt_ref=execution_attempt_ref,
             analysis_processor=analysis_processor,
             progress=progress,
@@ -1887,6 +1901,8 @@ async def _process_while_job_is_active(
 async def _process_until_available(
     request: AnalysisRequest,
     *,
+    capability_key: str,
+    analysis_kind_ref: str,
     execution_attempt_ref: str,
     analysis_processor: ProviderAnalysisProcessor,
     progress: _BoundAttemptProgressReporter,
@@ -1916,7 +1932,8 @@ async def _process_until_available(
             _LOGGER.warning(
                 "provider_event=progress_unconfirmed "
                 "provider_attempt_key=%s execution_attempt_ref=%s "
-                "condition_code=%s reason=condition_delivery_exception",
+                "condition_code=%s reason=condition_delivery_exception "
+                "capability_key=%s analysis_kind_ref=%s",
                 request.provider_attempt_key,
                 execution_attempt_ref,
                 (
@@ -1924,6 +1941,8 @@ async def _process_until_available(
                     if condition_code is None
                     else f'"{condition_code}"'
                 ),
+                capability_key,
+                analysis_kind_ref,
             )
 
     async def return_after_recovery(
@@ -1936,22 +1955,28 @@ async def _process_until_available(
                 "provider_event=analysis_retry_stopped "
                 "provider_attempt_key=%s execution_attempt_ref=%s "
                 "unavailability_kind=%s retry_count=%s "
-                "control_stage=recovery_publication",
+                "control_stage=recovery_publication "
+                "capability_key=%s analysis_kind_ref=%s",
                 request.provider_attempt_key,
                 execution_attempt_ref,
                 unavailable_kind,
                 retry_count,
+                capability_key,
+                analysis_kind_ref,
             )
             return AnalysisIndeterminate()
         await report_condition_best_effort(None)
         _LOGGER.info(
             "provider_event=analysis_retry_recovered "
             "provider_attempt_key=%s execution_attempt_ref=%s "
-            "unavailability_kind=%s retry_count=%s",
+            "unavailability_kind=%s retry_count=%s "
+            "capability_key=%s analysis_kind_ref=%s",
             request.provider_attempt_key,
             execution_attempt_ref,
             unavailable_kind,
             retry_count,
+            capability_key,
+            analysis_kind_ref,
         )
         return outcome
 
@@ -1987,21 +2012,27 @@ async def _process_until_available(
                         "provider_event=analysis_retry_stopped "
                         "provider_attempt_key=%s execution_attempt_ref=%s "
                         "unavailability_kind=%s retry_count=%s "
-                        "control_stage=unavailable_publication",
+                        "control_stage=unavailable_publication "
+                        "capability_key=%s analysis_kind_ref=%s",
                         request.provider_attempt_key,
                         execution_attempt_ref,
                         unavailable_kind,
                         retry_count,
+                        capability_key,
+                        analysis_kind_ref,
                     )
                     return AnalysisIndeterminate()
                 await report_condition_best_effort(unavailable_kind)
                 _LOGGER.warning(
                     "provider_event=analysis_retry_started "
                     "provider_attempt_key=%s execution_attempt_ref=%s "
-                    "unavailability_kind=%s",
+                    "unavailability_kind=%s "
+                    "capability_key=%s analysis_kind_ref=%s",
                     request.provider_attempt_key,
                     execution_attempt_ref,
                     unavailable_kind,
+                    capability_key,
+                    analysis_kind_ref,
                 )
                 retry_started = True
             elif unavailable_kind != outcome.kind:
@@ -2012,12 +2043,14 @@ async def _process_until_available(
                     "provider_event=analysis_retry_kind_changed "
                     "provider_attempt_key=%s execution_attempt_ref=%s "
                     "previous_unavailability_kind=%s unavailability_kind=%s "
-                    "retry_count=%s",
+                    "retry_count=%s capability_key=%s analysis_kind_ref=%s",
                     request.provider_attempt_key,
                     execution_attempt_ref,
                     previous_kind,
                     unavailable_kind,
                     retry_count,
+                    capability_key,
+                    analysis_kind_ref,
                 )
             retry_count += 1
             if not await wait_before_retry():
@@ -2025,11 +2058,14 @@ async def _process_until_available(
                     "provider_event=analysis_retry_stopped "
                     "provider_attempt_key=%s execution_attempt_ref=%s "
                     "unavailability_kind=%s retry_count=%s "
-                    "control_stage=retry_wait",
+                    "control_stage=retry_wait "
+                    "capability_key=%s analysis_kind_ref=%s",
                     request.provider_attempt_key,
                     execution_attempt_ref,
                     unavailable_kind,
                     retry_count,
+                    capability_key,
+                    analysis_kind_ref,
                 )
                 return AnalysisIndeterminate()
     except asyncio.CancelledError:
@@ -2038,11 +2074,14 @@ async def _process_until_available(
                 "provider_event=analysis_retry_stopped "
                 "provider_attempt_key=%s execution_attempt_ref=%s "
                 "unavailability_kind=%s retry_count=%s "
-                "control_stage=task_cancelled",
+                "control_stage=task_cancelled "
+                "capability_key=%s analysis_kind_ref=%s",
                 request.provider_attempt_key,
                 execution_attempt_ref,
                 unavailable_kind,
                 retry_count,
+                capability_key,
+                analysis_kind_ref,
             )
         raise
 

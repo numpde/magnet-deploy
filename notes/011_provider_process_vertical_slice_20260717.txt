@@ -546,6 +546,8 @@ at polling cadence.
 Process-root analysis-availability and reconciliation events name the capability
 key and analysis kind. Runner-readiness events additionally name the runner ref;
 they do not claim that every analysis outage or reconciliation was runner-caused.
+Controller retry-family and retry-condition delivery events carry the same key
+and kind as diagnostic facts; neither fact selects lifecycle policy.
 During retained-terminal recovery those facts identify the statically assigned
 owner of the current terminal slot; the v1 record does not persist a separate
 historical capability identity.
