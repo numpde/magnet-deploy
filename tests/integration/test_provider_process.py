@@ -3144,6 +3144,85 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run_one_call.await_count, 2)
         self.assertGreaterEqual(second_processor.readiness_checks, 2)
 
+    async def test_feed_unavailability_does_not_block_another_lane(self) -> None:
+        product = _multi_capability_product()
+        first, second = product.capabilities
+        stop = asyncio.Event()
+        forced_shutdown = asyncio.Event()
+        feed_waiting = asyncio.Event()
+        second_polled = asyncio.Event()
+
+        first_processor = _TrackingProcessor(
+            first.identity.analysis_kind_ref, ready=True
+        )
+        second_processor = _TrackingProcessor(
+            second.identity.analysis_kind_ref, ready=True
+        )
+        first_feed = _FeedClient((JobFeedUnavailable(),))
+        second_feed = Mock()
+
+        async def pace(
+            interrupt: asyncio.Event | None, _interval: float
+        ) -> bool:
+            self.assertIs(interrupt, stop)
+            feed_waiting.set()
+            await stop.wait()
+            return True
+
+        async def read_second_feed(**arguments: object) -> JobFeedPage:
+            await feed_waiting.wait()
+            self.assertEqual(
+                arguments,
+                {
+                    "analysis_kind_ref": second.identity.analysis_kind_ref,
+                    "has_provider_execution_attempt": True,
+                    "limit": 50,
+                    "cursor": None,
+                },
+            )
+            second_polled.set()
+            await stop.wait()
+            return JobFeedPage(
+                has_provider_execution_attempt=True,
+                jobs=(),
+                next_cursor=None,
+            )
+
+        second_feed.read_job_feed_page = AsyncMock(side_effect=read_second_feed)
+        with tempfile.TemporaryDirectory() as directory:
+            status_board = _ProviderStatusBoard(
+                Path(directory) / "status",
+                tuple(item.identity.key for item in product.capabilities),
+                stop,
+            )
+            operations = (
+                _lane_admission_operation(
+                    first,
+                    first_processor,
+                    first_feed,
+                    status_board,
+                    forced_shutdown,
+                ),
+                _lane_admission_operation(
+                    second,
+                    second_processor,
+                    second_feed,
+                    status_board,
+                    forced_shutdown,
+                ),
+            )
+            result = await _run_collection_until(
+                pace, operations, stop, feed_waiting, second_polled
+            )
+            self.assertEqual(
+                (Path(directory) / "status").read_bytes(),
+                b"unready:server_a\n",
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(first_feed.reads, 1)
+        second_feed.read_job_feed_page.assert_awaited_once()
+
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
