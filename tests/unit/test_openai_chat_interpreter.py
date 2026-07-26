@@ -27,7 +27,6 @@ from magnet_provider.openai_chat_interpreter import (
     OpenAIChatEndpoints,
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
-    load_openai_chat_endpoints,
 )
 
 
@@ -205,7 +204,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(
                 transport=httpx.MockTransport(handle)
             ) as client:
-                endpoint_owner = load_openai_chat_endpoints(
+                endpoint_owner = _load_and_bind_endpoints(
                     directory,
                     http_client=client,
                     request_timeout_seconds=4,
@@ -272,7 +271,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(
                 transport=httpx.MockTransport(handle)
             ) as client:
-                endpoint = load_openai_chat_endpoints(
+                endpoint = _load_and_bind_endpoints(
                     directory,
                     http_client=client,
                     request_timeout_seconds=4,
@@ -345,7 +344,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     async with httpx.AsyncClient(
                         transport=httpx.MockTransport(handle)
                     ) as client:
-                        endpoint = load_openai_chat_endpoints(
+                        endpoint = _load_and_bind_endpoints(
                             directory,
                             http_client=client,
                             request_timeout_seconds=4,
@@ -417,7 +416,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     ValueError,
                     "must cover both request attempts",
                 ):
-                    load_openai_chat_endpoints(
+                    _load_and_bind_endpoints(
                         directory,
                         http_client=client,
                         request_timeout_seconds=5,
@@ -629,7 +628,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     ValueError,
                     "invalid interpreter reasoning effort",
                 ):
-                    load_openai_chat_endpoints(
+                    _load_and_bind_endpoints(
                         directory,
                         http_client=client,
                         request_timeout_seconds=4,
@@ -657,7 +656,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                             ValueError,
                             "invalid interpreter base URL",
                         ):
-                            load_openai_chat_endpoints(
+                            _load_and_bind_endpoints(
                                 directory,
                                 http_client=client,
                                 request_timeout_seconds=4,
@@ -679,7 +678,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                             ValueError,
                             "invalid interpreter endpoint identity",
                         ):
-                            load_openai_chat_endpoints(
+                            _load_and_bind_endpoints(
                                 directory,
                                 http_client=client,
                                 request_timeout_seconds=4,
@@ -696,7 +695,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                         ValueError,
                         "invalid interpreter endpoint configuration",
                     ):
-                        load_openai_chat_endpoints(
+                        _load_and_bind_endpoints(
                             directory,
                             http_client=client,
                             request_timeout_seconds=4,
@@ -732,12 +731,27 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
                     side_effect=LocalInputSnapshotError(reason),
                 ):
                     with self.assertRaisesRegex(ValueError, f"^{message}$"):
-                        load_openai_chat_endpoints(
+                        _load_and_bind_endpoints(
                             Path("unused"),
                             http_client=client,
                             request_timeout_seconds=4,
                             turn_timeout_seconds=10,
                         )
+
+
+def _load_and_bind_endpoints(
+    directory: Path,
+    *,
+    http_client: httpx.AsyncClient,
+    request_timeout_seconds: float,
+    turn_timeout_seconds: float,
+) -> OpenAIChatEndpoints:
+    policy = OpenAIChatCallPolicy(
+        request_timeout_seconds=request_timeout_seconds,
+        turn_timeout_seconds=turn_timeout_seconds,
+    )
+    specs = load_openai_chat_endpoint_specs(directory)
+    return bind_openai_chat_endpoints(specs, policy, http_client=http_client)
 
 
 @asynccontextmanager
@@ -753,7 +767,7 @@ async def _loaded_endpoints(
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(handler)
         ) as client:
-            endpoint_owner = load_openai_chat_endpoints(
+            endpoint_owner = _load_and_bind_endpoints(
                 directory,
                 http_client=client,
                 request_timeout_seconds=request_timeout,

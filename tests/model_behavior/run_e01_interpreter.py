@@ -26,7 +26,11 @@ from magnet_provider.interpreter import (
     ReportedInputProblem,
     interpret,
 )
-from magnet_provider.openai_chat_interpreter import load_openai_chat_endpoints
+from magnet_provider.openai_chat_interpreter import (
+    OpenAIChatCallPolicy,
+    bind_openai_chat_endpoints,
+    load_openai_chat_endpoint_specs,
+)
 
 
 _FIXTURE_PATH = Path(__file__).with_name("fixtures") / "e01_interpreter_cases.json"
@@ -450,11 +454,15 @@ async def _run(config_dir: Path, repeats: int) -> int:
                 trust_env=False,
             )
         )
-        endpoint_owner = load_openai_chat_endpoints(
-            config_dir,
-            http_client=client,
+        endpoint_specs = load_openai_chat_endpoint_specs(config_dir)
+        call_policy = OpenAIChatCallPolicy(
             request_timeout_seconds=_REQUEST_TIMEOUT_SECONDS,
             turn_timeout_seconds=_TURN_TIMEOUT_SECONDS,
+        )
+        endpoint_owner = bind_openai_chat_endpoints(
+            endpoint_specs,
+            call_policy,
+            http_client=client,
         )
         stack.push_async_callback(endpoint_owner.join_response_releases)
         for endpoint in endpoint_owner.endpoints:

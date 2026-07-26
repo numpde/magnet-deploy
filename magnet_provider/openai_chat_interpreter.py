@@ -351,29 +351,6 @@ async def _read_bounded_response(response: httpx.Response) -> bytes | None:
     return bytes(body)
 
 
-def load_openai_chat_endpoints(
-    directory: str | Path,
-    *,
-    http_client: httpx.AsyncClient,
-    request_timeout_seconds: float,
-    turn_timeout_seconds: float,
-) -> OpenAIChatEndpoints:
-    """Compatibility shim until model-behavior proof uses explicit preparation."""
-
-    if not isinstance(http_client, httpx.AsyncClient):
-        raise TypeError("http_client must be an httpx.AsyncClient")
-    policy = OpenAIChatCallPolicy(
-        request_timeout_seconds=request_timeout_seconds,
-        turn_timeout_seconds=turn_timeout_seconds,
-    )
-    specs = load_openai_chat_endpoint_specs(directory)
-    return bind_openai_chat_endpoints(
-        specs,
-        policy,
-        http_client=http_client,
-    )
-
-
 def load_openai_chat_endpoint_specs(
     directory: str | Path,
     /,
