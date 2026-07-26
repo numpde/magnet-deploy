@@ -784,9 +784,7 @@ class _BoundAttemptProgressReporter:
     async def report(self, phase: AttemptProgressPhase, /) -> None:
         if self._state.last_attempted_phase is AttemptProgressPhase.RUNNING:
             if phase is not AttemptProgressPhase.RUNNING:
-                raise _ProgressReportingError(
-                    _ProgressReportingFailureReason.INVALID_PHASE_ORDER
-                )
+                raise _ProgressReportingError
         command_failed = False
         try:
             command = prepare_attempt_progress(
@@ -797,9 +795,7 @@ class _BoundAttemptProgressReporter:
         except AttemptProgressError:
             command_failed = True
         if command_failed:
-            raise _ProgressReportingError(
-                _ProgressReportingFailureReason.INVALID_LOCAL_COMMAND
-            )
+            raise _ProgressReportingError
         if (
             phase is self._state.last_attempted_phase
             and command.condition_code
@@ -811,9 +807,7 @@ class _BoundAttemptProgressReporter:
     async def report_condition(self, condition_code: str | None, /) -> None:
         phase = self._state.last_attempted_phase
         if phase is None:
-            raise _ProgressReportingError(
-                _ProgressReportingFailureReason.INVALID_PHASE_ORDER
-            )
+            raise _ProgressReportingError
         command_failed = False
         try:
             command = prepare_attempt_progress(
@@ -824,9 +818,7 @@ class _BoundAttemptProgressReporter:
         except AttemptProgressError:
             command_failed = True
         if command_failed:
-            raise _ProgressReportingError(
-                _ProgressReportingFailureReason.INVALID_LOCAL_COMMAND
-            )
+            raise _ProgressReportingError
         if condition_code == self._state.last_attempted_condition_code:
             return
         await self._submit(command)
@@ -845,9 +837,7 @@ class _BoundAttemptProgressReporter:
         # Raise outside the adapter handler so private remote detail cannot
         # survive as this boundary failure's exception context.
         if adapter_failed:
-            raise _ProgressReportingError(
-                _ProgressReportingFailureReason.ADAPTER_DELIVERY_EXCEPTION
-            )
+            raise _ProgressDeliveryException
         if type(delivery) is bytes:
             try:
                 parse_attempt_progress_response(delivery, command=command)
@@ -882,9 +872,7 @@ class _BoundAttemptProgressReporter:
                 f"{delivery.commit_certainty.value}"
             )
         else:
-            raise _ProgressReportingError(
-                _ProgressReportingFailureReason.IMPOSSIBLE_ADAPTER_RESULT
-            )
+            raise _ProgressReportingError
         # Keep an unconfirmed observation visible without converting completed
         # analysis work into an invented scientific failure or reconciliation
         # requirement. The reason retains commit uncertainty for operators.
@@ -904,23 +892,12 @@ class _BoundAttemptProgressReporter:
         )
 
 
-class _ProgressReportingFailureReason(Enum):
-    """Closed causes at the local progress-reporting boundary."""
-
-    INVALID_PHASE_ORDER = "invalid_phase_order"
-    INVALID_LOCAL_COMMAND = "invalid_local_command"
-    ADAPTER_DELIVERY_EXCEPTION = "adapter_delivery_exception"
-    IMPOSSIBLE_ADAPTER_RESULT = "impossible_adapter_result"
-
-
 class _ProgressReportingError(RuntimeError):
-    """A classified local or adapter progress-reporting failure."""
+    """Progress behavior violated the controller's local contract."""
 
-    def __init__(self, reason: _ProgressReportingFailureReason) -> None:
-        if type(reason) is not _ProgressReportingFailureReason:
-            raise TypeError("progress reporting failure reason must be closed")
-        self.reason = reason
-        super().__init__(reason.value)
+
+class _ProgressDeliveryException(_ProgressReportingError):
+    """The provider adapter raised while submitting a progress snapshot."""
 
 
 def _terminal_delivery_reconciliation_reason(
@@ -1933,12 +1910,7 @@ async def _process_until_available(
     ) -> None:
         try:
             await progress.report_condition(condition_code)
-        except _ProgressReportingError as exc:
-            if (
-                exc.reason
-                is not _ProgressReportingFailureReason.ADAPTER_DELIVERY_EXCEPTION
-            ):
-                raise
+        except _ProgressDeliveryException:
             # Retry policy owns this observation separately from ordinary phase
             # reporting: losing it must not change the scientific outcome.
             _LOGGER.warning(
