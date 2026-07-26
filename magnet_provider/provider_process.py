@@ -37,6 +37,7 @@ from magnet_provider.analysis_runtime import (
     AnalysisRuntime,
     AnalysisRuntimeCleanupError,
 )
+from magnet_provider.capability_definition import CapabilityDefinition
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
@@ -44,6 +45,7 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptFail,
 )
 from magnet_provider.controller import (
+    AnalysisFailurePolicy,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     CompleteReconciliationNeeded,
@@ -73,19 +75,8 @@ from magnet_provider.controller import (
     deliver_retained_terminal_intent,
     run_one,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
-    E01_ANALYSIS_KIND_REF,
-    MAX_RESULT_BYTES,
-    RESULT_SCHEMA_ID,
-)
-from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
-    POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
-    parse_e01_analysis_failure_policy,
-)
-from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
-    E01Runtime,
-    RUNNER_CONTRACT_ID as E01_RUNNER_CONTRACT_ID,
-    RUNNER_REF as E01_RUNNER_REF,
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
+    E01_CAPABILITY,
 )
 from magnet_provider.job_feed import (
     JobFeedError,
@@ -93,10 +84,6 @@ from magnet_provider.job_feed import (
     JobFeedPageBudgetReached,
     JobFeedUnavailable,
     traverse_job_feed,
-)
-from magnet_provider.openai_chat_interpreter import (
-    OpenAIChatEndpoints,
-    load_openai_chat_endpoints,
 )
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.startup_documents import (
@@ -119,8 +106,8 @@ from magnet_provider.terminal_intent import (
 # `python -m` executes this file as `__main__`; an explicit identity keeps the
 # production process on the same package-owned logger exercised by imports.
 _LOGGER = logging.getLogger("magnet_provider.provider_process")
-_TERMINAL_INTENT_PATH = Path(
-    "/var/lib/magnet-provider/terminal-intent.v1.json"
+_TERMINAL_INTENT_PATH = (
+    Path("/var/lib/magnet-provider") / E01_CAPABILITY.terminal_state_slot
 )
 _STATUS_VALUES = frozenset(
     {
@@ -151,16 +138,6 @@ _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
 _CA_CERTIFICATE_MAX_BYTES = 64 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
-)
-_INTERPRETER_CONFIG_DIRECTORY = Path(
-    "/run/secrets/magnet-provider/openai-chat-completions.d"
-)
-_RUNNER_SOCKET_PATH = "/run/magnet/runner.sock"
-_E01_CAPABILITY_IDENTITY = CapabilityIdentity(
-    key="e01",
-    analysis_kind_ref=E01_ANALYSIS_KIND_REF,
-    runner_ref=E01_RUNNER_REF,
-    runner_contract_id=E01_RUNNER_CONTRACT_ID,
 )
 _STATUS_PATH = Path("/run/magnet-provider/status")
 _LOG_FORMAT = "%(levelname)s %(message)s"
@@ -311,7 +288,7 @@ async def _run_provider(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     server_http = _open_server_http_client(config)
-    unbound_runtime: E01Runtime | None = None
+    unbound_runtime: AnalysisRuntime | None = None
     capability: BoundAnalysisCapability | None = None
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
@@ -355,24 +332,22 @@ async def _run_provider(
             # New-analysis authority and model execution are not prerequisites
             # for replaying an already-prepared API terminal command. Load them
             # only after that older obligation has been retired.
-            authority = _load_analysis_authority(config, credential)
+            authority = _load_analysis_authority(
+                E01_CAPABILITY,
+                config,
+                credential,
+            )
             # DESIGN-SMELL: The process can assemble only one authority,
             # processor, and runtime. There is no capability-selection boundary
             # for another kind.
-            unbound_runtime = E01Runtime()
-            unbound_runtime.prepare(
-                load_interpreter_endpoints=lambda **arguments: (
-                    _construct_interpreter_endpoints(config, **arguments)
-                ),
-                interpretation_timeout_seconds=config.interpretation_timeout_seconds,
-                runner_socket_path=_RUNNER_SOCKET_PATH,
-                runner_startup_timeout_seconds=(
-                    config.runner_startup_timeout_seconds
-                ),
-                runner_request_timeout_seconds=config.runner_request_timeout_seconds,
+            unbound_runtime = E01_CAPABILITY.construct_runtime()
+            _prepare_analysis_runtime(
+                E01_CAPABILITY,
+                unbound_runtime,
+                config,
             )
             capability = _bind_analysis_capability(
-                _E01_CAPABILITY_IDENTITY,
+                E01_CAPABILITY.identity,
                 authority,
                 unbound_runtime,
             )
@@ -437,6 +412,19 @@ def _bind_analysis_capability(
         ) from None
 
 
+def _prepare_analysis_runtime(
+    definition: CapabilityDefinition,
+    runtime: AnalysisRuntime,
+    config: ProviderProcessConfig,
+) -> None:
+    try:
+        definition.prepare_runtime(runtime, config)
+    except (TypeError, ValueError) as error:
+        raise _StartupValidationError(
+            "interpreter_endpoints", str(error)
+        ) from None
+
+
 async def _validate_startup(
     config_path: Path,
     *,
@@ -448,7 +436,7 @@ async def _validate_startup(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    _load_analysis_authority(config, credential)
+    _load_analysis_authority(E01_CAPABILITY, config, credential)
     server_http = _open_server_http_client(config)
     interpreter_http: httpx.AsyncClient | None = None
     cleanup_failures: set[str] = set()
@@ -459,7 +447,8 @@ async def _validate_startup(
             server_http=server_http,
         )
         interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
-        _construct_interpreter_endpoints(
+        _validate_capability_startup(
+            E01_CAPABILITY,
             config,
             interpreter_http=interpreter_http,
         )
@@ -496,15 +485,28 @@ def _load_startup_inputs(
 
 
 def _load_analysis_authority(
+    definition: CapabilityDefinition,
     config: ProviderProcessConfig,
     credential: ProviderSigningCredential,
 ) -> RunAuthority:
     """Load new-analysis authority after retained recovery no longer needs it."""
 
+    failure_policy = _load_failure_policy(definition)
+    return _construct_run_authority(
+        definition,
+        config,
+        credential,
+        failure_policy,
+    )
+
+
+def _load_failure_policy(
+    definition: CapabilityDefinition,
+) -> AnalysisFailurePolicy:
     try:
-        failure_policy = parse_e01_analysis_failure_policy(
+        return definition.parse_failure_policy(
             _read_regular_file(
-                E01_ANALYSIS_FAILURE_POLICY_PATH,
+                definition.failure_policy_path,
                 maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
             )
         )
@@ -513,38 +515,43 @@ def _load_analysis_authority(
             "analysis_failure_policy",
             str(error),
         ) from None
+
+
+def _construct_run_authority(
+    definition: CapabilityDefinition,
+    config: ProviderProcessConfig,
+    credential: ProviderSigningCredential,
+    failure_policy: AnalysisFailurePolicy,
+) -> RunAuthority:
     try:
-        # Composition chooses E01 here; persisted-document parsing remains
-        # generic and cannot silently acquire model-specific policy.
         generation = RunGenerationIdentity(
             provider_ref=credential.provider_ref,
-            analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+            analysis_kind_ref=definition.identity.analysis_kind_ref,
             generation_id=config.generation_id,
             scope=CreatedAtWindow(config.not_before, config.not_after),
         )
         return RunAuthority(
             generation=generation,
-            result_schema_id=RESULT_SCHEMA_ID,
-            maximum_result_bytes=MAX_RESULT_BYTES,
+            result_schema_id=definition.result_schema_id,
+            maximum_result_bytes=definition.maximum_result_bytes,
             failure_policy=failure_policy,
         )
     except (TypeError, ValueError) as error:
         raise _StartupValidationError("run_authority", str(error)) from None
 
 
-def _construct_interpreter_endpoints(
+def _validate_capability_startup(
+    definition: CapabilityDefinition,
     config: ProviderProcessConfig,
     *,
     interpreter_http: httpx.AsyncClient,
-) -> OpenAIChatEndpoints:
+) -> None:
     """Validate endpoint files after terminal recovery no longer needs them."""
 
     try:
-        return load_openai_chat_endpoints(
-            _INTERPRETER_CONFIG_DIRECTORY,
-            http_client=interpreter_http,
-            request_timeout_seconds=config.interpreter_request_timeout_seconds,
-            turn_timeout_seconds=config.interpreter_turn_timeout_seconds,
+        definition.validate_startup(
+            config,
+            interpreter_http=interpreter_http,
         )
     except (TypeError, ValueError) as error:
         # Endpoint parsing errors name fields but never render API keys.

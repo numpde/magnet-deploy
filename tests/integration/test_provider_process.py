@@ -1,8 +1,8 @@
 """Prove process-root composition, readiness, recovery, and bounded shutdown."""
 
 # DESIGN-SMELL: The downstream lifecycle accepts replaceable analysis runtimes,
-# but the private process root still selects and constructs E01 directly.
-# Another binding therefore changes private root patches and composition setup.
+# but the private process root still hard-codes the sole E01 definition.
+# Another binding therefore changes the process composition setup.
 
 from __future__ import annotations
 
@@ -45,9 +45,9 @@ from magnet_provider.attempt_start import (
 )
 from magnet_provider.analysis_capability import (
     BoundAnalysisCapability,
-    CapabilityIdentity,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
+from magnet_provider.capability_definition import CapabilityDefinition
 from magnet_provider.controller import (
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
@@ -82,9 +82,8 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
-    POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
-    parse_e01_analysis_failure_policy,
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
+    E01_CAPABILITY,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
     RUNNER_CONTRACT_ID as E01_RUNNER_CONTRACT_ID,
@@ -297,12 +296,13 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as temporary:
             policy_path = Path(temporary) / "analysis_failure_policy.toml"
             policy_path.write_text("not valid TOML =", encoding="utf-8")
-            with patch(
-                "magnet_provider.provider_process."
-                "E01_ANALYSIS_FAILURE_POLICY_PATH",
-                policy_path,
-            ), self.assertRaises(_StartupValidationError) as raised:
+            definition = replace(
+                E01_CAPABILITY,
+                failure_policy_path=policy_path,
+            )
+            with self.assertRaises(_StartupValidationError) as raised:
                 _load_analysis_authority(
+                    definition,
                     _process_config(drain_timeout=330),
                     _signing_credential(),
                 )
@@ -363,7 +363,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process._SIGNING_CREDENTIAL_PATH",
                 credential_path,
             ), patch(
-                "magnet_provider.provider_process._INTERPRETER_CONFIG_DIRECTORY",
+                "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
+                "_INTERPRETER_CONFIG_DIRECTORY",
                 interpreter_directory,
             ):
                 exit_code = await _validate_startup(
@@ -399,7 +400,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._construct_provider_client",
             return_value=_ProviderIdentity(),
         ), patch(
-            "magnet_provider.provider_process._construct_interpreter_endpoints",
+            "magnet_provider.provider_process._validate_capability_startup",
             side_effect=primary,
         ), patch("magnet_provider.provider_process._event") as event:
             with self.assertRaises(_StartupValidationError) as raised:
@@ -419,6 +420,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     async def test_validation_cleanup_failure_is_nonzero(self) -> None:
         server = _TrackedCloseOwner("server", fail=True)
         interpreter = _TrackedCloseOwner("interpreter")
+        definition = _validation_definition()
         with patch(
             "magnet_provider.provider_process._load_startup_inputs",
             return_value=(
@@ -438,8 +440,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._construct_provider_client",
             return_value=_ProviderIdentity(),
         ), patch(
-            "magnet_provider.provider_process._construct_interpreter_endpoints",
-            return_value=object(),
+            "magnet_provider.provider_process.E01_CAPABILITY",
+            definition,
         ), patch("magnet_provider.provider_process._event") as event:
             exit_code = await _validate_startup(
                 Path("/unused"),
@@ -449,6 +451,12 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 1)
         self.assertTrue(server.closed)
         self.assertTrue(interpreter.closed)
+        definition.validate_startup.assert_called_once_with(  # type: ignore[attr-defined]
+            _process_config(drain_timeout=330),
+            interpreter_http=interpreter,
+        )
+        definition.construct_runtime.assert_not_called()  # type: ignore[attr-defined]
+        definition.prepare_runtime.assert_not_called()  # type: ignore[attr-defined]
         event.assert_called_once_with(
             "cleanup_failed",
             operation="server_http_close",
@@ -1922,7 +1930,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         loop = asyncio.get_running_loop()
         with (
             _startup_patches(events),
-            _analysis_binding_patches(runtime, serve),
+            _analysis_binding_patches(runtime, serve, events),
             patch.object(loop, "add_signal_handler"),
             patch.object(loop, "remove_signal_handler"),
             self.assertRaisesRegex(_StartupValidationError, "analysis_capability"),
@@ -1933,6 +1941,23 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
+        self.assertLess(events.index("terminal_recovery"), events.index("construct"))
+        self.assertLess(events.index("construct"), events.index("prepare"))
+
+    async def test_prepare_failure_closes_constructed_runtime(self) -> None:
+        events: list[str] = []
+        runtime = _mismatched_runtime()
+        prepare = Mock(side_effect=ValueError("safe preparation failure"))
+        definition = _definition_with_runtime(runtime, prepare)
+        serve = AsyncMock()
+
+        with self.assertRaises(_StartupValidationError) as raised:
+            await _run_with_definition(definition, serve, events)
+
+        self.assertEqual(raised.exception.stage, "interpreter_endpoints")
+        runtime.aclose.assert_awaited_once_with()
+        serve.assert_not_awaited()
+        prepare.assert_called_once_with(runtime, _process_config(drain_timeout=330))
 
     async def test_httpx_close_failure_still_blocks_later_sends(self) -> None:
         transport = _CloseFailingTransport()
@@ -2059,17 +2084,17 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process.FileTerminalIntentStore",
             return_value=FailingTerminalStore(),
-        ), patch(
+        ) as construct_terminal_store, patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
         ), patch(
             "magnet_provider.provider_process._construct_provider_client",
             return_value=provider,
         ), patch(
-            "magnet_provider.provider_process._construct_interpreter_endpoints",
+            "magnet_provider_bindings.e_01_jvae_nmrexp.binding._load_endpoints",
             return_value=endpoints,
         ) as construct_endpoints, patch(
-            "magnet_provider.provider_process.E01Runtime",
+            "magnet_provider_bindings.e_01_jvae_nmrexp.binding.E01Runtime",
             return_value=runtime,
         ), patch(
             "magnet_provider.provider_process._serve",
@@ -2090,6 +2115,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertIs(raised.exception, primary)
+        self.assertEqual(
+            construct_terminal_store.call_args.args[0],
+            Path("/var/lib/magnet-provider/terminal-intent.v1.json"),
+        )
         prepared = runtime.prepare.call_args.kwargs
         self.assertEqual(
             prepared,
@@ -2108,15 +2137,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(capability.authority, authority)
         self.assertIs(capability.runtime, runtime)
         self.assertIs(capability.processor, processor)
-        self.assertEqual(
-            capability.identity,
-            CapabilityIdentity(
-                key="e01",
-                analysis_kind_ref=E01_ANALYSIS_KIND_REF,
-                runner_ref="e_01_jvae_nmrexp",
-                runner_contract_id=E01_RUNNER_CONTRACT_ID,
-            ),
-        )
+        self.assertIs(capability.identity, E01_CAPABILITY.identity)
         self.assertNotIn("analysis_runtime", serve.call_args.kwargs)
         self.assertNotIn("analysis_processor", serve.call_args.kwargs)
         runtime.aclose.assert_awaited_once_with()
@@ -3077,12 +3098,7 @@ class _ReadyProcessor:
 
 def _bound_capability(runtime: object) -> BoundAnalysisCapability:
     return BoundAnalysisCapability(
-        identity=CapabilityIdentity(
-            key="e01",
-            analysis_kind_ref=E01_ANALYSIS_KIND_REF,
-            runner_ref="e_01_jvae_nmrexp",
-            runner_contract_id=E01_RUNNER_CONTRACT_ID,
-        ),
+        identity=E01_CAPABILITY.identity,
         authority=_authority(),
         runtime=runtime,  # type: ignore[arg-type]
     )
@@ -3111,15 +3127,82 @@ def _startup_patches(events: list[str]):
             return_value=_TrackedProviderClient(events)
         ),
         FileTerminalIntentStore=Mock(return_value=_NoTerminalIntents(events)),
-        _serve_terminal_recovery=AsyncMock(return_value=None),
+        _serve_terminal_recovery=AsyncMock(
+            side_effect=lambda **_arguments: events.append("terminal_recovery")
+        ),
     )
 
 
-def _analysis_binding_patches(runtime: object, serve: AsyncMock):
+def _analysis_binding_patches(
+    runtime: object,
+    serve: AsyncMock,
+    events: list[str],
+):
+    def construct_runtime() -> object:
+        events.append("construct")
+        return runtime
+
+    def prepare_runtime(*_arguments: object) -> None:
+        events.append("prepare")
+
+    definition = replace(
+        E01_CAPABILITY,
+        construct_runtime=construct_runtime,
+        prepare_runtime=prepare_runtime,
+    )
     return patch.multiple(
         "magnet_provider.provider_process",
         _load_analysis_authority=Mock(return_value=_authority()),
-        E01Runtime=Mock(return_value=runtime),
+        E01_CAPABILITY=definition,
+        _serve=serve,
+    )
+
+
+def _definition_with_runtime(
+    runtime: object,
+    prepare_runtime: object,
+) -> CapabilityDefinition:
+    return replace(
+        E01_CAPABILITY,
+        construct_runtime=Mock(return_value=runtime),
+        prepare_runtime=prepare_runtime,
+    )
+
+
+def _validation_definition() -> CapabilityDefinition:
+    return replace(
+        E01_CAPABILITY,
+        construct_runtime=Mock(),
+        prepare_runtime=Mock(),
+        validate_startup=Mock(),
+    )
+
+
+async def _run_with_definition(
+    definition: CapabilityDefinition,
+    serve: AsyncMock,
+    events: list[str],
+) -> int:
+    loop = asyncio.get_running_loop()
+    with (
+        _startup_patches(events),
+        _definition_process_patches(definition, serve),
+        patch.object(loop, "add_signal_handler"),
+        patch.object(loop, "remove_signal_handler"),
+    ):
+        return await _run_provider(
+            Path("/unused"), maximum_shutdown_drain_seconds=330
+        )
+
+
+def _definition_process_patches(
+    definition: CapabilityDefinition,
+    serve: AsyncMock,
+):
+    return patch.multiple(
+        "magnet_provider.provider_process",
+        E01_CAPABILITY=definition,
+        _load_analysis_authority=Mock(return_value=_authority()),
         _serve=serve,
     )
 
@@ -3136,10 +3219,10 @@ def _generation() -> RunGenerationIdentity:
 def _authority() -> RunAuthority:
     return RunAuthority(
         generation=_generation(),
-        result_schema_id=RESULT_SCHEMA_ID,
-        maximum_result_bytes=MAX_RESULT_BYTES,
-        failure_policy=parse_e01_analysis_failure_policy(
-            E01_ANALYSIS_FAILURE_POLICY_PATH.read_bytes()
+        result_schema_id=E01_CAPABILITY.result_schema_id,
+        maximum_result_bytes=E01_CAPABILITY.maximum_result_bytes,
+        failure_policy=E01_CAPABILITY.parse_failure_policy(
+            E01_CAPABILITY.failure_policy_path.read_bytes()
         ),
     )
 

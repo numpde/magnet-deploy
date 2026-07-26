@@ -50,8 +50,10 @@ Current, implemented boundaries:
   intent through authoritative receipt or reconciliation.
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   process-facing processor, child-lifetime, and cleanup-evidence contract.
-- `~/repos/magnet-deploy/magnet_provider/analysis_capability.py` owns static
-  capability identity and the validated authority/runtime binding.
+- `~/repos/magnet-deploy/magnet_provider/analysis_capability.py` owns the
+  capability-identity contract and validated authority/runtime binding.
+- `~/repos/magnet-deploy/magnet_provider/capability_definition.py` owns the
+  immutable declaration contract consumed by the process root.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
   single-slot record, crash-safe replacement, process-lifetime exclusion, and
   reconstruction through the existing complete/fail command types.
@@ -64,6 +66,9 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runtime_owner.py` owns E01 processor
   composition, interpreter and runner resources, forced interruption, and
   ordered child cleanup.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py` owns E01's exact
+  identity, result and failure-policy facts, runtime preparation, startup
+  validation, and stable terminal-state slot.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/analysis_failure_policy.toml` owns
   which classified E01 failures become exact API failures.
 - `~/repos/magnet-deploy/magnet_provider/single_runner_boot_owner.py` owns generic
@@ -73,8 +78,8 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
   persisted process-configuration and signing-credential document contracts.
 - `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
-  file loading, selection of the E01 runtime, initial readiness, serial
-  admission, status, signals, bounded drain, and parent cleanup order.
+  file loading, consumption of the selected E01 definition, initial readiness,
+  serial admission, status, signals, bounded drain, and parent cleanup order.
 
 The production deployment now consists of:
 
