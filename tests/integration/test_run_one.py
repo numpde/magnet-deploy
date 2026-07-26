@@ -1556,15 +1556,31 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         async def decline_retry() -> bool:
             return False
 
+        processor = _AnalysisScript(
+            calls,
+            AnalysisUnavailable("interpreter_unavailable"),
+        )
+
+        async def process(
+            request: AnalysisRequest,
+            /,
+            *,
+            progress: AttemptProgressReporter,
+        ) -> AnalysisOutcome:
+            processor.requests.append(request)
+            processor.progress_reporters.append(progress)
+            calls.append("analysis.process")
+            await progress.report(AttemptProgressPhase.PREPARING)
+            return AnalysisUnavailable("interpreter_unavailable")
+
+        processor.process = process  # type: ignore[method-assign]
+
         with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(),
                 provider_client=client,
-                analysis_processor=_AnalysisScript(
-                    calls,
-                    AnalysisUnavailable("interpreter_unavailable"),
-                ),
+                analysis_processor=processor,
                 report_analysis_availability=report,
                 wait_before_analysis_retry=decline_retry,
             )
@@ -1786,10 +1802,103 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     diagnostics[0],
                 )
                 self.assertIn(
-                    "reason=condition_reporting_failure",
+                    "reason=condition_delivery_exception",
                     diagnostics[0],
                 )
                 self.assertNotIn("private", "\n".join(logs.output))
+
+    async def test_unavailability_before_preparing_requires_reconciliation(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(calls)
+        retries = 0
+
+        async def retry() -> bool:
+            nonlocal retries
+            retries += 1
+            return True
+
+        with self.assertRaises(FatalRunError) as raised:
+            await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=_AnalysisScript(
+                    calls,
+                    AnalysisUnavailable("interpreter_unavailable"),
+                ),
+                wait_before_analysis_retry=retry,
+            )
+
+        self.assertEqual(raised.exception.reason, "progress_reporting_failure")
+        self.assertIsInstance(
+            raised.exception.reconciliation,
+            AnalysisReconciliationNeeded,
+        )
+        self.assertEqual(client.progress_commands, [])
+        self.assertEqual(retries, 0)
+
+    async def test_impossible_condition_result_requires_reconciliation(
+        self,
+    ) -> None:
+        calls: list[str] = []
+
+        class ImpossibleConditionClient(_ProtocolScript):
+            async def report_attempt_progress(
+                self,
+                command: PreparedAttemptProgress,
+                /,
+            ) -> object:
+                self._calls.append(f"attempt.progress:{command.phase.value}")
+                self.progress_commands.append(command)
+                if command.condition_code is not None:
+                    return object()
+                return _progress_response(command)
+
+        client = ImpossibleConditionClient(calls)
+        retries = 0
+
+        async def retry() -> bool:
+            nonlocal retries
+            retries += 1
+            return True
+
+        class UnavailableProcessor(_AnalysisScript):
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisUnavailable:
+                del request
+                self._calls.append("analysis.process")
+                await progress.report(AttemptProgressPhase.PREPARING)
+                return AnalysisUnavailable("interpreter_unavailable")
+
+        with self.assertRaises(FatalRunError) as raised:
+            await self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=UnavailableProcessor(
+                    calls,
+                    AnalysisIndeterminate(),
+                ),
+                wait_before_analysis_retry=retry,
+            )
+
+        self.assertEqual(raised.exception.reason, "progress_reporting_failure")
+        self.assertIsInstance(
+            raised.exception.reconciliation,
+            AnalysisReconciliationNeeded,
+        )
+        self.assertEqual(
+            [command.condition_code for command in client.progress_commands],
+            [None, "interpreter_unavailable"],
+        )
+        self.assertEqual(retries, 0)
 
     async def test_retry_cancellation_is_logged_and_joined(self) -> None:
         calls: list[str] = []
@@ -1934,6 +2043,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self._calls.append("analysis.process")
                 self.requests.append(request)
                 self.progress_reporters.append(progress)
+                await progress.report(AttemptProgressPhase.PREPARING)
                 if self._first:
                     self._first = False
                     return AnalysisUnavailable("interpreter_unavailable")
