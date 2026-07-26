@@ -53,10 +53,10 @@ class E01Runner:
 
         await self._session.aclose()
 
-    def retire_if_idle_peer_closed(self) -> bool:
-        """Expose only the generic session's negative idle observation."""
+    def observe_reusability(self) -> None:
+        """Retire the boot if the idle session exposes peer closure."""
 
-        return self._session.retire_if_idle_peer_closed()
+        self._session.retire_if_idle_peer_closed()
 
     async def generate(
         self,

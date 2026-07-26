@@ -7,13 +7,14 @@ import socket
 import tempfile
 import threading
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import call, patch, sentinel
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
     E01RunnerBootOwner,
+    _open_e01_boot,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
     GENERATE_FAILED_SCHEMA_ID,
@@ -31,29 +32,44 @@ from magnet_provider.runner_session import (
 )
 
 
-# DESIGN-SMELL: E01 wire fixtures carry runner-neutral cancellation, joining,
-# serialization, replacement, and idempotent-close laws. Another lifecycle
-# implementation could copy those laws without inheriting their proof.
 class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_generation_exception_retires_attachment(self) -> None:
-        owner = E01RunnerBootOwner(
-            socket_path="/tmp/runner.sock",
-            startup_timeout=1,
-            request_timeout=1,
-        )
-        runner = AsyncMock()
-        runner.generate.side_effect = RuntimeError("fixture failure")
-        runner.is_reusable = True
-        owner._runner = runner
-
-        with self.assertRaisesRegex(RuntimeError, "fixture failure"):
-            await owner.generate(
-                client_input=_client_input(),
-                provider_attempt_key="boot-owner-test",
+    def test_opener_retries_closed_session_with_one_startup_authority(self) -> None:
+        with (
+            patch(
+                "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner.open_ready_runner_session",
+                side_effect=(RunnerSessionClosed(), sentinel.connection),
+            ) as open_session,
+            patch(
+                "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner.E01Runner",
+                return_value=sentinel.runner,
+            ) as runner,
+        ):
+            result = _open_e01_boot(
+                "/run/runner.sock", 7, startup_deadline=11, interrupt_fd=13
             )
-        runner.aclose.assert_awaited_once_with()
-        self.assertIsNone(owner._runner)
-        await owner.aclose()
+
+        self.assertIs(result, sentinel.runner)
+        expected = call(
+            "/run/runner.sock", startup_deadline=11, interrupt_fd=13
+        )
+        self.assertEqual(open_session.call_args_list, [expected, expected])
+        runner.assert_called_once_with(sentinel.connection, request_timeout=7)
+
+    def test_opener_abandons_connection_if_runner_construction_fails(self) -> None:
+        target = (
+            "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner."
+        )
+        with (
+            patch(target + "open_ready_runner_session", return_value=sentinel.connection),
+            patch(target + "E01Runner", side_effect=ValueError("invalid boot")),
+            patch(target + "abandon_runner_socket") as abandon,
+            self.assertRaisesRegex(ValueError, "invalid boot"),
+        ):
+            _open_e01_boot(
+                "/run/runner.sock", 7, startup_deadline=11, interrupt_fd=13
+            )
+
+        abandon.assert_called_once_with(sentinel.connection)
 
     def test_rejects_invalid_composition_timeouts(self) -> None:
         for value in (True, 0, float("inf"), 10**1000):
@@ -74,7 +90,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             request_timeout=1,
         )
         with patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner.os.pipe2",
+            "magnet_provider.single_runner_boot_owner.os.pipe2",
             side_effect=OSError("too many open files"),
         ):
             for _ in range(2):
@@ -232,7 +248,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                         client_input=_client_input(),
                         provider_attempt_key="boot-owner-test",
                     )
-                with self.assertRaisesRegex(RuntimeError, "generation is active"):
+                with self.assertRaisesRegex(RuntimeError, "operation is active"):
                     await owner.ensure_ready()
                 release.set()
                 await generation
@@ -263,7 +279,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(
             any(
-                thread.name.startswith("e01-runner-startup")
+                thread.name.startswith("E01 runner-startup")
                 for thread in threading.enumerate()
             )
         )
