@@ -42,6 +42,7 @@ from magnet_provider.attempt_start import (
 from magnet_provider.analysis_capability import (
     BoundAnalysisCapability,
     CapabilityIdentity,
+    NamedCapabilityOwner,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.capability_definition import CapabilityDefinition
@@ -104,6 +105,7 @@ from magnet_provider.provider_process import (
     main,
     _publish_status,
     _read_status,
+    _report_cleanup_failure,
     _run_provider,
     _run_selected_job,
     _run_with_shutdown_drain,
@@ -157,6 +159,31 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "bounded safe token",
             ):
                 _StartupValidationError(stage, "safe detail")  # type: ignore[arg-type]
+
+    def test_cleanup_deduplication_is_capability_scoped(self) -> None:
+        failures = set()
+        first = _named_owner(E01_CAPABILITY.identity)
+        second = _named_owner(_FIXTURE_IDENTITY)
+        with patch("magnet_provider.provider_process._event") as event:
+            _report_cleanup_failure(failures, operation="runner_close", owner=first)
+            _report_cleanup_failure(failures, operation="runner_close", owner=first)
+            _report_cleanup_failure(failures, operation="runner_close", owner=second)
+
+        self.assertEqual(
+            event.call_args_list,
+            [
+                call(
+                    "cleanup_failed",
+                    operation="runner_close",
+                    **_cleanup_facts(E01_CAPABILITY.identity),
+                ),
+                call(
+                    "cleanup_failed",
+                    operation="runner_close",
+                    **_cleanup_facts(_FIXTURE_IDENTITY),
+                ),
+            ],
+        )
 
     def test_run_command_passes_the_named_drain_bound(self) -> None:
         product = _product()
@@ -1979,6 +2006,19 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(events.index("terminal_recovery"), events.index("construct"))
         self.assertLess(events.index("construct"), events.index("prepare"))
 
+    async def test_invalid_runtime_port_is_named_before_binding_failure(self) -> None:
+        events: list[str] = []
+        runtime = _ready_runtime()
+        runtime.interrupt = None
+        definition = _analysis_definition(runtime, events)
+        serve = AsyncMock()
+
+        with self.assertRaisesRegex(_StartupValidationError, "analysis_capability"):
+            await _run_with_definition(definition, serve, events)
+
+        runtime.aclose.assert_awaited_once_with()
+        serve.assert_not_awaited()
+
     async def test_prepare_failure_closes_constructed_runtime(self) -> None:
         events: list[str] = []
         runtime = _mismatched_runtime()
@@ -2200,7 +2240,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
         capability = serve.call_args.kwargs["capability"]
         self.assertIs(capability.authority, authority)
-        self.assertIs(capability.runtime, runtime)
+        self.assertIs(capability.runtime_owner.owner, runtime)
         self.assertIs(capability.processor, processor)
         self.assertIs(capability.identity, E01_CAPABILITY.identity)
         self.assertNotIn("analysis_runtime", serve.call_args.kwargs)
@@ -2228,6 +2268,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 call(
                     "cleanup_failed",
                     operation="interpreter_response_release_join",
+                    **_e01_cleanup_facts(),
                 ),
                 call(
                     "cleanup_failed",
@@ -2968,7 +3009,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         )
         stop = asyncio.Event()
         stop.set()
-        cleanup_failures: set[str] = set()
+        cleanup_failures = set()
 
         def record_event(name: str, **_fields: str) -> None:
             events.append(f"event:{name}")
@@ -3028,7 +3069,11 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             ],
             [
                 call("cleanup_failed", operation="server_http_close"),
-                call("cleanup_failed", operation="analysis_runtime_close"),
+                call(
+                    "cleanup_failed",
+                    operation="analysis_runtime_close",
+                    **_e01_cleanup_facts(),
+                ),
             ],
         )
 
@@ -3174,10 +3219,33 @@ class _FixtureReadyProcessor(_ReadyProcessor):
 
 def _bound_capability(runtime: object) -> BoundAnalysisCapability:
     return BoundAnalysisCapability(
-        identity=E01_CAPABILITY.identity,
         authority=_authority(),
-        runtime=runtime,  # type: ignore[arg-type]
+        runtime_owner=NamedCapabilityOwner(
+            E01_CAPABILITY.identity,
+            "runtime",
+            runtime,  # type: ignore[arg-type]
+        ),
     )
+
+
+def _e01_cleanup_facts() -> dict[str, str]:
+    return _cleanup_facts(E01_CAPABILITY.identity)
+
+
+def _cleanup_facts(identity: CapabilityIdentity) -> dict[str, str]:
+    return {
+        "capability_key": identity.key,
+        "analysis_kind_ref": identity.analysis_kind_ref,
+        "runner_ref": identity.runner_ref,
+        "resource_name": "runtime",
+    }
+
+
+def _named_owner(identity: CapabilityIdentity) -> NamedCapabilityOwner:
+    runtime = Mock()
+    runtime.interrupt = AsyncMock()
+    runtime.aclose = AsyncMock()
+    return NamedCapabilityOwner(identity, "runtime", runtime)
 
 
 def _mismatched_runtime() -> Mock:

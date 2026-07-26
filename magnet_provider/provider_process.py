@@ -33,6 +33,7 @@ import httpx
 from magnet_provider.analysis_capability import (
     BoundAnalysisCapability,
     CapabilityIdentity,
+    NamedCapabilityOwner,
 )
 from magnet_provider.analysis_runtime import (
     AnalysisRuntime,
@@ -144,6 +145,7 @@ _LOG_FORMAT = "%(levelname)s %(message)s"
 
 _Pace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
 _OperationResult = TypeVar("_OperationResult")
+_CleanupFailureKey = tuple[str | None, str | None, str]
 _ProcessOperation = Callable[[_Pace], Awaitable[_OperationResult]]
 
 
@@ -184,26 +186,41 @@ class _StartupValidationError(RuntimeError):
 
 
 def _report_cleanup_failure(
-    failures: set[str],
+    failures: set[_CleanupFailureKey],
     *,
     operation: str,
     reason: str | None = None,
+    owner: NamedCapabilityOwner | None = None,
 ) -> None:
     """Retain and publish each safely named cleanup failure at most once."""
 
-    if operation in failures:
+    owner_key = None if owner is None else owner.identity.key
+    resource_name = None if owner is None else owner.resource_name
+    failure_key = (owner_key, resource_name, operation)
+    if failure_key in failures:
         return
-    failures.add(operation)
+    failures.add(failure_key)
     facts = {"operation": operation}
     if reason is not None:
         facts["reason"] = reason
+    if owner is not None:
+        facts.update(_capability_cleanup_facts(owner))
     _event("cleanup_failed", **facts)
+
+
+def _capability_cleanup_facts(owner: NamedCapabilityOwner) -> dict[str, str]:
+    return {
+        "capability_key": owner.identity.key,
+        "analysis_kind_ref": owner.identity.analysis_kind_ref,
+        "runner_ref": owner.identity.runner_ref,
+        "resource_name": owner.resource_name,
+    }
 
 
 async def _attempt_cleanup(
     cleanup: Awaitable[None],
     *,
-    failures: set[str],
+    failures: set[_CleanupFailureKey],
     operation: str,
 ) -> None:
     """Report a bounded operation fact while allowing later cleanup."""
@@ -218,24 +235,27 @@ async def _attempt_cleanup(
 
 
 async def _attempt_runtime_cleanup(
+    owner: NamedCapabilityOwner,
     cleanup: Awaitable[None],
     *,
-    failures: set[str],
+    failures: set[_CleanupFailureKey],
 ) -> None:
     try:
         await cleanup
     except AnalysisRuntimeCleanupError as error:
         for operation in error.operations:
-            _report_cleanup_failure(failures, operation=operation)
+            _report_cleanup_failure(failures, operation=operation, owner=owner)
     except Exception:
-        _report_cleanup_failure(failures, operation="analysis_runtime_close")
+        _report_cleanup_failure(
+            failures, operation="analysis_runtime_close", owner=owner
+        )
 
 
-async def _close_server_and_runtime(
+async def _close_server_and_capability(
     server_http: httpx.AsyncClient,
-    runtime: AnalysisRuntime | None = None,
+    runtime_owner: NamedCapabilityOwner | None = None,
     *,
-    failures: set[str],
+    failures: set[_CleanupFailureKey],
     interrupt_runtime: bool = False,
 ) -> None:
     """Close delivery before interrupting or gracefully closing local analysis.
@@ -252,17 +272,19 @@ async def _close_server_and_runtime(
         failures=failures,
         operation="server_http_close",
     )
-    if runtime is None:
+    if runtime_owner is None:
         return
-    cleanup = runtime.interrupt() if interrupt_runtime else runtime.aclose()
-    await _attempt_runtime_cleanup(cleanup, failures=failures)
+    cleanup = (
+        runtime_owner.interrupt() if interrupt_runtime else runtime_owner.aclose()
+    )
+    await _attempt_runtime_cleanup(runtime_owner, cleanup, failures=failures)
 
 
 async def _close_validation_clients(
     server_http: httpx.AsyncClient,
     interpreter_http: httpx.AsyncClient | None,
     *,
-    failures: set[str],
+    failures: set[_CleanupFailureKey],
 ) -> None:
     await _attempt_cleanup(
         server_http.aclose(), failures=failures, operation="server_http_close"
@@ -311,7 +333,7 @@ async def _run_provider(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     server_http = _open_server_http_client(config.shared)
-    unbound_runtime: AnalysisRuntime | None = None
+    runtime_owner: NamedCapabilityOwner | None = None
     capability: BoundAnalysisCapability | None = None
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
@@ -320,7 +342,7 @@ async def _run_provider(
     installed_signal_handlers: list[signal.Signals] = []
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup operation is published once before later cleanup can block.
-    cleanup_failures: set[str] = set()
+    cleanup_failures: set[_CleanupFailureKey] = set()
     try:
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(handled_signal, stop_event.set)
@@ -362,18 +384,21 @@ async def _run_provider(
             )
             # DESIGN-SMELL: The product can select several definitions, but the
             # process still assembles and serves only one capability runtime.
-            unbound_runtime = definition.construct_runtime()
+            runtime = definition.construct_runtime()
+            runtime_owner = NamedCapabilityOwner(
+                definition.identity,
+                "runtime",
+                runtime,
+            )
             _prepare_analysis_runtime(
                 definition,
-                unbound_runtime,
+                runtime,
                 config.capability,
             )
             capability = _bind_analysis_capability(
-                definition.identity,
                 authority,
-                unbound_runtime,
+                runtime_owner,
             )
-            unbound_runtime = None
             exit_code = await _serve(
                 capability=capability,
                 provider_client=provider_client,
@@ -387,9 +412,9 @@ async def _run_provider(
                 cleanup_failures=cleanup_failures,
             )
     finally:
-        await _close_server_and_runtime(
+        await _close_server_and_capability(
             server_http,
-            capability if capability is not None else unbound_runtime,
+            runtime_owner,
             failures=cleanup_failures,
         )
         if provider_client is not None:
@@ -423,12 +448,11 @@ async def _run_provider(
 
 
 def _bind_analysis_capability(
-    identity: CapabilityIdentity,
     authority: RunAuthority,
-    runtime: AnalysisRuntime,
+    runtime_owner: NamedCapabilityOwner,
 ) -> BoundAnalysisCapability:
     try:
-        return BoundAnalysisCapability(identity, authority, runtime)
+        return BoundAnalysisCapability(authority, runtime_owner)
     except (TypeError, ValueError) as error:
         raise _StartupValidationError(
             "analysis_capability", str(error)
@@ -464,7 +488,7 @@ async def _validate_startup(
     _load_analysis_authority(definition, config.capability, credential)
     server_http = _open_server_http_client(config.shared)
     interpreter_http: httpx.AsyncClient | None = None
-    cleanup_failures: set[str] = set()
+    cleanup_failures: set[_CleanupFailureKey] = set()
     try:
         _construct_provider_client(
             config.shared,
@@ -638,7 +662,7 @@ async def _serve(
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,
-    cleanup_failures: set[str],
+    cleanup_failures: set[_CleanupFailureKey],
 ) -> int:
     """Drain admission or interrupt it while retaining cleanup evidence."""
 
@@ -670,9 +694,9 @@ async def _serve(
 
     async def force_close() -> None:
         forced_shutdown.set()
-        await _close_server_and_runtime(
+        await _close_server_and_capability(
             server_http,
-            capability,
+            capability.runtime_owner,
             failures=cleanup_failures,
             interrupt_runtime=True,
         )
@@ -785,7 +809,7 @@ async def _serve_terminal_recovery(
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,
-    cleanup_failures: set[str],
+    cleanup_failures: set[_CleanupFailureKey],
 ) -> int | None:
     """Recover durable delivery under the same bounded stop policy as admission."""
 
@@ -795,7 +819,7 @@ async def _serve_terminal_recovery(
         # Mark the cause before closing the sender so its resulting adapter
         # failure cannot be misreported as domain reconciliation evidence.
         forced_shutdown.set()
-        await _close_server_and_runtime(
+        await _close_server_and_capability(
             server_http,
             failures=cleanup_failures,
         )

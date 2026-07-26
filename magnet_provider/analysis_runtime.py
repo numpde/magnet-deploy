@@ -30,7 +30,13 @@ class AnalysisRuntimeCleanupError(RuntimeError):
         super().__init__("analysis runtime cleanup failed")
 
 
-class AnalysisRuntime(Protocol):
+class CapabilityResourceOwner(Protocol):
+    async def interrupt(self) -> None: ...
+
+    async def aclose(self) -> None: ...
+
+
+class AnalysisRuntime(CapabilityResourceOwner, Protocol):
     @property
     def runner_ref(self) -> str: ...
 
@@ -39,7 +45,3 @@ class AnalysisRuntime(Protocol):
 
     @property
     def processor(self) -> ProviderAnalysisProcessor: ...
-
-    async def interrupt(self) -> None: ...
-
-    async def aclose(self) -> None: ...

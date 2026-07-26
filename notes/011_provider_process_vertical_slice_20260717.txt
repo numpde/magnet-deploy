@@ -50,7 +50,8 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   process-facing processor, child-lifetime, and cleanup-evidence contract.
 - `~/repos/magnet-deploy/magnet_provider/analysis_capability.py` owns the
-  capability-identity contract and validated authority/runtime binding.
+  capability-identity contract, named runtime owner, and validated
+  authority/runtime binding.
 - `~/repos/magnet-deploy/magnet_provider/capability_definition.py` owns the
   immutable declaration contract consumed by the process root.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
@@ -735,8 +736,9 @@ or retry failures do not manufacture a fatal or reconciliation report. A close
 failure does not strand
 the other owners: it is retained through the inner interruption and published
 by the process root as secondary `cleanup_failed` evidence naming the safe
-owned operation; exception content remains private and cannot replace the
-primary failure.
+owned operation. Capability-runtime cleanup also names its capability and
+resource owner; shared-process cleanup remains unattributed. Exception content
+stays private and cannot replace the primary failure.
 Repeated SIGINT or SIGTERM remains the same idempotent stop request throughout
 cleanup. The handlers are removed only after owned cleanup completes; Docker's
 outer stop fence remains the hard cutoff for a process that cannot cooperate.

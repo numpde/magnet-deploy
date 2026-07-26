@@ -7,6 +7,7 @@ import unittest
 from magnet_provider.analysis_capability import (
     BoundAnalysisCapability,
     CapabilityIdentity,
+    NamedCapabilityOwner,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -122,17 +123,17 @@ class CapabilityIdentityTests(unittest.TestCase):
 
 
 class BoundAnalysisCapabilityTests(unittest.IsolatedAsyncioTestCase):
-    async def test_exposes_and_delegates_one_exact_runtime(self) -> None:
+    def test_exposes_one_exact_runtime_owner(self) -> None:
         runtime = _Runtime()
         authority = _authority()
-        binding = BoundAnalysisCapability(_identity(), authority, runtime)
+        owner = _owner(runtime)
+        binding = BoundAnalysisCapability(authority, owner)
         self.assertIs(binding.authority, authority)
-        self.assertIs(binding.runtime, runtime)
+        self.assertIs(binding.runtime_owner, owner)
+        self.assertIs(binding.identity, owner.identity)
         self.assertIs(binding.processor, runtime.processor)
 
-        await binding.interrupt()
-        await binding.aclose()
-        self.assertEqual((runtime.interrupts, runtime.closes), (1, 1))
+        self.assertEqual((runtime.interrupts, runtime.closes), (0, 0))
 
     def test_rejects_kind_mismatch_without_claiming_cleanup(self) -> None:
         for authority_kind, processor_kind in (
@@ -146,29 +147,27 @@ class BoundAnalysisCapabilityTests(unittest.IsolatedAsyncioTestCase):
                 processor_kind=processor_kind,
             ), self.assertRaisesRegex(ValueError, "analysis kind"):
                 BoundAnalysisCapability(
-                    _identity(), _authority(authority_kind), runtime
+                    _authority(authority_kind), _owner(runtime)
                 )
             self.assertEqual((runtime.interrupts, runtime.closes), (0, 0))
 
     def test_rejects_wrong_binding_member_types(self) -> None:
-        for identity, authority, runtime, reason in (
-            (object(), _authority(), _Runtime(), "identity"),
-            (_identity(), object(), _Runtime(), "authority"),
-            (_identity(), _authority(), object(), "runtime.interrupt"),
+        for authority, owner, reason in (
+            (object(), _owner(_Runtime()), "authority"),
+            (_authority(), object(), "runtime_owner"),
+            (_authority(), _owner(object()), "runtime.interrupt"),
         ):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 TypeError, reason
             ):
-                BoundAnalysisCapability(
-                    identity, authority, runtime  # type: ignore[arg-type]
-                )
+                BoundAnalysisCapability(authority, owner)  # type: ignore[arg-type]
 
     def test_rejects_binding_subclass(self) -> None:
         class BindingSubclass(BoundAnalysisCapability):
             pass
 
         with self.assertRaisesRegex(TypeError, "exact BoundAnalysisCapability"):
-            BindingSubclass(_identity(), _authority(), _Runtime())
+            BindingSubclass(_authority(), _owner(_Runtime()))
 
     def test_rejects_runtime_runner_identity_mismatch(self) -> None:
         for runtime, reason in (
@@ -179,20 +178,52 @@ class BoundAnalysisCapabilityTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 (TypeError, ValueError), reason
             ):
-                BoundAnalysisCapability(_identity(), _authority(), runtime)
+                BoundAnalysisCapability(_authority(), _owner(runtime))
 
     def test_retains_the_processor_validated_during_binding(self) -> None:
         runtime = _ChangingProcessorRuntime()
-        binding = BoundAnalysisCapability(_identity(), _authority(), runtime)
+        binding = BoundAnalysisCapability(_authority(), _owner(runtime))
 
         self.assertIs(binding.processor, runtime.processors[0])
         self.assertIs(runtime.processor, runtime.processors[1])
 
     def test_observes_each_runtime_runner_fact_once(self) -> None:
         runtime = _ObservedRunnerRuntime()
-        BoundAnalysisCapability(_identity(), _authority(), runtime)
+        BoundAnalysisCapability(_authority(), _owner(runtime))
 
         self.assertEqual(runtime.runner_ref_reads, 1)
+
+
+class NamedCapabilityOwnerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retains_identity_name_and_delegates_cleanup(self) -> None:
+        runtime = _Runtime()
+        owner = _owner(runtime)
+
+        await owner.interrupt()
+        await owner.aclose()
+
+        self.assertIs(owner.owner, runtime)
+        self.assertEqual(owner.resource_name, "runtime")
+        self.assertEqual((runtime.interrupts, runtime.closes), (1, 1))
+
+    def test_rejects_invalid_identity_or_name(self) -> None:
+        for identity, name, reason in (
+            (object(), "runtime", "identity"),
+            (_identity(), "Runner", "resource_name"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(
+                (TypeError, ValueError), reason
+            ):
+                NamedCapabilityOwner(  # type: ignore[arg-type]
+                    identity, name, _Runtime()
+                )
+
+    def test_rejects_owner_subclass(self) -> None:
+        class OwnerSubclass(NamedCapabilityOwner):
+            pass
+
+        with self.assertRaisesRegex(TypeError, "exact NamedCapabilityOwner"):
+            OwnerSubclass(_identity(), "runtime", _Runtime())
 
 
 def _identity() -> CapabilityIdentity:
@@ -201,6 +232,17 @@ def _identity() -> CapabilityIdentity:
         analysis_kind_ref=_ANALYSIS_KIND,
         runner_ref="fixture_runner",
         runner_contract_id="fixture.runner.v1",
+    )
+
+
+def _owner(
+    runtime: object,
+    identity: CapabilityIdentity | None = None,
+) -> NamedCapabilityOwner:
+    return NamedCapabilityOwner(
+        _identity() if identity is None else identity,
+        "runtime",
+        runtime,  # type: ignore[arg-type]
     )
 
 
