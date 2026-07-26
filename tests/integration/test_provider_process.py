@@ -3359,6 +3359,105 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         pace.assert_not_awaited()
         second_feed.read_job_feed_page.assert_awaited_once()
 
+    async def test_blocked_lane_recovery_does_not_delay_sibling_binding(
+        self,
+    ) -> None:
+        product = _multi_capability_product()
+        first, second = product.capabilities
+        stop = asyncio.Event()
+        forced_shutdown = asyncio.Event()
+        first_recovering = asyncio.Event()
+        second_serving = asyncio.Event()
+
+        first_binding = Mock(spec=_CapabilityRuntimeBinding)
+        first_binding.spec = CapabilityLaneSpec(first, _capability_config())
+        second_binding = Mock(spec=_CapabilityRuntimeBinding)
+        second_binding.spec = CapabilityLaneSpec(second, _capability_config())
+        second_capability = _capability_for_definition(
+            second,
+            _TrackingProcessor(second.identity.analysis_kind_ref, ready=True),
+        )
+        second_binding.bind.return_value = second_capability
+        first_store, second_store = object(), object()
+        provider_client = object()
+        shared_config = _shared_config(drain_timeout=1)
+
+        async def recover(**arguments: object) -> int | None:
+            self.assertIs(arguments["provider_client"], provider_client)
+            self.assertIs(arguments["config"], shared_config)
+            spec = arguments["spec"]
+            if spec is first_binding.spec:
+                self.assertIs(arguments["terminal_intents"], first_store)
+                first_recovering.set()
+                await stop.wait()
+                return 0
+            self.assertIs(spec, second_binding.spec)
+            self.assertIs(arguments["terminal_intents"], second_store)
+            await first_recovering.wait()
+            return None
+
+        async def serve(**arguments: object) -> int:
+            self.assertFalse(stop.is_set())
+            self.assertIs(arguments["shared_config"], shared_config)
+            lane = arguments["lane"]
+            self.assertIs(lane.spec, second_binding.spec)
+            self.assertIs(lane.capability, second_capability)
+            self.assertIs(lane.terminal_intents, second_store)
+            second_serving.set()
+            await stop.wait()
+            return 0
+
+        def operation(
+            binding: Mock,
+            terminal_intents: object,
+            status_board: _ProviderStatusBoard,
+        ) -> tuple[str, _TestLaneOperation]:
+            async def run(pace: _TestPace) -> int:
+                return await _run_capability_lane(
+                    binding=binding,  # type: ignore[arg-type]
+                    provider_client=provider_client,  # type: ignore[arg-type]
+                    terminal_intents=terminal_intents,  # type: ignore[arg-type]
+                    shared_config=shared_config,
+                    status_board=status_board,
+                    pace=pace,
+                    forced_shutdown=forced_shutdown,
+                )
+
+            return binding.spec.definition.identity.key, run
+
+        with tempfile.TemporaryDirectory() as directory:
+            status_board = _ProviderStatusBoard(
+                Path(directory) / "status",
+                tuple(item.identity.key for item in product.capabilities),
+                stop,
+            )
+            operations = (
+                operation(first_binding, first_store, status_board),
+                operation(second_binding, second_store, status_board),
+            )
+            with patch(
+                "magnet_provider.provider_process._serve_terminal_recovery",
+                side_effect=recover,
+            ) as recovery_call, patch(
+                "magnet_provider.provider_process._serve",
+                side_effect=serve,
+            ) as serve_call:
+                pace = AsyncMock()
+                result = await _run_collection_until(
+                    pace,  # type: ignore[arg-type]
+                    operations,
+                    stop,
+                    first_recovering,
+                    second_serving,
+                )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(recovery_call.await_count, 2)
+        first_binding.bind.assert_not_called()
+        second_binding.bind.assert_called_once_with()
+        serve_call.assert_awaited_once()
+        pace.assert_not_awaited()
+
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
