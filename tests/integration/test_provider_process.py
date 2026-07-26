@@ -3223,6 +3223,102 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first_feed.reads, 1)
         second_feed.read_job_feed_page.assert_awaited_once()
 
+    async def test_reconciliation_hold_does_not_block_another_lane(self) -> None:
+        product = _multi_capability_product()
+        first, second = product.capabilities
+        stop = asyncio.Event()
+        forced_shutdown = asyncio.Event()
+        hold_published = asyncio.Event()
+        second_polled = asyncio.Event()
+
+        first_processor = _TrackingProcessor(
+            first.identity.analysis_kind_ref, ready=True
+        )
+        second_processor = _TrackingProcessor(
+            second.identity.analysis_kind_ref, ready=True
+        )
+        first_selection = _selection_for_definition(first, "job:first")
+        second_feed = Mock()
+
+        async def reconcile(
+            selected: SelectedJob, **arguments: object
+        ) -> StartReconciliationNeeded:
+            self.assertIs(selected, first_selection)
+            self.assertEqual(arguments["capability_key"], first.identity.key)
+            self.assertIs(arguments["analysis_processor"], first_processor)
+            return StartReconciliationNeeded("attempt")
+
+        async def poll_after_hold(**arguments: object) -> JobFeedPage:
+            await hold_published.wait()
+            self.assertEqual(
+                arguments,
+                {
+                    "analysis_kind_ref": second.identity.analysis_kind_ref,
+                    "has_provider_execution_attempt": True,
+                    "limit": 50,
+                    "cursor": None,
+                },
+            )
+            second_polled.set()
+            await stop.wait()
+            return JobFeedPage(
+                has_provider_execution_attempt=True,
+                jobs=(),
+                next_cursor=None,
+            )
+
+        second_feed.read_job_feed_page = AsyncMock(side_effect=poll_after_hold)
+        with tempfile.TemporaryDirectory() as directory:
+            status_path = Path(directory) / "status"
+            status_board = _ProviderStatusBoard(
+                status_path,
+                tuple(item.identity.key for item in product.capabilities),
+                stop,
+            )
+            operations = (
+                _lane_admission_operation(
+                    first,
+                    first_processor,
+                    _completion_feed(first_selection),
+                    status_board,
+                    forced_shutdown,
+                ),
+                _lane_admission_operation(
+                    second,
+                    second_processor,
+                    second_feed,
+                    status_board,
+                    forced_shutdown,
+                ),
+            )
+
+            def publish(path: Path, status: str) -> None:
+                _publish_status(path, status)
+                if status == "held:reconciliation":
+                    hold_published.set()
+
+            pace = AsyncMock(side_effect=AssertionError("pace was not expected"))
+            with patch(
+                "magnet_provider.provider_process.run_one",
+                side_effect=reconcile,
+            ) as run_one_call, patch(
+                "magnet_provider.provider_process._publish_status",
+                side_effect=publish,
+            ):
+                result = await _run_collection_until(
+                    pace,  # type: ignore[arg-type]
+                    operations,
+                    stop,
+                    hold_published,
+                    second_polled,
+                )
+            self.assertEqual(status_path.read_bytes(), b"held:reconciliation\n")
+
+        self.assertEqual(result, 1)
+        run_one_call.assert_awaited_once()
+        pace.assert_not_awaited()
+        second_feed.read_job_feed_page.assert_awaited_once()
+
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
