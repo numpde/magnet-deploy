@@ -837,7 +837,7 @@ class _BoundAttemptProgressReporter:
         # Raise outside the adapter handler so private remote detail cannot
         # survive as this boundary failure's exception context.
         if adapter_failed:
-            raise _ProgressDeliveryException
+            raise _ProgressAdapterRaised
         if type(delivery) is bytes:
             try:
                 parse_attempt_progress_response(delivery, command=command)
@@ -893,10 +893,10 @@ class _BoundAttemptProgressReporter:
 
 
 class _ProgressReportingError(RuntimeError):
-    """Progress behavior violated the controller's local contract."""
+    """A progress failure requires controller-owned classification."""
 
 
-class _ProgressDeliveryException(_ProgressReportingError):
+class _ProgressAdapterRaised(_ProgressReportingError):
     """The provider adapter raised while submitting a progress snapshot."""
 
 
@@ -1910,7 +1910,7 @@ async def _process_until_available(
     ) -> None:
         try:
             await progress.report_condition(condition_code)
-        except _ProgressDeliveryException:
+        except _ProgressAdapterRaised:
             # Retry policy owns this observation separately from ordinary phase
             # reporting: losing it must not change the scientific outcome.
             _LOGGER.warning(
