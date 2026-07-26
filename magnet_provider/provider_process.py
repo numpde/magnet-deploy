@@ -46,7 +46,11 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptFail,
 )
 from magnet_provider.capability_definition import CapabilityDefinition
-from magnet_provider.capability_lane import CapabilityLaneSpec
+from magnet_provider.capability_lane import (
+    CapabilityLaneContext,
+    CapabilityLanePace as _Pace,
+    CapabilityLaneSpec,
+)
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisProcessorUnavailable,
@@ -144,7 +148,6 @@ _STATUS_PATH = Path("/run/magnet-provider/status")
 _LOG_FORMAT = "%(levelname)s %(message)s"
 
 
-_Pace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
 _OperationResult = TypeVar("_OperationResult")
 _CleanupFailureKey = tuple[str | None, str | None, str]
 _ProcessOperation = Callable[[_Pace], Awaitable[_OperationResult]]
@@ -336,7 +339,6 @@ async def _run_provider(
     spec = CapabilityLaneSpec(definition, config.capability)
     server_http = _open_server_http_client(config.shared)
     runtime_owner: NamedCapabilityOwner | None = None
-    capability: BoundAnalysisCapability | None = None
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
@@ -402,16 +404,19 @@ async def _run_provider(
                 authority,
                 runtime_owner,
             )
-            exit_code = await _serve(
+            lane = CapabilityLaneContext(
+                spec=spec,
                 capability=capability,
                 provider_client=provider_client,
                 terminal_intents=terminal_intents,
-                server_http=server_http,
-                shared_config=config.shared,
-                capability_config=spec.config,
                 status_path=_STATUS_PATH,
                 stop_event=stop_event,
                 pace=_paced_wait,
+            )
+            exit_code = await _serve(
+                lane=lane,
+                server_http=server_http,
+                shared_config=config.shared,
                 cleanup_failures=cleanup_failures,
             )
     finally:
@@ -657,28 +662,24 @@ def _open_server_http_client(config: ProviderSharedConfig) -> httpx.AsyncClient:
 
 async def _serve(
     *,
-    capability: BoundAnalysisCapability,
-    provider_client: ProviderHttpClient,
-    terminal_intents: TerminalIntentRecoveryStore,
+    lane: CapabilityLaneContext,
     server_http: httpx.AsyncClient,
     shared_config: ProviderSharedConfig,
-    capability_config: CapabilityProcessConfig,
-    status_path: Path,
-    stop_event: asyncio.Event,
-    pace: _Pace,
     cleanup_failures: set[_CleanupFailureKey],
 ) -> int:
     """Drain admission or interrupt it while retaining cleanup evidence."""
 
+    capability = lane.capability
+    capability_config = lane.spec.config
     forced_shutdown = asyncio.Event()
 
     async def admit(operation_pace: _Pace) -> int:
         return await _admit_serially(
             identity=capability.identity,
             authority=capability.authority,
-            provider_client=provider_client,
+            provider_client=lane.provider_client,
             analysis_processor=capability.processor,
-            terminal_intents=terminal_intents,
+            terminal_intents=lane.terminal_intents,
             page_size=shared_config.feed_page_size,
             maximum_pages=shared_config.feed_maximum_pages,
             poll_interval=shared_config.poll_interval_seconds,
@@ -691,8 +692,8 @@ async def _serve(
             maximum_cancellation_observation_gap=(
                 shared_config.maximum_cancellation_observation_gap_seconds
             ),
-            status_path=status_path,
-            stop_event=stop_event,
+            status_path=lane.status_path,
+            stop_event=lane.stop_event,
             forced_shutdown=forced_shutdown,
             pace=operation_pace,
         )
@@ -709,11 +710,11 @@ async def _serve(
     try:
         return await _run_with_shutdown_drain(
             admit,
-            pace=pace,
+            pace=lane.pace,
             task_name="provider-admission",
             task_failure_event="admission_task_failed",
-            status_path=status_path,
-            stop_event=stop_event,
+            status_path=lane.status_path,
+            stop_event=lane.stop_event,
             shutdown_drain_timeout=shared_config.shutdown_drain_timeout_seconds,
             force_close=force_close,
         )

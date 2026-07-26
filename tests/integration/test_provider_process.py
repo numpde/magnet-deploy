@@ -46,6 +46,7 @@ from magnet_provider.analysis_capability import (
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.capability_lane import CapabilityLaneContext, CapabilityLaneSpec
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
@@ -2085,11 +2086,32 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         exit_code = await _run_with_definition(definition, serve, events)
 
         self.assertEqual(exit_code, 0)
+        lane = serve.call_args.kwargs["lane"]
+        self.assertIs(lane.spec.definition, definition)
+        self.assertIs(lane.capability.runtime_owner.owner, runtime)
+        self.assertIs(lane.capability.identity, definition.identity)
         self.assertEqual(
             [event for event in events if event in _RUNTIME_ORDER_EVENTS],
             list(_RUNTIME_ORDER_EVENTS),
         )
         runtime.aclose.assert_awaited_once_with()
+
+    async def test_lane_context_failure_closes_bound_runtime(self) -> None:
+        events: list[str] = []
+        runtime = _ready_runtime()
+        definition = _analysis_definition(runtime, events)
+        serve = AsyncMock()
+        failure = RuntimeError("private lane context failure")
+
+        with patch(
+            "magnet_provider.provider_process.CapabilityLaneContext",
+            side_effect=failure,
+        ), self.assertRaises(RuntimeError) as raised:
+            await _run_with_definition(definition, serve, events)
+
+        self.assertIs(raised.exception, failure)
+        runtime.aclose.assert_awaited_once_with()
+        serve.assert_not_awaited()
 
     async def test_multi_capability_product_fails_before_startup_effects(self) -> None:
         product = _multi_capability_product()
@@ -2280,7 +2302,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         construct_endpoints.assert_called_once_with(
             _capability_config(), interpreter_http=interpreter
         )
-        capability = serve.call_args.kwargs["capability"]
+        capability = serve.call_args.kwargs["lane"].capability
         self.assertIs(capability.authority, authority)
         self.assertIs(capability.runtime_owner.owner, runtime)
         self.assertIs(capability.processor, processor)
@@ -2974,6 +2996,49 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         event.assert_called_once()
         self.assertEqual(event.call_args.args[0], "reconciliation_required")
 
+    async def test_serve_projects_lane_admission_facts(self) -> None:
+        lane = _e01_lane_context()
+        admit = AsyncMock(return_value=0)
+
+        with patch("magnet_provider.provider_process._admit_serially", admit):
+            result = await _serve(
+                lane=lane,
+                server_http=object(),  # type: ignore[arg-type]
+                shared_config=_shared_config(drain_timeout=1),
+                cleanup_failures=set(),
+            )
+
+        self.assertEqual(result, 0)
+        arguments = admit.call_args.kwargs
+        self.assertIs(arguments["identity"], lane.capability.identity)
+        self.assertIs(arguments["provider_client"], lane.provider_client)
+        self.assertIs(arguments["terminal_intents"], lane.terminal_intents)
+        self.assertIs(arguments["authority"], lane.capability.authority)
+        self.assertIs(arguments["analysis_processor"], lane.capability.processor)
+        self.assertIs(arguments["status_path"], lane.status_path)
+        self.assertIs(arguments["stop_event"], lane.stop_event)
+
+    async def test_serve_projects_lane_drain_ports(self) -> None:
+        lane = _e01_lane_context()
+        drain = AsyncMock(wraps=_run_with_shutdown_drain)
+        with patch(
+            "magnet_provider.provider_process._run_with_shutdown_drain", drain
+        ), patch(
+            "magnet_provider.provider_process._admit_serially",
+            AsyncMock(return_value=0),
+        ):
+            await _serve(
+                lane=lane,
+                server_http=object(),  # type: ignore[arg-type]
+                shared_config=_shared_config(drain_timeout=1),
+                cleanup_failures=set(),
+            )
+
+        arguments = drain.call_args.kwargs
+        self.assertIs(arguments["pace"], lane.pace)
+        self.assertIs(arguments["status_path"], lane.status_path)
+        self.assertIs(arguments["stop_event"], lane.stop_event)
+
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
         analysis_started = asyncio.Event()
         release_admission = asyncio.Event()
@@ -3013,17 +3078,18 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             ):
                 serving = asyncio.create_task(
                     _serve(
-                        capability=_bound_capability(
-                            _CloseOwner(processor=_ReadyProcessor())
+                        lane=_lane_context(
+                            _bound_capability(
+                                _CloseOwner(processor=_ReadyProcessor())
+                            ),
+                            provider,
+                            _NoTerminalIntents(),
+                            status_path,
+                            stop,
+                            AsyncMock(return_value=True),
                         ),
-                        provider_client=provider,  # type: ignore[arg-type]
-                        terminal_intents=_NoTerminalIntents(),
                         server_http=_CloseOwner(),  # type: ignore[arg-type]
                         shared_config=_shared_config(drain_timeout=1),
-                        capability_config=_capability_config(),
-                        status_path=status_path,
-                        stop_event=stop,
-                        pace=AsyncMock(return_value=True),
                         cleanup_failures=set(),
                     )
                 )
@@ -3092,15 +3158,16 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             ) as event:
                 serving = asyncio.create_task(
                     _serve(
-                        capability=_bound_capability(runtime),
-                        provider_client=object(),  # type: ignore[arg-type]
-                        terminal_intents=_NoTerminalIntents(),
+                        lane=_lane_context(
+                            _bound_capability(runtime),
+                            object(),
+                            _NoTerminalIntents(),
+                            Path(directory) / "status",
+                            stop,
+                            pace_until_interrupted,
+                        ),
                         server_http=server_http,  # type: ignore[arg-type]
                         shared_config=_shared_config(drain_timeout=0.001),
-                        capability_config=_capability_config(),
-                        status_path=Path(directory) / "status",
-                        stop_event=stop,
-                        pace=pace_until_interrupted,
                         cleanup_failures=cleanup_failures,
                     )
                 )
@@ -3284,6 +3351,37 @@ def _bound_capability(runtime: object) -> BoundAnalysisCapability:
             "runtime",
             runtime,  # type: ignore[arg-type]
         ),
+    )
+
+
+def _lane_context(
+    capability: BoundAnalysisCapability,
+    provider_client: object,
+    terminal_intents: object,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    pace: object,
+) -> CapabilityLaneContext:
+    return CapabilityLaneContext(
+        spec=CapabilityLaneSpec(E01_CAPABILITY, _capability_config()),
+        capability=capability,
+        provider_client=provider_client,  # type: ignore[arg-type]
+        terminal_intents=terminal_intents,  # type: ignore[arg-type]
+        status_path=status_path,
+        stop_event=stop_event,
+        pace=pace,  # type: ignore[arg-type]
+    )
+
+
+def _e01_lane_context() -> CapabilityLaneContext:
+    runtime = _CloseOwner(processor=_ReadyProcessor())
+    return _lane_context(
+        _bound_capability(runtime),
+        object(),
+        _NoTerminalIntents(),
+        Path("/unused"),
+        asyncio.Event(),
+        AsyncMock(return_value=True),
     )
 
 
