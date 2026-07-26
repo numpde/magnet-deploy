@@ -1,8 +1,8 @@
 """Prove process-root composition, readiness, recovery, and bounded shutdown."""
 
-# DESIGN-SMELL: This suite proves lifecycle laws through private process stages
-# and concrete E01 constructors. It has no replaceable capability-composition
-# seam; another binding changes private patch targets and setup throughout.
+# DESIGN-SMELL: The downstream lifecycle accepts replaceable analysis runtimes,
+# but the private process root still selects and constructs E01 directly.
+# Another binding therefore changes private root patches and composition setup.
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, call, patch
+from unittest.mock import AsyncMock, call, Mock, patch
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -82,6 +82,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
     parse_e01_analysis_failure_policy,
 )
+from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import (
@@ -1983,6 +1984,30 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         provider = _TrackedProviderClient(events, fail=True)
         primary = RuntimeError("private runtime failure")
         loop = asyncio.get_running_loop()
+        processor = object()
+        runtime = Mock()
+        runtime.processor = processor
+
+        def prepare_runtime(**arguments: object) -> None:
+            load = arguments["load_interpreter_endpoints"]
+            if not callable(load):
+                raise AssertionError("runtime endpoint loader must be callable")
+            self.assertIs(load(interpreter_http=interpreter), endpoints)
+
+        runtime.prepare.side_effect = prepare_runtime
+
+        async def close_runtime() -> None:
+            try:
+                await endpoints.join_response_releases()
+            except RuntimeError:
+                pass
+            await interpreter.aclose()
+            await runner.aclose()
+            raise AnalysisRuntimeCleanupError(
+                ("interpreter_response_release_join",)
+            )
+
+        runtime.aclose = AsyncMock(side_effect=close_runtime)
 
         class FailingTerminalStore(_NoTerminalIntents):
             def close(self) -> None:
@@ -2009,25 +2034,19 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
         ), patch(
-            "magnet_provider.provider_process.httpx.AsyncClient",
-            return_value=interpreter,
-        ), patch(
             "magnet_provider.provider_process._construct_provider_client",
             return_value=provider,
         ), patch(
             "magnet_provider.provider_process._construct_interpreter_endpoints",
             return_value=endpoints,
-        ), patch(
-            "magnet_provider.provider_process.E01RunnerBootOwner",
-            return_value=runner,
-        ), patch(
-            "magnet_provider.provider_process.E01AnalysisProcessor",
-            return_value=object(),
+        ) as construct_endpoints, patch(
+            "magnet_provider.provider_process.E01Runtime",
+            return_value=runtime,
         ), patch(
             "magnet_provider.provider_process._serve",
             new_callable=AsyncMock,
             side_effect=primary,
-        ), patch.object(
+        ) as serve, patch.object(
             loop,
             "add_signal_handler",
         ), patch.object(
@@ -2042,6 +2061,23 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertIs(raised.exception, primary)
+        prepared = runtime.prepare.call_args.kwargs
+        self.assertEqual(
+            prepared,
+            {
+                "load_interpreter_endpoints": prepared["load_interpreter_endpoints"],
+                "interpretation_timeout_seconds": 240.0,
+                "runner_socket_path": "/run/magnet/runner.sock",
+                "runner_startup_timeout_seconds": 45.0,
+                "runner_request_timeout_seconds": 300.0,
+            },
+        )
+        construct_endpoints.assert_called_once_with(
+            _process_config(drain_timeout=330), interpreter_http=interpreter
+        )
+        self.assertIs(serve.call_args.kwargs["analysis_runtime"], runtime)
+        self.assertNotIn("analysis_processor", serve.call_args.kwargs)
+        runtime.aclose.assert_awaited_once_with()
         self.assertLess(events.index("endpoint_join"), events.index("interpreter_close"))
         first_signal_removal = next(
             index
@@ -2060,11 +2096,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             event.call_args_list,
             [
+                call("cleanup_failed", operation="server_http_close"),
                 call(
                     "cleanup_failed",
                     operation="interpreter_response_release_join",
                 ),
-                call("cleanup_failed", operation="server_http_close"),
                 call(
                     "cleanup_failed",
                     operation="provider_response_cleanup_join",
@@ -2746,11 +2782,11 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     _serve(
                         authority=_authority(),
                         provider_client=provider,  # type: ignore[arg-type]
-                        analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
                         terminal_intents=_NoTerminalIntents(),
-                        runner_owner=_CloseOwner(),  # type: ignore[arg-type]
+                        analysis_runtime=_CloseOwner(
+                            processor=_ReadyProcessor()
+                        ),  # type: ignore[arg-type]
                         server_http=_CloseOwner(),  # type: ignore[arg-type]
-                        interpreter_http=_CloseOwner(),  # type: ignore[arg-type]
                         config=_process_config(drain_timeout=1),
                         status_path=status_path,
                         stop_event=stop,
@@ -2790,15 +2826,11 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             close_release=release_server_close,
             fail=True,
         )
-        interpreter_http = _TrackedCloseOwner(
-            "interpreter",
-            events=events,
-            fail=True,
-        )
-        runner = _TrackedCloseOwner(
-            "runner",
+        runtime = _TrackedCloseOwner(
+            "runtime",
             events=events,
             closed_event=interrupted,
+            fail=True,
         )
         stop = asyncio.Event()
         stop.set()
@@ -2828,11 +2860,9 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     _serve(
                         authority=_authority(),
                         provider_client=object(),  # type: ignore[arg-type]
-                        analysis_processor=object(),  # type: ignore[arg-type]
                         terminal_intents=_NoTerminalIntents(),
-                        runner_owner=runner,  # type: ignore[arg-type]
+                        analysis_runtime=runtime,  # type: ignore[arg-type]
                         server_http=server_http,  # type: ignore[arg-type]
-                        interpreter_http=interpreter_http,  # type: ignore[arg-type]
                         config=_process_config(drain_timeout=0.001),
                         status_path=Path(directory) / "status",
                         stop_event=stop,
@@ -2841,20 +2871,17 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
                 await server_close_started.wait()
-                self.assertFalse(interpreter_http.closed)
-                self.assertFalse(runner.closed)
+                self.assertFalse(runtime.closed)
                 release_server_close.set()
                 exit_code = await serving
         self.assertEqual(exit_code, 1)
-        self.assertTrue(runner.closed)
+        self.assertTrue(runtime.closed)
         self.assertTrue(server_http.closed)
-        self.assertTrue(interpreter_http.closed)
         self.assertTrue(cleanup_failures)
-        self.assertLess(events.index("server_close"), events.index("interpreter_close"))
-        self.assertLess(events.index("server_close"), events.index("runner_close"))
-        self.assertLess(events.index("event:cleanup_failed"), events.index("runner_close"))
-        self.assertLess(events.index("cutoff_observed"), events.index("runner_close"))
-        self.assertLess(events.index("runner_close"), events.index("admission_joined"))
+        self.assertLess(events.index("server_close"), events.index("runtime_close"))
+        self.assertLess(events.index("event:cleanup_failed"), events.index("runtime_close"))
+        self.assertLess(events.index("cutoff_observed"), events.index("runtime_close"))
+        self.assertLess(events.index("runtime_close"), events.index("admission_joined"))
         self.assertEqual(
             [call.args[0] for call in event.call_args_list],
             ["shutdown_forced", "cleanup_failed", "cleanup_failed"],
@@ -2867,7 +2894,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             ],
             [
                 call("cleanup_failed", operation="server_http_close"),
-                call("cleanup_failed", operation="interpreter_http_close"),
+                call("cleanup_failed", operation="analysis_runtime_close"),
             ],
         )
 
@@ -2895,14 +2922,23 @@ class _FeedClient:
 
 
 class _CloseOwner:
-    def __init__(self, closed_event: asyncio.Event | None = None) -> None:
+    def __init__(
+        self,
+        closed_event: asyncio.Event | None = None,
+        *,
+        processor: object | None = None,
+    ) -> None:
         self._closed_event = closed_event
+        self.processor = processor
         self.closed = False
 
     async def aclose(self) -> None:
         self.closed = True
         if self._closed_event is not None:
             self._closed_event.set()
+
+    async def interrupt(self) -> None:
+        await self.aclose()
 
 
 class _TrackedCloseOwner:
@@ -2915,6 +2951,7 @@ class _TrackedCloseOwner:
         close_started: asyncio.Event | None = None,
         close_release: asyncio.Event | None = None,
         fail: bool = False,
+        processor: object | None = None,
     ) -> None:
         self._name = name
         self._events = events
@@ -2922,6 +2959,7 @@ class _TrackedCloseOwner:
         self._close_started = close_started
         self._close_release = close_release
         self._fail = fail
+        self.processor = processor
         self.closed = False
 
     async def aclose(self) -> None:
@@ -2936,6 +2974,9 @@ class _TrackedCloseOwner:
             self._closed_event.set()
         if self._fail:
             raise RuntimeError("private close failure")
+
+    async def interrupt(self) -> None:
+        await self.aclose()
 
 
 class _TrackedEndpointOwner:

@@ -1,6 +1,6 @@
 """Compose and own the production provider process.
 
-This module alone joins startup files, external clients, the E01 runner owner,
+This module joins startup files, external clients, one selected analysis runtime,
 serial Job admission, observable status, signals, and bounded drain policy.
 The controller retains one-Job lifecycle decisions, while model-specific input
 and execution remain behind the processor. The exact terminal command retained
@@ -29,6 +29,10 @@ from typing import cast, TypeAlias, TypeVar
 
 import httpx
 
+from magnet_provider.analysis_runtime import (
+    AnalysisRuntime,
+    AnalysisRuntimeCleanupError,
+)
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
@@ -69,15 +73,12 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01_ANALYSIS_KIND_REF,
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
-    E01AnalysisProcessor,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH as E01_ANALYSIS_FAILURE_POLICY_PATH,
     parse_e01_analysis_failure_policy,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
-    E01RunnerBootOwner,
-)
+from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import E01Runtime
 from magnet_provider.job_feed import (
     JobFeedError,
     JobFeedExhausted,
@@ -226,17 +227,28 @@ async def _attempt_cleanup(
         )
 
 
-# DESIGN-SMELL: Cleanup accepts one concrete runner owner and labels its failure
-# only as ``runner_close``. It has no collection/join contract or owner-specific
-# evidence for several runner resources.
-async def _close_clients_and_runner(
-    server_http: httpx.AsyncClient,
-    interpreter_http: httpx.AsyncClient | None = None,
-    runner_owner: E01RunnerBootOwner | None = None,
+async def _attempt_runtime_cleanup(
+    cleanup: Awaitable[None],
     *,
     failures: set[str],
 ) -> None:
-    """Close the delivery channel before interrupting local result producers.
+    try:
+        await cleanup
+    except AnalysisRuntimeCleanupError as error:
+        for operation in error.operations:
+            _report_cleanup_failure(failures, operation=operation)
+    except Exception:
+        _report_cleanup_failure(failures, operation="analysis_runtime_close")
+
+
+async def _close_server_and_runtime(
+    server_http: httpx.AsyncClient,
+    runtime: AnalysisRuntime | None = None,
+    *,
+    failures: set[str],
+    interrupt_runtime: bool = False,
+) -> None:
+    """Close delivery before interrupting or gracefully closing local analysis.
 
     The pinned HTTPX client enters its closed state before transport teardown,
     so even a failed teardown blocks later sends through this client. Mutation
@@ -250,25 +262,27 @@ async def _close_clients_and_runner(
         failures=failures,
         operation="server_http_close",
     )
-    local_closes = []
+    if runtime is None:
+        return
+    cleanup = runtime.interrupt() if interrupt_runtime else runtime.aclose()
+    await _attempt_runtime_cleanup(cleanup, failures=failures)
+
+
+async def _close_validation_clients(
+    server_http: httpx.AsyncClient,
+    interpreter_http: httpx.AsyncClient | None,
+    *,
+    failures: set[str],
+) -> None:
+    await _attempt_cleanup(
+        server_http.aclose(), failures=failures, operation="server_http_close"
+    )
     if interpreter_http is not None:
-        local_closes.append(
-            _attempt_cleanup(
-                interpreter_http.aclose(),
-                failures=failures,
-                operation="interpreter_http_close",
-            )
+        await _attempt_cleanup(
+            interpreter_http.aclose(),
+            failures=failures,
+            operation="interpreter_http_close",
         )
-    if runner_owner is not None:
-        local_closes.append(
-            _attempt_cleanup(
-                runner_owner.aclose(),
-                failures=failures,
-                operation="runner_close",
-            )
-        )
-    if local_closes:
-        await asyncio.gather(*local_closes)
 
 
 async def _run_provider(
@@ -283,9 +297,7 @@ async def _run_provider(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     server_http = _open_server_http_client(config)
-    interpreter_http: httpx.AsyncClient | None = None
-    interpreter_endpoints: OpenAIChatEndpoints | None = None
-    runner_owner: E01RunnerBootOwner | None = None
+    runtime: E01Runtime | None = None
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
@@ -329,32 +341,27 @@ async def _run_provider(
             # for replaying an already-prepared API terminal command. Load them
             # only after that older obligation has been retired.
             authority = _load_analysis_authority(config, credential)
-            interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
-            interpreter_endpoints = _construct_interpreter_endpoints(
-                config,
-                interpreter_http=interpreter_http,
-            )
             # DESIGN-SMELL: The process can assemble only one authority,
-            # processor, and runner owner. There is no capability-selection
-            # boundary for another kind.
-            runner_owner = E01RunnerBootOwner(
-                socket_path=_RUNNER_SOCKET_PATH,
-                startup_timeout=config.runner_startup_timeout_seconds,
-                request_timeout=config.runner_request_timeout_seconds,
-            )
-            processor = E01AnalysisProcessor(
-                interpreter_endpoints=interpreter_endpoints.endpoints,
+            # processor, and runtime. There is no capability-selection boundary
+            # for another kind.
+            runtime = E01Runtime()
+            runtime.prepare(
+                load_interpreter_endpoints=lambda **arguments: (
+                    _construct_interpreter_endpoints(config, **arguments)
+                ),
                 interpretation_timeout_seconds=config.interpretation_timeout_seconds,
-                generator=runner_owner,
+                runner_socket_path=_RUNNER_SOCKET_PATH,
+                runner_startup_timeout_seconds=(
+                    config.runner_startup_timeout_seconds
+                ),
+                runner_request_timeout_seconds=config.runner_request_timeout_seconds,
             )
             exit_code = await _serve(
                 authority=authority,
                 provider_client=provider_client,
-                analysis_processor=processor,
                 terminal_intents=terminal_intents,
-                runner_owner=runner_owner,
+                analysis_runtime=runtime,
                 server_http=server_http,
-                interpreter_http=interpreter_http,
                 config=config,
                 status_path=_STATUS_PATH,
                 stop_event=stop_event,
@@ -362,18 +369,9 @@ async def _run_provider(
                 cleanup_failures=cleanup_failures,
             )
     finally:
-        if interpreter_endpoints is not None:
-            # Endpoint releases still use the injected client transport;
-            # prove them terminal before declaring that owner closed.
-            await _attempt_cleanup(
-                interpreter_endpoints.join_response_releases(),
-                failures=cleanup_failures,
-                operation="interpreter_response_release_join",
-            )
-        await _close_clients_and_runner(
+        await _close_server_and_runtime(
             server_http,
-            interpreter_http,
-            runner_owner,
+            runtime,
             failures=cleanup_failures,
         )
         if provider_client is not None:
@@ -433,7 +431,7 @@ async def _validate_startup(
             interpreter_http=interpreter_http,
         )
     finally:
-        await _close_clients_and_runner(
+        await _close_validation_clients(
             server_http,
             interpreter_http,
             failures=cleanup_failures,
@@ -568,11 +566,9 @@ async def _serve(
     *,
     authority: RunAuthority,
     provider_client: ProviderHttpClient,
-    analysis_processor: ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentRecoveryStore,
-    runner_owner: E01RunnerBootOwner,
+    analysis_runtime: AnalysisRuntime,
     server_http: httpx.AsyncClient,
-    interpreter_http: httpx.AsyncClient,
     config: ProviderProcessConfig,
     status_path: Path,
     stop_event: asyncio.Event,
@@ -587,7 +583,7 @@ async def _serve(
         return await _admit_serially(
             authority=authority,
             provider_client=provider_client,
-            analysis_processor=analysis_processor,
+            analysis_processor=analysis_runtime.processor,
             terminal_intents=terminal_intents,
             page_size=config.feed_page_size,
             maximum_pages=config.feed_maximum_pages,
@@ -609,11 +605,11 @@ async def _serve(
 
     async def force_close() -> None:
         forced_shutdown.set()
-        await _close_clients_and_runner(
+        await _close_server_and_runtime(
             server_http,
-            interpreter_http,
-            runner_owner,
+            analysis_runtime,
             failures=cleanup_failures,
+            interrupt_runtime=True,
         )
 
     try:
@@ -734,7 +730,7 @@ async def _serve_terminal_recovery(
         # Mark the cause before closing the sender so its resulting adapter
         # failure cannot be misreported as domain reconciliation evidence.
         forced_shutdown.set()
-        await _close_clients_and_runner(
+        await _close_server_and_runtime(
             server_http,
             failures=cleanup_failures,
         )
