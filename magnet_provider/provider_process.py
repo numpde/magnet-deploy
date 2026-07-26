@@ -517,11 +517,10 @@ async def _run_capability_lane(
     binding: _CapabilityRuntimeBinding,
     provider_client: ProviderHttpClient,
     terminal_intents: FileTerminalIntentStore,
-    server_http: httpx.AsyncClient,
     shared_config: ProviderSharedConfig,
     status_board: CapabilityStatusBoard,
     pace: _Pace,
-    cleanup_failures: set[_CleanupFailureKey],
+    forced_shutdown: asyncio.Event,
 ) -> int:
     """Recover one lane before binding and serving its live runtime."""
 
@@ -533,11 +532,10 @@ async def _run_capability_lane(
         spec=spec,
         terminal_intents=terminal_intents,
         provider_client=provider_client,
-        server_http=server_http,
         config=shared_config,
         status_board=status_board,
         pace=pace,
-        cleanup_failures=cleanup_failures,
+        forced_shutdown=forced_shutdown,
     )
     if recovery_exit is not None:
         return recovery_exit
@@ -558,9 +556,8 @@ async def _run_capability_lane(
     )
     return await _serve(
         lane=lane,
-        server_http=server_http,
         shared_config=shared_config,
-        cleanup_failures=cleanup_failures,
+        forced_shutdown=forced_shutdown,
     )
 
 
@@ -593,6 +590,7 @@ async def _run_provider(
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup operation is published once before later cleanup can block.
     cleanup_failures: set[_CleanupFailureKey] = set()
+    forced_shutdown = asyncio.Event()
 
     try:
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
@@ -608,18 +606,40 @@ async def _run_provider(
             provider_client,
             provider_ref=credential.provider_ref,
         )
-        # DESIGN-SMELL: The product can select several definitions, but the
-        # process still invokes exactly one capability lane.
-        exit_code = await _run_capability_lane(
-            binding=binding,
-            terminal_intents=terminal_intents,
-            provider_client=provider_client,
-            server_http=server_http,
-            shared_config=config.shared,
-            status_board=status_board,
-            pace=_paced_wait,
-            cleanup_failures=cleanup_failures,
-        )
+        async def run_lane(operation_pace: _Pace) -> int:
+            return await _run_capability_lane(
+                binding=binding,
+                terminal_intents=terminal_intents,
+                provider_client=provider_client,
+                shared_config=config.shared,
+                status_board=status_board,
+                pace=operation_pace,
+                forced_shutdown=forced_shutdown,
+            )
+
+        async def force_close() -> None:
+            forced_shutdown.set()
+            await _close_server_and_capability(
+                server_http,
+                binding.runtime_owner,
+                failures=cleanup_failures,
+                interrupt_runtime=True,
+            )
+
+        try:
+            exit_code = await _run_with_shutdown_drain(
+                run_lane,
+                pace=_paced_wait,
+                task_name="provider-capability-lanes",
+                task_failure_event="capability_lanes_failed",
+                status_board=status_board,
+                shutdown_drain_timeout=(
+                    config.shared.shutdown_drain_timeout_seconds
+                ),
+                force_close=force_close,
+            )
+        except _ProcessOperationFailed:
+            exit_code = 1
     finally:
         await _close_server_and_capability(
             server_http,
@@ -864,59 +884,33 @@ def _open_server_http_client(config: ProviderSharedConfig) -> httpx.AsyncClient:
 async def _serve(
     *,
     lane: CapabilityLaneContext,
-    server_http: httpx.AsyncClient,
     shared_config: ProviderSharedConfig,
-    cleanup_failures: set[_CleanupFailureKey],
+    forced_shutdown: asyncio.Event,
 ) -> int:
-    """Drain admission or interrupt it while retaining cleanup evidence."""
+    """Serve admission inside the process-owned drain fence."""
 
     capability = lane.capability
     capability_config = lane.spec.config
-    forced_shutdown = asyncio.Event()
-
-    async def admit(operation_pace: _Pace) -> int:
-        return await _admit_serially(
-            capability=capability,
-            provider_client=lane.provider_client,
-            terminal_intents=lane.terminal_intents,
-            page_size=shared_config.feed_page_size,
-            maximum_pages=shared_config.feed_maximum_pages,
-            poll_interval=shared_config.poll_interval_seconds,
-            analysis_retry_initial_interval=(
-                capability_config.analysis_unavailable_initial_retry_interval_seconds
-            ),
-            analysis_retry_maximum_interval=(
-                capability_config.analysis_unavailable_maximum_retry_interval_seconds
-            ),
-            maximum_cancellation_observation_gap=(
-                shared_config.maximum_cancellation_observation_gap_seconds
-            ),
-            status_board=lane.status_board,
-            forced_shutdown=forced_shutdown,
-            pace=operation_pace,
-        )
-
-    async def force_close() -> None:
-        forced_shutdown.set()
-        await _close_server_and_capability(
-            server_http,
-            capability.runtime_owner,
-            failures=cleanup_failures,
-            interrupt_runtime=True,
-        )
-
-    try:
-        return await _run_with_shutdown_drain(
-            admit,
-            pace=lane.pace,
-            task_name="provider-admission",
-            task_failure_event="admission_task_failed",
-            status_board=lane.status_board,
-            shutdown_drain_timeout=shared_config.shutdown_drain_timeout_seconds,
-            force_close=force_close,
-        )
-    except _ProcessOperationFailed:
-        return 1
+    return await _admit_serially(
+        capability=capability,
+        provider_client=lane.provider_client,
+        terminal_intents=lane.terminal_intents,
+        page_size=shared_config.feed_page_size,
+        maximum_pages=shared_config.feed_maximum_pages,
+        poll_interval=shared_config.poll_interval_seconds,
+        analysis_retry_initial_interval=(
+            capability_config.analysis_unavailable_initial_retry_interval_seconds
+        ),
+        analysis_retry_maximum_interval=(
+            capability_config.analysis_unavailable_maximum_retry_interval_seconds
+        ),
+        maximum_cancellation_observation_gap=(
+            shared_config.maximum_cancellation_observation_gap_seconds
+        ),
+        status_board=lane.status_board,
+        forced_shutdown=forced_shutdown,
+        pace=lane.pace,
+    )
 
 
 async def _run_with_shutdown_drain(
@@ -971,26 +965,24 @@ async def _run_with_shutdown_drain(
             drain = asyncio.timeout(shutdown_drain_timeout)
             try:
                 async with drain:
-                    await asyncio.shield(operation_task)
+                    await asyncio.wait((operation_task,))
             except TimeoutError:
-                if not drain.expired():
-                    # The operation's own TimeoutError is inspected below as
-                    # a task failure; it is not evidence that drain expired.
-                    pass
-                else:
-                    _event("shutdown_forced")
-                    cutoff_event.set()
-                    try:
-                        await force_close()
-                    finally:
-                        await _join_task(operation_task)
-                    raise _ProcessOperationFailed from None
-        if operation_task.cancelled() or operation_task.exception() is not None:
+                _event("shutdown_forced")
+                cutoff_event.set()
+                try:
+                    await force_close()
+                finally:
+                    await _join_task(operation_task)
+                raise _ProcessOperationFailed from None
+        operation_error = None if operation_task.cancelled() else operation_task.exception()
+        if operation_task.cancelled() or operation_error is not None:
             _event(task_failure_event)
             try:
                 status_board.publish_fatal()
             except _StatusPublishError:
                 _event("status_publish_failed")
+            if operation_error is not None:
+                raise operation_error
             raise _ProcessOperationFailed from None
         return operation_task.result()
     finally:
@@ -1008,49 +1000,22 @@ async def _serve_terminal_recovery(
     spec: CapabilityLaneSpec,
     terminal_intents: FileTerminalIntentStore,
     provider_client: ProviderHttpClient,
-    server_http: httpx.AsyncClient,
     config: ProviderSharedConfig,
     status_board: CapabilityStatusBoard,
     pace: _Pace,
-    cleanup_failures: set[_CleanupFailureKey],
+    forced_shutdown: asyncio.Event,
 ) -> int | None:
-    """Recover durable delivery under the same bounded stop policy as admission."""
+    """Recover durable delivery inside the process-owned drain fence."""
 
-    stop_event = status_board.stop_event
-    forced_shutdown = asyncio.Event()
-
-    async def force_close() -> None:
-        # Mark the cause before closing the sender so its resulting adapter
-        # failure cannot be misreported as domain reconciliation evidence.
-        forced_shutdown.set()
-        await _close_server_and_capability(
-            server_http,
-            failures=cleanup_failures,
-        )
-
-    async def recover(operation_pace: _Pace) -> int | None:
-        return await _recover_terminal_intent(
-            identity=spec.definition.identity,
-            terminal_intents=terminal_intents,
-            provider_client=provider_client,
-            status_board=status_board,
-            forced_shutdown=forced_shutdown,
-            poll_interval=config.poll_interval_seconds,
-            pace=operation_pace,
-        )
-
-    try:
-        return await _run_with_shutdown_drain(
-            recover,
-            pace=pace,
-            task_name="provider-terminal-recovery",
-            task_failure_event="terminal_recovery_task_failed",
-            status_board=status_board,
-            shutdown_drain_timeout=config.shutdown_drain_timeout_seconds,
-            force_close=force_close,
-        )
-    except _ProcessOperationFailed:
-        return 1
+    return await _recover_terminal_intent(
+        identity=spec.definition.identity,
+        terminal_intents=terminal_intents,
+        provider_client=provider_client,
+        status_board=status_board,
+        forced_shutdown=forced_shutdown,
+        poll_interval=config.poll_interval_seconds,
+        pace=pace,
+    )
 
 
 # DESIGN-SMELL: Admission traverses one generation and forwards every selected

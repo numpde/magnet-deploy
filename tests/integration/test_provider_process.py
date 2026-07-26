@@ -99,6 +99,7 @@ from magnet_provider.provider_process import (
     _StartupValidationError,
     _StatusPublishError,
     _admit_serially,
+    _close_server_and_capability,
     _configure_process_logging,
     _event,
     _load_analysis_authority,
@@ -2397,6 +2398,92 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             await client.get("https://server-a.invalid/")
         self.assertEqual(transport.requests, 0)
 
+    async def test_provider_cutoff_interrupts_live_runtime_before_lane_join(
+        self,
+    ) -> None:
+        events: list[str] = []
+        started = asyncio.Event()
+        interrupted = asyncio.Event()
+        forced_events: list[asyncio.Event] = []
+
+        class Server(_TrackedCloseOwner):
+            async def aclose(self_) -> None:
+                self.assertTrue(forced_events[0].is_set())
+                events.append("server_observed_forced")
+                await super().aclose()
+
+        server = Server("server", events=events)
+        runtime = _TrackedInterruptOwner(
+            "runtime", events=events, closed_event=interrupted
+        )
+        provider = _TrackedProviderClient(events)
+        handlers: dict[signal.Signals, object] = {}
+
+        async def run_lane(**arguments: object) -> int:
+            binding = arguments["binding"]
+            if not isinstance(binding, _CapabilityRuntimeBinding):
+                raise AssertionError("lane binding must retain its exact owner")
+            binding.runtime_owner = NamedCapabilityOwner(
+                binding.spec.definition.identity, "runtime", runtime
+            )
+            forced_shutdown = arguments["forced_shutdown"]
+            if type(forced_shutdown) is not asyncio.Event:
+                raise AssertionError("lane cutoff must be an exact event")
+            forced_events.append(forced_shutdown)
+            started.set()
+            pace = arguments["pace"]
+            if not callable(pace):
+                raise AssertionError("lane pace must be callable")
+            self.assertTrue(await pace(None, 1_000))
+            await interrupted.wait()
+            self.assertTrue(forced_shutdown.is_set())
+            events.append("lane_joined")
+            return 0
+
+        def add_handler(handled: signal.Signals, callback: object) -> None:
+            handlers[handled] = callback
+
+        loop = asyncio.get_running_loop()
+        with patch(
+            "magnet_provider.provider_process._load_startup_inputs",
+            return_value=(_process_config(drain_timeout=0.001), _signing_credential()),
+        ), patch(
+            "magnet_provider.provider_process._open_server_http_client",
+            return_value=server,
+        ), patch(
+            "magnet_provider.provider_process._construct_provider_client",
+            return_value=provider,
+        ), patch(
+            "magnet_provider.provider_process.FileTerminalIntentStore",
+            return_value=_NoTerminalIntents(events),
+        ), patch(
+            "magnet_provider.provider_process._run_capability_lane",
+            side_effect=run_lane,
+        ), patch(
+            "magnet_provider.provider_process._publish_status"
+        ), patch.object(
+            loop, "add_signal_handler", side_effect=add_handler
+        ), patch.object(
+            loop, "remove_signal_handler"
+        ):
+            serving = asyncio.create_task(
+                _run_provider(
+                    _product(),
+                    Path("/unused"),
+                    maximum_shutdown_drain_seconds=330,
+                )
+            )
+            await started.wait()
+            handler = handlers[signal.SIGTERM]
+            if not callable(handler):
+                raise AssertionError("signal handler must be callable")
+            handler()
+            result = await serving
+
+        self.assertEqual(result, 1)
+        self.assertLess(events.index("server_close"), events.index("runtime_interrupt"))
+        self.assertLess(events.index("runtime_close"), events.index("lane_joined"))
+
     async def test_partial_signal_registration_is_unwound(self) -> None:
         primary = RuntimeError("private signal registration failure")
         events: list[str] = []
@@ -2587,6 +2674,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             event.call_args_list,
             [
+                call("capability_lanes_failed"),
+                call("status_publish_failed"),
                 call("cleanup_failed", operation="server_http_close"),
                 call(
                     "cleanup_failed",
@@ -2752,11 +2841,12 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 )
             ],
         )
-        publish.assert_called_once()
+        self.assertEqual(publish.call_count, 2)
         self.assertEqual(
-            publish.call_args.args[1],
+            publish.call_args_list[0].args[1],
             "unready:terminal_redelivery",
         )
+        self.assertEqual(publish.call_args_list[1].args[1], "unready:fatal")
         self.assertLess(
             events.index("event:terminal_intent_store_unavailable"),
             events.index("terminal_clear"),
@@ -2865,7 +2955,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory, patch(
             "magnet_provider.provider_process._event"
         ) as event:
-            with self.assertRaises(_ProcessOperationFailed):
+            with self.assertRaises(TimeoutError):
                 await _run_with_shutdown_drain(
                     fail,
                     pace=AsyncMock(),
@@ -2880,6 +2970,57 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             [call.args[0] for call in event.call_args_list],
             ["timeout_proof_failed"],
         )
+
+    async def test_stopped_operation_failure_crosses_fatal_boundary(self) -> None:
+        stop = asyncio.Event()
+        stop.set()
+        failure = RuntimeError("private stopped operation failure")
+
+        async def fail(_pace: object) -> int:
+            raise failure
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
+            status_path = Path(directory) / "status"
+            with self.assertRaises(RuntimeError) as raised:
+                await _run_with_shutdown_drain(
+                    fail,
+                    pace=AsyncMock(),
+                    task_name="stopped-failure-proof",
+                    task_failure_event="stopped_operation_failed",
+                    status_board=_status_board(status_path, stop),
+                    shutdown_drain_timeout=1,
+                    force_close=AsyncMock(),
+                )
+            status = status_path.read_bytes()
+
+        self.assertIs(raised.exception, failure)
+        event.assert_called_once_with("stopped_operation_failed")
+        self.assertEqual(status, b"stopping\n")
+
+    async def test_stopped_operation_cancellation_is_classified(self) -> None:
+        stop = asyncio.Event()
+        stop.set()
+
+        async def cancel(_pace: object) -> int:
+            raise asyncio.CancelledError
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
+            with self.assertRaises(_ProcessOperationFailed):
+                await _run_with_shutdown_drain(
+                    cancel,
+                    pace=AsyncMock(),
+                    task_name="stopped-cancellation-proof",
+                    task_failure_event="stopped_operation_cancelled",
+                    status_board=_status_board(Path(directory) / "status", stop),
+                    shutdown_drain_timeout=1,
+                    force_close=AsyncMock(),
+                )
+
+        event.assert_called_once_with("stopped_operation_cancelled")
 
     async def test_stop_during_waiter_join_still_publishes_stopping(self) -> None:
         stop = asyncio.Event()
@@ -3262,9 +3403,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         with patch("magnet_provider.provider_process._admit_serially", admit):
             result = await _serve(
                 lane=lane,
-                server_http=object(),  # type: ignore[arg-type]
                 shared_config=_shared_config(drain_timeout=1),
-                cleanup_failures=set(),
+                forced_shutdown=asyncio.Event(),
             )
 
         self.assertEqual(result, 0)
@@ -3272,26 +3412,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(arguments["capability"], lane.capability)
         self.assertIs(arguments["provider_client"], lane.provider_client)
         self.assertIs(arguments["terminal_intents"], lane.terminal_intents)
-        self.assertIs(arguments["status_board"], lane.status_board)
-
-    async def test_serve_projects_lane_drain_ports(self) -> None:
-        lane = _e01_lane_context()
-        drain = AsyncMock(wraps=_run_with_shutdown_drain)
-        with patch(
-            "magnet_provider.provider_process._run_with_shutdown_drain", drain
-        ), patch(
-            "magnet_provider.provider_process._admit_serially",
-            AsyncMock(return_value=0),
-        ):
-            await _serve(
-                lane=lane,
-                server_http=object(),  # type: ignore[arg-type]
-                shared_config=_shared_config(drain_timeout=1),
-                cleanup_failures=set(),
-            )
-
-        arguments = drain.call_args.kwargs
-        self.assertIs(arguments["pace"], lane.pace)
         self.assertIs(arguments["status_board"], lane.status_board)
 
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
@@ -3331,21 +3451,34 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process._publish_status",
                 side_effect=publish,
             ):
-                serving = asyncio.create_task(
-                    _serve(
-                        lane=_lane_context(
-                            _bound_capability(
-                                _CloseOwner(processor=_ReadyProcessor())
-                            ),
-                            provider,
-                            _NoTerminalIntents(),
-                            status_path,
-                            stop,
-                            AsyncMock(return_value=True),
+                status_board = _status_board(status_path, stop)
+
+                async def serve(operation_pace: object) -> int:
+                    lane = _lane_context(
+                        _bound_capability(
+                            _CloseOwner(processor=_ReadyProcessor())
                         ),
-                        server_http=_CloseOwner(),  # type: ignore[arg-type]
+                        provider,
+                        _NoTerminalIntents(),
+                        status_path,
+                        stop,
+                        operation_pace,
+                    )
+                    return await _serve(
+                        lane=lane,
                         shared_config=_shared_config(drain_timeout=1),
-                        cleanup_failures=set(),
+                        forced_shutdown=asyncio.Event(),
+                    )
+
+                serving = asyncio.create_task(
+                    _run_with_shutdown_drain(
+                        serve,  # type: ignore[arg-type]
+                        pace=AsyncMock(return_value=True),
+                        task_name="draining-admission-proof",
+                        task_failure_event="draining_admission_failed",
+                        status_board=status_board,
+                        shutdown_drain_timeout=1,
+                        force_close=AsyncMock(),
                     )
                 )
                 await analysis_started.wait()
@@ -3357,97 +3490,32 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(exit_code, 0)
             self.assertEqual(status_path.read_bytes(), b"stopping\n")
 
-    async def test_cutoff_closes_owners_then_joins_admission(self) -> None:
+    async def test_forced_close_attempts_server_before_runtime(self) -> None:
         events: list[str] = []
-        interrupted = asyncio.Event()
-        server_close_started = asyncio.Event()
-        release_server_close = asyncio.Event()
-
-        async def admission(**arguments: object) -> int:
-            pace = arguments["pace"]
-            if not callable(pace):
-                raise AssertionError("admission pace is not callable")
-            self.assertTrue(await pace(None, 1_000))
-            events.append("cutoff_observed")
-            await interrupted.wait()
-            events.append("admission_joined")
-            return 1
-
         server_http = _TrackedCloseOwner(
-            "server",
-            events=events,
-            close_started=server_close_started,
-            close_release=release_server_close,
-            fail=True,
+            "server", events=events, fail=True
         )
-        runtime = _TrackedCloseOwner(
-            "runtime",
-            events=events,
-            closed_event=interrupted,
-            fail=True,
+        runtime = _TrackedInterruptOwner(
+            "runtime", events=events, fail=True,
             processor=_ReadyProcessor(),
         )
-        stop = asyncio.Event()
-        stop.set()
         cleanup_failures = set()
 
-        def record_event(name: str, **_fields: str) -> None:
-            events.append(f"event:{name}")
+        with patch("magnet_provider.provider_process._event") as event:
+            await _close_server_and_capability(
+                server_http,  # type: ignore[arg-type]
+                _bound_capability(runtime).runtime_owner,
+                failures=cleanup_failures,
+                interrupt_runtime=True,
+            )
 
-        async def pace_until_interrupted(
-            interrupt: asyncio.Event | None,
-            _interval: float,
-        ) -> bool:
-            if interrupt is None:
-                raise AssertionError("cutoff-aware pace requires an event")
-            await interrupt.wait()
-            return True
-
-        with tempfile.TemporaryDirectory() as directory:
-            with patch(
-                "magnet_provider.provider_process._admit_serially",
-                admission,
-            ), patch(
-                "magnet_provider.provider_process._event",
-                side_effect=record_event,
-            ) as event:
-                serving = asyncio.create_task(
-                    _serve(
-                        lane=_lane_context(
-                            _bound_capability(runtime),
-                            object(),
-                            _NoTerminalIntents(),
-                            Path(directory) / "status",
-                            stop,
-                            pace_until_interrupted,
-                        ),
-                        server_http=server_http,  # type: ignore[arg-type]
-                        shared_config=_shared_config(drain_timeout=0.001),
-                        cleanup_failures=cleanup_failures,
-                    )
-                )
-                await server_close_started.wait()
-                self.assertFalse(runtime.closed)
-                release_server_close.set()
-                exit_code = await serving
-        self.assertEqual(exit_code, 1)
         self.assertTrue(runtime.closed)
         self.assertTrue(server_http.closed)
-        self.assertTrue(cleanup_failures)
-        self.assertLess(events.index("server_close"), events.index("runtime_close"))
-        self.assertLess(events.index("event:cleanup_failed"), events.index("runtime_close"))
-        self.assertLess(events.index("cutoff_observed"), events.index("runtime_close"))
-        self.assertLess(events.index("runtime_close"), events.index("admission_joined"))
         self.assertEqual(
-            [call.args[0] for call in event.call_args_list],
-            ["shutdown_forced", "cleanup_failed", "cleanup_failed"],
+            events, ["server_close", "runtime_interrupt", "runtime_close"]
         )
         self.assertEqual(
-            [
-                item
-                for item in event.call_args_list
-                if item.args[0] == "cleanup_failed"
-            ],
+            event.call_args_list,
             [
                 call("cleanup_failed", operation="server_http_close"),
                 call(
@@ -3457,6 +3525,50 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
+
+    async def test_cutoff_joins_operation_after_forced_close(self) -> None:
+        stop = asyncio.Event()
+        stop.set()
+        release = asyncio.Event()
+        events: list[str] = []
+
+        async def operation(pace: object) -> int:
+            self.assertTrue(await pace(None, 1_000))  # type: ignore[operator]
+            events.append("cutoff_observed")
+            await release.wait()
+            events.append("operation_joined")
+            return 0
+
+        async def force_close() -> None:
+            events.append("forced_close")
+            release.set()
+
+        async def wait_for_cutoff(
+            interrupt: asyncio.Event | None, _interval: float
+        ) -> bool:
+            if interrupt is None:
+                raise AssertionError("cutoff-aware pace requires an event")
+            await interrupt.wait()
+            return True
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
+            with self.assertRaises(_ProcessOperationFailed):
+                await _run_with_shutdown_drain(
+                    operation,  # type: ignore[arg-type]
+                    pace=wait_for_cutoff,
+                    task_name="cutoff-join-proof",
+                    task_failure_event="cutoff_join_failed",
+                    status_board=_status_board(Path(directory) / "status", stop),
+                    shutdown_drain_timeout=0.001,
+                    force_close=force_close,
+                )
+
+        self.assertEqual(
+            events, ["forced_close", "cutoff_observed", "operation_joined"]
+        )
+        event.assert_called_once_with("shutdown_forced")
 
 
 class _FeedClient:
@@ -3543,6 +3655,13 @@ class _TrackedCloseOwner:
 
     async def interrupt(self) -> None:
         await self.aclose()
+
+
+class _TrackedInterruptOwner(_TrackedCloseOwner):
+    async def interrupt(self) -> None:
+        if self._events is not None:
+            self._events.append(f"{self._name}_interrupt")
+        await super().interrupt()
 
 
 class _TrackedEndpointOwner:
@@ -3964,11 +4083,10 @@ def _terminal_recovery_service_arguments(
         "spec": spec,
         "terminal_intents": store,
         "provider_client": object(),
-        "server_http": object(),
         "config": _shared_config(drain_timeout=1),
         "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(return_value=True),
-        "cleanup_failures": set(),
+        "forced_shutdown": asyncio.Event(),
     }
 
 
@@ -3979,11 +4097,10 @@ def _lane_executor_arguments(
     return {
         "provider_client": object(),
         "terminal_intents": object(),
-        "server_http": object(),
         "shared_config": _shared_config(drain_timeout=1),
         "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(),
-        "cleanup_failures": set(),
+        "forced_shutdown": asyncio.Event(),
     }
 
 
