@@ -358,6 +358,7 @@ async def _run_provider(
             provider_ref=credential.provider_ref,
         )
         recovery_exit = await _serve_terminal_recovery(
+            identity=definition.identity,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
             server_http=server_http,
@@ -670,6 +671,7 @@ async def _serve(
 
     async def admit(operation_pace: _Pace) -> int:
         return await _admit_serially(
+            identity=capability.identity,
             authority=capability.authority,
             provider_client=provider_client,
             analysis_processor=capability.processor,
@@ -802,6 +804,7 @@ async def _run_with_shutdown_drain(
 
 async def _serve_terminal_recovery(
     *,
+    identity: CapabilityIdentity,
     terminal_intents: FileTerminalIntentStore,
     provider_client: ProviderHttpClient,
     server_http: httpx.AsyncClient,
@@ -826,6 +829,7 @@ async def _serve_terminal_recovery(
 
     async def recover(operation_pace: _Pace) -> int | None:
         return await _recover_terminal_intent(
+            identity=identity,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
             status_path=status_path,
@@ -855,6 +859,7 @@ async def _serve_terminal_recovery(
 # suspend this entire loop, so this seam cannot isolate availability across kinds.
 async def _admit_serially(
     *,
+    identity: CapabilityIdentity,
     authority: RunAuthority,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
@@ -875,6 +880,7 @@ async def _admit_serially(
     try:
         if not await _wait_for_processor_ready(
             analysis_processor,
+            identity=identity,
             # Runner readiness is necessary but cannot prove the independently
             # deployed provider API route. The normal feed traversal promotes
             # the process only after it receives a protocol-valid response.
@@ -928,7 +934,12 @@ async def _admit_serially(
                             return 0
                         break
                     case JobFeedPageBudgetReached():
-                        return await _hold(status_path, feed_outcome, stop_event)
+                        return await _hold(
+                            status_path,
+                            feed_outcome,
+                            stop_event,
+                            identity=identity,
+                        )
                     case JobFeedUnavailable():
                         if not feed_unready:
                             _publish_if_running(
@@ -951,6 +962,7 @@ async def _admit_serially(
                         )
                         action = await _run_selected_job(
                             feed_outcome,
+                            identity=identity,
                             authority=authority,
                             provider_client=provider_client,
                             analysis_processor=analysis_processor,
@@ -1005,6 +1017,7 @@ async def _admit_serially(
 
 async def _recover_terminal_intent(
     *,
+    identity: CapabilityIdentity,
     terminal_intents: TerminalIntentRecoveryStore,
     provider_client: ProviderHttpClient,
     status_path: Path,
@@ -1132,12 +1145,19 @@ async def _recover_terminal_intent(
                 stop_event,
                 error.reason,
             )
-        return await _hold(status_path, error.reconciliation, stop_event)
+        return await _hold(
+            status_path,
+            error.reconciliation,
+            stop_event,
+            identity=identity,
+        )
     if type(outcome) in (
         CompleteReconciliationNeeded,
         FailReconciliationNeeded,
     ):
-        return await _hold(status_path, outcome, stop_event)
+        return await _hold(
+            status_path, outcome, stop_event, identity=identity
+        )
     if type(outcome) not in (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled):
         raise FatalRunError("terminal_intent_recovery_outcome")
     _event(
@@ -1166,6 +1186,7 @@ def _terminal_recovery_failed(
 async def _run_selected_job(
     selection: SelectedJob,
     *,
+    identity: CapabilityIdentity,
     authority: RunAuthority,
     provider_client: ProviderHttpClient,
     analysis_processor: ProviderAnalysisProcessor,
@@ -1242,12 +1263,16 @@ async def _run_selected_job(
         try:
             if not available and not analysis_unready:
                 analysis_unready = True
-                _event("analysis_unavailable")
+                _event(
+                    "analysis_unavailable",
+                    **_capability_event_facts(identity),
+                )
             elif available and analysis_unready:
                 analysis_unready = False
                 _event(
                     "analysis_recovered",
                     retry_count=str(analysis_retry_count),
+                    **_capability_event_facts(identity),
                 )
             publish_operation_status()
             return True
@@ -1397,24 +1422,29 @@ async def _run_selected_job(
                 return 1
             if terminal_retry_error is not None:
                 if error.reconciliation is not None:
-                    _report_hold(error.reconciliation)
+                    _report_hold(error.reconciliation, identity=identity)
                 raise terminal_retry_error
             if error.reconciliation is None:
                 raise
             if operation_control_error is not None:
-                _report_hold(error.reconciliation)
+                _report_hold(error.reconciliation, identity=identity)
                 raise operation_control_error
             # The controller has already removed private command/input data
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
-            return await _hold(status_path, error.reconciliation, stop_event)
+            return await _hold(
+                status_path,
+                error.reconciliation,
+                stop_event,
+                identity=identity,
+            )
         if terminal_retry_error is not None:
             if type(outcome) not in {
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             }:
                 raise FatalRunError("terminal_retry_outcome")
-            _report_hold(outcome)
+            _report_hold(outcome, identity=identity)
             raise terminal_retry_error
         if operation_control_error is not None:
             if type(outcome) in {
@@ -1422,7 +1452,7 @@ async def _run_selected_job(
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             }:
-                _report_hold(outcome)
+                _report_hold(outcome, identity=identity)
             raise operation_control_error
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt() | JobCancelled():
@@ -1438,6 +1468,7 @@ async def _run_selected_job(
                 _publish_if_running(status_path, "unready:runner", stop_event)
                 if not await _wait_for_processor_ready(
                     analysis_processor,
+                    identity=identity,
                     processor_available_status=processor_available_status,
                     last_published_status="unready:runner",
                     status_path=status_path,
@@ -1462,11 +1493,12 @@ async def _run_selected_job(
                 return None
             case AnalysisProcessorUnavailable():
                 _publish_if_running(status_path, "unready:runner", stop_event)
-                _event("runner_unavailable")
+                _event("runner_unavailable", **_runner_event_facts(identity))
                 if await pace(stop_event, poll_interval):
                     return 0
                 if not await _wait_for_processor_ready(
                     analysis_processor,
+                    identity=identity,
                     processor_available_status=processor_available_status,
                     last_published_status="unready:runner",
                     status_path=status_path,
@@ -1487,14 +1519,18 @@ async def _run_selected_job(
                     return 0
                 return outcome
             case ExistingInProgress() | StartConflict():
-                return await _hold(status_path, outcome, stop_event)
+                return await _hold(
+                    status_path, outcome, stop_event, identity=identity
+                )
             case (
                 StartReconciliationNeeded()
                 | CompleteReconciliationNeeded()
                 | FailReconciliationNeeded()
                 | AnalysisReconciliationNeeded()
             ):
-                return await _hold(status_path, outcome, stop_event)
+                return await _hold(
+                    status_path, outcome, stop_event, identity=identity
+                )
             case _:
                 raise FatalRunError("unexpected_run_outcome")
     return 0
@@ -1503,6 +1539,7 @@ async def _run_selected_job(
 async def _wait_for_processor_ready(
     analysis_processor: ProviderAnalysisProcessor,
     *,
+    identity: CapabilityIdentity,
     processor_available_status: str,
     last_published_status: str | None,
     status_path: Path,
@@ -1529,10 +1566,9 @@ async def _wait_for_processor_ready(
             raise FatalRunError("analysis_processor_readiness_result")
         if stop_event.is_set():
             return False
-        # DESIGN-SMELL: One processor's capability-specific readiness controls
-        # process-wide runner status, while ``runner_unavailable`` carries no
-        # capability or runner identity. Several processors have no aggregation
-        # rule or attributable unavailable event.
+        # DESIGN-SMELL: One processor's capability-specific readiness still
+        # controls process-wide runner status. Several processors have no
+        # aggregation rule despite the attributed unavailable event.
         desired_status = (
             processor_available_status if processor_ready else "unready:runner"
         )
@@ -1545,7 +1581,7 @@ async def _wait_for_processor_ready(
             last_published_status = desired_status
         if processor_ready:
             return True
-        _event("runner_unavailable")
+        _event("runner_unavailable", **_runner_event_facts(identity))
         if await pace(stop_event, poll_interval):
             return False
     return False
@@ -1725,7 +1761,11 @@ def _reconciliation_operator_facts(
     return facts
 
 
-def _report_hold(outcome: _HoldOutcome) -> str:
+def _report_hold(
+    outcome: _HoldOutcome,
+    *,
+    identity: CapabilityIdentity,
+) -> str:
     """Report one closed hold fact and return its health-facing status."""
 
     match outcome:
@@ -1759,6 +1799,7 @@ def _report_hold(outcome: _HoldOutcome) -> str:
             facts = _reconciliation_operator_facts(
                 cast(ReconciliationEvidence, outcome)
             )
+            facts.update(_capability_event_facts(identity))
     # Emit evidence before the status write so its diagnostic survives a local
     # publication failure without introducing a second reporting schema.
     _event(event_code, **facts)
@@ -1769,8 +1810,10 @@ async def _hold(
     status_path: Path,
     outcome: _HoldOutcome,
     stop_event: asyncio.Event,
+    *,
+    identity: CapabilityIdentity,
 ) -> int:
-    status = _report_hold(outcome)
+    status = _report_hold(outcome, identity=identity)
     _publish_if_running(status_path, status, stop_event)
     await stop_event.wait()
     return 1
@@ -1964,6 +2007,20 @@ def _event(code: str, **facts: str) -> None:
     parts = [f"provider_event={code}"]
     parts.extend(f"{name}={value}" for name, value in facts.items())
     _LOGGER.info("%s", " ".join(parts))
+
+
+def _capability_event_facts(identity: CapabilityIdentity) -> dict[str, str]:
+    return {
+        "capability_key": identity.key,
+        "analysis_kind_ref": identity.analysis_kind_ref,
+    }
+
+
+def _runner_event_facts(identity: CapabilityIdentity) -> dict[str, str]:
+    return {
+        **_capability_event_facts(identity),
+        "runner_ref": identity.runner_ref,
+    }
 
 
 def _usage(program_name: str) -> int:

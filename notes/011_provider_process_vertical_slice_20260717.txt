@@ -543,6 +543,12 @@ duplicate that taxonomy or contain command content. Live outbox retries forward
 their typed operation and reason to the process event owner, which reports the
 first exact cause for each of the three bounded retry stages rather than logging
 at polling cadence.
+Process-root analysis-availability and reconciliation events name the capability
+key and analysis kind. Runner-readiness events additionally name the runner ref;
+they do not claim that every analysis outage or reconciliation was runner-caused.
+During retained-terminal recovery those facts identify the statically assigned
+owner of the current terminal slot; the v1 record does not persist a separate
+historical capability identity.
 
 
 Error audiences
