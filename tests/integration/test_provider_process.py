@@ -2111,6 +2111,38 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
         runtime.aclose.assert_awaited_once_with()
 
+    async def test_terminal_recovery_exit_leaves_lane_unbound(self) -> None:
+        events: list[str] = []
+        definition = _unopened_definition()
+        product = _product(definition)
+        serve = AsyncMock()
+        recovery = AsyncMock(return_value=1)
+        loop = asyncio.get_running_loop()
+
+        with (
+            _startup_patches(events),
+            _definition_process_patches(serve, events, definition),
+            patch(
+                "magnet_provider.provider_process._serve_terminal_recovery",
+                recovery,
+            ),
+            patch(
+                "magnet_provider.provider_process.CapabilityLaneContext"
+            ) as context,
+            patch.object(loop, "add_signal_handler"),
+            patch.object(loop, "remove_signal_handler"),
+        ):
+            result = await _run_provider(
+                product, Path("/unused"), maximum_shutdown_drain_seconds=330
+            )
+
+        self.assertEqual(result, 1)
+        recovery.assert_awaited_once()
+        context.assert_not_called()
+        serve.assert_not_awaited()
+        self.assertNotIn("authority", events)
+        _assert_product_hooks_unopened(product)
+
     async def test_lane_context_failure_closes_bound_runtime(self) -> None:
         events: list[str] = []
         runtime = _ready_runtime()
