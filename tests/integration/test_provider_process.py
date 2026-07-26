@@ -113,6 +113,7 @@ from magnet_provider.provider_process import (
     _recover_terminal_intent,
     _join_task,
     _serve,
+    _serve_terminal_recovery,
     _validate_startup,
 )
 from magnet_provider.provider_product import ProviderProduct
@@ -2527,6 +2528,23 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
+        spec = CapabilityLaneSpec(E01_CAPABILITY, _capability_config())
+        store = _NoTerminalIntents()
+        recover = AsyncMock(return_value=None)
+        arguments = _terminal_recovery_service_arguments(spec, store)
+
+        with patch(
+            "magnet_provider.provider_process._recover_terminal_intent", recover
+        ):
+            result = await _serve_terminal_recovery(  # type: ignore[arg-type]
+                **arguments
+            )
+
+        self.assertIsNone(result)
+        recover.assert_awaited_once()
+        self.assertIs(recover.call_args.kwargs["identity"], spec.definition.identity)
+
     async def test_terminal_store_reports_first_cause_per_phase(self) -> None:
         claim_outcomes = iter(
             (
@@ -3704,6 +3722,22 @@ def _retained_recovery_arguments(
         "forced_shutdown": asyncio.Event(),
         "poll_interval": 1,
         "pace": AsyncMock(),
+    }
+
+
+def _terminal_recovery_service_arguments(
+    spec: CapabilityLaneSpec, store: object
+) -> dict[str, object]:
+    return {
+        "spec": spec,
+        "terminal_intents": store,
+        "provider_client": object(),
+        "server_http": object(),
+        "config": _shared_config(drain_timeout=1),
+        "status_path": Path("/unused"),
+        "stop_event": asyncio.Event(),
+        "pace": AsyncMock(return_value=True),
+        "cleanup_failures": set(),
     }
 
 

@@ -318,8 +318,8 @@ def _require_single_capability(
     return product.capabilities[0]
 
 
-def _terminal_intent_path(definition: CapabilityDefinition) -> Path:
-    return _TERMINAL_INTENT_DIRECTORY / definition.terminal_state_slot
+def _terminal_intent_path(spec: CapabilityLaneSpec) -> Path:
+    return _TERMINAL_INTENT_DIRECTORY / spec.definition.terminal_state_slot
 
 
 async def _run_provider(
@@ -356,12 +356,12 @@ async def _run_provider(
             server_http=server_http,
         )
         terminal_intents = FileTerminalIntentStore(
-            _terminal_intent_path(spec.definition),
+            _terminal_intent_path(spec),
             server_a_origin=provider_client.origin,
             provider_ref=credential.provider_ref,
         )
         recovery_exit = await _serve_terminal_recovery(
-            identity=spec.definition.identity,
+            spec=spec,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
             server_http=server_http,
@@ -805,7 +805,7 @@ async def _run_with_shutdown_drain(
 
 async def _serve_terminal_recovery(
     *,
-    identity: CapabilityIdentity,
+    spec: CapabilityLaneSpec,
     terminal_intents: FileTerminalIntentStore,
     provider_client: ProviderHttpClient,
     server_http: httpx.AsyncClient,
@@ -830,7 +830,7 @@ async def _serve_terminal_recovery(
 
     async def recover(operation_pace: _Pace) -> int | None:
         return await _recover_terminal_intent(
-            identity=identity,
+            identity=spec.definition.identity,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
             status_path=status_path,
