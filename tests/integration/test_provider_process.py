@@ -100,7 +100,7 @@ from magnet_provider.provider_process import (
     _StartupValidationError,
     _StatusPublishError,
     _admit_serially,
-    _close_server_and_capability,
+    _close_server_and_capabilities,
     _configure_process_logging,
     _event,
     _load_analysis_authority,
@@ -3616,29 +3616,45 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(exit_code, 0)
             self.assertEqual(status_path.read_bytes(), b"stopping\n")
 
-    async def test_forced_close_attempts_server_before_runtime(self) -> None:
+    async def test_forced_close_attempts_server_then_every_runtime(self) -> None:
         events: list[str] = []
         server_http = _TrackedCloseOwner(
             "server", events=events, fail=True
         )
-        runtime = _TrackedInterruptOwner(
-            "runtime", events=events, fail=True,
+        first_runtime = _TrackedInterruptOwner(
+            "first_runtime", events=events, fail=True,
+            processor=_ReadyProcessor(),
+        )
+        second_runtime = _TrackedInterruptOwner(
+            "second_runtime", events=events, fail=True,
             processor=_ReadyProcessor(),
         )
         cleanup_failures = set()
+        owners = (
+            _bound_capability(first_runtime).runtime_owner,
+            NamedCapabilityOwner(_FIXTURE_IDENTITY, "runtime", second_runtime),
+        )
 
         with patch("magnet_provider.provider_process._event") as event:
-            await _close_server_and_capability(
+            await _close_server_and_capabilities(
                 server_http,  # type: ignore[arg-type]
-                _bound_capability(runtime).runtime_owner,
+                owners,
                 failures=cleanup_failures,
                 interrupt_runtime=True,
             )
 
-        self.assertTrue(runtime.closed)
+        self.assertTrue(first_runtime.closed)
+        self.assertTrue(second_runtime.closed)
         self.assertTrue(server_http.closed)
         self.assertEqual(
-            events, ["server_close", "runtime_interrupt", "runtime_close"]
+            events,
+            [
+                "server_close",
+                "first_runtime_interrupt",
+                "first_runtime_close",
+                "second_runtime_interrupt",
+                "second_runtime_close",
+            ],
         )
         self.assertEqual(
             event.call_args_list,
@@ -3648,6 +3664,11 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     "cleanup_failed",
                     operation="analysis_runtime_close",
                     **_e01_cleanup_facts(),
+                ),
+                call(
+                    "cleanup_failed",
+                    operation="analysis_runtime_close",
+                    **_cleanup_facts(_FIXTURE_IDENTITY),
                 ),
             ],
         )

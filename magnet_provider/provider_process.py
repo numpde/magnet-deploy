@@ -458,9 +458,9 @@ async def _attempt_runtime_cleanup(
         )
 
 
-async def _close_server_and_capability(
+async def _close_server_and_capabilities(
     server_http: httpx.AsyncClient,
-    runtime_owner: NamedCapabilityOwner | None = None,
+    runtime_owners: tuple[NamedCapabilityOwner | None, ...],
     *,
     failures: set[_CleanupFailureKey],
     interrupt_runtime: bool = False,
@@ -479,12 +479,15 @@ async def _close_server_and_capability(
         failures=failures,
         operation="server_http_close",
     )
-    if runtime_owner is None:
-        return
-    cleanup = (
-        runtime_owner.interrupt() if interrupt_runtime else runtime_owner.aclose()
-    )
-    await _attempt_runtime_cleanup(runtime_owner, cleanup, failures=failures)
+    for runtime_owner in runtime_owners:
+        if runtime_owner is None:
+            continue
+        cleanup = (
+            runtime_owner.interrupt()
+            if interrupt_runtime
+            else runtime_owner.aclose()
+        )
+        await _attempt_runtime_cleanup(runtime_owner, cleanup, failures=failures)
 
 
 async def _close_validation_clients(
@@ -690,9 +693,9 @@ async def _run_provider(
 
         async def force_close() -> None:
             forced_shutdown.set()
-            await _close_server_and_capability(
+            await _close_server_and_capabilities(
                 server_http,
-                binding.runtime_owner,
+                (binding.runtime_owner,),
                 failures=cleanup_failures,
                 interrupt_runtime=True,
             )
@@ -716,9 +719,9 @@ async def _run_provider(
         except _ProcessOperationFailed:
             exit_code = 1
     finally:
-        await _close_server_and_capability(
+        await _close_server_and_capabilities(
             server_http,
-            binding.runtime_owner,
+            (binding.runtime_owner,),
             failures=cleanup_failures,
         )
         if provider_client is not None:
