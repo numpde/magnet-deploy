@@ -39,6 +39,15 @@ class E01Runner:
         )
         self._next_request_id = 1
 
+    @property
+    def is_reusable(self) -> bool:
+        """Return whether this boot remains eligible for another request."""
+
+        return (
+            not self._session.is_retired
+            and self._next_request_id <= MAX_REQUEST_ID
+        )
+
     async def aclose(self) -> None:
         """Retire this runner boot and join its active blocking exchange."""
 

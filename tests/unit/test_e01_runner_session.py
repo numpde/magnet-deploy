@@ -18,6 +18,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
+    MAX_REQUEST_ID,
     READY_SCHEMA_ID,
     decode_model_input,
     encode_model_input,
@@ -334,6 +335,21 @@ class E01RunnerWireTests(unittest.TestCase):
 
 
 class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_request_id_exhaustion_ends_boot_reuse(self) -> None:
+        owner, peer = socket.socketpair()
+        e01_runner = E01Runner(owner, request_timeout=1)
+        try:
+            e01_runner._next_request_id = MAX_REQUEST_ID + 1
+            self.assertFalse(e01_runner.is_reusable)
+            with self.assertRaisesRegex(RuntimeError, "ids are exhausted"):
+                await e01_runner.generate(
+                    client_input=_client_input(),
+                    provider_attempt_key="e01-test-attempt",
+                )
+        finally:
+            await e01_runner.aclose()
+            peer.close()
+
     async def test_projects_requests_and_retires_only_after_execution_failure(
         self,
     ) -> None:
@@ -368,11 +384,13 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
         e01_runner = E01Runner(owner, request_timeout=1)
         client_input = _client_input()
         try:
+            self.assertTrue(e01_runner.is_reusable)
             with self.assertRaisesRegex(ValueError, "attempt-key contract"):
                 await e01_runner.generate(
                     client_input=client_input,
                     provider_attempt_key="private value",
                 )
+            self.assertTrue(e01_runner.is_reusable)
             for expected_outcome in (
                 RunnerTerminalOutcome.SUCCEEDED,
                 RunnerTerminalOutcome.REQUEST_REJECTED,
@@ -383,6 +401,11 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                     provider_attempt_key="e01-test-attempt",
                 )
                 self.assertIs(outcome, expected_outcome)
+                self.assertEqual(
+                    e01_runner.is_reusable,
+                    expected_outcome
+                    is not RunnerTerminalOutcome.EXECUTION_FAILED,
+                )
 
             self.assertEqual(
                 [request["request_id"] for request in observed_requests],
@@ -416,6 +439,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                     for index, request in enumerate(observed_requests, start=1)
                 )
             )
+            self.assertFalse(e01_runner.is_reusable)
             self.assertEqual(owner.fileno(), -1)
             with self.assertRaisesRegex(RuntimeError, "retired"):
                 await e01_runner.generate(
@@ -459,6 +483,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                     client_input=_client_input(),
                     provider_attempt_key="e01-test-attempt",
                 )
+            self.assertFalse(e01_runner.is_reusable)
             self.assertEqual(owner.fileno(), -1)
         finally:
             await e01_runner.aclose()

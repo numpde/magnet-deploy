@@ -141,10 +141,13 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
             request_timeout=1,
         )
         try:
+            self.assertFalse(session.is_retired)
             self.assertFalse(session.retire_if_idle_peer_closed())
+            self.assertFalse(session.is_retired)
         finally:
             await session.aclose()
             runner.close()
+        self.assertTrue(session.is_retired)
 
         owner, runner = socket.socketpair()
         session = RunnerSession(
@@ -155,6 +158,7 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
         )
         runner.close()
         self.assertTrue(session.retire_if_idle_peer_closed())
+        self.assertTrue(session.is_retired)
         self.assertEqual(owner.fileno(), -1)
         await session.aclose()
 
@@ -169,6 +173,7 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
             runner.sendall(b"unexpected")
             with self.assertRaisesRegex(RunnerSessionError, "unexpected_idle_data"):
                 session.retire_if_idle_peer_closed()
+            self.assertTrue(session.is_retired)
             self.assertEqual(owner.fileno(), -1)
         finally:
             await session.aclose()

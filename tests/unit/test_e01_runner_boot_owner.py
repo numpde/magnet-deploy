@@ -7,7 +7,7 @@ import socket
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
@@ -35,6 +35,26 @@ from magnet_provider.runner_session import (
 # serialization, replacement, and idempotent-close laws. Another lifecycle
 # implementation could copy those laws without inheriting their proof.
 class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_generation_exception_retires_attachment(self) -> None:
+        owner = E01RunnerBootOwner(
+            socket_path="/tmp/runner.sock",
+            startup_timeout=1,
+            request_timeout=1,
+        )
+        runner = AsyncMock()
+        runner.generate.side_effect = RuntimeError("fixture failure")
+        runner.is_reusable = True
+        owner._runner = runner
+
+        with self.assertRaisesRegex(RuntimeError, "fixture failure"):
+            await owner.generate(
+                client_input=_client_input(),
+                provider_attempt_key="boot-owner-test",
+            )
+        runner.aclose.assert_awaited_once_with()
+        self.assertIsNone(owner._runner)
+        await owner.aclose()
+
     def test_rejects_invalid_composition_timeouts(self) -> None:
         for value in (True, 0, float("inf"), 10**1000):
             with self.subTest(value=value):

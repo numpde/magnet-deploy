@@ -113,6 +113,12 @@ class RunnerSession:
         ] | None = None
         self._retired = False
 
+    @property
+    def is_retired(self) -> bool:
+        """Return whether this session has been permanently retired locally."""
+
+        return self._retired
+
     def retire_if_idle_peer_closed(self) -> bool:
         """Retire an idle stream only when the kernel already exposes closure.
 
@@ -185,7 +191,11 @@ class RunnerSession:
                 timeout=self._request_timeout,
             )
             if done:
-                return operation.result()
+                try:
+                    return operation.result()
+                except BaseException:
+                    self.retire()
+                    raise
             await self._retire_and_join(operation)
             # Once the aggregate deadline expires, the owner cannot know whether
             # its complete request was acquired. Preserve that uncertainty.

@@ -180,20 +180,14 @@ class E01RunnerBootOwner:
         active_done = asyncio.Event()
         self._active = True
         self._active_done = active_done
-        retire = False
+        retire = True
         try:
             outcome, response = await runner.generate(
                 client_input=client_input,
                 provider_attempt_key=provider_attempt_key,
             )
-            # DESIGN-SMELL: E01Runner.generate maps this outcome to session
-            # retirement, while this owner independently maps it to boot
-            # retirement. Repeating that reuse-policy decision can diverge.
-            retire = outcome is RunnerTerminalOutcome.EXECUTION_FAILED
+            retire = not runner.is_reusable
             return outcome, response
-        except BaseException:
-            retire = True
-            raise
         finally:
             try:
                 if retire or self._closed:
