@@ -103,6 +103,7 @@ from magnet_provider.provider_process import (
     _admit_serially,
     _close_server_and_capabilities,
     _configure_process_logging,
+    _construct_run_authority,
     _event,
     _load_analysis_authority,
     _load_config,
@@ -124,11 +125,11 @@ from magnet_provider.provider_process import (
     _serve_terminal_recovery,
     _validate_startup,
 )
+from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.startup_documents import (
     CapabilityProcessConfig,
     ProviderProcessConfig,
-    ProviderSharedConfig,
     ProviderSigningCredential,
     _CREDENTIAL_SCHEMA_ID,
 )
@@ -375,7 +376,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(_StartupValidationError) as raised:
                 _load_analysis_authority(
                     definition,
-                    _capability_config(),
+                    _lane_policy(),
                     _signing_credential(),
                 )
 
@@ -384,6 +385,65 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             raised.exception.detail,
             "analysis failure policy is not valid TOML",
         )
+
+    def test_lane_policy_projects_the_complete_generation_identity(self) -> None:
+        policy = replace(
+            _lane_policy(),
+            generation_id="lane-generation",
+            not_before=datetime(2026, 8, 1, tzinfo=UTC),
+            not_after=datetime(2026, 9, 1, tzinfo=UTC),
+        )
+        credential = _signing_credential()
+
+        authority = _construct_run_authority(
+            E01_CAPABILITY, policy, credential, _FIXTURE_FAILURE_POLICY
+        )
+
+        self.assertEqual(authority.generation.provider_ref, credential.provider_ref)
+        self.assertEqual(
+            authority.generation.analysis_kind_ref,
+            E01_CAPABILITY.identity.analysis_kind_ref,
+        )
+        self.assertEqual(authority.generation.generation_id, "lane-generation")
+        self.assertEqual(
+            authority.generation.scope,
+            CreatedAtWindow(
+                datetime(2026, 8, 1, tzinfo=UTC),
+                datetime(2026, 9, 1, tzinfo=UTC),
+            ),
+        )
+
+    def test_runtime_binding_keeps_lane_policy_and_binding_config_distinct(
+        self,
+    ) -> None:
+        policy = _lane_policy()
+        binding_config = _capability_config()
+        runtime = _ready_runtime()
+        definition = _definition_with_runtime(runtime, Mock())
+        credential = _signing_credential()
+        authority = Mock()
+        capability = object()
+        load_authority = Mock(return_value=authority)
+        prepare_runtime = Mock()
+        bind_capability = Mock(return_value=capability)
+
+        with patch.multiple(
+            "magnet_provider.provider_process",
+            _load_analysis_authority=load_authority,
+            _prepare_analysis_runtime=prepare_runtime,
+            _bind_analysis_capability=bind_capability,
+        ):
+            binding = _CapabilityRuntimeBinding(
+                spec=CapabilityLaneSpec(definition, policy),
+                binding_config=binding_config,
+                credential=credential,
+            )
+            result = binding.bind()
+
+        self.assertIs(result, capability)
+        load_authority.assert_called_once_with(definition, policy, credential)
+        prepare_runtime.assert_called_once_with(definition, runtime, binding_config)
+        bind_capability.assert_called_once_with(authority, binding.runtime_owner)
 
     def test_module_entrypoint_renders_startup_failure_to_the_operator(self) -> None:
         result = subprocess.run(
@@ -618,7 +678,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             config = _load_config(path, maximum_shutdown_drain_seconds=330)
             self.assertEqual(
                 config.shared,
-                _shared_config(drain_timeout=330),
+                _shared_policy(drain_timeout=330),
+            )
+            self.assertEqual(
+                config.lane,
+                _lane_policy(),
             )
             self.assertEqual(
                 config.capability,
@@ -636,7 +700,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 _load_config(
                     path, maximum_shutdown_drain_seconds=330
-                ).capability.not_after,
+                ).lane.not_after,
                 datetime(2026, 7, 18, tzinfo=UTC),
             )
 
@@ -2165,7 +2229,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
     def test_lane_spec_opens_its_exact_terminal_store(self) -> None:
-        spec = CapabilityLaneSpec(E01_CAPABILITY, _capability_config())
+        spec = CapabilityLaneSpec(E01_CAPABILITY, _lane_policy())
         provider = Mock(origin="https://api.example.test")
         terminal_store = object()
 
@@ -3370,9 +3434,9 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         second_serving = asyncio.Event()
 
         first_binding = Mock(spec=_CapabilityRuntimeBinding)
-        first_binding.spec = CapabilityLaneSpec(first, _capability_config())
+        first_binding.spec = CapabilityLaneSpec(first, _lane_policy())
         second_binding = Mock(spec=_CapabilityRuntimeBinding)
-        second_binding.spec = CapabilityLaneSpec(second, _capability_config())
+        second_binding.spec = CapabilityLaneSpec(second, _lane_policy())
         second_capability = _capability_for_definition(
             second,
             _TrackingProcessor(second.identity.analysis_kind_ref, ready=True),
@@ -3380,11 +3444,8 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         second_binding.bind.return_value = second_capability
         first_store, second_store = object(), object()
         provider_client = object()
-        shared_config = _shared_config(drain_timeout=1)
-
         async def recover(**arguments: object) -> int | None:
             self.assertIs(arguments["provider_client"], provider_client)
-            self.assertIs(arguments["config"], shared_config)
             spec = arguments["spec"]
             if spec is first_binding.spec:
                 self.assertIs(arguments["terminal_intents"], first_store)
@@ -3398,7 +3459,6 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         async def serve(**arguments: object) -> int:
             self.assertFalse(stop.is_set())
-            self.assertIs(arguments["shared_config"], shared_config)
             lane = arguments["lane"]
             self.assertIs(lane.spec, second_binding.spec)
             self.assertIs(lane.capability, second_capability)
@@ -3417,7 +3477,6 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     binding=binding,  # type: ignore[arg-type]
                     provider_client=provider_client,  # type: ignore[arg-type]
                     terminal_intents=terminal_intents,  # type: ignore[arg-type]
-                    shared_config=shared_config,
                     status_board=status_board,
                     pace=pace,
                     forced_shutdown=forced_shutdown,
@@ -3461,7 +3520,8 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
-        spec = CapabilityLaneSpec(E01_CAPABILITY, _capability_config())
+        policy = replace(_lane_policy(), operational_poll_interval_seconds=23)
+        spec = CapabilityLaneSpec(E01_CAPABILITY, policy)
         store = _NoTerminalIntents()
         recover = AsyncMock(return_value=None)
         arguments = _terminal_recovery_service_arguments(spec, store)
@@ -3476,6 +3536,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
         recover.assert_awaited_once()
         self.assertIs(recover.call_args.kwargs["identity"], spec.definition.identity)
+        self.assertEqual(recover.call_args.kwargs["poll_interval"], 23)
 
     async def test_terminal_store_reports_first_cause_per_phase(self) -> None:
         claim_outcomes = iter(
@@ -3995,13 +4056,21 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event.call_args.args[0], "reconciliation_required")
 
     async def test_serve_projects_lane_admission_facts(self) -> None:
-        lane = _e01_lane_context()
+        policy = replace(
+            _lane_policy(),
+            feed_page_size=17,
+            feed_maximum_pages=19,
+            operational_poll_interval_seconds=23,
+            maximum_cancellation_observation_gap_seconds=29,
+            analysis_unavailable_initial_retry_interval_seconds=31,
+            analysis_unavailable_maximum_retry_interval_seconds=37,
+        )
+        lane = _e01_lane_context(policy)
         admit = AsyncMock(return_value=0)
 
         with patch("magnet_provider.provider_process._admit_serially", admit):
             result = await _serve(
                 lane=lane,
-                shared_config=_shared_config(drain_timeout=1),
                 forced_shutdown=asyncio.Event(),
             )
 
@@ -4011,6 +4080,28 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(arguments["provider_client"], lane.provider_client)
         self.assertIs(arguments["terminal_intents"], lane.terminal_intents)
         self.assertIs(arguments["status_board"], lane.status_board)
+        projected_policy = {
+            name: arguments[name]
+            for name in (
+                "page_size",
+                "maximum_pages",
+                "poll_interval",
+                "maximum_cancellation_observation_gap",
+                "analysis_retry_initial_interval",
+                "analysis_retry_maximum_interval",
+            )
+        }
+        self.assertEqual(
+            projected_policy,
+            {
+                "page_size": 17,
+                "maximum_pages": 19,
+                "poll_interval": 23,
+                "maximum_cancellation_observation_gap": 29,
+                "analysis_retry_initial_interval": 31,
+                "analysis_retry_maximum_interval": 37,
+            },
+        )
 
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
         analysis_started = asyncio.Event()
@@ -4061,10 +4152,10 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         status_path,
                         stop,
                         operation_pace,
+                        _lane_policy(),
                     )
                     return await _serve(
                         lane=lane,
-                        shared_config=_shared_config(drain_timeout=1),
                         forced_shutdown=asyncio.Event(),
                     )
 
@@ -4496,9 +4587,10 @@ def _lane_context(
     status_path: Path,
     stop_event: asyncio.Event,
     pace: object,
+    policy: CapabilityLanePolicy,
 ) -> CapabilityLaneContext:
     return CapabilityLaneContext(
-        spec=CapabilityLaneSpec(E01_CAPABILITY, _capability_config()),
+        spec=CapabilityLaneSpec(E01_CAPABILITY, policy),
         capability=capability,
         provider_client=provider_client,  # type: ignore[arg-type]
         terminal_intents=terminal_intents,  # type: ignore[arg-type]
@@ -4507,7 +4599,7 @@ def _lane_context(
     )
 
 
-def _e01_lane_context() -> CapabilityLaneContext:
+def _e01_lane_context(policy: CapabilityLanePolicy) -> CapabilityLaneContext:
     runtime = _CloseOwner(processor=_ReadyProcessor())
     return _lane_context(
         _bound_capability(runtime),
@@ -4516,6 +4608,7 @@ def _e01_lane_context() -> CapabilityLaneContext:
         Path("/unused"),
         asyncio.Event(),
         AsyncMock(return_value=True),
+        policy,
     )
 
 
@@ -4880,7 +4973,6 @@ def _terminal_recovery_service_arguments(
         "spec": spec,
         "terminal_intents": store,
         "provider_client": object(),
-        "config": _shared_config(drain_timeout=1),
         "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(return_value=True),
         "forced_shutdown": asyncio.Event(),
@@ -4894,7 +4986,6 @@ def _lane_executor_arguments(
     return {
         "provider_client": object(),
         "terminal_intents": object(),
-        "shared_config": _shared_config(drain_timeout=1),
         "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(),
         "forced_shutdown": asyncio.Event(),
@@ -4903,7 +4994,7 @@ def _lane_executor_arguments(
 
 def _lane_executor_binding() -> Mock:
     binding = Mock(spec=_CapabilityRuntimeBinding)
-    binding.spec = CapabilityLaneSpec(E01_CAPABILITY, _capability_config())
+    binding.spec = CapabilityLaneSpec(E01_CAPABILITY, _lane_policy())
     return binding
 
 
@@ -4968,36 +5059,42 @@ def _ready_status_board(
 
 def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
     return ProviderProcessConfig(
-        shared=_shared_config(drain_timeout=drain_timeout),
+        shared=_shared_policy(drain_timeout=drain_timeout),
+        lane=_lane_policy(),
         capability=_capability_config(),
     )
 
 
-def _shared_config(*, drain_timeout: float) -> ProviderSharedConfig:
-    return ProviderSharedConfig(
+def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
+    return ProviderSharedPolicy(
         server_a_origin="https://api.example.test",
         server_a_http_io_timeout_seconds=30,
-        maximum_cancellation_observation_gap_seconds=45,
         server_a_tls_ca_certificate_path=None,
+        shutdown_drain_timeout_seconds=drain_timeout,
+    )
+
+
+def _lane_policy() -> CapabilityLanePolicy:
+    return CapabilityLanePolicy(
+        generation_id="test-generation",
+        not_before=datetime(2026, 7, 17, tzinfo=UTC),
+        not_after=None,
         feed_page_size=50,
         feed_maximum_pages=2,
-        poll_interval_seconds=5,
-        shutdown_drain_timeout_seconds=drain_timeout,
+        operational_poll_interval_seconds=5,
+        maximum_cancellation_observation_gap_seconds=45,
+        analysis_unavailable_initial_retry_interval_seconds=5,
+        analysis_unavailable_maximum_retry_interval_seconds=60,
     )
 
 
 def _capability_config() -> CapabilityProcessConfig:
     return CapabilityProcessConfig(
-        generation_id="test-generation",
-        not_before=datetime(2026, 7, 17, tzinfo=UTC),
-        not_after=None,
         runner_startup_timeout_seconds=45,
         runner_request_timeout_seconds=300,
         interpreter_request_timeout_seconds=25,
         interpreter_turn_timeout_seconds=60,
         interpretation_timeout_seconds=240,
-        analysis_unavailable_initial_retry_interval_seconds=5,
-        analysis_unavailable_maximum_retry_interval_seconds=60,
     )
 
 

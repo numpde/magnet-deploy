@@ -10,7 +10,7 @@ from typing import Protocol, TypeAlias, runtime_checkable
 from magnet_provider.analysis_capability import BoundAnalysisCapability
 from magnet_provider.capability_definition import CapabilityDefinition
 from magnet_provider.provider_http import ProviderHttpClient
-from magnet_provider.startup_documents import CapabilityProcessConfig
+from magnet_provider.provider_policy import CapabilityLanePolicy
 from magnet_provider.terminal_intent import TerminalIntentRecoveryStore
 
 
@@ -51,13 +51,13 @@ class CapabilityStatusBoard(Protocol):
 @dataclass(frozen=True, slots=True)
 class CapabilityLaneSpec:
     definition: CapabilityDefinition
-    config: CapabilityProcessConfig
+    policy: CapabilityLanePolicy
 
     def __post_init__(self) -> None:
         if type(self.definition) is not CapabilityDefinition:
             raise TypeError("definition must be an exact CapabilityDefinition")
-        if type(self.config) is not CapabilityProcessConfig:
-            raise TypeError("config must be an exact CapabilityProcessConfig")
+        if type(self.policy) is not CapabilityLanePolicy:
+            raise TypeError("policy must be an exact CapabilityLanePolicy")
 
 
 @dataclass(frozen=True, slots=True)

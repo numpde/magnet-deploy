@@ -23,8 +23,8 @@ from magnet_provider.controller import (
     AnalysisFailureRule,
     RunAuthority,
 )
+from magnet_provider.provider_policy import CapabilityLanePolicy
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
-from magnet_provider.startup_documents import CapabilityProcessConfig
 
 
 def _definition(*hooks: Mock) -> CapabilityDefinition:
@@ -43,16 +43,15 @@ def _definition(*hooks: Mock) -> CapabilityDefinition:
     )
 
 
-def _config() -> CapabilityProcessConfig:
-    return CapabilityProcessConfig(
+def _policy() -> CapabilityLanePolicy:
+    return CapabilityLanePolicy(
         generation_id="fixture-generation",
         not_before=datetime(2026, 7, 17, tzinfo=UTC),
         not_after=None,
-        runner_startup_timeout_seconds=45.0,
-        runner_request_timeout_seconds=300.0,
-        interpreter_request_timeout_seconds=30.0,
-        interpreter_turn_timeout_seconds=90.0,
-        interpretation_timeout_seconds=240.0,
+        feed_page_size=50,
+        feed_maximum_pages=2,
+        operational_poll_interval_seconds=5.0,
+        maximum_cancellation_observation_gap_seconds=45.0,
         analysis_unavailable_initial_retry_interval_seconds=5.0,
         analysis_unavailable_maximum_retry_interval_seconds=60.0,
     )
@@ -94,7 +93,7 @@ def _context_inputs() -> tuple[tuple[object, ...], Mock]:
     board = Mock(spec=CapabilityStatusBoard)
     board.stop_event = stop
     inputs = (
-        CapabilityLaneSpec(definition, _config()),
+        CapabilityLaneSpec(definition, _policy()),
         _bound_capability(definition, runtime),
         Mock(),
         Mock(),
@@ -108,32 +107,32 @@ class CapabilityLaneSpecTests(unittest.TestCase):
     def test_retains_inputs_without_invoking_definition_hooks(self) -> None:
         hooks = tuple(Mock() for _ in range(4))
         definition = _definition(*hooks)
-        config = _config()
+        policy = _policy()
 
-        spec = CapabilityLaneSpec(definition, config)
+        spec = CapabilityLaneSpec(definition, policy)
 
         self.assertIs(spec.definition, definition)
-        self.assertIs(spec.config, config)
+        self.assertIs(spec.policy, policy)
         for hook in hooks:
             hook.assert_not_called()
 
     def test_is_frozen(self) -> None:
         hooks = tuple(Mock() for _ in range(4))
-        spec = CapabilityLaneSpec(_definition(*hooks), _config())
+        spec = CapabilityLaneSpec(_definition(*hooks), _policy())
 
         with self.assertRaises(FrozenInstanceError):
-            spec.config = _config()  # type: ignore[misc]
+            spec.policy = _policy()  # type: ignore[misc]
 
     def test_rejects_non_exact_inputs(self) -> None:
         hooks = tuple(Mock() for _ in range(4))
         definition = _definition(*hooks)
-        for candidate_definition, config in (
-            (object(), _config()),
+        for candidate_definition, policy in (
+            (object(), _policy()),
             (definition, object()),
         ):
             with self.assertRaises(TypeError):
                 CapabilityLaneSpec(  # type: ignore[arg-type]
-                    candidate_definition, config
+                    candidate_definition, policy
                 )
 
 
@@ -190,7 +189,7 @@ class CapabilityLaneContextTests(unittest.TestCase):
         definition = spec.definition
         other_identity = replace(definition.identity, key="other")
         mismatched_spec = CapabilityLaneSpec(
-            replace(definition, identity=other_identity), _config()
+            replace(definition, identity=other_identity), _policy()
         )
 
         with self.assertRaisesRegex(ValueError, "identity"):

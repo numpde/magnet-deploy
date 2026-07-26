@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import unittest
 from unittest.mock import Mock, patch
 
@@ -15,16 +14,11 @@ _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 
 def _runtime_config() -> CapabilityProcessConfig:
     return CapabilityProcessConfig(
-        generation_id="fixture-generation",
-        not_before=datetime(2026, 7, 17, tzinfo=UTC),
-        not_after=None,
         runner_startup_timeout_seconds=45.0,
         runner_request_timeout_seconds=300.0,
         interpreter_request_timeout_seconds=30.0,
         interpreter_turn_timeout_seconds=90.0,
         interpretation_timeout_seconds=240.0,
-        analysis_unavailable_initial_retry_interval_seconds=5.0,
-        analysis_unavailable_maximum_retry_interval_seconds=60.0,
     )
 
 

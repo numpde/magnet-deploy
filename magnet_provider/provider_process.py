@@ -91,12 +91,12 @@ from magnet_provider.job_feed import (
     traverse_job_feed,
 )
 from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.startup_documents import (
     CapabilityProcessConfig,
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderProcessConfig,
-    ProviderSharedConfig,
     ProviderSigningCredential,
     parse_provider_process_config,
     parse_provider_signing_credential,
@@ -545,18 +545,19 @@ def _open_lane_terminal_intent_store(
 @dataclass(slots=True)
 class _CapabilityRuntimeBinding:
     spec: CapabilityLaneSpec
+    binding_config: CapabilityProcessConfig
     credential: ProviderSigningCredential
     runtime_owner: NamedCapabilityOwner | None = field(init=False, default=None)
 
     def bind(self) -> BoundAnalysisCapability:
         authority = _load_analysis_authority(
-            self.spec.definition, self.spec.config, self.credential
+            self.spec.definition, self.spec.policy, self.credential
         )
         runtime = self.spec.definition.construct_runtime()
         self.runtime_owner = NamedCapabilityOwner(
             self.spec.definition.identity, "runtime", runtime
         )
-        _prepare_analysis_runtime(self.spec.definition, runtime, self.spec.config)
+        _prepare_analysis_runtime(self.spec.definition, runtime, self.binding_config)
         return _bind_analysis_capability(authority, self.runtime_owner)
 
 
@@ -565,7 +566,6 @@ async def _run_capability_lane(
     binding: _CapabilityRuntimeBinding,
     provider_client: ProviderHttpClient,
     terminal_intents: FileTerminalIntentStore,
-    shared_config: ProviderSharedConfig,
     status_board: CapabilityStatusBoard,
     pace: _Pace,
     forced_shutdown: asyncio.Event,
@@ -580,7 +580,6 @@ async def _run_capability_lane(
         spec=spec,
         terminal_intents=terminal_intents,
         provider_client=provider_client,
-        config=shared_config,
         status_board=status_board,
         pace=pace,
         forced_shutdown=forced_shutdown,
@@ -604,7 +603,6 @@ async def _run_capability_lane(
     )
     return await _serve(
         lane=lane,
-        shared_config=shared_config,
         forced_shutdown=forced_shutdown,
     )
 
@@ -648,8 +646,12 @@ async def _run_provider(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    spec = CapabilityLaneSpec(definition, config.capability)
-    binding = _CapabilityRuntimeBinding(spec, credential)
+    spec = CapabilityLaneSpec(definition, config.lane)
+    binding = _CapabilityRuntimeBinding(
+        spec=spec,
+        binding_config=config.capability,
+        credential=credential,
+    )
     server_http = _open_server_http_client(config.shared)
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
@@ -685,7 +687,6 @@ async def _run_provider(
                 binding=binding,
                 terminal_intents=terminal_intents,
                 provider_client=provider_client,
-                shared_config=config.shared,
                 status_board=status_board,
                 pace=operation_pace,
                 forced_shutdown=forced_shutdown,
@@ -792,8 +793,8 @@ async def _validate_startup(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    spec = CapabilityLaneSpec(definition, config.capability)
-    _load_analysis_authority(spec.definition, spec.config, credential)
+    spec = CapabilityLaneSpec(definition, config.lane)
+    _load_analysis_authority(spec.definition, spec.policy, credential)
     server_http = _open_server_http_client(config.shared)
     interpreter_http: httpx.AsyncClient | None = None
     cleanup_failures: set[_CleanupFailureKey] = set()
@@ -806,7 +807,7 @@ async def _validate_startup(
         interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
         _validate_capability_startup(
             spec.definition,
-            spec.config,
+            config.capability,
             interpreter_http=interpreter_http,
         )
     finally:
@@ -843,7 +844,7 @@ def _load_startup_inputs(
 
 def _load_analysis_authority(
     definition: CapabilityDefinition,
-    config: CapabilityProcessConfig,
+    policy: CapabilityLanePolicy,
     credential: ProviderSigningCredential,
 ) -> RunAuthority:
     """Load new-analysis authority after retained recovery no longer needs it."""
@@ -851,7 +852,7 @@ def _load_analysis_authority(
     failure_policy = _load_failure_policy(definition)
     return _construct_run_authority(
         definition,
-        config,
+        policy,
         credential,
         failure_policy,
     )
@@ -876,7 +877,7 @@ def _load_failure_policy(
 
 def _construct_run_authority(
     definition: CapabilityDefinition,
-    config: CapabilityProcessConfig,
+    policy: CapabilityLanePolicy,
     credential: ProviderSigningCredential,
     failure_policy: AnalysisFailurePolicy,
 ) -> RunAuthority:
@@ -884,8 +885,8 @@ def _construct_run_authority(
         generation = RunGenerationIdentity(
             provider_ref=credential.provider_ref,
             analysis_kind_ref=definition.identity.analysis_kind_ref,
-            generation_id=config.generation_id,
-            scope=CreatedAtWindow(config.not_before, config.not_after),
+            generation_id=policy.generation_id,
+            scope=CreatedAtWindow(policy.not_before, policy.not_after),
         )
         return RunAuthority(
             generation=generation,
@@ -919,7 +920,7 @@ def _validate_capability_startup(
 
 
 def _construct_provider_client(
-    config: ProviderSharedConfig,
+    config: ProviderSharedPolicy,
     credential: ProviderSigningCredential,
     *,
     server_http: httpx.AsyncClient,
@@ -939,7 +940,7 @@ def _construct_provider_client(
         raise _StartupValidationError("provider_client", str(error)) from None
 
 
-def _open_server_http_client(config: ProviderSharedConfig) -> httpx.AsyncClient:
+def _open_server_http_client(config: ProviderSharedPolicy) -> httpx.AsyncClient:
     """Keep private Server A trust independent from interpreter endpoint trust."""
 
     verify: bool | ssl.SSLContext = True
@@ -962,28 +963,27 @@ def _open_server_http_client(config: ProviderSharedConfig) -> httpx.AsyncClient:
 async def _serve(
     *,
     lane: CapabilityLaneContext,
-    shared_config: ProviderSharedConfig,
     forced_shutdown: asyncio.Event,
 ) -> int:
     """Serve admission inside the process-owned drain fence."""
 
     capability = lane.capability
-    capability_config = lane.spec.config
+    policy = lane.spec.policy
     return await _admit_serially(
         capability=capability,
         provider_client=lane.provider_client,
         terminal_intents=lane.terminal_intents,
-        page_size=shared_config.feed_page_size,
-        maximum_pages=shared_config.feed_maximum_pages,
-        poll_interval=shared_config.poll_interval_seconds,
+        page_size=policy.feed_page_size,
+        maximum_pages=policy.feed_maximum_pages,
+        poll_interval=policy.operational_poll_interval_seconds,
         analysis_retry_initial_interval=(
-            capability_config.analysis_unavailable_initial_retry_interval_seconds
+            policy.analysis_unavailable_initial_retry_interval_seconds
         ),
         analysis_retry_maximum_interval=(
-            capability_config.analysis_unavailable_maximum_retry_interval_seconds
+            policy.analysis_unavailable_maximum_retry_interval_seconds
         ),
         maximum_cancellation_observation_gap=(
-            shared_config.maximum_cancellation_observation_gap_seconds
+            policy.maximum_cancellation_observation_gap_seconds
         ),
         status_board=lane.status_board,
         forced_shutdown=forced_shutdown,
@@ -1078,7 +1078,6 @@ async def _serve_terminal_recovery(
     spec: CapabilityLaneSpec,
     terminal_intents: FileTerminalIntentStore,
     provider_client: ProviderHttpClient,
-    config: ProviderSharedConfig,
     status_board: CapabilityStatusBoard,
     pace: _Pace,
     forced_shutdown: asyncio.Event,
@@ -1091,7 +1090,7 @@ async def _serve_terminal_recovery(
         provider_client=provider_client,
         status_board=status_board,
         forced_shutdown=forced_shutdown,
-        poll_interval=config.poll_interval_seconds,
+        poll_interval=spec.policy.operational_poll_interval_seconds,
         pace=pace,
     )
 

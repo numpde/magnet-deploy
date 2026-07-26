@@ -31,6 +31,7 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
+from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
 from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 
 
@@ -73,31 +74,14 @@ _CREDENTIAL_FIELDS = frozenset(
 
 
 @dataclass(frozen=True, slots=True)
-class ProviderSharedConfig:
-    server_a_origin: str
-    server_a_http_io_timeout_seconds: float
-    maximum_cancellation_observation_gap_seconds: float
-    server_a_tls_ca_certificate_path: Path | None
-    feed_page_size: int
-    feed_maximum_pages: int
-    poll_interval_seconds: float
-    shutdown_drain_timeout_seconds: float
-
-
-@dataclass(frozen=True, slots=True)
 class CapabilityProcessConfig:
     # DESIGN-SMELL: This generic value still prescribes runner and OpenAI-style
     # interpreter fields instead of accepting capability-owned configuration.
-    generation_id: str
-    not_before: datetime
-    not_after: datetime | None
     runner_startup_timeout_seconds: float
     runner_request_timeout_seconds: float
     interpreter_request_timeout_seconds: float
     interpreter_turn_timeout_seconds: float
     interpretation_timeout_seconds: float
-    analysis_unavailable_initial_retry_interval_seconds: float
-    analysis_unavailable_maximum_retry_interval_seconds: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +90,8 @@ class ProviderProcessConfig:
 
     # DESIGN-SMELL: V1 still carries one anonymous capability configuration;
     # the grouping does not yet bind a keyed external table to the product.
-    shared: ProviderSharedConfig
+    shared: ProviderSharedPolicy
+    lane: CapabilityLanePolicy
     capability: CapabilityProcessConfig
 
 
@@ -269,25 +254,20 @@ def parse_provider_process_config(
     interpretation_timeout = _timeout(
         interpreter["interpretation_timeout_seconds"], "interpretation timeout"
     )
-    shared_config = ProviderSharedConfig(
+    shared_policy = ProviderSharedPolicy(
         server_a_origin=server_a_origin,
         server_a_http_io_timeout_seconds=server_a_timeout,
-        maximum_cancellation_observation_gap_seconds=observation_gap,
         server_a_tls_ca_certificate_path=server_a_ca,
-        feed_page_size=page_size,
-        feed_maximum_pages=feed_maximum_pages,
-        poll_interval_seconds=poll_interval,
         shutdown_drain_timeout_seconds=shutdown_drain_timeout_seconds,
     )
-    capability_config = CapabilityProcessConfig(
+    lane_policy = CapabilityLanePolicy(
         generation_id=generation_id,
         not_before=not_before,
         not_after=not_after,
-        runner_startup_timeout_seconds=runner_startup_timeout_seconds,
-        runner_request_timeout_seconds=runner_request_timeout,
-        interpreter_request_timeout_seconds=interpreter_request_timeout,
-        interpreter_turn_timeout_seconds=interpreter_turn_timeout,
-        interpretation_timeout_seconds=interpretation_timeout,
+        feed_page_size=page_size,
+        feed_maximum_pages=feed_maximum_pages,
+        operational_poll_interval_seconds=poll_interval,
+        maximum_cancellation_observation_gap_seconds=observation_gap,
         analysis_unavailable_initial_retry_interval_seconds=(
             analysis_unavailable_initial_retry_interval_seconds
         ),
@@ -295,7 +275,18 @@ def parse_provider_process_config(
             analysis_unavailable_maximum_retry_interval_seconds
         ),
     )
-    return ProviderProcessConfig(shared=shared_config, capability=capability_config)
+    capability_config = CapabilityProcessConfig(
+        runner_startup_timeout_seconds=runner_startup_timeout_seconds,
+        runner_request_timeout_seconds=runner_request_timeout,
+        interpreter_request_timeout_seconds=interpreter_request_timeout,
+        interpreter_turn_timeout_seconds=interpreter_turn_timeout,
+        interpretation_timeout_seconds=interpretation_timeout,
+    )
+    return ProviderProcessConfig(
+        shared=shared_policy,
+        lane=lane_policy,
+        capability=capability_config,
+    )
 
 
 def parse_provider_signing_credential(raw: bytes) -> ProviderSigningCredential:
