@@ -86,8 +86,10 @@ from magnet_provider.job_feed import (
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.startup_documents import (
+    CapabilityProcessConfig,
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderProcessConfig,
+    ProviderSharedConfig,
     ProviderSigningCredential,
     parse_provider_process_config,
     parse_provider_signing_credential,
@@ -308,7 +310,7 @@ async def _run_provider(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    server_http = _open_server_http_client(config)
+    server_http = _open_server_http_client(config.shared)
     unbound_runtime: AnalysisRuntime | None = None
     capability: BoundAnalysisCapability | None = None
     provider_client: ProviderHttpClient | None = None
@@ -324,7 +326,7 @@ async def _run_provider(
             loop.add_signal_handler(handled_signal, stop_event.set)
             installed_signal_handlers.append(handled_signal)
         provider_client = _construct_provider_client(
-            config,
+            config.shared,
             credential,
             server_http=server_http,
         )
@@ -337,7 +339,7 @@ async def _run_provider(
             terminal_intents=terminal_intents,
             provider_client=provider_client,
             server_http=server_http,
-            config=config,
+            config=config.shared,
             status_path=_STATUS_PATH,
             stop_event=stop_event,
             pace=_paced_wait,
@@ -355,7 +357,7 @@ async def _run_provider(
             # only after that older obligation has been retired.
             authority = _load_analysis_authority(
                 definition,
-                config,
+                config.capability,
                 credential,
             )
             # DESIGN-SMELL: The product can select several definitions, but the
@@ -364,7 +366,7 @@ async def _run_provider(
             _prepare_analysis_runtime(
                 definition,
                 unbound_runtime,
-                config,
+                config.capability,
             )
             capability = _bind_analysis_capability(
                 definition.identity,
@@ -377,7 +379,8 @@ async def _run_provider(
                 provider_client=provider_client,
                 terminal_intents=terminal_intents,
                 server_http=server_http,
-                config=config,
+                shared_config=config.shared,
+                capability_config=config.capability,
                 status_path=_STATUS_PATH,
                 stop_event=stop_event,
                 pace=_paced_wait,
@@ -435,7 +438,7 @@ def _bind_analysis_capability(
 def _prepare_analysis_runtime(
     definition: CapabilityDefinition,
     runtime: AnalysisRuntime,
-    config: ProviderProcessConfig,
+    config: CapabilityProcessConfig,
 ) -> None:
     try:
         definition.prepare_runtime(runtime, config)
@@ -458,20 +461,20 @@ async def _validate_startup(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    _load_analysis_authority(definition, config, credential)
-    server_http = _open_server_http_client(config)
+    _load_analysis_authority(definition, config.capability, credential)
+    server_http = _open_server_http_client(config.shared)
     interpreter_http: httpx.AsyncClient | None = None
     cleanup_failures: set[str] = set()
     try:
         _construct_provider_client(
-            config,
+            config.shared,
             credential,
             server_http=server_http,
         )
         interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
         _validate_capability_startup(
             definition,
-            config,
+            config.capability,
             interpreter_http=interpreter_http,
         )
     finally:
@@ -508,7 +511,7 @@ def _load_startup_inputs(
 
 def _load_analysis_authority(
     definition: CapabilityDefinition,
-    config: ProviderProcessConfig,
+    config: CapabilityProcessConfig,
     credential: ProviderSigningCredential,
 ) -> RunAuthority:
     """Load new-analysis authority after retained recovery no longer needs it."""
@@ -541,7 +544,7 @@ def _load_failure_policy(
 
 def _construct_run_authority(
     definition: CapabilityDefinition,
-    config: ProviderProcessConfig,
+    config: CapabilityProcessConfig,
     credential: ProviderSigningCredential,
     failure_policy: AnalysisFailurePolicy,
 ) -> RunAuthority:
@@ -564,7 +567,7 @@ def _construct_run_authority(
 
 def _validate_capability_startup(
     definition: CapabilityDefinition,
-    config: ProviderProcessConfig,
+    config: CapabilityProcessConfig,
     *,
     interpreter_http: httpx.AsyncClient,
 ) -> None:
@@ -584,7 +587,7 @@ def _validate_capability_startup(
 
 
 def _construct_provider_client(
-    config: ProviderProcessConfig,
+    config: ProviderSharedConfig,
     credential: ProviderSigningCredential,
     *,
     server_http: httpx.AsyncClient,
@@ -604,7 +607,7 @@ def _construct_provider_client(
         raise _StartupValidationError("provider_client", str(error)) from None
 
 
-def _open_server_http_client(config: ProviderProcessConfig) -> httpx.AsyncClient:
+def _open_server_http_client(config: ProviderSharedConfig) -> httpx.AsyncClient:
     """Keep private Server A trust independent from interpreter endpoint trust."""
 
     verify: bool | ssl.SSLContext = True
@@ -630,7 +633,8 @@ async def _serve(
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
     server_http: httpx.AsyncClient,
-    config: ProviderProcessConfig,
+    shared_config: ProviderSharedConfig,
+    capability_config: CapabilityProcessConfig,
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,
@@ -646,17 +650,17 @@ async def _serve(
             provider_client=provider_client,
             analysis_processor=capability.processor,
             terminal_intents=terminal_intents,
-            page_size=config.feed_page_size,
-            maximum_pages=config.feed_maximum_pages,
-            poll_interval=config.poll_interval_seconds,
+            page_size=shared_config.feed_page_size,
+            maximum_pages=shared_config.feed_maximum_pages,
+            poll_interval=shared_config.poll_interval_seconds,
             analysis_retry_initial_interval=(
-                config.analysis_unavailable_initial_retry_interval_seconds
+                capability_config.analysis_unavailable_initial_retry_interval_seconds
             ),
             analysis_retry_maximum_interval=(
-                config.analysis_unavailable_maximum_retry_interval_seconds
+                capability_config.analysis_unavailable_maximum_retry_interval_seconds
             ),
             maximum_cancellation_observation_gap=(
-                config.maximum_cancellation_observation_gap_seconds
+                shared_config.maximum_cancellation_observation_gap_seconds
             ),
             status_path=status_path,
             stop_event=stop_event,
@@ -681,7 +685,7 @@ async def _serve(
             task_failure_event="admission_task_failed",
             status_path=status_path,
             stop_event=stop_event,
-            shutdown_drain_timeout=config.shutdown_drain_timeout_seconds,
+            shutdown_drain_timeout=shared_config.shutdown_drain_timeout_seconds,
             force_close=force_close,
         )
     except _ProcessOperationFailed:
@@ -777,7 +781,7 @@ async def _serve_terminal_recovery(
     terminal_intents: FileTerminalIntentStore,
     provider_client: ProviderHttpClient,
     server_http: httpx.AsyncClient,
-    config: ProviderProcessConfig,
+    config: ProviderSharedConfig,
     status_path: Path,
     stop_event: asyncio.Event,
     pace: _Pace,

@@ -629,13 +629,16 @@ The separately packaged E01 failure-policy TOML is code-owned product policy:
 it decides which classified E01 occurrences are submitted to the API and owns
 their fixed public messages. It is loaded once for each provider process.
 
-Parse once into the existing frozen values. Required values have no ambient
-environment fallback or guessed default. E01 kind, prompt paths, result policy,
-UDS path, model artifacts, device, and protocol limits remain code or
-deployment facts at their existing owners. CPU/CUDA target and GPU UUID remain
-host deployment selectors. The process root combines the configured generation
-id/window with the credential's provider ref and E01's analysis-kind ref; TOML
-does not get a second copy of either identity.
+Parse the unchanged v1 bytes once into one frozen shared policy and one frozen
+capability policy. Shared policy owns Server A, feed, observation, and shutdown
+facts; capability policy owns generation, runner, interpreter, and analysis-
+unavailability facts. Required values have no ambient fallback or guessed
+default. The anonymous v1 capability fields are not yet a keyed product
+binding. E01 kind, prompts, result policy, UDS path, artifacts, device, and
+protocol limits remain code or deployment facts at their existing owners.
+CPU/CUDA target and GPU UUID remain host deployment selectors. The process root
+combines the configured generation with the credential's provider ref and the
+code-owned analysis kind; TOML does not duplicate either identity.
 
 The optional CA path affects only the dedicated Server A HTTP client. The
 interpreter client retains the image's normal public trust roots. Startup reads

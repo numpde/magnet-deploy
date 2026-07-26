@@ -114,7 +114,9 @@ from magnet_provider.provider_process import (
 )
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.startup_documents import (
+    CapabilityProcessConfig,
     ProviderProcessConfig,
+    ProviderSharedConfig,
     ProviderSigningCredential,
     _CREDENTIAL_SCHEMA_ID,
 )
@@ -329,7 +331,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(_StartupValidationError) as raised:
                 _load_analysis_authority(
                     definition,
-                    _process_config(drain_timeout=330),
+                    _capability_config(),
                     _signing_credential(),
                 )
 
@@ -497,7 +499,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(server.closed)
         self.assertTrue(interpreter.closed)
         definition.validate_startup.assert_called_once_with(  # type: ignore[attr-defined]
-            _process_config(drain_timeout=330),
+            _capability_config(),
             interpreter_http=interpreter,
         )
         definition.construct_runtime.assert_not_called()  # type: ignore[attr-defined]
@@ -570,26 +572,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path = Path(directory) / "provider.toml"
             path.write_text(_CONFIG, encoding="utf-8")
             config = _load_config(path, maximum_shutdown_drain_seconds=330)
-            self.assertEqual(config.server_a_origin, "https://api.example.test")
             self.assertEqual(
-                config.maximum_cancellation_observation_gap_seconds,
-                45.0,
-            )
-            self.assertIsNone(config.server_a_tls_ca_certificate_path)
-            self.assertEqual(config.feed_page_size, 50)
-            self.assertEqual(config.runner_startup_timeout_seconds, 45.0)
-            self.assertEqual(config.interpreter_request_timeout_seconds, 25.0)
-            self.assertEqual(config.interpreter_turn_timeout_seconds, 60.0)
-            self.assertEqual(config.interpretation_timeout_seconds, 240.0)
-            self.assertEqual(
-                config.analysis_unavailable_initial_retry_interval_seconds,
-                5.0,
+                config.shared,
+                _shared_config(drain_timeout=330),
             )
             self.assertEqual(
-                config.analysis_unavailable_maximum_retry_interval_seconds,
-                60.0,
+                config.capability,
+                _capability_config(),
             )
-            self.assertIsNone(config.not_after)
 
             path.write_text(
                 _CONFIG.replace(
@@ -600,7 +590,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 encoding="utf-8",
             )
             self.assertEqual(
-                _load_config(path, maximum_shutdown_drain_seconds=330).not_after,
+                _load_config(
+                    path, maximum_shutdown_drain_seconds=330
+                ).capability.not_after,
                 datetime(2026, 7, 18, tzinfo=UTC),
             )
 
@@ -616,7 +608,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 _load_config(
                     path,
                     maximum_shutdown_drain_seconds=330,
-                ).server_a_tls_ca_certificate_path,
+                ).shared.server_a_tls_ca_certificate_path,
                 Path("/run/config/server-a-ca.crt"),
             )
 
@@ -657,7 +649,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
     def test_server_a_local_trust_fails_at_its_startup_boundary(self) -> None:
         config = replace(
-            _process_config(drain_timeout=330),
+            _process_config(drain_timeout=330).shared,
             server_a_tls_ca_certificate_path=Path("/missing/local-ca.crt"),
         )
 
@@ -683,7 +675,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                             path,
                             maximum_shutdown_drain_seconds=12,
                         )
-                        self.assertEqual(config.shutdown_drain_timeout_seconds, 12)
+                        self.assertEqual(
+                            config.shared.shutdown_drain_timeout_seconds, 12
+                        )
                     else:
                         with self.assertRaisesRegex(
                             ValueError,
@@ -1998,7 +1992,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.stage, "interpreter_endpoints")
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
-        prepare.assert_called_once_with(runtime, _process_config(drain_timeout=330))
+        prepare.assert_called_once_with(runtime, _capability_config())
 
     async def test_injected_product_preserves_complete_runtime_order(self) -> None:
         events: list[str] = []
@@ -2202,7 +2196,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         construct_endpoints.assert_called_once_with(
-            _process_config(drain_timeout=330), interpreter_http=interpreter
+            _capability_config(), interpreter_http=interpreter
         )
         capability = serve.call_args.kwargs["capability"]
         self.assertIs(capability.authority, authority)
@@ -2925,7 +2919,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         provider_client=provider,  # type: ignore[arg-type]
                         terminal_intents=_NoTerminalIntents(),
                         server_http=_CloseOwner(),  # type: ignore[arg-type]
-                        config=_process_config(drain_timeout=1),
+                        shared_config=_shared_config(drain_timeout=1),
+                        capability_config=_capability_config(),
                         status_path=status_path,
                         stop_event=stop,
                         pace=AsyncMock(return_value=True),
@@ -3001,7 +2996,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         provider_client=object(),  # type: ignore[arg-type]
                         terminal_intents=_NoTerminalIntents(),
                         server_http=server_http,  # type: ignore[arg-type]
-                        config=_process_config(drain_timeout=0.001),
+                        shared_config=_shared_config(drain_timeout=0.001),
+                        capability_config=_capability_config(),
                         status_path=Path(directory) / "status",
                         stop_event=stop,
                         pace=pace_until_interrupted,
@@ -3460,16 +3456,29 @@ def _admission_arguments(
 
 def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
     return ProviderProcessConfig(
+        shared=_shared_config(drain_timeout=drain_timeout),
+        capability=_capability_config(),
+    )
+
+
+def _shared_config(*, drain_timeout: float) -> ProviderSharedConfig:
+    return ProviderSharedConfig(
         server_a_origin="https://api.example.test",
         server_a_http_io_timeout_seconds=30,
         maximum_cancellation_observation_gap_seconds=45,
         server_a_tls_ca_certificate_path=None,
-        generation_id="test-generation",
-        not_before=datetime(2026, 7, 17, tzinfo=UTC),
-        not_after=None,
         feed_page_size=50,
         feed_maximum_pages=2,
         poll_interval_seconds=5,
+        shutdown_drain_timeout_seconds=drain_timeout,
+    )
+
+
+def _capability_config() -> CapabilityProcessConfig:
+    return CapabilityProcessConfig(
+        generation_id="test-generation",
+        not_before=datetime(2026, 7, 17, tzinfo=UTC),
+        not_after=None,
         runner_startup_timeout_seconds=45,
         runner_request_timeout_seconds=300,
         interpreter_request_timeout_seconds=25,
@@ -3477,7 +3486,6 @@ def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:
         interpretation_timeout_seconds=240,
         analysis_unavailable_initial_retry_interval_seconds=5,
         analysis_unavailable_maximum_retry_interval_seconds=60,
-        shutdown_drain_timeout_seconds=drain_timeout,
     )
 
 

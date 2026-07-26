@@ -1,24 +1,30 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
+from datetime import UTC, datetime
 import unittest
 from unittest.mock import Mock, patch
 
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.startup_documents import CapabilityProcessConfig
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_CAPABILITY
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 
 
-def _runtime_config() -> SimpleNamespace:
-    return SimpleNamespace(
-        interpretation_timeout_seconds=240.0,
+def _runtime_config() -> CapabilityProcessConfig:
+    return CapabilityProcessConfig(
+        generation_id="fixture-generation",
+        not_before=datetime(2026, 7, 17, tzinfo=UTC),
+        not_after=None,
         runner_startup_timeout_seconds=45.0,
         runner_request_timeout_seconds=300.0,
         interpreter_request_timeout_seconds=30.0,
         interpreter_turn_timeout_seconds=90.0,
+        interpretation_timeout_seconds=240.0,
+        analysis_unavailable_initial_retry_interval_seconds=5.0,
+        analysis_unavailable_maximum_retry_interval_seconds=60.0,
     )
 
 
@@ -61,7 +67,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
     def test_prepares_runtime_with_e01_resource_facts(self) -> None:
         runtime = Mock()
         config = _runtime_config()
-        E01_CAPABILITY.prepare_runtime(runtime, config)  # type: ignore[arg-type]
+        E01_CAPABILITY.prepare_runtime(runtime, config)
 
         prepared = runtime.prepare.call_args.kwargs
         self.assertEqual(prepared["runner_socket_path"], "/run/magnet/runner.sock")
@@ -75,11 +81,11 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
         endpoints = object()
         runtime = Mock()
         with patch(f"{_BINDING_MODULE}._load_endpoints", return_value=endpoints) as load:
-            E01_CAPABILITY.prepare_runtime(runtime, config)  # type: ignore[arg-type]
+            E01_CAPABILITY.prepare_runtime(runtime, config)
             callback = runtime.prepare.call_args.kwargs["load_interpreter_endpoints"]
             self.assertIs(callback(interpreter_http=interpreter_http), endpoints)
             E01_CAPABILITY.validate_startup(
-                config, interpreter_http=interpreter_http  # type: ignore[arg-type]
+                config, interpreter_http=interpreter_http
             )
 
         self.assertEqual(load.call_count, 2)

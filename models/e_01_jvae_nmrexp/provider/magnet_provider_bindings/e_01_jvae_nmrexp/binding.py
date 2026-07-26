@@ -15,7 +15,7 @@ from magnet_provider.openai_chat_interpreter import (
     OpenAIChatEndpoints,
     load_openai_chat_endpoints,
 )
-from magnet_provider.startup_documents import ProviderProcessConfig
+from magnet_provider.startup_documents import CapabilityProcessConfig
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH,
     parse_e01_analysis_failure_policy,
@@ -46,7 +46,7 @@ def _construct_runtime() -> E01Runtime:
 
 def _prepare_runtime(
     runtime: AnalysisRuntime,
-    config: ProviderProcessConfig,
+    config: CapabilityProcessConfig,
 ) -> None:
     e01_runtime = cast(E01Runtime, runtime)
     e01_runtime.prepare(
@@ -59,7 +59,7 @@ def _prepare_runtime(
 
 
 def _validate_startup(
-    config: ProviderProcessConfig,
+    config: CapabilityProcessConfig,
     *,
     interpreter_http: httpx.AsyncClient,
 ) -> None:
@@ -67,7 +67,7 @@ def _validate_startup(
 
 
 def _load_endpoints(
-    config: ProviderProcessConfig,
+    config: CapabilityProcessConfig,
     *,
     interpreter_http: httpx.AsyncClient,
 ) -> OpenAIChatEndpoints:

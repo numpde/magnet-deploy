@@ -73,21 +73,24 @@ _CREDENTIAL_FIELDS = frozenset(
 
 
 @dataclass(frozen=True, slots=True)
-class ProviderProcessConfig:
-    """Closed startup policy with every duration expressed in seconds."""
-
-    # DESIGN-SMELL: Generation, runner, and interpreter settings are anonymous
-    # process-wide singletons, so configuration cannot bind resources to kinds.
+class ProviderSharedConfig:
     server_a_origin: str
     server_a_http_io_timeout_seconds: float
     maximum_cancellation_observation_gap_seconds: float
     server_a_tls_ca_certificate_path: Path | None
-    generation_id: str
-    not_before: datetime
-    not_after: datetime | None
     feed_page_size: int
     feed_maximum_pages: int
     poll_interval_seconds: float
+    shutdown_drain_timeout_seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityProcessConfig:
+    # DESIGN-SMELL: This generic value still prescribes runner and OpenAI-style
+    # interpreter fields instead of accepting capability-owned configuration.
+    generation_id: str
+    not_before: datetime
+    not_after: datetime | None
     runner_startup_timeout_seconds: float
     runner_request_timeout_seconds: float
     interpreter_request_timeout_seconds: float
@@ -95,7 +98,16 @@ class ProviderProcessConfig:
     interpretation_timeout_seconds: float
     analysis_unavailable_initial_retry_interval_seconds: float
     analysis_unavailable_maximum_retry_interval_seconds: float
-    shutdown_drain_timeout_seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderProcessConfig:
+    """Internal grouping of the byte-compatible singleton v1 document."""
+
+    # DESIGN-SMELL: V1 still carries one anonymous capability configuration;
+    # the grouping does not yet bind a keyed external table to the product.
+    shared: ProviderSharedConfig
+    capability: CapabilityProcessConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,51 +242,60 @@ def parse_provider_process_config(
             "analysis-unavailable maximum retry interval must not be below "
             "its initial interval"
         )
-    return ProviderProcessConfig(
-        server_a_origin=_text(server_a["origin"], "origin"),
-        server_a_http_io_timeout_seconds=_timeout(
-            server_a["http_io_timeout_seconds"],
-            "server_a timeout",
-        ),
-        maximum_cancellation_observation_gap_seconds=_timeout(
-            attempt_observation["maximum_gap_seconds"],
-            "maximum cancellation observation gap",
-        ),
-        server_a_tls_ca_certificate_path=_optional_absolute_path(
-            server_a.get("tls_ca_certificate_path"),
-            "server_a TLS CA certificate path",
-        ),
-        generation_id=_text(generation["id"], "generation id"),
+    server_a_origin = _text(server_a["origin"], "origin")
+    server_a_timeout = _timeout(
+        server_a["http_io_timeout_seconds"], "server_a timeout"
+    )
+    observation_gap = _timeout(
+        attempt_observation["maximum_gap_seconds"],
+        "maximum cancellation observation gap",
+    )
+    server_a_ca = _optional_absolute_path(
+        server_a.get("tls_ca_certificate_path"),
+        "server_a TLS CA certificate path",
+    )
+    generation_id = _text(generation["id"], "generation id")
+    feed_maximum_pages = _positive_int(feed["maximum_pages"], "maximum_pages")
+    poll_interval = _timeout(feed["poll_interval_seconds"], "poll interval")
+    runner_request_timeout = _timeout(
+        runner["request_timeout_seconds"], "runner request timeout"
+    )
+    interpreter_request_timeout = _timeout(
+        interpreter["request_timeout_seconds"], "interpreter request timeout"
+    )
+    interpreter_turn_timeout = _timeout(
+        interpreter["turn_timeout_seconds"], "interpreter turn timeout"
+    )
+    interpretation_timeout = _timeout(
+        interpreter["interpretation_timeout_seconds"], "interpretation timeout"
+    )
+    shared_config = ProviderSharedConfig(
+        server_a_origin=server_a_origin,
+        server_a_http_io_timeout_seconds=server_a_timeout,
+        maximum_cancellation_observation_gap_seconds=observation_gap,
+        server_a_tls_ca_certificate_path=server_a_ca,
+        feed_page_size=page_size,
+        feed_maximum_pages=feed_maximum_pages,
+        poll_interval_seconds=poll_interval,
+        shutdown_drain_timeout_seconds=shutdown_drain_timeout_seconds,
+    )
+    capability_config = CapabilityProcessConfig(
+        generation_id=generation_id,
         not_before=not_before,
         not_after=not_after,
-        feed_page_size=page_size,
-        feed_maximum_pages=_positive_int(feed["maximum_pages"], "maximum_pages"),
-        poll_interval_seconds=_timeout(feed["poll_interval_seconds"], "poll interval"),
         runner_startup_timeout_seconds=runner_startup_timeout_seconds,
-        runner_request_timeout_seconds=_timeout(
-            runner["request_timeout_seconds"],
-            "runner request timeout",
-        ),
-        interpreter_request_timeout_seconds=_timeout(
-            interpreter["request_timeout_seconds"],
-            "interpreter request timeout",
-        ),
-        interpreter_turn_timeout_seconds=_timeout(
-            interpreter["turn_timeout_seconds"],
-            "interpreter turn timeout",
-        ),
-        interpretation_timeout_seconds=_timeout(
-            interpreter["interpretation_timeout_seconds"],
-            "interpretation timeout",
-        ),
+        runner_request_timeout_seconds=runner_request_timeout,
+        interpreter_request_timeout_seconds=interpreter_request_timeout,
+        interpreter_turn_timeout_seconds=interpreter_turn_timeout,
+        interpretation_timeout_seconds=interpretation_timeout,
         analysis_unavailable_initial_retry_interval_seconds=(
             analysis_unavailable_initial_retry_interval_seconds
         ),
         analysis_unavailable_maximum_retry_interval_seconds=(
             analysis_unavailable_maximum_retry_interval_seconds
         ),
-        shutdown_drain_timeout_seconds=shutdown_drain_timeout_seconds,
     )
+    return ProviderProcessConfig(shared=shared_config, capability=capability_config)
 
 
 def parse_provider_signing_credential(raw: bytes) -> ProviderSigningCredential:

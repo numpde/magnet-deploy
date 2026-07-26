@@ -16,7 +16,7 @@ from magnet_provider.attempt_outcome import (
     require_result_schema_id,
 )
 from magnet_provider.controller import AnalysisFailurePolicy
-from magnet_provider.startup_documents import ProviderProcessConfig
+from magnet_provider.startup_documents import CapabilityProcessConfig
 
 
 _STATE_SLOT = re.compile(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*", re.ASCII)
@@ -35,7 +35,7 @@ class RuntimePreparer(Protocol):
     def __call__(
         self,
         runtime: AnalysisRuntime,
-        config: ProviderProcessConfig,
+        config: CapabilityProcessConfig,
         /,
     ) -> None: ...
 
@@ -43,7 +43,7 @@ class RuntimePreparer(Protocol):
 class StartupValidator(Protocol):
     def __call__(
         self,
-        config: ProviderProcessConfig,
+        config: CapabilityProcessConfig,
         /,
         *,
         interpreter_http: httpx.AsyncClient,
