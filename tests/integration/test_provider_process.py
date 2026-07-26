@@ -93,6 +93,7 @@ from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import (
+    _CapabilityRuntimeBinding,
     _ProcessOperationFailed,
     _StartupValidationError,
     _StatusPublishError,
@@ -108,6 +109,7 @@ from magnet_provider.provider_process import (
     _publish_status,
     _read_status,
     _report_cleanup_failure,
+    _run_capability_lane,
     _run_provider,
     _run_selected_job,
     _run_with_shutdown_drain,
@@ -2070,6 +2072,85 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             provider_ref="provider:nmr-core",
         )
 
+    async def test_lane_executor_runs_recovery_binding_and_service_in_order(self) -> None:
+        events: list[str] = []
+        arguments = _lane_executor_arguments()
+        capability = object()
+        lane = object()
+        binding = _lane_executor_binding()
+        binding.bind.side_effect = lambda: events.append("bind") or capability
+        recovery = AsyncMock(side_effect=lambda **_kwargs: events.append("recover"))
+        context = Mock(side_effect=lambda **_kwargs: events.append("context") or lane)
+        serve = AsyncMock(side_effect=lambda **_kwargs: events.append("serve") or 7)
+
+        with (
+            patch("magnet_provider.provider_process._serve_terminal_recovery", recovery),
+            patch("magnet_provider.provider_process.CapabilityLaneContext", context),
+            patch("magnet_provider.provider_process._serve", serve),
+        ):
+            result = await _run_capability_lane(
+                binding=binding,
+                **arguments,  # type: ignore[arg-type]
+            )
+
+        self.assertEqual(result, 7)
+        self.assertEqual(events, ["recover", "bind", "context", "serve"])
+        self.assertIs(recovery.call_args.kwargs["spec"], binding.spec)
+        self.assertIs(context.call_args.kwargs["spec"], binding.spec)
+        self.assertIs(context.call_args.kwargs["capability"], capability)
+        self.assertIs(serve.call_args.kwargs["lane"], lane)
+
+    async def test_lane_executor_recovery_exit_leaves_lane_unbound(self) -> None:
+        for recovery_exit in (0, 1):
+            with self.subTest(recovery_exit=recovery_exit):
+                binding = _lane_executor_binding()
+                recovery = AsyncMock(return_value=recovery_exit)
+                with (
+                    patch(
+                        "magnet_provider.provider_process._serve_terminal_recovery",
+                        recovery,
+                    ),
+                    patch(
+                        "magnet_provider.provider_process.CapabilityLaneContext"
+                    ) as context,
+                    patch("magnet_provider.provider_process._serve") as serve,
+                ):
+                    result = await _run_capability_lane(
+                        binding=binding,
+                        **_lane_executor_arguments(),  # type: ignore[arg-type]
+                    )
+
+                self.assertEqual(result, recovery_exit)
+                binding.bind.assert_not_called()
+                context.assert_not_called()
+                serve.assert_not_called()
+
+    async def test_lane_executor_observed_stop_leaves_lane_unbound(self) -> None:
+        stop = asyncio.Event()
+        arguments = _lane_executor_arguments(stop_event=stop)
+
+        async def stop_after_recovery(**_kwargs: object) -> None:
+            stop.set()
+
+        binding = _lane_executor_binding()
+        with (
+            patch(
+                "magnet_provider.provider_process._serve_terminal_recovery",
+                side_effect=stop_after_recovery,
+            ),
+            patch("magnet_provider.provider_process.CapabilityLaneContext") as context,
+            patch("magnet_provider.provider_process._serve") as serve,
+        ):
+            result = await _run_capability_lane(
+                binding=binding,
+                **arguments,  # type: ignore[arg-type]
+            )
+
+        self.assertEqual(result, 0)
+        binding.bind.assert_not_called()
+        context.assert_not_called()
+        serve.assert_not_called()
+
     async def test_binding_failure_closes_unbound_runtime_before_serving(self) -> None:
         events: list[str] = []
         runtime = _mismatched_runtime()
@@ -3794,6 +3875,27 @@ def _terminal_recovery_service_arguments(
         "pace": AsyncMock(return_value=True),
         "cleanup_failures": set(),
     }
+
+
+def _lane_executor_arguments(
+    *, stop_event: asyncio.Event | None = None
+) -> dict[str, object]:
+    return {
+        "provider_client": object(),
+        "terminal_intents": object(),
+        "server_http": object(),
+        "shared_config": _shared_config(drain_timeout=1),
+        "status_path": Path("/unused"),
+        "stop_event": stop_event or asyncio.Event(),
+        "pace": AsyncMock(),
+        "cleanup_failures": set(),
+    }
+
+
+def _lane_executor_binding() -> Mock:
+    binding = Mock(spec=_CapabilityRuntimeBinding)
+    binding.spec = CapabilityLaneSpec(E01_CAPABILITY, _capability_config())
+    return binding
 
 
 class _ProviderIdentity:

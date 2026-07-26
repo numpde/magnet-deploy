@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from functools import partial
 from hashlib import sha256
 import logging
@@ -335,6 +336,77 @@ def _open_lane_terminal_intent_store(
     )
 
 
+@dataclass(slots=True)
+class _CapabilityRuntimeBinding:
+    spec: CapabilityLaneSpec
+    credential: ProviderSigningCredential
+    runtime_owner: NamedCapabilityOwner | None = field(init=False, default=None)
+
+    def bind(self) -> BoundAnalysisCapability:
+        authority = _load_analysis_authority(
+            self.spec.definition, self.spec.config, self.credential
+        )
+        runtime = self.spec.definition.construct_runtime()
+        self.runtime_owner = NamedCapabilityOwner(
+            self.spec.definition.identity, "runtime", runtime
+        )
+        _prepare_analysis_runtime(self.spec.definition, runtime, self.spec.config)
+        return _bind_analysis_capability(authority, self.runtime_owner)
+
+
+async def _run_capability_lane(
+    *,
+    binding: _CapabilityRuntimeBinding,
+    provider_client: ProviderHttpClient,
+    terminal_intents: FileTerminalIntentStore,
+    server_http: httpx.AsyncClient,
+    shared_config: ProviderSharedConfig,
+    status_path: Path,
+    stop_event: asyncio.Event,
+    pace: _Pace,
+    cleanup_failures: set[_CleanupFailureKey],
+) -> int:
+    """Recover one lane before binding and serving its live runtime."""
+
+    spec = binding.spec
+    # Retained API work does not require new-analysis authority or model
+    # resources. Retire that older obligation before invoking the binder.
+    recovery_exit = await _serve_terminal_recovery(
+        spec=spec,
+        terminal_intents=terminal_intents,
+        provider_client=provider_client,
+        server_http=server_http,
+        config=shared_config,
+        status_path=status_path,
+        stop_event=stop_event,
+        pace=pace,
+        cleanup_failures=cleanup_failures,
+    )
+    if recovery_exit is not None:
+        return recovery_exit
+    # A signal can race the empty/reconciled result. Do not bind the model once
+    # shutdown has become observable.
+    if stop_event.is_set():
+        return 0
+
+    capability = binding.bind()
+    lane = CapabilityLaneContext(
+        spec=spec,
+        capability=capability,
+        provider_client=provider_client,
+        terminal_intents=terminal_intents,
+        status_path=status_path,
+        stop_event=stop_event,
+        pace=pace,
+    )
+    return await _serve(
+        lane=lane,
+        server_http=server_http,
+        shared_config=shared_config,
+        cleanup_failures=cleanup_failures,
+    )
+
+
 async def _run_provider(
     product: ProviderProduct,
     config_path: Path,
@@ -349,8 +421,8 @@ async def _run_provider(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     spec = CapabilityLaneSpec(definition, config.capability)
+    binding = _CapabilityRuntimeBinding(spec, credential)
     server_http = _open_server_http_client(config.shared)
-    runtime_owner: NamedCapabilityOwner | None = None
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
@@ -359,18 +431,6 @@ async def _run_provider(
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup operation is published once before later cleanup can block.
     cleanup_failures: set[_CleanupFailureKey] = set()
-
-    def bind_capability() -> BoundAnalysisCapability:
-        nonlocal runtime_owner
-        authority = _load_analysis_authority(
-            spec.definition, spec.config, credential
-        )
-        runtime = spec.definition.construct_runtime()
-        runtime_owner = NamedCapabilityOwner(
-            spec.definition.identity, "runtime", runtime
-        )
-        _prepare_analysis_runtime(spec.definition, runtime, spec.config)
-        return _bind_analysis_capability(authority, runtime_owner)
 
     try:
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
@@ -386,49 +446,23 @@ async def _run_provider(
             provider_client,
             provider_ref=credential.provider_ref,
         )
-        recovery_exit = await _serve_terminal_recovery(
-            spec=spec,
+        # DESIGN-SMELL: The product can select several definitions, but the
+        # process still invokes exactly one capability lane.
+        exit_code = await _run_capability_lane(
+            binding=binding,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
             server_http=server_http,
-            config=config.shared,
+            shared_config=config.shared,
             status_path=_STATUS_PATH,
             stop_event=stop_event,
             pace=_paced_wait,
             cleanup_failures=cleanup_failures,
         )
-        if recovery_exit is not None:
-            exit_code = recovery_exit
-        elif stop_event.is_set():
-            # A signal can race the empty/reconciled slot result. Do not load
-            # prompts or start the model after shutdown has become observable.
-            exit_code = 0
-        else:
-            # New-analysis authority and model execution are not prerequisites
-            # for replaying an already-prepared API terminal command. Load them
-            # only after that older obligation has been retired.
-            # DESIGN-SMELL: The product can select several definitions, but the
-            # process still assembles and serves only one capability runtime.
-            capability = bind_capability()
-            lane = CapabilityLaneContext(
-                spec=spec,
-                capability=capability,
-                provider_client=provider_client,
-                terminal_intents=terminal_intents,
-                status_path=_STATUS_PATH,
-                stop_event=stop_event,
-                pace=_paced_wait,
-            )
-            exit_code = await _serve(
-                lane=lane,
-                server_http=server_http,
-                shared_config=config.shared,
-                cleanup_failures=cleanup_failures,
-            )
     finally:
         await _close_server_and_capability(
             server_http,
-            runtime_owner,
+            binding.runtime_owner,
             failures=cleanup_failures,
         )
         if provider_client is not None:
