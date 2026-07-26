@@ -346,6 +346,19 @@ async def _run_provider(
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup operation is published once before later cleanup can block.
     cleanup_failures: set[_CleanupFailureKey] = set()
+
+    def bind_capability() -> BoundAnalysisCapability:
+        nonlocal runtime_owner
+        authority = _load_analysis_authority(
+            spec.definition, spec.config, credential
+        )
+        runtime = spec.definition.construct_runtime()
+        runtime_owner = NamedCapabilityOwner(
+            spec.definition.identity, "runtime", runtime
+        )
+        _prepare_analysis_runtime(spec.definition, runtime, spec.config)
+        return _bind_analysis_capability(authority, runtime_owner)
+
     try:
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(handled_signal, stop_event.set)
@@ -381,28 +394,9 @@ async def _run_provider(
             # New-analysis authority and model execution are not prerequisites
             # for replaying an already-prepared API terminal command. Load them
             # only after that older obligation has been retired.
-            authority = _load_analysis_authority(
-                spec.definition,
-                spec.config,
-                credential,
-            )
             # DESIGN-SMELL: The product can select several definitions, but the
             # process still assembles and serves only one capability runtime.
-            runtime = spec.definition.construct_runtime()
-            runtime_owner = NamedCapabilityOwner(
-                spec.definition.identity,
-                "runtime",
-                runtime,
-            )
-            _prepare_analysis_runtime(
-                spec.definition,
-                runtime,
-                spec.config,
-            )
-            capability = _bind_analysis_capability(
-                authority,
-                runtime_owner,
-            )
+            capability = bind_capability()
             lane = CapabilityLaneContext(
                 spec=spec,
                 capability=capability,
