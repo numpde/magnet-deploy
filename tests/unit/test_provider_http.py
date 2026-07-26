@@ -846,41 +846,12 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    async def test_cancellation_returns_before_bounded_response_cleanup(self) -> None:
-        stream = _HangingCloseStream((b'{}',))
-        response = httpx.Response(
-            200,
-            headers={"content-type": "application/json"},
-            stream=stream,
-        )
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _request: response),
-            trust_env=False,
-        ) as http_client:
-            client = _client(http_client, http_io_timeout_seconds=0.05)
-            delivery = asyncio.create_task(
-                client.start_attempt(_start_command())
-            )
-            try:
-                await asyncio.wait_for(stream.first_close_started.wait(), timeout=0.2)
-                delivery.cancel()
-                with self.assertRaises(asyncio.CancelledError):
-                    await asyncio.wait_for(delivery, timeout=0.2)
-                self.assertFalse(
-                    stream.second_close_finished.is_set(),
-                    "delivery waited for response cleanup before cancelling",
-                )
-                await asyncio.wait_for(stream.second_close_started.wait(), timeout=0.2)
-                await asyncio.wait_for(client.join_response_cleanup(), timeout=0.2)
-                self.assertTrue(stream.second_close_finished.is_set())
-                self.assertEqual(stream.close_calls, 2)
-            finally:
-                if not delivery.done():
-                    delivery.cancel()
-                await asyncio.wait_for(
-                    asyncio.gather(delivery, return_exceptions=True),
-                    timeout=0.2,
-                )
+    async def test_concurrent_cancellations_join_every_response_cleanup(
+        self,
+    ) -> None:
+        for first_release in (0, 1):
+            with self.subTest(first_release=first_release):
+                await _prove_cleanup_pair_retained(self, first_release)
 
     async def test_read_transport_failure_is_unavailable(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -963,6 +934,25 @@ class _HangingCloseStream(_BytesStream):
                 self.second_close_finished.set()
 
 
+async def _wait_for_events(events: tuple[asyncio.Event, ...]) -> None:
+    await asyncio.wait_for(
+        asyncio.gather(*(event.wait() for event in events)),
+        timeout=0.2,
+    )
+
+
+async def _cancel_and_join(
+    tasks: tuple[asyncio.Task[object], ...],
+) -> list[object]:
+    for task in tasks:
+        if not task.done():
+            task.cancel()
+    return await asyncio.wait_for(
+        asyncio.gather(*tasks, return_exceptions=True),
+        timeout=0.2,
+    )
+
+
 class _HangingReadAndCloseStream(httpx.AsyncByteStream):
     def __init__(self) -> None:
         self.read_started = asyncio.Event()
@@ -974,6 +964,76 @@ class _HangingReadAndCloseStream(httpx.AsyncByteStream):
 
     async def aclose(self) -> None:
         await asyncio.Future()
+
+
+class _ControlledCleanupStream(_BytesStream):
+    def __init__(self) -> None:
+        super().__init__((b'{}',))
+        self.close_calls = 0
+        self.first_close_started = asyncio.Event()
+        self.cleanup_started = asyncio.Event()
+        self.cleanup_release = asyncio.Event()
+        self.cleanup_finished = asyncio.Event()
+
+    async def aclose(self) -> None:
+        self.close_calls += 1
+        if self.close_calls == 1:
+            self.first_close_started.set()
+            await asyncio.Future()
+        if self.close_calls != 2:
+            raise AssertionError("unexpected response close count")
+        self.cleanup_started.set()
+        await self.cleanup_release.wait()
+        self.cleanup_finished.set()
+
+
+async def _prove_cleanup_pair_retained(
+    case: unittest.TestCase,
+    first_release: int,
+) -> None:
+    streams = (_ControlledCleanupStream(), _ControlledCleanupStream())
+    responses = iter(_cleanup_response(stream) for stream in streams)
+    join: asyncio.Task[None] | None = None
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _request: next(responses)),
+        trust_env=False,
+    ) as http_client:
+        client = _client(http_client, http_io_timeout_seconds=1)
+        deliveries = tuple(
+            asyncio.create_task(client.start_attempt(_start_command()))
+            for _ in streams
+        )
+        try:
+            await _wait_for_events(tuple(item.first_close_started for item in streams))
+            cancelled = await _cancel_and_join(deliveries)
+            case.assertTrue(
+                all(isinstance(item, asyncio.CancelledError) for item in cancelled)
+            )
+            await _wait_for_events(tuple(item.cleanup_started for item in streams))
+
+            join = asyncio.create_task(client.join_response_cleanup())
+            streams[first_release].cleanup_release.set()
+            await _wait_for_events((streams[first_release].cleanup_finished,))
+            done, _ = await asyncio.wait((join,), timeout=0.01)
+            case.assertEqual(done, set())
+
+            streams[1 - first_release].cleanup_release.set()
+            await asyncio.wait_for(join, timeout=0.2)
+            case.assertEqual([item.close_calls for item in streams], [2, 2])
+        finally:
+            for stream in streams:
+                stream.cleanup_release.set()
+            await _cancel_and_join(deliveries)
+            cleanup_join = client.join_response_cleanup() if join is None else join
+            await asyncio.wait_for(cleanup_join, timeout=0.2)
+
+
+def _cleanup_response(stream: httpx.AsyncByteStream) -> httpx.Response:
+    return httpx.Response(
+        200,
+        headers={"content-type": "application/json"},
+        stream=stream,
+    )
 
 
 class _FailingReadAndCloseStream(httpx.AsyncByteStream):
