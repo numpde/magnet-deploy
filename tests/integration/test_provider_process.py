@@ -2383,6 +2383,46 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(sibling_joined.is_set())
 
+    async def test_lane_collection_joins_sibling_after_raw_failure(self) -> None:
+        sibling_started = asyncio.Event()
+        sibling_joined = asyncio.Event()
+        emergency_release = asyncio.Event()
+        failure = RuntimeError("private lane failure")
+
+        async def fail(_pace: _TestPace) -> int:
+            await sibling_started.wait()
+            raise failure
+
+        with self.assertRaises(RuntimeError) as raised:
+            await _run_with_blocked_sibling(
+                fail,
+                sibling_started,
+                sibling_joined,
+                emergency_release,
+            )
+
+        self.assertIs(raised.exception, failure)
+        self.assertTrue(sibling_joined.is_set())
+
+    async def test_lane_collection_joins_sibling_after_nonzero_result(self) -> None:
+        sibling_started = asyncio.Event()
+        sibling_joined = asyncio.Event()
+        emergency_release = asyncio.Event()
+
+        async def return_nonzero(_pace: _TestPace) -> int:
+            await sibling_started.wait()
+            return 1
+
+        result = await _run_with_blocked_sibling(
+            return_nonzero,
+            sibling_started,
+            sibling_joined,
+            emergency_release,
+        )
+
+        self.assertEqual(result, 1)
+        self.assertTrue(sibling_joined.is_set())
+
     async def test_binding_failure_closes_unbound_runtime_before_serving(self) -> None:
         events: list[str] = []
         runtime = _mismatched_runtime()
@@ -4305,6 +4345,49 @@ async def _run_collection_until(
         stop.set()
         await _join_test_task(collection)
     return collection.result()
+
+
+async def _run_with_blocked_sibling(
+    trigger: _TestLaneOperation,
+    sibling_started: asyncio.Event,
+    sibling_joined: asyncio.Event,
+    emergency_release: asyncio.Event,
+) -> int:
+    block = _blocking_lane(
+        sibling_started, sibling_joined, emergency_release
+    )
+    collection = asyncio.create_task(
+        _run_lane_collection(
+            AsyncMock(),
+            operations=(("blocking", block), ("trigger", trigger)),
+            stop_event=asyncio.Event(),
+        )
+    )
+    try:
+        result = await _join_test_task(collection)
+        if type(result) is not int:
+            raise AssertionError("lane collection returned a non-integer result")
+        return result
+    finally:
+        emergency_release.set()
+        if not collection.done():
+            await _join_test_task(collection)
+
+
+def _blocking_lane(
+    started: asyncio.Event,
+    joined: asyncio.Event,
+    emergency_release: asyncio.Event,
+) -> _TestLaneOperation:
+    async def block(_pace: _TestPace) -> int:
+        started.set()
+        try:
+            await emergency_release.wait()
+        finally:
+            joined.set()
+        return 0
+
+    return block
 
 
 def _lane_context(
