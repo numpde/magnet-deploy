@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from base64 import b64encode
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -148,6 +149,8 @@ _FIXTURE_IDENTITY = CapabilityIdentity(
     "fixture_runner",
     "fixture.runner.v1",
 )
+_TestPace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
+_TestLaneOperation = Callable[[_TestPace], Awaitable[int]]
 _ADMISSION_IDENTITY = E01_CAPABILITY.identity
 _ADMISSION_CAPABILITY_FACTS = {
     "capability_key": "e01",
@@ -2987,6 +2990,79 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_runner_unavailability_does_not_block_another_lane(
+        self,
+    ) -> None:
+        product = _multi_capability_product()
+        first, second = product.capabilities
+        stop = asyncio.Event()
+        forced_shutdown = asyncio.Event()
+        runner_waiting = asyncio.Event()
+
+        unavailable = _TrackingProcessor(
+            first.identity.analysis_kind_ref, ready=False
+        )
+        available = _TrackingProcessor(
+            second.identity.analysis_kind_ref, ready=True
+        )
+
+        selection = _selection_for_definition(second, "job:second")
+        second_feed = _completion_feed(selection)
+
+        async def pace(
+            interrupt: asyncio.Event | None, _interval: float
+        ) -> bool:
+            self.assertIs(interrupt, stop)
+            runner_waiting.set()
+            await stop.wait()
+            return True
+
+        async def complete_selected_job(
+            selected: SelectedJob, **arguments: object
+        ) -> AttemptCompleteReceipt:
+            self.assertIs(selected, selection)
+            self.assertEqual(arguments["capability_key"], second.identity.key)
+            self.assertIs(arguments["analysis_processor"], available)
+            await runner_waiting.wait()
+            return _attempt_complete_receipt()
+
+        with tempfile.TemporaryDirectory() as directory:
+            status_board = _ProviderStatusBoard(
+                Path(directory) / "status",
+                tuple(item.identity.key for item in product.capabilities),
+                stop,
+            )
+            operations = (
+                _lane_admission_operation(
+                    first, unavailable, object(), status_board, forced_shutdown
+                ),
+                _lane_admission_operation(
+                    second,
+                    available,
+                    second_feed,
+                    status_board,
+                    forced_shutdown,
+                ),
+            )
+            with patch(
+                "magnet_provider.provider_process.run_one",
+                side_effect=complete_selected_job,
+            ) as run_one_call:
+                result = await _run_collection_until(
+                    pace,
+                    operations,
+                    stop,
+                    runner_waiting,
+                    available.second_readiness,
+                )
+
+        self.assertEqual(result, 0)
+        run_one_call.assert_awaited_once()
+        self.assertGreaterEqual(unavailable.readiness_checks, 1)
+        self.assertGreaterEqual(available.readiness_checks, 2)
+
+
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
         spec = CapabilityLaneSpec(E01_CAPABILITY, _capability_config())
@@ -3864,6 +3940,23 @@ class _FixtureReadyProcessor(_ReadyProcessor):
     analysis_kind_ref = "fixture_analysis"
 
 
+class _TrackingProcessor:
+    def __init__(self, analysis_kind_ref: str, *, ready: bool) -> None:
+        self.analysis_kind_ref = analysis_kind_ref
+        self.ready = ready
+        self.readiness_checks = 0
+        self.first_readiness = asyncio.Event()
+        self.second_readiness = asyncio.Event()
+
+    async def ensure_ready(self) -> bool:
+        self.readiness_checks += 1
+        if self.readiness_checks == 1:
+            self.first_readiness.set()
+        if self.readiness_checks == 2:
+            self.second_readiness.set()
+        return self.ready
+
+
 def _bound_capability(runtime: object) -> BoundAnalysisCapability:
     return BoundAnalysisCapability(
         authority=_authority(),
@@ -3881,6 +3974,80 @@ def _capability_for_processor(
     if processor is None:
         processor = _ReadyProcessor()
     return _bound_capability(_CloseOwner(processor=processor))
+
+
+def _capability_for_definition(
+    definition: CapabilityDefinition,
+    processor: object,
+) -> BoundAnalysisCapability:
+    runtime = _CloseOwner(processor=processor)
+    runtime.runner_ref = definition.identity.runner_ref
+    runtime.runner_contract_id = definition.identity.runner_contract_id
+    return BoundAnalysisCapability(
+        authority=_fixture_authority(definition),
+        runtime_owner=NamedCapabilityOwner(
+            definition.identity, "runtime", runtime
+        ),
+    )
+
+
+def _admission_operation(
+    capability: BoundAnalysisCapability,
+    provider_client: object,
+    status_board: _ProviderStatusBoard,
+    forced_shutdown: asyncio.Event,
+) -> _TestLaneOperation:
+    async def run(pace: _TestPace) -> int:
+        return await _admit_serially(
+            capability=capability,
+            provider_client=provider_client,  # type: ignore[arg-type]
+            terminal_intents=_NoTerminalIntents(),
+            page_size=50,
+            maximum_pages=2,
+            poll_interval=5,
+            analysis_retry_initial_interval=5,
+            analysis_retry_maximum_interval=60,
+            maximum_cancellation_observation_gap=45,
+            status_board=status_board,
+            forced_shutdown=forced_shutdown,
+            pace=pace,
+        )
+
+    return run
+
+
+def _lane_admission_operation(
+    definition: CapabilityDefinition,
+    processor: object,
+    provider_client: object,
+    status_board: _ProviderStatusBoard,
+    forced_shutdown: asyncio.Event,
+) -> tuple[str, _TestLaneOperation]:
+    capability = _capability_for_definition(definition, processor)
+    return (
+        definition.identity.key,
+        _admission_operation(
+            capability, provider_client, status_board, forced_shutdown
+        ),
+    )
+
+
+async def _run_collection_until(
+    pace: _TestPace,
+    operations: tuple[tuple[str, _TestLaneOperation], ...],
+    stop: asyncio.Event,
+    *observations: asyncio.Event,
+) -> int:
+    collection = asyncio.create_task(
+        _run_lane_collection(pace, operations=operations, stop_event=stop)
+    )
+    try:
+        for observation in observations:
+            await asyncio.wait_for(observation.wait(), 1)
+    finally:
+        stop.set()
+        await _join_test_task(collection)
+    return collection.result()
 
 
 def _lane_context(
@@ -4147,6 +4314,42 @@ def _selection(job_ref: str) -> SelectedJob:
         ),
         analysis_kind_ref=E01_ANALYSIS_KIND_REF,
         created_at=datetime(2026, 7, 17, 1, tzinfo=UTC),
+    )
+
+
+def _selection_for_definition(
+    definition: CapabilityDefinition,
+    job_ref: str,
+) -> SelectedJob:
+    return replace(
+        _selection(job_ref),
+        analysis_kind_ref=definition.identity.analysis_kind_ref,
+    )
+
+
+def _attempt_complete_receipt() -> AttemptCompleteReceipt:
+    return AttemptCompleteReceipt(
+        execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+        analysis_result_ref="analysis_result:sha256:" + "1" * 64,
+        committed_at=datetime(2026, 7, 26, tzinfo=UTC),
+        replayed=False,
+    )
+
+
+def _completion_feed(selection: SelectedJob) -> _FeedClient:
+    return _FeedClient(
+        (
+            JobFeedPage(
+                has_provider_execution_attempt=True,
+                jobs=(selection,),
+                next_cursor=None,
+            ),
+            JobFeedPage(
+                has_provider_execution_attempt=False,
+                jobs=(),
+                next_cursor=None,
+            ),
+        )
     )
 
 
