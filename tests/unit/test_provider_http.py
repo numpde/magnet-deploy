@@ -867,6 +867,41 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIs(type(outcome), JobInputReadUnavailable)
 
+    async def test_shared_http_close_interrupts_every_active_operation(
+        self,
+    ) -> None:
+        transport = _CloseInterruptTransport()
+        async with httpx.AsyncClient(
+            transport=transport, trust_env=False
+        ) as http_client:
+            client = _client(http_client)
+            async with asyncio.TaskGroup() as group:
+                read = group.create_task(
+                    client.read_job_input(
+                        job_ref="job:alpha",
+                        analysis_kind_ref="mol_from_1h_peaks",
+                    )
+                )
+                mutation = group.create_task(
+                    client.start_attempt(_start_command())
+                )
+                await transport.wait_until_full()
+                await http_client.aclose()
+
+            self.assertIs(type(read.result()), JobInputReadUnavailable)
+            self.assertEqual(
+                mutation.result(),
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+            )
+            with self.assertRaisesRegex(RuntimeError, "client has been closed"):
+                await client.read_job_input(
+                    job_ref="job:later",
+                    analysis_kind_ref="mol_from_1h_peaks",
+                )
+        self.assertEqual(transport.request_count, 2)
+
     async def test_rejects_wrong_private_key_at_composition(self) -> None:
         async with httpx.AsyncClient(trust_env=False) as http_client:
             with self.assertRaisesRegex(
@@ -910,6 +945,28 @@ class _TwoRequestBarrier:
 
     def release(self) -> None:
         self._release.set()
+
+
+class _CloseInterruptTransport(httpx.AsyncBaseTransport):
+    def __init__(self) -> None:
+        self.request_count = 0
+        self._full = asyncio.Event()
+        self._closed = asyncio.Event()
+
+    async def handle_async_request(
+        self, request: httpx.Request
+    ) -> httpx.Response:
+        self.request_count += 1
+        if self.request_count == 2:
+            self._full.set()
+        await self._closed.wait()
+        raise httpx.ReadError("shared HTTP client closed", request=request)
+
+    async def aclose(self) -> None:
+        self._closed.set()
+
+    async def wait_until_full(self) -> None:
+        await asyncio.wait_for(self._full.wait(), timeout=0.2)
 
 
 class _HangingCloseStream(_BytesStream):
