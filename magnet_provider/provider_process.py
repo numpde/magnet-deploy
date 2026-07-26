@@ -1096,9 +1096,6 @@ async def _serve_terminal_recovery(
     )
 
 
-# DESIGN-SMELL: Admission traverses one generation and forwards every selected
-# Job to one processor. Retry and post-terminal readiness for that processor
-# suspend this entire loop, so this seam cannot isolate availability across kinds.
 async def _admit_serially(
     *,
     capability: BoundAnalysisCapability,
