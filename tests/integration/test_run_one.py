@@ -1980,6 +1980,77 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             joined_logs,
         )
 
+    async def test_cancellation_joins_blocked_condition_delivery(self) -> None:
+        calls: list[str] = []
+        condition_entered = asyncio.Event()
+        condition_joined = asyncio.Event()
+
+        class BlockingConditionClient(_ProtocolScript):
+            async def report_attempt_progress(
+                self,
+                command: PreparedAttemptProgress,
+                /,
+            ) -> object:
+                self._calls.append(f"attempt.progress:{command.phase.value}")
+                self.progress_commands.append(command)
+                if command.condition_code is None:
+                    return _progress_response(command)
+                condition_entered.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    condition_joined.set()
+                raise AssertionError("condition delivery unexpectedly resumed")
+
+        client = BlockingConditionClient(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                _attempt_read_response(job_state="cancelled"),
+            ),
+        )
+
+        class UnavailableProcessor(_AnalysisScript):
+            async def process(
+                self,
+                request: AnalysisRequest,
+                /,
+                *,
+                progress: AttemptProgressReporter,
+            ) -> AnalysisUnavailable:
+                del request
+                self._calls.append("analysis.process")
+                await progress.report(AttemptProgressPhase.PREPARING)
+                return AnalysisUnavailable("interpreter_unavailable")
+
+        async def observe() -> bool:
+            await condition_entered.wait()
+            return True
+
+        result = await asyncio.wait_for(
+            self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=UnavailableProcessor(
+                    calls,
+                    AnalysisIndeterminate(),
+                ),
+                wait_before_attempt_observation=observe,
+            ),
+            timeout=5,
+        )
+
+        self.assertIs(type(result), JobCancelled)
+        self.assertTrue(condition_entered.is_set())
+        self.assertTrue(condition_joined.is_set())
+        self.assertEqual(
+            [command.condition_code for command in client.progress_commands],
+            [None, "interpreter_unavailable"],
+        )
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
+
     async def test_declined_unavailable_publication_stops_before_retry(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(calls)
