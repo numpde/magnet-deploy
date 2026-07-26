@@ -1766,7 +1766,7 @@ async def _process_while_job_is_active(
     report_analysis_availability: _AnalysisAvailability,
     wait_before_analysis_retry: _AnalysisRetryWait,
     maximum_observation_gap_seconds: float,
-    progress: AttemptProgressReporter,
+    progress: _BoundAttemptProgressReporter,
 ) -> AnalysisRetryLoopExit:
     """Run opaque analysis only while Server A still reports an active Job.
 
@@ -1889,7 +1889,7 @@ async def _process_until_available(
     *,
     execution_attempt_ref: str,
     analysis_processor: ProviderAnalysisProcessor,
-    progress: AttemptProgressReporter,
+    progress: _BoundAttemptProgressReporter,
     report_availability: _AnalysisAvailability,
     wait_before_retry: _AnalysisRetryWait,
 ) -> AnalysisRetryLoopExit:
