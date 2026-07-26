@@ -23,7 +23,6 @@ import random
 import re
 import signal
 import ssl
-import stat
 import sys
 import tempfile
 import time
@@ -89,6 +88,11 @@ from magnet_provider.job_feed import (
     JobFeedPageBudgetReached,
     JobFeedUnavailable,
     traverse_job_feed,
+)
+from magnet_provider.local_input import (
+    LocalInputFailureReason,
+    LocalInputSnapshotError,
+    read_bounded_regular_file,
 )
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
@@ -2129,25 +2133,12 @@ def _load_signing_credential(path: Path) -> ProviderSigningCredential:
 def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
     """Read a bounded regular file without following links or blocking on devices."""
 
-    descriptor = -1
     try:
-        descriptor = os.open(
-            path,
-            os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
-        )
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise ValueError
-        with os.fdopen(descriptor, "rb") as file:
-            descriptor = -1
-            raw = file.read(maximum_bytes + 1)
-    except (OSError, ValueError):
+        return read_bounded_regular_file(path, maximum_bytes=maximum_bytes)
+    except LocalInputSnapshotError as error:
+        if error.reason is LocalInputFailureReason.TOO_LARGE:
+            raise ValueError("provider local file is too large") from None
         raise ValueError("provider local file is unreadable") from None
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
-    if len(raw) > maximum_bytes:
-        raise ValueError("provider local file is too large")
-    return raw
 
 
 async def _join_task(task: asyncio.Task[object]) -> None:

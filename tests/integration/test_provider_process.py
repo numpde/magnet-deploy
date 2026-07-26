@@ -93,6 +93,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
+from magnet_provider.local_input import (
+    LocalInputFailureReason,
+    LocalInputSnapshotError,
+)
 from magnet_provider.provider_process import (
     _CapabilityRuntimeBinding,
     _LaneExitedEarly,
@@ -112,6 +116,7 @@ from magnet_provider.provider_process import (
     _open_server_http_client,
     main,
     _publish_status,
+    _read_regular_file,
     _read_status,
     _report_cleanup_failure,
     _run_capability_lane,
@@ -754,6 +759,20 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path.symlink_to(target)
             with self.assertRaises(ValueError):
                 _load_config(path, maximum_shutdown_drain_seconds=330)
+
+    def test_local_reader_preserves_legacy_error_messages(self) -> None:
+        cases = (
+            (LocalInputFailureReason.TOO_LARGE, "provider local file is too large"),
+            (LocalInputFailureReason.UNREADABLE, "provider local file is unreadable"),
+            (LocalInputFailureReason.NOT_REGULAR, "provider local file is unreadable"),
+        )
+        for reason, message in cases:
+            with self.subTest(reason=reason.value), patch(
+                "magnet_provider.provider_process.read_bounded_regular_file",
+                side_effect=LocalInputSnapshotError(reason),
+            ):
+                with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                    _read_regular_file(Path("unused"), maximum_bytes=16)
 
     def test_server_a_local_trust_fails_at_its_startup_boundary(self) -> None:
         config = replace(
