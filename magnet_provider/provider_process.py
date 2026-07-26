@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from functools import partial
 from hashlib import sha256
 import logging
 import math
@@ -75,9 +76,6 @@ from magnet_provider.controller import (
     deliver_retained_terminal_intent,
     run_one,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
-    E01_CAPABILITY,
-)
 from magnet_provider.job_feed import (
     JobFeedError,
     JobFeedExhausted,
@@ -86,6 +84,7 @@ from magnet_provider.job_feed import (
     traverse_job_feed,
 )
 from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.startup_documents import (
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderProcessConfig,
@@ -103,12 +102,10 @@ from magnet_provider.terminal_intent import (
 )
 
 
-# `python -m` executes this file as `__main__`; an explicit identity keeps the
-# production process on the same package-owned logger exercised by imports.
+# Product entry points delegate here; an explicit identity keeps production on
+# the same package-owned logger exercised by direct imports.
 _LOGGER = logging.getLogger("magnet_provider.provider_process")
-_TERMINAL_INTENT_PATH = (
-    Path("/var/lib/magnet-provider") / E01_CAPABILITY.terminal_state_slot
-)
+_TERMINAL_INTENT_DIRECTORY = Path("/var/lib/magnet-provider")
 _STATUS_VALUES = frozenset(
     {
         "ready",
@@ -276,13 +273,37 @@ async def _close_validation_clients(
         )
 
 
+def _require_product(product: ProviderProduct) -> ProviderProduct:
+    if type(product) is not ProviderProduct:
+        raise TypeError("product must be an exact ProviderProduct")
+    return product
+
+
+def _require_single_capability(
+    product: ProviderProduct,
+) -> CapabilityDefinition:
+    product = _require_product(product)
+    if len(product.capabilities) != 1:
+        raise _StartupValidationError(
+            "provider_product",
+            "this runtime requires exactly one capability",
+        )
+    return product.capabilities[0]
+
+
+def _terminal_intent_path(definition: CapabilityDefinition) -> Path:
+    return _TERMINAL_INTENT_DIRECTORY / definition.terminal_state_slot
+
+
 async def _run_provider(
+    product: ProviderProduct,
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
 ) -> int:
     """Recover retained API work before loading new-analysis authority."""
 
+    definition = _require_single_capability(product)
     config, credential = _load_startup_inputs(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
@@ -308,7 +329,7 @@ async def _run_provider(
             server_http=server_http,
         )
         terminal_intents = FileTerminalIntentStore(
-            _TERMINAL_INTENT_PATH,
+            _terminal_intent_path(definition),
             server_a_origin=provider_client.origin,
             provider_ref=credential.provider_ref,
         )
@@ -333,21 +354,20 @@ async def _run_provider(
             # for replaying an already-prepared API terminal command. Load them
             # only after that older obligation has been retired.
             authority = _load_analysis_authority(
-                E01_CAPABILITY,
+                definition,
                 config,
                 credential,
             )
-            # DESIGN-SMELL: The process can assemble only one authority,
-            # processor, and runtime. There is no capability-selection boundary
-            # for another kind.
-            unbound_runtime = E01_CAPABILITY.construct_runtime()
+            # DESIGN-SMELL: The product can select several definitions, but the
+            # process still assembles and serves only one capability runtime.
+            unbound_runtime = definition.construct_runtime()
             _prepare_analysis_runtime(
-                E01_CAPABILITY,
+                definition,
                 unbound_runtime,
                 config,
             )
             capability = _bind_analysis_capability(
-                E01_CAPABILITY.identity,
+                definition.identity,
                 authority,
                 unbound_runtime,
             )
@@ -426,17 +446,19 @@ def _prepare_analysis_runtime(
 
 
 async def _validate_startup(
+    product: ProviderProduct,
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
 ) -> int:
     """Validate mounted inputs without attaching the runner or using the network."""
 
+    definition = _require_single_capability(product)
     config, credential = _load_startup_inputs(
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    _load_analysis_authority(E01_CAPABILITY, config, credential)
+    _load_analysis_authority(definition, config, credential)
     server_http = _open_server_http_client(config)
     interpreter_http: httpx.AsyncClient | None = None
     cleanup_failures: set[str] = set()
@@ -448,7 +470,7 @@ async def _validate_startup(
         )
         interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
         _validate_capability_startup(
-            E01_CAPABILITY,
+            definition,
             config,
             interpreter_http=interpreter_http,
         )
@@ -1916,9 +1938,9 @@ def _event(code: str, **facts: str) -> None:
     _LOGGER.info("%s", " ".join(parts))
 
 
-def _usage() -> int:
+def _usage(program_name: str) -> int:
     print(
-        "usage: python -m magnet_provider.provider_process "
+        f"usage: {program_name} "
         "((run | validate-startup) PROVIDER_TOML "
         "--maximum-shutdown-drain-seconds SECONDS | healthcheck | status)",
         file=sys.stderr,
@@ -1952,7 +1974,14 @@ def _configure_process_logging() -> None:
     provider_logger.propagate = False
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    product: ProviderProduct,
+    argv: list[str] | None = None,
+    /,
+    *,
+    program_name: str = "provider-product",
+) -> int:
+    _require_product(product)
     arguments = sys.argv[1:] if argv is None else argv
     match arguments:
         case ["healthcheck"]:
@@ -1979,16 +2008,16 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 maximum_drain = float(maximum_drain_text)
             except ValueError:
-                return _usage()
+                return _usage(program_name)
             if not math.isfinite(maximum_drain) or maximum_drain <= 0:
-                return _usage()
+                return _usage(program_name)
             _configure_process_logging()
             match command:
                 case "run":
-                    operation = _run_provider
+                    operation = partial(_run_provider, product)
                     failure_event = "process_failed"
                 case "validate-startup":
-                    operation = _validate_startup
+                    operation = partial(_validate_startup, product)
                     failure_event = "startup_validation_failed"
             try:
                 return asyncio.run(
@@ -2009,8 +2038,4 @@ def main(argv: list[str] | None = None) -> int:
                 _LOGGER.error("provider_event=%s", failure_event)
                 return 2
         case _:
-            return _usage()
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+            return _usage(program_name)

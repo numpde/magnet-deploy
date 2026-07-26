@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+from pathlib import Path
+import unittest
+from unittest.mock import Mock
+
+from magnet_provider.analysis_capability import CapabilityIdentity
+from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.provider_product import ProviderProduct
+
+
+def _capability(
+    *,
+    key: str = "fixture",
+    analysis_kind_ref: str = "fixture_analysis",
+) -> CapabilityDefinition:
+    identity = CapabilityIdentity(
+        key,
+        analysis_kind_ref,
+        f"{key}_runner",
+        f"{key}.runner.v1",
+    )
+    return CapabilityDefinition(
+        identity=identity,
+        result_schema_id=f"{key}.result.v1",
+        maximum_result_bytes=1,
+        failure_policy_path=Path(f"/{key}.policy.toml"),
+        parse_failure_policy=Mock(),
+        construct_runtime=Mock(),
+        prepare_runtime=Mock(),
+        validate_startup=Mock(),
+        terminal_state_slot=f"terminal-intent.{key}.v1.json",
+    )
+
+
+class ProviderProductTests(unittest.TestCase):
+    def test_retains_one_closed_capability_tuple(self) -> None:
+        capabilities = (_capability(),)
+        product = ProviderProduct(capabilities=capabilities)
+
+        self.assertIs(product.capabilities, capabilities)
+
+    def test_rejects_empty_or_non_tuple_capabilities(self) -> None:
+        for capabilities in ((), [_capability()]):
+            with self.subTest(capabilities=capabilities), self.assertRaises(TypeError):
+                ProviderProduct(capabilities=capabilities)  # type: ignore[arg-type]
+
+    def test_rejects_non_definition_members(self) -> None:
+        with self.assertRaisesRegex(TypeError, "CapabilityDefinition"):
+            ProviderProduct(capabilities=(object(),))  # type: ignore[arg-type]
+
+    def test_rejects_duplicate_capability_keys_and_analysis_kinds(self) -> None:
+        first = _capability()
+        for second, reason in (
+            (_capability(analysis_kind_ref="other_analysis"), "keys"),
+            (_capability(key="other"), "analysis kinds"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(
+                ValueError, reason
+            ):
+                ProviderProduct(capabilities=(first, second))
+
+    def test_rejects_product_subclass(self) -> None:
+        class ProductSubclass(ProviderProduct):
+            pass
+
+        with self.assertRaisesRegex(TypeError, "exact ProviderProduct"):
+            ProductSubclass(capabilities=(_capability(),))
+
+
+if __name__ == "__main__":
+    unittest.main()

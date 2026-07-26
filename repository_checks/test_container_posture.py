@@ -613,7 +613,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     self.assertEqual(
                         commands[2],
                         f"exec {provider_id} python -P -m "
-                        "magnet_provider.provider_process status",
+                        "magnet_provider_products.default status",
                     )
 
             valid = status(
@@ -1256,7 +1256,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("@sha256:", from_lines[0])
         self.assertIn("--require-hashes --only-binary=:all:", dockerfile)
         self.assertIn(f"USER {provider_uid}:{provider_uid}", dockerfile)
-        self.assertIn("magnet_provider.provider_process", dockerfile)
+        self.assertIn("magnet_provider_products.default", dockerfile)
+        self.assertNotIn("magnet_provider.provider_process", dockerfile)
         self.assertIn('ARG IMAGE_INPUT_ID', dockerfile)
         self.assertIn('io.magnet.image.input-id="$IMAGE_INPUT_ID"', dockerfile)
         self.assertIn(
@@ -1284,12 +1285,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "/run/config/magnet-provider/provider.toml",
             "/run/secrets/magnet-provider/provider.signing.private.json",
             "/run/secrets/magnet-provider/openai-chat-completions.d",
-            "magnet_provider.provider_process",
+            "magnet_provider_products.default",
             "PROVIDER_STOP_GRACE_SECONDS",
             "PROVIDER_STARTUP_WAIT_SECONDS",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, compose)
+        self.assertNotIn("magnet_provider.provider_process", compose)
         for forbidden in (
             "privileged:",
             "network_mode: host",

@@ -1,9 +1,5 @@
 """Prove process-root composition, readiness, recovery, and bounded shutdown."""
 
-# DESIGN-SMELL: The downstream lifecycle accepts replaceable analysis runtimes,
-# but the private process root still hard-codes the sole E01 definition.
-# Another binding therefore changes the process composition setup.
-
 from __future__ import annotations
 
 import asyncio
@@ -45,10 +41,13 @@ from magnet_provider.attempt_start import (
 )
 from magnet_provider.analysis_capability import (
     BoundAnalysisCapability,
+    CapabilityIdentity,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.capability_definition import CapabilityDefinition
 from magnet_provider.controller import (
+    AnalysisFailurePolicy,
+    AnalysisFailureRule,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
@@ -113,6 +112,7 @@ from magnet_provider.provider_process import (
     _serve,
     _validate_startup,
 )
+from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.startup_documents import (
     ProviderProcessConfig,
     ProviderSigningCredential,
@@ -120,6 +120,24 @@ from magnet_provider.startup_documents import (
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 from magnet_provider.terminal_intent import TerminalIntent, TerminalIntentUnavailable
+
+
+_RUNTIME_ORDER_EVENTS = (
+    "terminal_recovery",
+    "authority",
+    "construct",
+    "prepare",
+    "serve",
+)
+_FIXTURE_IDENTITY = CapabilityIdentity(
+    "fixture",
+    "fixture_analysis",
+    "fixture_runner",
+    "fixture.runner.v1",
+)
+_FIXTURE_FAILURE_POLICY = AnalysisFailurePolicy(
+    rules=(AnalysisFailureRule("fixture_failure", None),)
+)
 
 
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
@@ -139,6 +157,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 _StartupValidationError(stage, "safe detail")  # type: ignore[arg-type]
 
     def test_run_command_passes_the_named_drain_bound(self) -> None:
+        product = _product()
         with patch(
             "magnet_provider.provider_process._run_provider",
             new_callable=AsyncMock,
@@ -147,6 +166,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._configure_process_logging"
         ) as configure_process_logging:
             exit_code = main(
+                product,
                 [
                     "run",
                     "/example/provider.toml",
@@ -158,6 +178,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 0)
         configure_process_logging.assert_called_once_with()
         run_provider.assert_awaited_once_with(
+            product,
             Path("/example/provider.toml"),
             maximum_shutdown_drain_seconds=123.5,
         )
@@ -223,6 +244,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             return_value=2,
         ) as usage:
             exit_code = main(
+                _product(),
                 [
                     "run",
                     "/example/provider.toml",
@@ -232,11 +254,12 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 2)
-        usage.assert_called_once_with()
+        usage.assert_called_once_with("provider-product")
         run_provider.assert_not_awaited()
         event.assert_not_called()
 
     def test_validate_startup_command_uses_the_named_drain_bound(self) -> None:
+        product = _product()
         with patch(
             "magnet_provider.provider_process._validate_startup",
             new_callable=AsyncMock,
@@ -245,6 +268,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._configure_process_logging"
         ):
             exit_code = main(
+                product,
                 [
                     "validate-startup",
                     "/example/provider.toml",
@@ -255,6 +279,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(exit_code, 0)
         validate_startup.assert_awaited_once_with(
+            product,
             Path("/example/provider.toml"),
             maximum_shutdown_drain_seconds=123.5,
         )
@@ -274,6 +299,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             level="ERROR",
         ) as logs:
             exit_code = main(
+                _product(),
                 [
                     "validate-startup",
                     "/example/provider.toml",
@@ -319,7 +345,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 sys.executable,
                 "-P",
                 "-m",
-                "magnet_provider.provider_process",
+                "magnet_provider_products.default",
                 "validate-startup",
                 "/private/missing-provider.toml",
                 "--maximum-shutdown-drain-seconds",
@@ -336,6 +362,25 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("startup_stage=provider_config", result.stderr)
         self.assertIn("provider local file is unreadable", result.stderr)
         self.assertNotIn("/private/missing-provider.toml", result.stderr)
+
+    def test_module_entrypoint_owns_its_usage_name(self) -> None:
+        result = subprocess.run(
+            [sys.executable, "-P", "-m", "magnet_provider_products.default", "bad"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("python -m magnet_provider_products.default", result.stderr)
+
+    def test_healthcheck_rejects_a_non_product_before_status_io(self) -> None:
+        with patch("magnet_provider.provider_process._read_status") as read_status:
+            with self.assertRaisesRegex(TypeError, "exact ProviderProduct"):
+                main(object(), ["healthcheck"])  # type: ignore[arg-type]
+
+        read_status.assert_not_called()
 
     async def test_validates_candidate_inputs_without_network_requests(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -368,6 +413,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 interpreter_directory,
             ):
                 exit_code = await _validate_startup(
+                    _product(E01_CAPABILITY),
                     config_path,
                     maximum_shutdown_drain_seconds=330,
                 )
@@ -405,6 +451,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         ), patch("magnet_provider.provider_process._event") as event:
             with self.assertRaises(_StartupValidationError) as raised:
                 await _validate_startup(
+                    _product(),
                     Path("/unused"),
                     maximum_shutdown_drain_seconds=330,
                 )
@@ -439,11 +486,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._construct_provider_client",
             return_value=_ProviderIdentity(),
-        ), patch(
-            "magnet_provider.provider_process.E01_CAPABILITY",
-            definition,
         ), patch("magnet_provider.provider_process._event") as event:
             exit_code = await _validate_startup(
+                _product(definition),
                 Path("/unused"),
                 maximum_shutdown_drain_seconds=330,
             )
@@ -479,7 +524,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process",
             level="ERROR",
         ) as logs:
-            exit_code = main(arguments)
+            exit_code = main(_product(), arguments)
 
         self.assertEqual(exit_code, 2)
         self.assertEqual(
@@ -1927,20 +1972,16 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         events: list[str] = []
         runtime = _mismatched_runtime()
         serve = AsyncMock()
-        loop = asyncio.get_running_loop()
-        with (
-            _startup_patches(events),
-            _analysis_binding_patches(runtime, serve, events),
-            patch.object(loop, "add_signal_handler"),
-            patch.object(loop, "remove_signal_handler"),
-            self.assertRaisesRegex(_StartupValidationError, "analysis_capability"),
-        ):
-            await _run_provider(
-                Path("/unused"), maximum_shutdown_drain_seconds=330
-            )
+        definition = _analysis_definition(runtime, events)
+        with self.assertRaisesRegex(_StartupValidationError, "analysis_capability"):
+            await _run_with_definition(definition, serve, events)
 
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
+        self.assertIn(
+            "terminal_path:/var/lib/magnet-provider/terminal-intent.fixture.v1.json",
+            events,
+        )
         self.assertLess(events.index("terminal_recovery"), events.index("construct"))
         self.assertLess(events.index("construct"), events.index("prepare"))
 
@@ -1958,6 +1999,34 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
         prepare.assert_called_once_with(runtime, _process_config(drain_timeout=330))
+
+    async def test_injected_product_preserves_complete_runtime_order(self) -> None:
+        events: list[str] = []
+        runtime = _ready_runtime()
+        definition = _analysis_definition(runtime, events)
+        serve = AsyncMock(side_effect=lambda **_arguments: events.append("serve") or 0)
+
+        exit_code = await _run_with_definition(definition, serve, events)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            [event for event in events if event in _RUNTIME_ORDER_EVENTS],
+            list(_RUNTIME_ORDER_EVENTS),
+        )
+        runtime.aclose.assert_awaited_once_with()
+
+    async def test_multi_capability_product_fails_before_startup_effects(self) -> None:
+        product = _multi_capability_product()
+        with patch("magnet_provider.provider_process._load_startup_inputs") as load:
+            for operation in (_run_provider, _validate_startup):
+                with self.subTest(operation=operation.__name__), self.assertRaisesRegex(
+                    _StartupValidationError, "provider_product"
+                ):
+                    await operation(
+                        product, Path("/unused"), maximum_shutdown_drain_seconds=330
+                    )
+        load.assert_not_called()
+        _assert_product_hooks_unopened(product)
 
     async def test_httpx_close_failure_still_blocks_later_sends(self) -> None:
         transport = _CloseFailingTransport()
@@ -2012,6 +2081,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ) as event:
             with self.assertRaises(RuntimeError) as raised:
                 await _run_provider(
+                    _product(),
                     Path("/unused"),
                     maximum_shutdown_drain_seconds=330,
                 )
@@ -2110,6 +2180,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch("magnet_provider.provider_process._event") as event:
             with self.assertRaises(RuntimeError) as raised:
                 await _run_provider(
+                    _product(E01_CAPABILITY),
                     Path("/unused"),
                     maximum_shutdown_drain_seconds=330,
                 )
@@ -2241,6 +2312,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         provider = Provider(events)
         terminal_intents = RetainedStore(events)
+        definition = _unopened_definition()
 
         def load_analysis_authority(*_args: object) -> object:
             events.append("analysis_authority_load")
@@ -2287,6 +2359,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(_StartupValidationError) as raised:
                 await _run_provider(
+                    _product(definition),
                     Path("/unused"),
                     maximum_shutdown_drain_seconds=330,
                 )
@@ -2299,6 +2372,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             events.index("analysis_authority_load"),
         )
         construct_interpreter_http.assert_not_called()
+        definition.construct_runtime.assert_not_called()  # type: ignore[attr-defined]
+        definition.prepare_runtime.assert_not_called()  # type: ignore[attr-defined]
+        definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
         self.assertEqual(events.count("terminal_send"), 1)
         self.assertEqual(terminal_intents.clear_attempts, 3)
         self.assertEqual(pace.await_count, 2)
@@ -3096,6 +3172,10 @@ class _ReadyProcessor:
         return next(self._readiness)
 
 
+class _FixtureReadyProcessor(_ReadyProcessor):
+    analysis_kind_ref = "fixture_analysis"
+
+
 def _bound_capability(runtime: object) -> BoundAnalysisCapability:
     return BoundAnalysisCapability(
         identity=E01_CAPABILITY.identity,
@@ -3107,14 +3187,21 @@ def _bound_capability(runtime: object) -> BoundAnalysisCapability:
 def _mismatched_runtime() -> Mock:
     runtime = Mock()
     runtime.processor.analysis_kind_ref = "other_analysis"
-    runtime.runner_ref = "e_01_jvae_nmrexp"
-    runtime.runner_contract_id = E01_RUNNER_CONTRACT_ID
+    runtime.runner_ref = "fixture_runner"
+    runtime.runner_contract_id = "fixture.runner.v1"
     runtime.prepare.return_value = None
     runtime.aclose = AsyncMock()
     return runtime
 
 
 def _startup_patches(events: list[str]):
+    def construct_terminal_store(
+        path: Path,
+        **_arguments: object,
+    ) -> _NoTerminalIntents:
+        events.append(f"terminal_path:{path}")
+        return _NoTerminalIntents(events)
+
     return patch.multiple(
         "magnet_provider.provider_process",
         _load_startup_inputs=Mock(
@@ -3126,18 +3213,31 @@ def _startup_patches(events: list[str]):
         _construct_provider_client=Mock(
             return_value=_TrackedProviderClient(events)
         ),
-        FileTerminalIntentStore=Mock(return_value=_NoTerminalIntents(events)),
+        FileTerminalIntentStore=Mock(side_effect=construct_terminal_store),
         _serve_terminal_recovery=AsyncMock(
             side_effect=lambda **_arguments: events.append("terminal_recovery")
         ),
     )
 
 
-def _analysis_binding_patches(
+def _fixture_definition() -> CapabilityDefinition:
+    return CapabilityDefinition(
+        identity=_FIXTURE_IDENTITY,
+        result_schema_id="fixture.result.v1",
+        maximum_result_bytes=1024,
+        failure_policy_path=Path("/fixture.failure-policy.toml"),
+        parse_failure_policy=Mock(return_value=_FIXTURE_FAILURE_POLICY),
+        construct_runtime=Mock(),
+        prepare_runtime=Mock(),
+        validate_startup=Mock(),
+        terminal_state_slot="terminal-intent.fixture.v1.json",
+    )
+
+
+def _analysis_definition(
     runtime: object,
-    serve: AsyncMock,
     events: list[str],
-):
+) -> CapabilityDefinition:
     def construct_runtime() -> object:
         events.append("construct")
         return runtime
@@ -3145,16 +3245,11 @@ def _analysis_binding_patches(
     def prepare_runtime(*_arguments: object) -> None:
         events.append("prepare")
 
-    definition = replace(
-        E01_CAPABILITY,
+    return replace(
+        _fixture_definition(),
         construct_runtime=construct_runtime,
         prepare_runtime=prepare_runtime,
-    )
-    return patch.multiple(
-        "magnet_provider.provider_process",
-        _load_analysis_authority=Mock(return_value=_authority()),
-        E01_CAPABILITY=definition,
-        _serve=serve,
+        terminal_state_slot="terminal-intent.fixture.v1.json",
     )
 
 
@@ -3163,19 +3258,64 @@ def _definition_with_runtime(
     prepare_runtime: object,
 ) -> CapabilityDefinition:
     return replace(
-        E01_CAPABILITY,
+        _fixture_definition(),
         construct_runtime=Mock(return_value=runtime),
         prepare_runtime=prepare_runtime,
     )
 
 
+def _product(
+    definition: CapabilityDefinition | None = None,
+) -> ProviderProduct:
+    if definition is None:
+        definition = _fixture_definition()
+    return ProviderProduct(capabilities=(definition,))
+
+
+def _multi_capability_product() -> ProviderProduct:
+    first = _unopened_definition()
+    second = replace(
+        _unopened_definition(),
+        identity=CapabilityIdentity(
+            "fixture_two",
+            "fixture_two_analysis",
+            "fixture_two_runner",
+            "fixture_two.runner.v1",
+        ),
+        terminal_state_slot="terminal-intent.fixture-two.v1.json",
+    )
+    return ProviderProduct(capabilities=(first, second))
+
+
+def _assert_product_hooks_unopened(product: ProviderProduct) -> None:
+    for definition in product.capabilities:
+        definition.construct_runtime.assert_not_called()  # type: ignore[attr-defined]
+        definition.prepare_runtime.assert_not_called()  # type: ignore[attr-defined]
+        definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
+        definition.validate_startup.assert_not_called()  # type: ignore[attr-defined]
+
+
 def _validation_definition() -> CapabilityDefinition:
     return replace(
-        E01_CAPABILITY,
+        _fixture_definition(),
         construct_runtime=Mock(),
         prepare_runtime=Mock(),
         validate_startup=Mock(),
     )
+
+
+def _unopened_definition() -> CapabilityDefinition:
+    return _fixture_definition()
+
+
+def _ready_runtime() -> Mock:
+    runtime = Mock()
+    runtime.processor = _FixtureReadyProcessor()
+    runtime.runner_ref = "fixture_runner"
+    runtime.runner_contract_id = "fixture.runner.v1"
+    runtime.interrupt = AsyncMock()
+    runtime.aclose = AsyncMock()
+    return runtime
 
 
 async def _run_with_definition(
@@ -3186,24 +3326,44 @@ async def _run_with_definition(
     loop = asyncio.get_running_loop()
     with (
         _startup_patches(events),
-        _definition_process_patches(definition, serve),
+        _definition_process_patches(serve, events, definition),
         patch.object(loop, "add_signal_handler"),
         patch.object(loop, "remove_signal_handler"),
     ):
         return await _run_provider(
+            _product(definition),
             Path("/unused"), maximum_shutdown_drain_seconds=330
         )
 
 
 def _definition_process_patches(
-    definition: CapabilityDefinition,
     serve: AsyncMock,
+    events: list[str],
+    definition: CapabilityDefinition,
 ):
+    def load_authority(*_arguments: object) -> RunAuthority:
+        events.append("authority")
+        return _fixture_authority(definition)
+
     return patch.multiple(
         "magnet_provider.provider_process",
-        E01_CAPABILITY=definition,
-        _load_analysis_authority=Mock(return_value=_authority()),
+        _load_analysis_authority=Mock(side_effect=load_authority),
         _serve=serve,
+    )
+
+
+def _fixture_authority(definition: CapabilityDefinition) -> RunAuthority:
+    generation = RunGenerationIdentity(
+        provider_ref="provider:nmr-core",
+        analysis_kind_ref=definition.identity.analysis_kind_ref,
+        generation_id="fixture-generation",
+        scope=CreatedAtWindow(datetime(2026, 7, 17, tzinfo=UTC)),
+    )
+    return RunAuthority(
+        generation=generation,
+        result_schema_id=definition.result_schema_id,
+        maximum_result_bytes=definition.maximum_result_bytes,
+        failure_policy=_FIXTURE_FAILURE_POLICY,
     )
 
 

@@ -25,11 +25,10 @@ existing controller. The process root owns pacing, status, signals, and parent
 teardown because they are one lifetime policy. Do not add a polling facade,
 task registry, or status service for this first consumer.
 
-DESIGN-SMELL: This authoritative slice fuses reusable process lifetime policy
-with the first E01 capability. One provider cannot compose independently bound
-analysis-kind resources. Another provider cannot reuse that lifetime through a
-public composition seam without first modifying this module or importing its
-private machinery.
+DESIGN-SMELL: A public product root now selects a closed tuple of capability
+definitions, but the implemented process lifetime still rejects any tuple with
+more than one member. Independently bound analysis-kind resources cannot yet
+run as sibling lanes under the same provider process.
 
 
 Current facts and target facts
@@ -54,6 +53,10 @@ Current, implemented boundaries:
   capability-identity contract and validated authority/runtime binding.
 - `~/repos/magnet-deploy/magnet_provider/capability_definition.py` owns the
   immutable declaration contract consumed by the process root.
+- `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
+  capability tuple selected for one provider product.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_products/default/__init__.py`
+  is the production composition root and selects the E01 definition.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
   single-slot record, crash-safe replacement, process-lifetime exclusion, and
   reconstruction through the existing complete/fail command types.
@@ -78,8 +81,9 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
   persisted process-configuration and signing-credential document contracts.
 - `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
-  file loading, consumption of the selected E01 definition, initial readiness,
-  serial admission, status, signals, bounded drain, and parent cleanup order.
+  file loading, consumption of the product-selected definition, initial
+  readiness, serial admission, status, signals, bounded drain, and parent
+  cleanup order. It contains no E01 implementation import.
 
 The production deployment now consists of:
 
@@ -161,20 +165,19 @@ Caller progress
     processor does not learn HTTP or attempt identity.
 
 Runtime lifetime
-    The new `magnet_provider/provider_process.py` owns concrete construction,
-    one serial admission task, pacing, lifecycle status, stop requests, exit
-    status, and cleanup order. Polling is initially a private function in this
-    module because all of its decisions immediately change process state or
-    lifetime. A separate `polling.py` would split one policy and require
-    callbacks or a facade solely to reconnect it.
+    `magnet_provider/provider_process.py` invokes the selected definition's
+    construction hooks and owns one serial admission task, pacing, lifecycle
+    status, stop requests, exit status, and cleanup order. Polling remains a
+    private function in this module because all of its decisions immediately
+    change process state or lifetime.
 
 Persisted startup documents
     `magnet_provider/startup_documents.py` parses configuration and signing
     credentials from already-bounded bytes. The process root remains the owner
-    of paths and safe file reads, and it composes the validated values with E01
-    policy. This prevents production startup and preflight from interpreting
-    the same documents differently without hiding model choice in a generic
-    settings module.
+    of paths and safe file reads. The product-selected definition interprets
+    its capability bytes and prepares its runtime. This prevents production
+    startup and preflight from interpreting the same documents differently
+    without hiding model choice in a generic settings module.
 
 Deployment lifetime
     One operator-selected `DEPLOYMENT` owns the config and secret paths,
@@ -799,6 +802,8 @@ First implementation shape
 Add files only with these consumers:
 
     magnet_provider/provider_process.py       process root and private loop
+    magnet_provider/provider_product.py       closed capability selection
+    magnet_provider_products/default/         production composition root
     magnet_provider/startup_documents.py      persisted startup documents
     magnet_provider/attempt_read.py           identity-bound Attempt snapshots
     magnet_provider/terminal_intent.py        one exact durable terminal command
@@ -810,10 +815,10 @@ Add files only with these consumers:
     compose/provider-teardown.yml             target-independent teardown graph
 
 Extend the existing signed provider client, Makefile, and
-`scripts/provider-deployment.sh` only at their existing boundaries. Do not add
-a second runtime script unless actual duplicated mechanics appear. Operator
-actions should remain the clear `config`, `up`, `status`, `check`, and `down`
-family, with concrete
+`scripts/provider-deployment.sh` only at their existing boundaries. The thin
+product entry point delegates to the generic runtime and must not duplicate
+lifecycle mechanics. Operator actions should remain the clear `config`, `up`,
+`status`, `check`, and `down` family, with concrete
 `RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64` and CUDA examples in `make help`.
 
 Do not add `polling.py`, `ProviderRuntime`, settings package, status service,

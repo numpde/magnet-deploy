@@ -59,7 +59,7 @@ services:
         - python
         - -P
         - -m
-        - magnet_provider.provider_process
+        - magnet_provider_products.default
         - healthcheck
       interval: 5s
       timeout: 2s

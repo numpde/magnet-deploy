@@ -41,5 +41,5 @@ ENV HOME=/tmp \
 
 USER 65532:65532
 WORKDIR /tmp
-ENTRYPOINT ["python", "-P", "-m", "magnet_provider.provider_process"]
+ENTRYPOINT ["python", "-P", "-m", "magnet_provider_products.default"]
 # Production Compose supplies the deployment-owned shutdown-drain maximum.
