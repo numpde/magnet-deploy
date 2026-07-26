@@ -102,6 +102,7 @@ from magnet_provider.provider_process import (
     _load_analysis_authority,
     _load_config,
     _load_signing_credential,
+    _open_lane_terminal_intent_store,
     _open_server_http_client,
     main,
     _publish_status,
@@ -2047,6 +2048,28 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    def test_lane_spec_opens_its_exact_terminal_store(self) -> None:
+        spec = CapabilityLaneSpec(E01_CAPABILITY, _capability_config())
+        provider = Mock(origin="https://api.example.test")
+        terminal_store = object()
+
+        with patch(
+            "magnet_provider.provider_process.FileTerminalIntentStore",
+            return_value=terminal_store,
+        ) as open_store:
+            opened = _open_lane_terminal_intent_store(  # type: ignore[arg-type]
+                spec,
+                provider,
+                provider_ref="provider:nmr-core",
+            )
+
+        self.assertIs(opened, terminal_store)
+        open_store.assert_called_once_with(
+            Path("/var/lib/magnet-provider/terminal-intent.v1.json"),
+            server_a_origin="https://api.example.test",
+            provider_ref="provider:nmr-core",
+        )
+
     async def test_binding_failure_closes_unbound_runtime_before_serving(self) -> None:
         events: list[str] = []
         runtime = _mismatched_runtime()

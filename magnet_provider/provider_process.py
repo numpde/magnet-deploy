@@ -322,6 +322,19 @@ def _terminal_intent_path(spec: CapabilityLaneSpec) -> Path:
     return _TERMINAL_INTENT_DIRECTORY / spec.definition.terminal_state_slot
 
 
+def _open_lane_terminal_intent_store(
+    spec: CapabilityLaneSpec,
+    provider_client: ProviderHttpClient,
+    *,
+    provider_ref: str,
+) -> FileTerminalIntentStore:
+    return FileTerminalIntentStore(
+        _terminal_intent_path(spec),
+        server_a_origin=provider_client.origin,
+        provider_ref=provider_ref,
+    )
+
+
 async def _run_provider(
     product: ProviderProduct,
     config_path: Path,
@@ -368,9 +381,9 @@ async def _run_provider(
             credential,
             server_http=server_http,
         )
-        terminal_intents = FileTerminalIntentStore(
-            _terminal_intent_path(spec),
-            server_a_origin=provider_client.origin,
+        terminal_intents = _open_lane_terminal_intent_store(
+            spec,
+            provider_client,
             provider_ref=credential.provider_ref,
         )
         recovery_exit = await _serve_terminal_recovery(
