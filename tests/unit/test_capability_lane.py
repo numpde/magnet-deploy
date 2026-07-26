@@ -13,7 +13,11 @@ from magnet_provider.analysis_capability import (
     NamedCapabilityOwner,
 )
 from magnet_provider.capability_definition import CapabilityDefinition
-from magnet_provider.capability_lane import CapabilityLaneContext, CapabilityLaneSpec
+from magnet_provider.capability_lane import (
+    CapabilityLaneContext,
+    CapabilityLaneSpec,
+    CapabilityStatusBoard,
+)
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
@@ -86,13 +90,15 @@ def _context_inputs() -> tuple[tuple[object, ...], Mock]:
     hooks = tuple(Mock() for _ in range(4))
     definition = _definition(*hooks)
     runtime = _runtime(definition)
+    stop = asyncio.Event()
+    board = Mock(spec=CapabilityStatusBoard)
+    board.stop_event = stop
     inputs = (
         CapabilityLaneSpec(definition, _config()),
         _bound_capability(definition, runtime),
         Mock(),
         Mock(),
-        Path("/status"),
-        asyncio.Event(),
+        board,
         AsyncMock(),
     )
     return inputs, runtime
@@ -140,20 +146,20 @@ class CapabilityLaneContextTests(unittest.TestCase):
             context.capability,
             context.provider_client,
             context.terminal_intents,
-            context.status_path,
-            context.stop_event,
+            context.status_board,
             context.pace,
         )
 
         for actual, expected in zip(retained, inputs, strict=True):
             self.assertIs(actual, expected)
+        self.assertIs(context.stop_event, context.status_board.stop_event)
 
     def test_construction_does_not_invoke_borrowed_ports(self) -> None:
         inputs, runtime = _context_inputs()
 
         CapabilityLaneContext(*inputs)  # type: ignore[arg-type]
 
-        for borrowed in inputs[2:4] + inputs[6:]:
+        for borrowed in inputs[2:]:
             borrowed.assert_not_called()  # type: ignore[attr-defined]
         runtime.interrupt.assert_not_awaited()
         runtime.aclose.assert_not_awaited()

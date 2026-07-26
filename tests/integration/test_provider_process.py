@@ -94,6 +94,7 @@ from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.provider_process import (
     _CapabilityRuntimeBinding,
+    _ProviderStatusBoard,
     _ProcessOperationFailed,
     _StartupValidationError,
     _StatusPublishError,
@@ -786,6 +787,131 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 _read_status(path)
 
+    def test_status_board_derives_one_lane_precedence(self) -> None:
+        board = _status_board()
+        with patch("magnet_provider.provider_process._publish_status") as publish:
+            board.set_runner_ready("e01", False)
+            board.set_runner_ready("e01", True)
+            board.set_feed_available("e01", True)
+            board.set_analysis_available("e01", False)
+            board.set_attempt_observation_available("e01", False)
+
+        self.assertEqual(
+            [item.args[1] for item in publish.call_args_list],
+            [
+                "unready:runner",
+                "unready:server_a",
+                "ready",
+                "unready:analysis",
+                "unready:server_a",
+            ],
+        )
+
+    def test_status_board_derives_terminal_and_process_precedence(self) -> None:
+        board = _ready_status_board()
+        with patch("magnet_provider.provider_process._publish_status") as publish:
+            board.set_terminal_redelivery("e01", True)
+            board.set_hold("e01", "held:reconciliation")
+            board.publish_fatal()
+            board.publish_stopping()
+
+        self.assertEqual(
+            [item.args[1] for item in publish.call_args_list],
+            [
+                "unready:terminal_redelivery",
+                "held:reconciliation",
+                "unready:fatal",
+                "stopping",
+            ],
+        )
+
+    def test_status_board_requires_every_lane_to_be_ready(self) -> None:
+        board = _ProviderStatusBoard(
+            Path("/unused"), ("first", "second"), asyncio.Event()
+        )
+        with patch("magnet_provider.provider_process._publish_status") as publish:
+            board.set_runner_ready("first", False)
+            board.set_runner_ready("second", True)
+            board.set_feed_available("second", True)
+            board.set_runner_ready("first", True)
+            board.set_feed_available("first", True)
+
+        self.assertEqual(
+            [item.args[1] for item in publish.call_args_list],
+            ["unready:runner", "unready:server_a", "ready"],
+        )
+
+    def test_status_board_exposes_recovery_before_runner_binding(self) -> None:
+        board = _ProviderStatusBoard(
+            Path("/unused"), ("first", "second"), asyncio.Event()
+        )
+        with patch("magnet_provider.provider_process._publish_status") as publish:
+            board.set_terminal_redelivery("first", True)
+            board.set_terminal_redelivery("first", False)
+
+        self.assertEqual(
+            [item.args[1] for item in publish.call_args_list],
+            ["unready:terminal_redelivery", "unready:runner"],
+        )
+
+    def test_status_board_reveals_retained_lower_precedence(self) -> None:
+        board = _ProviderStatusBoard(
+            Path("/unused"), ("first", "second"), asyncio.Event()
+        )
+        with patch("magnet_provider.provider_process._publish_status") as publish:
+            for key in ("first", "second"):
+                board.set_runner_ready(key, True)
+                board.set_feed_available(key, True)
+            publish.reset_mock()
+            board.set_analysis_available("second", False)
+            board.set_runner_ready("first", False)
+            board.set_runner_ready("first", True)
+
+        self.assertEqual(
+            [item.args[1] for item in publish.call_args_list],
+            ["unready:analysis", "unready:runner", "unready:analysis"],
+        )
+
+    def test_status_board_suppresses_same_projection(self) -> None:
+        board = _status_board()
+        with patch("magnet_provider.provider_process._publish_status") as publish:
+            board.set_runner_ready("e01", False)
+            board.set_runner_ready("e01", False)
+
+        publish.assert_called_once_with(Path("/unused"), "unready:runner")
+
+    def test_status_board_retries_an_unconfirmed_projection(self) -> None:
+        board = _status_board()
+        with patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=(_StatusPublishError(), None),
+        ) as publish:
+            with self.assertRaises(_StatusPublishError):
+                board.set_runner_ready("e01", False)
+            board.set_runner_ready("e01", False)
+
+        self.assertEqual(publish.call_count, 2)
+
+    def test_status_board_rejects_foreign_capability_before_io(self) -> None:
+        board = _status_board()
+        with patch("magnet_provider.provider_process._publish_status") as publish:
+            with self.assertRaisesRegex(ValueError, "not in this provider product"):
+                board.set_runner_ready("other", True)
+        publish.assert_not_called()
+
+    def test_status_board_keeps_stopping_monotonic(self) -> None:
+        board = _status_board()
+        with patch("magnet_provider.provider_process._publish_status") as publish:
+            board.set_runner_ready("e01", False)
+            board.publish_stopping()
+            board.set_runner_ready("e01", True)
+            board.publish_fatal()
+
+        self.assertEqual(
+            [item.args[1] for item in publish.call_args_list],
+            ["unready:runner", "stopping"],
+        )
+
 
 class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_analysis_unavailability_backs_off_inside_one_operation(
@@ -835,9 +961,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 capability=capability,
                 provider_client=provider,  # type: ignore[arg-type]
                 terminal_intents=store,
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=asyncio.Event(),
+                status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -920,9 +1044,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     capability=_capability_for_processor(),
                     provider_client=object(),  # type: ignore[arg-type]
                     terminal_intents=_NoTerminalIntents(),
-                    processor_available_status="ready",
-                    status_path=Path("/unused"),
-                    stop_event=asyncio.Event(),
+                    status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     poll_interval=5,
                     analysis_retry_initial_interval=5,
@@ -971,9 +1093,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=asyncio.Event(),
+                status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -1207,9 +1327,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(StopDuringReadiness()),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=stop,
+                status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -1732,9 +1850,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         capability=_capability_for_processor(),
                         provider_client=object(),  # type: ignore[arg-type]
                         terminal_intents=_NoTerminalIntents(),
-                        processor_available_status="ready",
-                        status_path=Path("/unused"),
-                        stop_event=stop,
+                        status_board=_ready_status_board(stop_event=stop),
                         forced_shutdown=asyncio.Event(),
                         poll_interval=5,
                         analysis_retry_initial_interval=5,
@@ -1781,9 +1897,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=asyncio.Event(),
+                status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -1863,9 +1977,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(processor),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=asyncio.Event(),
+                status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -1926,9 +2038,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=stop_event,
+                status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -1975,9 +2085,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     capability=_capability_for_processor(),
                     provider_client=object(),  # type: ignore[arg-type]
                     terminal_intents=_NoTerminalIntents(),
-                    processor_available_status="ready",
-                    status_path=Path("/unused"),
-                    stop_event=asyncio.Event(),
+                    status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
                     poll_interval=5,
                     analysis_retry_initial_interval=5,
@@ -2716,12 +2824,12 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._publish_status"
         ) as publish:
             status_path = Path(directory) / "status"
+            stop = asyncio.Event()
             result = await _recover_terminal_intent(
                 identity=_ADMISSION_IDENTITY,
                 terminal_intents=Store(),  # type: ignore[arg-type]
                 provider_client=object(),  # type: ignore[arg-type]
-                status_path=status_path,
-                stop_event=asyncio.Event(),
+                status_board=_status_board(status_path, stop),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
                 pace=pace,
@@ -2763,8 +2871,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     pace=AsyncMock(),
                     task_name="timeout-proof",
                     task_failure_event="timeout_proof_failed",
-                    status_path=Path(directory) / "status",
-                    stop_event=stop,
+                    status_board=_status_board(Path(directory) / "status", stop),
                     shutdown_drain_timeout=1,
                     force_close=AsyncMock(),
                 )
@@ -2795,8 +2902,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 pace=AsyncMock(),
                 task_name="completion-race-proof",
                 task_failure_event="completion_race_proof_failed",
-                status_path=status_path,
-                stop_event=stop,
+                status_board=_status_board(status_path, stop),
                 shutdown_drain_timeout=1,
                 force_close=AsyncMock(),
             )
@@ -2827,12 +2933,12 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._event"
         ) as event:
             status_path = Path(directory) / "status"
+            stop = asyncio.Event()
             result = await _recover_terminal_intent(
                 identity=_ADMISSION_IDENTITY,
                 terminal_intents=_LoadedTerminalIntentStore(intent),
                 provider_client=Provider(),  # type: ignore[arg-type]
-                status_path=status_path,
-                stop_event=asyncio.Event(),
+                status_board=_status_board(status_path, stop),
                 forced_shutdown=forced,
                 poll_interval=1,
                 pace=force_cutoff,
@@ -2854,6 +2960,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         stop = asyncio.Event()
         status_path = Path("/unused")
         hold = AsyncMock(return_value=1)
+        arguments = _retained_recovery_arguments(intent, status_path, stop)
         with patch(
             "magnet_provider.provider_process.deliver_retained_terminal_intent",
             new=AsyncMock(return_value=reconciliation),
@@ -2861,14 +2968,14 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._publish_status"
         ):
             result = await _recover_terminal_intent(  # type: ignore[arg-type]
-                **_retained_recovery_arguments(intent, status_path, stop)
+                **arguments
             )
 
         self.assertEqual(result, 1)
         hold.assert_awaited_once_with(
-            status_path,
+            arguments["status_board"],
+            _ADMISSION_IDENTITY.key,
             reconciliation,
-            stop,
             identity=_ADMISSION_IDENTITY,
         )
 
@@ -2936,9 +3043,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=stop,
+                status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -3019,9 +3124,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=stop,
+                status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -3082,9 +3185,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=Store(),  # type: ignore[arg-type]
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=asyncio.Event(),
+                status_board=_ready_status_board(),
                 forced_shutdown=forced,
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -3141,9 +3242,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
                 terminal_intents=Store(),  # type: ignore[arg-type]
-                processor_available_status="ready",
-                status_path=Path("/unused"),
-                stop_event=stop,
+                status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
                 poll_interval=5,
                 analysis_retry_initial_interval=5,
@@ -3173,8 +3272,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(arguments["capability"], lane.capability)
         self.assertIs(arguments["provider_client"], lane.provider_client)
         self.assertIs(arguments["terminal_intents"], lane.terminal_intents)
-        self.assertIs(arguments["status_path"], lane.status_path)
-        self.assertIs(arguments["stop_event"], lane.stop_event)
+        self.assertIs(arguments["status_board"], lane.status_board)
 
     async def test_serve_projects_lane_drain_ports(self) -> None:
         lane = _e01_lane_context()
@@ -3194,8 +3292,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
 
         arguments = drain.call_args.kwargs
         self.assertIs(arguments["pace"], lane.pace)
-        self.assertIs(arguments["status_path"], lane.status_path)
-        self.assertIs(arguments["stop_event"], lane.stop_event)
+        self.assertIs(arguments["status_board"], lane.status_board)
 
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
         analysis_started = asyncio.Event()
@@ -3533,8 +3630,7 @@ def _lane_context(
         capability=capability,
         provider_client=provider_client,  # type: ignore[arg-type]
         terminal_intents=terminal_intents,  # type: ignore[arg-type]
-        status_path=status_path,
-        stop_event=stop_event,
+        status_board=_status_board(status_path, stop_event),
         pace=pace,  # type: ignore[arg-type]
     )
 
@@ -3853,8 +3949,7 @@ def _retained_recovery_arguments(
         "identity": _ADMISSION_IDENTITY,
         "terminal_intents": _LoadedTerminalIntentStore(intent),
         "provider_client": object(),
-        "status_path": status_path,
-        "stop_event": stop,
+        "status_board": _status_board(status_path, stop),
         "forced_shutdown": asyncio.Event(),
         "poll_interval": 1,
         "pace": AsyncMock(),
@@ -3864,14 +3959,14 @@ def _retained_recovery_arguments(
 def _terminal_recovery_service_arguments(
     spec: CapabilityLaneSpec, store: object
 ) -> dict[str, object]:
+    stop = asyncio.Event()
     return {
         "spec": spec,
         "terminal_intents": store,
         "provider_client": object(),
         "server_http": object(),
         "config": _shared_config(drain_timeout=1),
-        "status_path": Path("/unused"),
-        "stop_event": asyncio.Event(),
+        "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(return_value=True),
         "cleanup_failures": set(),
     }
@@ -3880,13 +3975,13 @@ def _terminal_recovery_service_arguments(
 def _lane_executor_arguments(
     *, stop_event: asyncio.Event | None = None
 ) -> dict[str, object]:
+    stop = stop_event or asyncio.Event()
     return {
         "provider_client": object(),
         "terminal_intents": object(),
         "server_http": object(),
         "shared_config": _shared_config(drain_timeout=1),
-        "status_path": Path("/unused"),
-        "stop_event": stop_event or asyncio.Event(),
+        "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(),
         "cleanup_failures": set(),
     }
@@ -3920,11 +4015,32 @@ def _admission_arguments(
         "analysis_retry_initial_interval": 5.0,
         "analysis_retry_maximum_interval": 60.0,
         "maximum_cancellation_observation_gap": 45.0,
-        "status_path": status,
-        "stop_event": stop,
+        "status_board": _status_board(status, stop),
         "forced_shutdown": asyncio.Event(),
         "pace": pace,
     }
+
+
+def _status_board(
+    path: Path = Path("/unused"),
+    stop_event: asyncio.Event | None = None,
+) -> _ProviderStatusBoard:
+    return _ProviderStatusBoard(
+        path,
+        (_ADMISSION_IDENTITY.key,),
+        asyncio.Event() if stop_event is None else stop_event,
+    )
+
+
+def _ready_status_board(
+    path: Path = Path("/unused"),
+    stop_event: asyncio.Event | None = None,
+) -> _ProviderStatusBoard:
+    board = _status_board(path, stop_event)
+    with patch("magnet_provider.provider_process._publish_status"):
+        board.set_runner_ready(_ADMISSION_IDENTITY.key, True)
+        board.set_feed_available(_ADMISSION_IDENTITY.key, True)
+    return board
 
 
 def _process_config(*, drain_timeout: float) -> ProviderProcessConfig:

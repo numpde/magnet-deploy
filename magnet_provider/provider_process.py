@@ -51,6 +51,7 @@ from magnet_provider.capability_lane import (
     CapabilityLaneContext,
     CapabilityLanePace as _Pace,
     CapabilityLaneSpec,
+    CapabilityStatusBoard,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -129,6 +130,24 @@ _STATUS_VALUES = frozenset(
         "held:reconciliation",
     }
 )
+_HOLD_STATUS_VALUES = frozenset(
+    {
+        "unready:feed_capacity",
+        "held:attempt_in_progress",
+        "held:attempt_conflict",
+        "held:reconciliation",
+    }
+)
+_LANE_STATUS_PRECEDENCE = (
+    "held:reconciliation",
+    "held:attempt_conflict",
+    "held:attempt_in_progress",
+    "unready:feed_capacity",
+    "unready:terminal_redelivery",
+    "unready:runner",
+    "unready:server_a",
+    "unready:analysis",
+)
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _OPERATOR_FACT_VALUE = re.compile(r"[A-Za-z0-9._:@/-]{1,256}", re.ASCII)
@@ -155,6 +174,145 @@ _ProcessOperation = Callable[[_Pace], Awaitable[_OperationResult]]
 
 class _StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
+
+
+@dataclass(slots=True)
+class _CapabilityStatusFacts:
+    runner_ready: bool | None = None
+    feed_available: bool = False
+    attempt_observation_available: bool = True
+    analysis_available: bool = True
+    terminal_redelivery: bool = False
+    hold_status: str | None = None
+
+
+@dataclass(slots=True)
+class _ProviderStatusBoard:
+    path: Path
+    capability_keys: tuple[str, ...]
+    stop_event: asyncio.Event
+    _last_status: str | None = field(init=False, default=None)
+    _fatal: bool = field(init=False, default=False)
+    _stopping: bool = field(init=False, default=False)
+    _facts: dict[str, _CapabilityStatusFacts] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self._facts = {
+            key: _CapabilityStatusFacts() for key in self.capability_keys
+        }
+
+    def set_runner_ready(self, capability_key: str, ready: bool, /) -> None:
+        self._require_boolean(ready)
+        self._lane(capability_key).runner_ready = ready
+        self._publish_projection()
+
+    def set_feed_available(self, capability_key: str, available: bool, /) -> None:
+        self._require_boolean(available)
+        self._lane(capability_key).feed_available = available
+        self._publish_projection()
+
+    def set_attempt_observation_available(
+        self, capability_key: str, available: bool, /
+    ) -> None:
+        self._require_boolean(available)
+        self._lane(capability_key).attempt_observation_available = available
+        self._publish_projection()
+
+    def set_analysis_available(
+        self, capability_key: str, available: bool, /
+    ) -> None:
+        self._require_boolean(available)
+        self._lane(capability_key).analysis_available = available
+        self._publish_projection()
+
+    def set_terminal_redelivery(
+        self, capability_key: str, active: bool, /
+    ) -> None:
+        self._require_boolean(active)
+        facts = self._lane(capability_key)
+        if facts.terminal_redelivery is active:
+            return
+        facts.terminal_redelivery = active
+        self._publish_projection()
+
+    def revalidate_runner_after_terminal(self, capability_key: str, /) -> None:
+        facts = self._lane(capability_key)
+        facts.terminal_redelivery = False
+        facts.attempt_observation_available = True
+        facts.analysis_available = True
+        facts.runner_ready = False
+        self._publish_projection()
+
+    def set_hold(self, capability_key: str, status: str, /) -> None:
+        if status not in _HOLD_STATUS_VALUES:
+            raise ValueError("invalid provider hold status")
+        self._lane(capability_key).hold_status = status
+        self._publish_projection()
+
+    def publish_fatal(self) -> None:
+        if not self.stop_event.is_set() and not self._stopping:
+            self._fatal = True
+            self._publish_projection()
+
+    def publish_stopping(self) -> None:
+        if not self._stopping:
+            self._publish("stopping")
+            self._stopping = True
+
+    def _publish(self, status: str) -> None:
+        if status == self._last_status:
+            return
+        _publish_status(self.path, status)
+        self._last_status = status
+
+    def _publish_projection(self) -> None:
+        if self.stop_event.is_set() or self._stopping:
+            return
+        status = self._project()
+        if status is not None:
+            self._publish(status)
+
+    def _project(self) -> str | None:
+        if self._fatal:
+            return "unready:fatal"
+        statuses = tuple(self._lane_status(key) for key in self.capability_keys)
+        if len(statuses) == 1 and statuses[0] == "unready:runner":
+            only_facts = self._facts[self.capability_keys[0]]
+            if only_facts.runner_ready is None:
+                return None
+        for candidate in _LANE_STATUS_PRECEDENCE:
+            if candidate in statuses:
+                return candidate
+        if statuses and all(status == "ready" for status in statuses):
+            return "ready"
+        return None
+
+    def _lane_status(self, capability_key: str) -> str | None:
+        facts = self._lane(capability_key)
+        if facts.hold_status is not None:
+            return facts.hold_status
+        if facts.terminal_redelivery:
+            return "unready:terminal_redelivery"
+        if facts.runner_ready is not True:
+            return "unready:runner"
+        if not facts.feed_available or not facts.attempt_observation_available:
+            return "unready:server_a" if facts.runner_ready else None
+        if not facts.analysis_available:
+            return "unready:analysis"
+        return "ready" if facts.runner_ready else None
+
+    def _lane(self, capability_key: str) -> _CapabilityStatusFacts:
+        try:
+            return self._facts[capability_key]
+        except KeyError:
+            raise ValueError(
+                "status capability is not in this provider product"
+            ) from None
+
+    @staticmethod
+    def _require_boolean(value: object) -> None:
+        if type(value) is not bool:
+            raise TypeError("status availability fact must be an exact bool")
 
 
 class _ProcessOperationFailed(RuntimeError):
@@ -361,14 +519,14 @@ async def _run_capability_lane(
     terminal_intents: FileTerminalIntentStore,
     server_http: httpx.AsyncClient,
     shared_config: ProviderSharedConfig,
-    status_path: Path,
-    stop_event: asyncio.Event,
+    status_board: CapabilityStatusBoard,
     pace: _Pace,
     cleanup_failures: set[_CleanupFailureKey],
 ) -> int:
     """Recover one lane before binding and serving its live runtime."""
 
     spec = binding.spec
+    stop_event = status_board.stop_event
     # Retained API work does not require new-analysis authority or model
     # resources. Retire that older obligation before invoking the binder.
     recovery_exit = await _serve_terminal_recovery(
@@ -377,13 +535,13 @@ async def _run_capability_lane(
         provider_client=provider_client,
         server_http=server_http,
         config=shared_config,
-        status_path=status_path,
-        stop_event=stop_event,
+        status_board=status_board,
         pace=pace,
         cleanup_failures=cleanup_failures,
     )
     if recovery_exit is not None:
         return recovery_exit
+    status_board.set_terminal_redelivery(spec.definition.identity.key, False)
     # A signal can race the empty/reconciled result. Do not bind the model once
     # shutdown has become observable.
     if stop_event.is_set():
@@ -395,8 +553,7 @@ async def _run_capability_lane(
         capability=capability,
         provider_client=provider_client,
         terminal_intents=terminal_intents,
-        status_path=status_path,
-        stop_event=stop_event,
+        status_board=status_board,
         pace=pace,
     )
     return await _serve(
@@ -426,6 +583,11 @@ async def _run_provider(
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
+    status_board = _ProviderStatusBoard(
+        _STATUS_PATH,
+        tuple(item.identity.key for item in product.capabilities),
+        stop_event,
+    )
     loop = asyncio.get_running_loop()
     installed_signal_handlers: list[signal.Signals] = []
     # Inner interruption and final teardown share bounded evidence: each owned
@@ -454,8 +616,7 @@ async def _run_provider(
             provider_client=provider_client,
             server_http=server_http,
             shared_config=config.shared,
-            status_path=_STATUS_PATH,
-            stop_event=stop_event,
+            status_board=status_board,
             pace=_paced_wait,
             cleanup_failures=cleanup_failures,
         )
@@ -730,8 +891,7 @@ async def _serve(
             maximum_cancellation_observation_gap=(
                 shared_config.maximum_cancellation_observation_gap_seconds
             ),
-            status_path=lane.status_path,
-            stop_event=lane.stop_event,
+            status_board=lane.status_board,
             forced_shutdown=forced_shutdown,
             pace=operation_pace,
         )
@@ -751,8 +911,7 @@ async def _serve(
             pace=lane.pace,
             task_name="provider-admission",
             task_failure_event="admission_task_failed",
-            status_path=lane.status_path,
-            stop_event=lane.stop_event,
+            status_board=lane.status_board,
             shutdown_drain_timeout=shared_config.shutdown_drain_timeout_seconds,
             force_close=force_close,
         )
@@ -766,13 +925,13 @@ async def _run_with_shutdown_drain(
     pace: _Pace,
     task_name: str,
     task_failure_event: str,
-    status_path: Path,
-    stop_event: asyncio.Event,
+    status_board: CapabilityStatusBoard,
     shutdown_drain_timeout: float,
     force_close: Callable[[], Awaitable[None]],
 ) -> _OperationResult:
     """Own graceful drain and forced cutoff without knowing operation policy."""
 
+    stop_event = status_board.stop_event
     cutoff_event = asyncio.Event()
 
     async def pace_with_shutdown_cutoff(
@@ -805,7 +964,7 @@ async def _run_with_shutdown_drain(
             stop_observed = stop_event.is_set()
         if stop_observed:
             try:
-                _publish_status(status_path, "stopping")
+                status_board.publish_stopping()
             except _StatusPublishError:
                 _event("status_publish_failed")
                 raise _ProcessOperationFailed from None
@@ -829,7 +988,7 @@ async def _run_with_shutdown_drain(
         if operation_task.cancelled() or operation_task.exception() is not None:
             _event(task_failure_event)
             try:
-                _publish_if_running(status_path, "unready:fatal", stop_event)
+                status_board.publish_fatal()
             except _StatusPublishError:
                 _event("status_publish_failed")
             raise _ProcessOperationFailed from None
@@ -851,13 +1010,13 @@ async def _serve_terminal_recovery(
     provider_client: ProviderHttpClient,
     server_http: httpx.AsyncClient,
     config: ProviderSharedConfig,
-    status_path: Path,
-    stop_event: asyncio.Event,
+    status_board: CapabilityStatusBoard,
     pace: _Pace,
     cleanup_failures: set[_CleanupFailureKey],
 ) -> int | None:
     """Recover durable delivery under the same bounded stop policy as admission."""
 
+    stop_event = status_board.stop_event
     forced_shutdown = asyncio.Event()
 
     async def force_close() -> None:
@@ -874,8 +1033,7 @@ async def _serve_terminal_recovery(
             identity=spec.definition.identity,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
-            status_path=status_path,
-            stop_event=stop_event,
+            status_board=status_board,
             forced_shutdown=forced_shutdown,
             poll_interval=config.poll_interval_seconds,
             pace=operation_pace,
@@ -887,8 +1045,7 @@ async def _serve_terminal_recovery(
             pace=pace,
             task_name="provider-terminal-recovery",
             task_failure_event="terminal_recovery_task_failed",
-            status_path=status_path,
-            stop_event=stop_event,
+            status_board=status_board,
             shutdown_drain_timeout=config.shutdown_drain_timeout_seconds,
             force_close=force_close,
         )
@@ -910,23 +1067,17 @@ async def _admit_serially(
     analysis_retry_initial_interval: float,
     analysis_retry_maximum_interval: float,
     maximum_cancellation_observation_gap: float,
-    status_path: Path,
-    stop_event: asyncio.Event,
+    status_board: CapabilityStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: _Pace,
 ) -> int:
     """Consume complete feed traversals while admitting at most one Job."""
 
+    stop_event = status_board.stop_event
     try:
         if not await _wait_for_processor_ready(
             capability,
-            # Runner readiness is necessary but cannot prove the independently
-            # deployed provider API route. The normal feed traversal promotes
-            # the process only after it receives a protocol-valid response.
-            processor_available_status="unready:server_a",
-            last_published_status=None,
-            status_path=status_path,
-            stop_event=stop_event,
+            status_board=status_board,
             poll_interval=poll_interval,
             pace=pace,
         ):
@@ -956,7 +1107,7 @@ async def _admit_serially(
                     # A fresh feed result is the process root's single readiness
                     # recovery fact. Controller calls may recover sooner, but
                     # they do not acquire a second health-publication seam.
-                    _publish_if_running(status_path, "ready", stop_event)
+                    status_board.set_feed_available(capability.identity.key, True)
                     feed_unready = False
                 first_feed_outcome = False
                 match feed_outcome:
@@ -974,17 +1125,15 @@ async def _admit_serially(
                         break
                     case JobFeedPageBudgetReached():
                         return await _hold(
-                            status_path,
+                            status_board,
+                            capability.identity.key,
                             feed_outcome,
-                            stop_event,
                             identity=capability.identity,
                         )
                     case JobFeedUnavailable():
                         if not feed_unready:
-                            _publish_if_running(
-                                status_path,
-                                "unready:server_a",
-                                stop_event,
+                            status_board.set_feed_available(
+                                capability.identity.key, False
                             )
                         feed_unready = True
                         _event("job_feed_unavailable")
@@ -996,17 +1145,12 @@ async def _admit_serially(
                             f"provider_feed_protocol_failure:{reason.value}"
                         )
                     case SelectedJob():
-                        processor_available_status = (
-                            "unready:server_a" if feed_unready else "ready"
-                        )
                         action = await _run_selected_job(
                             feed_outcome,
                             capability=capability,
                             provider_client=provider_client,
                             terminal_intents=terminal_intents,
-                            processor_available_status=processor_available_status,
-                            status_path=status_path,
-                            stop_event=stop_event,
+                            status_board=status_board,
                             forced_shutdown=forced_shutdown,
                             poll_interval=poll_interval,
                             analysis_retry_initial_interval=(
@@ -1046,7 +1190,7 @@ async def _admit_serially(
         # Publish only the stable operator event and closed lifecycle state.
         _event("unexpected_internal_exception")
     try:
-        _publish_if_running(status_path, "unready:fatal", stop_event)
+        status_board.publish_fatal()
     except _StatusPublishError:
         _event("status_publish_failed")
     return 1
@@ -1057,14 +1201,14 @@ async def _recover_terminal_intent(
     identity: CapabilityIdentity,
     terminal_intents: TerminalIntentRecoveryStore,
     provider_client: ProviderHttpClient,
-    status_path: Path,
-    stop_event: asyncio.Event,
+    status_board: CapabilityStatusBoard,
     forced_shutdown: asyncio.Event,
     poll_interval: float,
     pace: _Pace,
 ) -> int | None:
     """Retire one durable terminal obligation before any new admission."""
 
+    stop_event = status_board.stop_event
     if stop_event.is_set():
         return 0
     reported_store_failure_phases: set[str] = set()
@@ -1074,11 +1218,7 @@ async def _recover_terminal_intent(
         nonlocal terminal_redelivery_status_published
         if terminal_redelivery_status_published:
             return
-        _publish_if_running(
-            status_path,
-            "unready:terminal_redelivery",
-            stop_event,
-        )
+        status_board.set_terminal_redelivery(identity.key, True)
         terminal_redelivery_status_published = True
 
     def report_store_unavailable(
@@ -1104,8 +1244,7 @@ async def _recover_terminal_intent(
                 return 0
         except TerminalIntentError as error:
             return _terminal_recovery_failed(
-                status_path,
-                stop_event,
+                status_board,
                 f"terminal_intent_{error.operation}_{error.reason}",
             )
     while True:
@@ -1118,8 +1257,7 @@ async def _recover_terminal_intent(
                 return 0
         except TerminalIntentError as error:
             return _terminal_recovery_failed(
-                status_path,
-                stop_event,
+                status_board,
                 f"terminal_intent_{error.operation}_{error.reason}",
             )
     if reported_store_failure_phases:
@@ -1178,14 +1316,13 @@ async def _recover_terminal_intent(
             return 1
         if error.reconciliation is None:
             return _terminal_recovery_failed(
-                status_path,
-                stop_event,
+                status_board,
                 error.reason,
             )
         return await _hold(
-            status_path,
+            status_board,
+            identity.key,
             error.reconciliation,
-            stop_event,
             identity=identity,
         )
     if type(outcome) in (
@@ -1193,7 +1330,10 @@ async def _recover_terminal_intent(
         FailReconciliationNeeded,
     ):
         return await _hold(
-            status_path, outcome, stop_event, identity=identity
+            status_board,
+            identity.key,
+            outcome,
+            identity=identity,
         )
     if type(outcome) not in (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled):
         raise FatalRunError("terminal_intent_recovery_outcome")
@@ -1206,15 +1346,14 @@ async def _recover_terminal_intent(
 
 
 def _terminal_recovery_failed(
-    status_path: Path,
-    stop_event: asyncio.Event,
+    status_board: CapabilityStatusBoard,
     reason: str,
 ) -> int:
     """Publish the closed local cause before startup cleanup removes context."""
 
     _event("fatal_run", failure_reason=reason)
     try:
-        _publish_if_running(status_path, "unready:fatal", stop_event)
+        status_board.publish_fatal()
     except _StatusPublishError:
         _event("status_publish_failed")
     return 1
@@ -1226,9 +1365,7 @@ async def _run_selected_job(
     capability: BoundAnalysisCapability,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
-    processor_available_status: str,
-    status_path: Path,
-    stop_event: asyncio.Event,
+    status_board: CapabilityStatusBoard,
     forced_shutdown: asyncio.Event,
     poll_interval: float,
     analysis_retry_initial_interval: float,
@@ -1247,6 +1384,7 @@ async def _run_selected_job(
     """
 
     identity = capability.identity
+    stop_event = status_board.stop_event
     announced_terminal_retry_events: set[str] = set()
     terminal_retry_error: Exception | None = None
     attempt_observation_unready = False
@@ -1254,26 +1392,11 @@ async def _run_selected_job(
     analysis_unready = False
     analysis_retry_count = 0
     next_analysis_retry_interval = analysis_retry_initial_interval
-    published_operation_status = processor_available_status
 
     def retain_operation_control_error(error: Exception) -> None:
         nonlocal operation_control_error
         if operation_control_error is None:
             operation_control_error = error
-
-    def publish_operation_status() -> None:
-        nonlocal published_operation_status
-        status = processor_available_status
-        if (
-            processor_available_status == "unready:server_a"
-            or attempt_observation_unready
-        ):
-            status = "unready:server_a"
-        elif analysis_unready:
-            status = "unready:analysis"
-        if status != published_operation_status:
-            _publish_if_running(status_path, status, stop_event)
-            published_operation_status = status
 
     async def report_attempt_observation_availability(
         available: bool,
@@ -1286,7 +1409,7 @@ async def _run_selected_job(
             elif available and attempt_observation_unready:
                 attempt_observation_unready = False
                 _event("attempt_observation_recovered")
-            publish_operation_status()
+            status_board.set_attempt_observation_available(identity.key, available)
             return True
         except Exception as error:
             # Let the controller join analysis and observation before this
@@ -1310,7 +1433,7 @@ async def _run_selected_job(
                     retry_count=str(analysis_retry_count),
                     **_capability_event_facts(identity),
                 )
-            publish_operation_status()
+            status_board.set_analysis_available(identity.key, available)
             return True
         except Exception as error:
             retain_operation_control_error(error)
@@ -1351,11 +1474,7 @@ async def _run_selected_job(
         _event(event_code, **facts)
         announced_terminal_retry_events.add(event_code)
         if first_retry_event:
-            _publish_if_running(
-                status_path,
-                "unready:terminal_redelivery",
-                stop_event,
-            )
+            status_board.set_terminal_redelivery(identity.key, True)
 
     async def wait_before_terminal_retention_retry(
         store_unavailability: TerminalIntentUnavailable,
@@ -1470,9 +1589,9 @@ async def _run_selected_job(
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
             return await _hold(
-                status_path,
+                status_board,
+                identity.key,
                 error.reconciliation,
-                stop_event,
                 identity=identity,
             )
         if terminal_retry_error is not None:
@@ -1502,13 +1621,10 @@ async def _run_selected_job(
                 # A terminal operation may retire processor capability. Withdraw
                 # ready before revalidation; restore the independently known
                 # Server A status only after the processor is available.
-                _publish_if_running(status_path, "unready:runner", stop_event)
+                status_board.revalidate_runner_after_terminal(identity.key)
                 if not await _wait_for_processor_ready(
                     capability,
-                    processor_available_status=processor_available_status,
-                    last_published_status="unready:runner",
-                    status_path=status_path,
-                    stop_event=stop_event,
+                    status_board=status_board,
                     poll_interval=poll_interval,
                     pace=pace,
                 ):
@@ -1528,26 +1644,22 @@ async def _run_selected_job(
             case SelectionNotAdmitted():
                 return None
             case AnalysisProcessorUnavailable():
-                _publish_if_running(status_path, "unready:runner", stop_event)
+                status_board.set_runner_ready(identity.key, False)
                 _event("runner_unavailable", **_runner_event_facts(identity))
                 if await pace(stop_event, poll_interval):
                     return 0
                 if not await _wait_for_processor_ready(
                     capability,
-                    processor_available_status=processor_available_status,
-                    last_published_status="unready:runner",
-                    status_path=status_path,
-                    stop_event=stop_event,
+                    status_board=status_board,
                     poll_interval=poll_interval,
                     pace=pace,
                 ):
                     return 0
             case InputReadUnavailable() | StartNotDelivered():
                 if not await _wait_after_unavailability(
-                    status_path,
-                    "unready:server_a",
+                    status_board,
+                    identity.key,
                     "server_a_unavailable",
-                    stop_event,
                     poll_interval,
                     pace,
                 ):
@@ -1555,7 +1667,10 @@ async def _run_selected_job(
                 return outcome
             case ExistingInProgress() | StartConflict():
                 return await _hold(
-                    status_path, outcome, stop_event, identity=identity
+                    status_board,
+                    identity.key,
+                    outcome,
+                    identity=identity,
                 )
             case (
                 StartReconciliationNeeded()
@@ -1564,7 +1679,10 @@ async def _run_selected_job(
                 | AnalysisReconciliationNeeded()
             ):
                 return await _hold(
-                    status_path, outcome, stop_event, identity=identity
+                    status_board,
+                    identity.key,
+                    outcome,
+                    identity=identity,
                 )
             case _:
                 raise FatalRunError("unexpected_run_outcome")
@@ -1574,23 +1692,19 @@ async def _run_selected_job(
 async def _wait_for_processor_ready(
     capability: BoundAnalysisCapability,
     *,
-    processor_available_status: str,
-    last_published_status: str | None,
-    status_path: Path,
-    stop_event: asyncio.Event,
+    status_board: CapabilityStatusBoard,
     poll_interval: float,
     pace: _Pace,
 ) -> bool:
     """Own health-facing readiness and recovery pacing.
 
-    ``processor_available_status`` preserves a degradation already owned by
-    another dependency; processor recovery alone must not claim overall health.
-    ``last_published_status`` suppresses same-state replacements; it is a
-    call-scoped write fact, not an independent health record.
+    The status board preserves independently known dependency degradation and
+    suppresses same-state replacements.
     ``run_one`` still checks immediately before attempt-start mutation because
     capability can disappear after this operational gate.
     """
 
+    stop_event = status_board.stop_event
     while not stop_event.is_set():
         try:
             processor_ready = await capability.processor.ensure_ready()
@@ -1600,19 +1714,7 @@ async def _wait_for_processor_ready(
             raise FatalRunError("analysis_processor_readiness_result")
         if stop_event.is_set():
             return False
-        # DESIGN-SMELL: One processor's capability-specific readiness still
-        # controls process-wide runner status. Several processors have no
-        # aggregation rule despite the attributed unavailable event.
-        desired_status = (
-            processor_available_status if processor_ready else "unready:runner"
-        )
-        if desired_status != last_published_status:
-            _publish_if_running(
-                status_path,
-                desired_status,
-                stop_event,
-            )
-            last_published_status = desired_status
+        status_board.set_runner_ready(capability.identity.key, processor_ready)
         if processor_ready:
             return True
         _event(
@@ -1625,29 +1727,18 @@ async def _wait_for_processor_ready(
 
 
 async def _wait_after_unavailability(
-    status_path: Path,
-    status: str,
+    status_board: CapabilityStatusBoard,
+    capability_key: str,
     event_code: str,
-    stop_event: asyncio.Event,
     poll_interval: float,
     pace: _Pace,
 ) -> bool:
-    _publish_if_running(status_path, status, stop_event)
+    stop_event = status_board.stop_event
+    status_board.set_feed_available(capability_key, False)
     _event(event_code)
     if await pace(stop_event, poll_interval):
         return False
     return True
-
-
-def _publish_if_running(
-    path: Path,
-    status_value: str,
-    stop_event: asyncio.Event,
-) -> None:
-    """Keep draining monotonic once the process root has published stopping."""
-
-    if not stop_event.is_set():
-        _publish_status(path, status_value)
 
 
 def _reconciliation_operator_facts(
@@ -1844,14 +1935,15 @@ def _report_hold(
 
 
 async def _hold(
-    status_path: Path,
+    status_board: CapabilityStatusBoard,
+    capability_key: str,
     outcome: _HoldOutcome,
-    stop_event: asyncio.Event,
     *,
     identity: CapabilityIdentity,
 ) -> int:
+    stop_event = status_board.stop_event
     status = _report_hold(outcome, identity=identity)
-    _publish_if_running(status_path, status, stop_event)
+    status_board.set_hold(capability_key, status)
     await stop_event.wait()
     return 1
 
