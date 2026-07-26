@@ -14,7 +14,7 @@ import json
 import math
 from pathlib import Path
 import tomllib
-from typing import Never
+from typing import Never, cast
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -28,6 +28,7 @@ from magnet_provider.interpreter import (
     InterpreterToolInvocation,
     InterpreterTransportError,
     InterpreterTurn,
+    require_interpreter_endpoint_identity,
 )
 from magnet_provider.local_input import (
     LocalInputFailureReason,
@@ -86,13 +87,49 @@ _TOOLS = [
 ]
 
 
-@dataclass(frozen=True, slots=True)
-class _EndpointConfig:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OpenAIChatEndpointSpec:
     configuration_id: str
-    url: str
+    url: str = field(repr=False)
     api_key: str = field(repr=False)
     model: str
     reasoning_effort: str | None
+
+    def __post_init__(self) -> None:
+        require_interpreter_endpoint_identity(self.configuration_id, self.model)
+        _require_endpoint_url(self.url)
+        _require_api_key(self.api_key)
+        _require_reasoning_effort(self.reasoning_effort)
+
+
+@dataclass(frozen=True, slots=True)
+class _ParsedEndpointConfig:
+    configuration_id: object
+    url: str = field(repr=False)
+    api_key: str = field(repr=False)
+    model: object
+    reasoning_effort: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OpenAIChatCallPolicy:
+    request_timeout_seconds: float
+    turn_timeout_seconds: float
+
+    def __post_init__(self) -> None:
+        request_timeout = _require_timeout(
+            self.request_timeout_seconds, "request_timeout_seconds"
+        )
+        turn_timeout = _require_timeout(
+            self.turn_timeout_seconds, "turn_timeout_seconds"
+        )
+        if turn_timeout < _MAX_HTTP_ATTEMPTS * request_timeout + _RETRY_DELAY_SECONDS:
+            raise ValueError(
+                "turn_timeout_seconds must cover both request attempts and their "
+                "retry delay"
+            )
+        object.__setattr__(self, "request_timeout_seconds", request_timeout)
+        object.__setattr__(self, "turn_timeout_seconds", turn_timeout)
 
 
 class OpenAIChatEndpoints:
@@ -129,7 +166,7 @@ class _OpenAIChatCall:
 
     def __init__(
         self,
-        config: _EndpointConfig,
+        config: OpenAIChatEndpointSpec,
         *,
         http_client: httpx.AsyncClient,
         pending_response_releases: set[asyncio.Task[None]],
@@ -321,31 +358,63 @@ def load_openai_chat_endpoints(
     request_timeout_seconds: float,
     turn_timeout_seconds: float,
 ) -> OpenAIChatEndpoints:
-    """Load one ordered endpoint per TOML file from a runtime directory.
-
-    Filenames determine fallback order. Their contents are read once at
-    composition; unlike prompts, endpoint identity and credentials cannot
-    change underneath an in-flight provider process.
-    """
+    """Compatibility shim until model-behavior proof uses explicit preparation."""
 
     if not isinstance(http_client, httpx.AsyncClient):
         raise TypeError("http_client must be an httpx.AsyncClient")
-    request_timeout = _require_timeout(
-        request_timeout_seconds,
-        "request_timeout_seconds",
+    policy = OpenAIChatCallPolicy(
+        request_timeout_seconds=request_timeout_seconds,
+        turn_timeout_seconds=turn_timeout_seconds,
     )
-    turn_timeout = _require_timeout(turn_timeout_seconds, "turn_timeout_seconds")
-    minimum_retry_envelope = (
-        _MAX_HTTP_ATTEMPTS * request_timeout + _RETRY_DELAY_SECONDS
+    specs = load_openai_chat_endpoint_specs(directory)
+    return bind_openai_chat_endpoints(
+        specs,
+        policy,
+        http_client=http_client,
     )
-    if turn_timeout < minimum_retry_envelope:
-        raise ValueError(
-            "turn_timeout_seconds must cover both request attempts and their "
-            "retry delay"
-        )
+
+
+def load_openai_chat_endpoint_specs(
+    directory: str | Path,
+    /,
+) -> tuple[OpenAIChatEndpointSpec, ...]:
+    """Snapshot and validate ordered endpoint configuration without live I/O."""
+
+    raw_configs = _snapshot_endpoint_configs(Path(directory))
+    if not raw_configs:
+        raise ValueError("interpreter configuration directory has no TOML files")
+    configs = tuple(_parse_config(raw) for raw in raw_configs)
+    specs = tuple(_prepare_endpoint_spec(config) for config in configs)
+    specs = _require_endpoint_specs(specs)
+    return specs
+
+
+def bind_openai_chat_endpoints(
+    specs: tuple[OpenAIChatEndpointSpec, ...],
+    policy: OpenAIChatCallPolicy,
+    /,
+    *,
+    http_client: httpx.AsyncClient,
+) -> OpenAIChatEndpoints:
+    """Bind prepared endpoint facts to one live HTTP and release owner."""
+
+    _require_endpoint_specs(specs)
+    if type(policy) is not OpenAIChatCallPolicy:
+        raise TypeError("policy must be an exact OpenAIChatCallPolicy")
+    if not isinstance(http_client, httpx.AsyncClient):
+        raise TypeError("http_client must be an httpx.AsyncClient")
+    pending_response_releases: set[asyncio.Task[None]] = set()
+    endpoints = tuple(
+        _bind_endpoint(spec, policy, http_client, pending_response_releases)
+        for spec in specs
+    )
+    return OpenAIChatEndpoints(endpoints, pending_response_releases)
+
+
+def _snapshot_endpoint_configs(directory: Path) -> tuple[bytes, ...]:
     try:
-        raw_configs = read_ordered_bounded_regular_files(
-            Path(directory),
+        return read_ordered_bounded_regular_files(
+            directory,
             filename_suffix=".toml",
             maximum_directory_entries=_MAX_CONFIG_DIRECTORY_ENTRIES,
             maximum_files=MAX_INTERPRETER_ENDPOINTS,
@@ -353,36 +422,22 @@ def load_openai_chat_endpoints(
         )
     except LocalInputSnapshotError as error:
         _raise_config_snapshot_error(error.reason)
-    if not raw_configs:
-        raise ValueError("interpreter configuration directory has no TOML files")
 
-    configs = tuple(_parse_config(raw) for raw in raw_configs)
-    endpoints: list[InterpreterEndpoint] = []
-    pending_response_releases: set[asyncio.Task[None]] = set()
-    for config in configs:
-        call = _OpenAIChatCall(
-            config,
-            http_client=http_client,
-            pending_response_releases=pending_response_releases,
-            request_timeout_seconds=request_timeout,
-            turn_timeout_seconds=turn_timeout,
-        )
-        try:
-            endpoint = InterpreterEndpoint(
-                config.configuration_id,
-                config.model,
-                call,
-            )
-        except TypeError:
-            # Endpoint provenance is generic result evidence. Keep its one
-            # contract in InterpreterEndpoint while projecting config rejection
-            # locally. The narrow handler must not relabel call construction.
-            raise ValueError("invalid interpreter endpoint identity") from None
-        endpoints.append(endpoint)
-    configuration_ids = [endpoint.configuration_id for endpoint in endpoints]
-    if len(set(configuration_ids)) != len(configuration_ids):
-        raise ValueError("interpreter configuration IDs must be unique")
-    return OpenAIChatEndpoints(tuple(endpoints), pending_response_releases)
+
+def _bind_endpoint(
+    spec: OpenAIChatEndpointSpec,
+    policy: OpenAIChatCallPolicy,
+    http_client: httpx.AsyncClient,
+    pending_response_releases: set[asyncio.Task[None]],
+) -> InterpreterEndpoint:
+    call = _OpenAIChatCall(
+        spec,
+        http_client=http_client,
+        pending_response_releases=pending_response_releases,
+        request_timeout_seconds=policy.request_timeout_seconds,
+        turn_timeout_seconds=policy.turn_timeout_seconds,
+    )
+    return InterpreterEndpoint(spec.configuration_id, spec.model, call)
 
 
 def _raise_config_snapshot_error(reason: LocalInputFailureReason) -> Never:
@@ -399,7 +454,39 @@ def _raise_config_snapshot_error(reason: LocalInputFailureReason) -> Never:
     raise ValueError("interpreter configuration directory is unreadable") from None
 
 
-def _parse_config(raw: bytes) -> _EndpointConfig:
+def _parse_config(raw: bytes) -> _ParsedEndpointConfig:
+    document = _parse_config_document(raw)
+    api_key = document["api_key"]
+    reasoning_effort = document.get("reasoning_effort")
+    _require_api_key(api_key)
+    _require_reasoning_effort(reasoning_effort)
+    return _ParsedEndpointConfig(
+        configuration_id=document["id"],
+        url=_chat_completions_url(document["base_url"]),
+        api_key=cast(str, api_key),
+        model=document["model"],
+        reasoning_effort=cast(str | None, reasoning_effort),
+    )
+
+
+def _prepare_endpoint_spec(config: _ParsedEndpointConfig) -> OpenAIChatEndpointSpec:
+    try:
+        require_interpreter_endpoint_identity(
+            config.configuration_id,
+            config.model,
+        )
+    except TypeError:
+        raise ValueError("invalid interpreter endpoint identity") from None
+    return OpenAIChatEndpointSpec(
+        configuration_id=cast(str, config.configuration_id),
+        url=config.url,
+        api_key=config.api_key,
+        model=cast(str, config.model),
+        reasoning_effort=config.reasoning_effort,
+    )
+
+
+def _parse_config_document(raw: bytes) -> dict[str, object]:
     try:
         document = tomllib.loads(raw.decode("utf-8", errors="strict"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError):
@@ -410,28 +497,37 @@ def _parse_config(raw: bytes) -> _EndpointConfig:
         or not fields.issubset(_REQUIRED_CONFIG_FIELDS | _OPTIONAL_CONFIG_FIELDS)
     ):
         raise ValueError("invalid interpreter endpoint configuration fields")
+    return document
 
-    configuration_id = document["id"]
-    model = document["model"]
-    api_key = document["api_key"]
-    reasoning_effort = document.get("reasoning_effort")
-    if type(api_key) is not str or not api_key:
+
+def _require_api_key(value: object) -> None:
+    if type(value) is not str or not value:
         raise ValueError("invalid interpreter API key")
-    if (
-        reasoning_effort is not None
-        and (
-            type(reasoning_effort) is not str
-            or reasoning_effort not in _REASONING_EFFORTS
-        )
+
+
+def _require_reasoning_effort(value: object) -> None:
+    if value is not None and (
+        type(value) is not str or value not in _REASONING_EFFORTS
     ):
         raise ValueError("invalid interpreter reasoning effort")
-    return _EndpointConfig(
-        configuration_id=configuration_id,
-        url=_chat_completions_url(document["base_url"]),
-        api_key=api_key,
-        model=model,
-        reasoning_effort=reasoning_effort,
-    )
+
+
+def _require_endpoint_specs(
+    specs: object,
+) -> tuple[OpenAIChatEndpointSpec, ...]:
+    if type(specs) is not tuple or not specs:
+        raise TypeError("specs must be a non-empty exact tuple")
+    if len(specs) > MAX_INTERPRETER_ENDPOINTS:
+        raise ValueError(
+            f"at most {MAX_INTERPRETER_ENDPOINTS} interpreter endpoints are supported"
+        )
+    if any(type(spec) is not OpenAIChatEndpointSpec for spec in specs):
+        raise TypeError("specs must contain exact OpenAIChatEndpointSpec values")
+    prepared = cast(tuple[OpenAIChatEndpointSpec, ...], specs)
+    configuration_ids = [spec.configuration_id for spec in prepared]
+    if len(set(configuration_ids)) != len(configuration_ids):
+        raise ValueError("interpreter configuration IDs must be unique")
+    return prepared
 
 
 def _chat_completions_url(value: object) -> str:
@@ -470,6 +566,19 @@ def _chat_completions_url(value: object) -> str:
         return str(httpx.URL(canonical + "/chat/completions"))
     except httpx.InvalidURL:
         raise ValueError("invalid interpreter base URL") from None
+
+
+def _require_endpoint_url(value: object) -> None:
+    if type(value) is not str or not value.endswith("/chat/completions"):
+        raise ValueError("invalid interpreter endpoint URL")
+    try:
+        canonical = _chat_completions_url(
+            value.removesuffix("/chat/completions")
+        )
+    except ValueError:
+        raise ValueError("invalid interpreter endpoint URL") from None
+    if canonical != value:
+        raise ValueError("invalid interpreter endpoint URL")
 
 
 def _require_timeout(value: object, field_name: str) -> float:

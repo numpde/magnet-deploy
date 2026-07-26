@@ -12,8 +12,10 @@ from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntime
 from magnet_provider.capability_definition import CapabilityDefinition
 from magnet_provider.openai_chat_interpreter import (
-    OpenAIChatEndpoints,
-    load_openai_chat_endpoints,
+    OpenAIChatCallPolicy,
+    OpenAIChatEndpointSpec,
+    bind_openai_chat_endpoints,
+    load_openai_chat_endpoint_specs,
 )
 from magnet_provider.startup_documents import CapabilityProcessConfig
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
@@ -49,8 +51,13 @@ def _prepare_runtime(
     config: CapabilityProcessConfig,
 ) -> None:
     e01_runtime = cast(E01Runtime, runtime)
+    endpoint_specs, call_policy = _prepare_endpoint_binding(config)
     e01_runtime.prepare(
-        load_interpreter_endpoints=partial(_load_endpoints, config),
+        bind_interpreter_endpoints=partial(
+            bind_openai_chat_endpoints,
+            endpoint_specs,
+            call_policy,
+        ),
         interpretation_timeout_seconds=config.interpretation_timeout_seconds,
         runner_socket_path=_RUNNER_SOCKET_PATH,
         runner_startup_timeout_seconds=config.runner_startup_timeout_seconds,
@@ -63,20 +70,23 @@ def _validate_startup(
     *,
     interpreter_http: httpx.AsyncClient,
 ) -> None:
-    _load_endpoints(config, interpreter_http=interpreter_http)
-
-
-def _load_endpoints(
-    config: CapabilityProcessConfig,
-    *,
-    interpreter_http: httpx.AsyncClient,
-) -> OpenAIChatEndpoints:
-    return load_openai_chat_endpoints(
-        _INTERPRETER_CONFIG_DIRECTORY,
+    endpoint_specs, call_policy = _prepare_endpoint_binding(config)
+    bind_openai_chat_endpoints(
+        endpoint_specs,
+        call_policy,
         http_client=interpreter_http,
+    )
+
+
+def _prepare_endpoint_binding(
+    config: CapabilityProcessConfig,
+) -> tuple[tuple[OpenAIChatEndpointSpec, ...], OpenAIChatCallPolicy]:
+    policy = OpenAIChatCallPolicy(
         request_timeout_seconds=config.interpreter_request_timeout_seconds,
         turn_timeout_seconds=config.interpreter_turn_timeout_seconds,
     )
+    specs = load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_DIRECTORY)
+    return specs, policy
 
 
 E01_CAPABILITY = CapabilityDefinition(

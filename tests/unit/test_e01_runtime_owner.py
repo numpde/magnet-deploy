@@ -84,7 +84,7 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIs(runtime.processor, sentinel.processor)
         open_http.assert_called_once_with(timeout=None, trust_env=False)
-        loader.assert_called_once_with(interpreter_http=sentinel.http)
+        loader.assert_called_once_with(http_client=sentinel.http)
         open_runner.assert_called_once_with(
             socket_path="/run/runner.sock", startup_timeout=3, request_timeout=5
         )
@@ -198,7 +198,7 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
 
 def _prepare(runtime: E01Runtime, loader: Mock):
     return runtime.prepare(
-        load_interpreter_endpoints=loader,
+        bind_interpreter_endpoints=loader,
         interpretation_timeout_seconds=7,
         runner_socket_path="/run/runner.sock",
         runner_startup_timeout_seconds=3,

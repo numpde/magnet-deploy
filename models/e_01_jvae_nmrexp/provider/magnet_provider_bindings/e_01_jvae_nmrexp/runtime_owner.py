@@ -21,11 +21,11 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
 RUNNER_REF = "e_01_jvae_nmrexp"
 
 
-class LoadInterpreterEndpoints(Protocol):
+class BindInterpreterEndpoints(Protocol):
     def __call__(
         self,
         *,
-        interpreter_http: httpx.AsyncClient,
+        http_client: httpx.AsyncClient,
     ) -> OpenAIChatEndpoints: ...
 
 
@@ -43,7 +43,7 @@ class E01Runtime:
     def prepare(
         self,
         *,
-        load_interpreter_endpoints: LoadInterpreterEndpoints,
+        bind_interpreter_endpoints: BindInterpreterEndpoints,
         interpretation_timeout_seconds: float,
         runner_socket_path: str,
         runner_startup_timeout_seconds: float,
@@ -53,7 +53,7 @@ class E01Runtime:
 
         if self._interpreter_http is not None or self._local_close_task is not None:
             raise RuntimeError("E01 runtime preparation is not available")
-        endpoints = self._prepare_interpreter(load_interpreter_endpoints)
+        endpoints = self._prepare_interpreter(bind_interpreter_endpoints)
         runner = self._prepare_runner(
             runner_socket_path,
             runner_startup_timeout_seconds,
@@ -97,11 +97,11 @@ class E01Runtime:
 
     def _prepare_interpreter(
         self,
-        load: LoadInterpreterEndpoints,
+        bind: BindInterpreterEndpoints,
     ) -> OpenAIChatEndpoints:
         interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
         self._interpreter_http = interpreter_http
-        endpoints = load(interpreter_http=interpreter_http)
+        endpoints = bind(http_client=interpreter_http)
         self._interpreter_endpoints = endpoints
         return endpoints
 

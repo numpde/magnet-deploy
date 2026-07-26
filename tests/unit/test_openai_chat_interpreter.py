@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import FrozenInstanceError
 import json
 import os
 from pathlib import Path
@@ -21,12 +22,156 @@ from magnet_provider.local_input import (
     LocalInputSnapshotError,
 )
 from magnet_provider.openai_chat_interpreter import (
+    OpenAIChatCallPolicy,
+    OpenAIChatEndpointSpec,
     OpenAIChatEndpoints,
+    bind_openai_chat_endpoints,
+    load_openai_chat_endpoint_specs,
     load_openai_chat_endpoints,
 )
 
 
 class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_loads_resource_free_redacted_specs_in_filename_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            _write_config(
+                directory / "20-local.toml",
+                configuration_id="local",
+                api_key="local-secret",
+            )
+            _write_config(
+                directory / "10-remote.toml",
+                configuration_id="remote",
+                api_key="remote-secret",
+            )
+
+            with patch(
+                "magnet_provider.openai_chat_interpreter._OpenAIChatCall"
+            ) as live_call:
+                specs = load_openai_chat_endpoint_specs(directory)
+
+        self.assertEqual(
+            [spec.configuration_id for spec in specs],
+            ["remote", "local"],
+        )
+        self.assertTrue(all(type(spec) is OpenAIChatEndpointSpec for spec in specs))
+        self.assertNotIn("remote-secret", repr(specs))
+        self.assertNotIn("local-secret", repr(specs))
+        live_call.assert_not_called()
+        with self.assertRaises(FrozenInstanceError):
+            specs[0].model = "changed"  # type: ignore[misc]
+
+    async def test_call_policy_owns_timeout_normalization_and_envelope(self) -> None:
+        policy = OpenAIChatCallPolicy(
+            request_timeout_seconds=4,
+            turn_timeout_seconds=10,
+        )
+        self.assertEqual(policy.request_timeout_seconds, 4.0)
+        self.assertEqual(policy.turn_timeout_seconds, 10.0)
+
+        with self.assertRaisesRegex(ValueError, "must cover both request attempts"):
+            OpenAIChatCallPolicy(
+                request_timeout_seconds=5,
+                turn_timeout_seconds=10,
+            )
+
+    async def test_call_policy_rejects_nonpositive_and_nonfinite_timeouts(self) -> None:
+        for request_timeout, turn_timeout in (
+            (True, 10),
+            (0, 10),
+            (float("inf"), 10),
+            (4, False),
+            (4, 0),
+            (4, float("nan")),
+        ):
+            with self.subTest(
+                request_timeout=request_timeout,
+                turn_timeout=turn_timeout,
+            ), self.assertRaisesRegex(ValueError, "must be positive and finite"):
+                OpenAIChatCallPolicy(
+                    request_timeout_seconds=request_timeout,
+                    turn_timeout_seconds=turn_timeout,
+                )
+
+    async def test_binding_uses_the_immutable_snapshot_without_file_reads(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            config_path = directory / "10-only.toml"
+            _write_config(config_path, model="prepared-model")
+            specs = load_openai_chat_endpoint_specs(directory)
+            config_path.write_text("invalid =", encoding="utf-8")
+
+            async with httpx.AsyncClient() as client:
+                endpoints = bind_openai_chat_endpoints(
+                    specs,
+                    OpenAIChatCallPolicy(
+                        request_timeout_seconds=4,
+                        turn_timeout_seconds=10,
+                    ),
+                    http_client=client,
+                )
+
+        self.assertEqual(endpoints.endpoints[0].model, "prepared-model")
+
+    async def test_duplicate_ids_fail_during_resource_free_loading(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            _write_config(directory / "10-first.toml", configuration_id="same")
+            _write_config(directory / "20-second.toml", configuration_id="same")
+
+            with self.assertRaisesRegex(ValueError, "IDs must be unique"):
+                load_openai_chat_endpoint_specs(directory)
+
+    async def test_openai_fields_precede_identity_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            (directory / "10-only.toml").write_text(
+                'id = "UPPER"\nbase_url = "https://example.test"\n'
+                'api_key = ""\nmodel = "model"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "invalid interpreter API key"):
+                load_openai_chat_endpoint_specs(directory)
+
+    async def test_all_openai_fields_precede_any_identity_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            _write_config(directory / "10-first.toml", configuration_id="UPPER")
+            _write_config(directory / "20-second.toml", base_url="not-a-url")
+            with self.assertRaisesRegex(ValueError, "invalid interpreter base URL"):
+                load_openai_chat_endpoint_specs(directory)
+
+    async def test_bind_requires_an_exact_nonempty_spec_tuple(self) -> None:
+        policy = OpenAIChatCallPolicy(
+            request_timeout_seconds=4,
+            turn_timeout_seconds=10,
+        )
+        async with httpx.AsyncClient() as client:
+            for specs in ((), [], (object(),)):
+                with self.subTest(specs=specs), self.assertRaises(TypeError):
+                    bind_openai_chat_endpoints(  # type: ignore[arg-type]
+                        specs,
+                        policy,
+                        http_client=client,
+                    )
+
+    async def test_bind_requires_an_exact_call_policy(self) -> None:
+        spec = OpenAIChatEndpointSpec(
+            configuration_id="only",
+            url="https://example.test/chat/completions",
+            api_key="secret",
+            model="model",
+            reasoning_effort=None,
+        )
+        async with httpx.AsyncClient() as client:
+            with self.assertRaisesRegex(TypeError, "exact OpenAIChatCallPolicy"):
+                bind_openai_chat_endpoints(  # type: ignore[arg-type]
+                    (spec,),
+                    object(),
+                    http_client=client,
+                )
+
     async def test_ordered_configs_make_standard_chat_completion_calls(self) -> None:
         requests: list[httpx.Request] = []
 

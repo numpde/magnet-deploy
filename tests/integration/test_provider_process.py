@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, call, Mock, patch
+from unittest.mock import AsyncMock, call, Mock, patch, sentinel
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -2809,10 +2809,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime.runner_contract_id = E01_RUNNER_CONTRACT_ID
 
         def prepare_runtime(**arguments: object) -> None:
-            load = arguments["load_interpreter_endpoints"]
-            if not callable(load):
-                raise AssertionError("runtime endpoint loader must be callable")
-            self.assertIs(load(interpreter_http=interpreter), endpoints)
+            bind = arguments["bind_interpreter_endpoints"]
+            if not callable(bind):
+                raise AssertionError("runtime endpoint binder must be callable")
+            self.assertIs(bind(http_client=interpreter), endpoints)
 
         runtime.prepare.side_effect = prepare_runtime
 
@@ -2857,9 +2857,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._construct_provider_client",
             return_value=provider,
         ), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.binding._load_endpoints",
+            "magnet_provider_bindings.e_01_jvae_nmrexp.binding._prepare_endpoint_binding",
+            return_value=((sentinel.endpoint_spec,), sentinel.call_policy),
+        ) as prepare_endpoints, patch(
+            "magnet_provider_bindings.e_01_jvae_nmrexp.binding.bind_openai_chat_endpoints",
+            autospec=True,
             return_value=endpoints,
-        ) as construct_endpoints, patch(
+        ) as bind_endpoints, patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding.E01Runtime",
             return_value=runtime,
         ), patch(
@@ -2890,15 +2894,16 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             prepared,
             {
-                "load_interpreter_endpoints": prepared["load_interpreter_endpoints"],
+                "bind_interpreter_endpoints": prepared["bind_interpreter_endpoints"],
                 "interpretation_timeout_seconds": 240.0,
                 "runner_socket_path": "/run/magnet/runner.sock",
                 "runner_startup_timeout_seconds": 45.0,
                 "runner_request_timeout_seconds": 300.0,
             },
         )
-        construct_endpoints.assert_called_once_with(
-            _capability_config(), interpreter_http=interpreter
+        prepare_endpoints.assert_called_once_with(_capability_config())
+        bind_endpoints.assert_called_once_with(
+            (sentinel.endpoint_spec,), sentinel.call_policy, http_client=interpreter
         )
         capability = serve.call_args.kwargs["lane"].capability
         self.assertIs(capability.authority, authority)

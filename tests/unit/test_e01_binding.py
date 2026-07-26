@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider.startup_documents import CapabilityProcessConfig
+from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_CAPABILITY
 
 
@@ -61,29 +64,82 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
     def test_prepares_runtime_with_e01_resource_facts(self) -> None:
         runtime = Mock()
         config = _runtime_config()
-        E01_CAPABILITY.prepare_runtime(runtime, config)
+        specs = (object(),)
+        policy = object()
+        with patch(
+            f"{_BINDING_MODULE}._prepare_endpoint_binding",
+            return_value=(specs, policy),
+        ):
+            E01_CAPABILITY.prepare_runtime(runtime, config)
 
         prepared = runtime.prepare.call_args.kwargs
         self.assertEqual(prepared["runner_socket_path"], "/run/magnet/runner.sock")
         self.assertEqual(prepared["interpretation_timeout_seconds"], 240.0)
         self.assertEqual(prepared["runner_startup_timeout_seconds"], 45.0)
         self.assertEqual(prepared["runner_request_timeout_seconds"], 300.0)
+        self.assertIn("bind_interpreter_endpoints", prepared)
 
-    def test_runtime_and_startup_share_the_endpoint_loader(self) -> None:
+    def test_prepares_the_fixed_endpoint_snapshot(self) -> None:
+        specs = (object(),)
+        with patch(
+            f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
+            return_value=specs,
+        ) as load:
+            prepared_specs, _policy = e01_binding._prepare_endpoint_binding(
+                _runtime_config()
+            )
+
+        self.assertIs(prepared_specs, specs)
+        load.assert_called_once_with(
+            Path("/run/secrets/magnet-provider/openai-chat-completions.d")
+        )
+
+    def test_prepares_the_call_policy_from_e01_config(self) -> None:
+        with patch(
+            f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
+            return_value=(object(),),
+        ):
+            _specs, policy = e01_binding._prepare_endpoint_binding(_runtime_config())
+
+        self.assertIs(type(policy), OpenAIChatCallPolicy)
+        self.assertEqual(policy.request_timeout_seconds, 30.0)
+        self.assertEqual(policy.turn_timeout_seconds, 90.0)
+
+    def test_endpoint_preparation_failure_precedes_runtime_preparation(self) -> None:
+        runtime = Mock()
+        with patch(
+            f"{_BINDING_MODULE}._prepare_endpoint_binding",
+            side_effect=ValueError("invalid endpoint configuration"),
+        ), self.assertRaisesRegex(ValueError, "invalid endpoint configuration"):
+            E01_CAPABILITY.prepare_runtime(runtime, _runtime_config())
+
+        runtime.prepare.assert_not_called()
+
+    def test_runtime_and_startup_share_prepared_endpoint_facts(self) -> None:
         config = _runtime_config()
         interpreter_http = Mock()
         endpoints = object()
         runtime = Mock()
-        with patch(f"{_BINDING_MODULE}._load_endpoints", return_value=endpoints) as load:
+        specs = (object(),)
+        policy = object()
+        with patch(
+            f"{_BINDING_MODULE}._prepare_endpoint_binding",
+            return_value=(specs, policy),
+        ) as prepare, patch(
+            f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
+            autospec=True,
+            return_value=endpoints,
+        ) as bind:
             E01_CAPABILITY.prepare_runtime(runtime, config)
-            callback = runtime.prepare.call_args.kwargs["load_interpreter_endpoints"]
-            self.assertIs(callback(interpreter_http=interpreter_http), endpoints)
+            callback = runtime.prepare.call_args.kwargs["bind_interpreter_endpoints"]
+            self.assertIs(callback(http_client=interpreter_http), endpoints)
             E01_CAPABILITY.validate_startup(
                 config, interpreter_http=interpreter_http
             )
 
-        self.assertEqual(load.call_count, 2)
-        load.assert_called_with(config, interpreter_http=interpreter_http)
+        self.assertEqual(prepare.call_count, 2)
+        self.assertEqual(bind.call_count, 2)
+        bind.assert_called_with(specs, policy, http_client=interpreter_http)
 
 
 if __name__ == "__main__":
