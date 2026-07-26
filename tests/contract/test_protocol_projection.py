@@ -527,26 +527,40 @@ class ProtocolProjectionTests(unittest.TestCase):
         )
         self.assertIn("condition_code", progress_request["required"])
         self.assertIn("condition_code", progress_response["required"])
-        condition_code = progress_request["properties"]["condition_code"]
-        self.assertEqual(
-            [variant["type"] for variant in condition_code["oneOf"]],
-            ["string", "null"],
-        )
-        self.assertEqual(
-            condition_code["oneOf"][0]["maxLength"],
+        condition_code_semantics = (
+            "string",
             attempt_progress_contract._MAX_CONDITION_CODE_CHARACTERS,
-        )
-        self.assertEqual(
-            condition_code["oneOf"][0]["pattern"],
             (
                 f"^{attempt_progress_contract._CONDITION_CODE.pattern}"
                 r"(?![\s\S])"
             ),
         )
-        self.assertEqual(
+        for condition_code in (
+            progress_request["properties"]["condition_code"],
             progress_response["properties"]["condition_code"],
-            condition_code,
-        )
+        ):
+            self.assertEqual(set(condition_code), {"description", "oneOf"})
+            self.assertIs(type(condition_code["description"]), str)
+            self.assertEqual(len(condition_code["oneOf"]), 2)
+            string_variant, null_variant = condition_code["oneOf"]
+            self.assertEqual(
+                set(string_variant),
+                {"description", "maxLength", "pattern", "type"},
+            )
+            self.assertIs(type(string_variant["description"]), str)
+            self.assertEqual(set(null_variant), {"type"})
+            self.assertEqual(
+                (string_variant["type"], null_variant["type"]),
+                ("string", "null"),
+            )
+            self.assertEqual(
+                (
+                    string_variant["type"],
+                    string_variant["maxLength"],
+                    string_variant["pattern"],
+                ),
+                condition_code_semantics,
+            )
         complete = _projected_schema(
             "execution_attempt_complete_request.v1.schema.json"
         )
