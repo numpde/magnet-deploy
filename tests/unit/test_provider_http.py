@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from base64 import urlsafe_b64encode
 from collections.abc import AsyncIterator
 import unittest
 
@@ -286,27 +287,61 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.assertEqual(await request.aread(), command.canonical_body)
-        digest = request.headers["content-digest"]
-        _assert_signature(
-            self,
-            request,
-            components=(
-                "@method",
-                "@authority",
-                "@path",
-                "@query",
-                "content-type",
-                "content-digest",
-            ),
-            values={
-                "@method": "PUT",
-                "@authority": _AUTHORITY,
-                "@path": request.url.path,
-                "@query": "?",
-                "content-type": "application/json",
-                "content-digest": digest,
-            },
+        _assert_progress_signature(self, request, nonce=_NONCE)
+
+    async def test_concurrent_progress_requests_keep_independent_signatures(
+        self,
+    ) -> None:
+        commands = tuple(
+            prepare_attempt_progress(
+                execution_attempt_ref="execution_attempt:sha256:" + digit * 64,
+                phase=AttemptProgressPhase.RUNNING,
+                condition_code=None,
+            )
+            for digit in ("1", "2")
         )
+        nonces = (b"0123456789abcdef", b"fedcba9876543210")
+        nonce_source = iter(nonces)
+        barrier = _TwoRequestBarrier()
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(barrier), trust_env=False
+        ) as http_client:
+            client = _client(http_client, nonce_source=lambda: next(nonce_source))
+            async with asyncio.TaskGroup() as group:
+                tasks = tuple(
+                    group.create_task(client.report_attempt_progress(command))
+                    for command in commands
+                )
+                await barrier.wait_until_full()
+                barrier.release()
+
+        self.assertEqual(
+            tuple(task.result() for task in tasks),
+            (b'{"ok":true}',) * 2,
+        )
+        self.assertEqual(
+            len({request.headers["signature"] for request in barrier.requests}), 2
+        )
+        expected_requests = {
+            f"/provider/v1/execution-attempts/"
+            f"{command.execution_attempt_ref}/progress": command
+            for command in commands
+        }
+        nonce_by_text = {
+            urlsafe_b64encode(nonce).rstrip(b"=").decode("ascii"): nonce
+            for nonce in nonces
+        }
+        self.assertEqual(
+            {_signature_nonce(request) for request in barrier.requests},
+            set(nonce_by_text),
+        )
+        for request in barrier.requests:
+            command = expected_requests[request.url.path]
+            self.assertEqual(await request.aread(), command.canonical_body)
+            _assert_progress_signature(
+                self, request, nonce=nonce_by_text[_signature_nonce(request)]
+            )
 
     async def test_post_routes_bind_exact_command_before_signing(self) -> None:
         def reject_signing() -> bytes:
@@ -886,6 +921,26 @@ class _BytesStream(httpx.AsyncByteStream):
             yield chunk
 
 
+class _TwoRequestBarrier:
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self._full = asyncio.Event()
+        self._release = asyncio.Event()
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if len(self.requests) == 2:
+            self._full.set()
+        await self._release.wait()
+        return _success_response(request)
+
+    async def wait_until_full(self) -> None:
+        await asyncio.wait_for(self._full.wait(), timeout=0.2)
+
+    def release(self) -> None:
+        self._release.set()
+
+
 class _HangingCloseStream(_BytesStream):
     def __init__(self, chunks: tuple[bytes, ...]) -> None:
         super().__init__(chunks)
@@ -1081,12 +1136,13 @@ def _assert_signature(
     *,
     components: tuple[str, ...],
     values: dict[str, str],
+    nonce: bytes = _NONCE,
 ) -> None:
-    nonce = "MDEyMzQ1Njc4OWFiY2RlZg"
+    nonce_text = urlsafe_b64encode(nonce).rstrip(b"=").decode("ascii")
     component_text = " ".join(f'"{component}"' for component in components)
     parameters = (
         f"({component_text});created={_CLOCK};expires={_CLOCK + 300};"
-        f'nonce="{nonce}";keyid="{_CREDENTIAL_REF}";tag="nmr-api-v1"'
+        f'nonce="{nonce_text}";keyid="{_CREDENTIAL_REF}";tag="nmr-api-v1"'
     )
     case.assertEqual(
         request.headers["signature-input"],
@@ -1103,6 +1159,44 @@ def _assert_signature(
     signature = parsed["sig-operation"][0]
     case.assertEqual(len(signature), 64)
     _PRIVATE_KEY.public_key().verify(signature, signature_base)
+
+
+def _assert_progress_signature(
+    case: unittest.TestCase,
+    request: httpx.Request,
+    *,
+    nonce: bytes,
+) -> None:
+    digest = request.headers["content-digest"]
+    _assert_signature(
+        case,
+        request,
+        components=(
+            "@method",
+            "@authority",
+            "@path",
+            "@query",
+            "content-type",
+            "content-digest",
+        ),
+        values={
+            "@method": "PUT",
+            "@authority": _AUTHORITY,
+            "@path": request.url.path,
+            "@query": "?",
+            "content-type": "application/json",
+            "content-digest": digest,
+        },
+        nonce=nonce,
+    )
+
+
+def _signature_nonce(request: httpx.Request) -> str:
+    signature_input = parse_structured_field(
+        request.headers["signature-input"].encode("ascii"),
+        tltype="dictionary",
+    )
+    return signature_input["sig-operation"][1]["nonce"]
 
 
 if __name__ == "__main__":
