@@ -789,6 +789,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         delays: list[float] = []
         statuses: list[str] = []
+        capability = _capability_for_processor()
+        provider, store = object(), _NoTerminalIntents()
 
         async def pace(_stop: asyncio.Event | None, interval: float) -> bool:
             delays.append(interval)
@@ -826,11 +828,9 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ):
             outcome = await _run_selected_job(
                 _selection("job:first"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
-                provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
-                terminal_intents=_NoTerminalIntents(),
+                capability=capability,
+                provider_client=provider,  # type: ignore[arg-type]
+                terminal_intents=store,
                 processor_available_status="ready",
                 status_path=Path("/unused"),
                 stop_event=asyncio.Event(),
@@ -844,7 +844,12 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(outcome)
         self.assertEqual(run.await_count, 1)
-        self.assertEqual(run.call_args.kwargs["capability_key"], "e01")
+        arguments = run.call_args.kwargs
+        self.assertEqual(arguments["capability_key"], capability.identity.key)
+        self.assertIs(arguments["authority"], capability.authority)
+        self.assertIs(arguments["analysis_processor"], capability.processor)
+        self.assertIs(arguments["provider_client"], provider)
+        self.assertIs(arguments["terminal_intents"], store)
         self.assertEqual(delays, [5, 10, 20, 40, 60, 60])
         self.assertEqual(
             event.call_args_list,
@@ -908,10 +913,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(_StatusPublishError):
                 await _run_selected_job(
                     _selection("job:first"),
-                    identity=_ADMISSION_IDENTITY,
-                    authority=_authority(),
+                    capability=_capability_for_processor(),
                     provider_client=object(),  # type: ignore[arg-type]
-                    analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
                     terminal_intents=_NoTerminalIntents(),
                     processor_available_status="ready",
                     status_path=Path("/unused"),
@@ -961,10 +964,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ):
             outcome = await _run_selected_job(
                 _selection("job:first"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=_ReadyProcessor(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -1031,6 +1032,26 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             statuses,
             ["unready:runner", "unready:server_a", "ready"],
         )
+
+    async def test_admission_forwards_the_exact_bound_capability(self) -> None:
+        page = JobFeedPage(
+            has_provider_execution_attempt=True,
+            jobs=(_selection("job:first"),),
+            next_cursor=None,
+        )
+        arguments = _admission_arguments(
+            _FeedClient((page,)), asyncio.Event(), Path("/unused"), AsyncMock()
+        )
+        capability = arguments["capability"]
+        selected = AsyncMock(return_value=0)
+
+        with patch(
+            "magnet_provider.provider_process._run_selected_job", selected
+        ), patch("magnet_provider.provider_process._publish_status"):
+            result = await _admit_serially(**arguments)  # type: ignore[arg-type]
+
+        self.assertEqual(result, 0)
+        self.assertIs(selected.call_args.kwargs["capability"], capability)
 
     async def test_retains_one_traversal_across_terminal_candidates(self) -> None:
         first, second = _selection("job:first"), _selection("job:second")
@@ -1155,6 +1176,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         stop = asyncio.Event()
 
         class StopDuringReadiness:
+            analysis_kind_ref = E01_ANALYSIS_KIND_REF
+
             async def ensure_ready(self) -> bool:
                 stop.set()
                 return True
@@ -1177,10 +1200,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ):
             exit_code = await _run_selected_job(
                 _selection("job:first"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(StopDuringReadiness()),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=StopDuringReadiness(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -1225,6 +1246,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         test_case = self
 
         class TerminalRecoveryProcessor:
+            analysis_kind_ref = E01_ANALYSIS_KIND_REF
+
             def __init__(self) -> None:
                 self.readiness_checks = 0
 
@@ -1702,10 +1725,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     result = await _run_selected_job(
                         _selection("job:first"),
-                        identity=_ADMISSION_IDENTITY,
-                        authority=_authority(),
+                        capability=_capability_for_processor(),
                         provider_client=object(),  # type: ignore[arg-type]
-                        analysis_processor=object(),  # type: ignore[arg-type]
                         terminal_intents=_NoTerminalIntents(),
                         processor_available_status="ready",
                         status_path=Path("/unused"),
@@ -1753,10 +1774,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await _run_selected_job(
                 _selection("job:first"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -1784,6 +1803,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         statuses: list[str] = []
         pace = AsyncMock(return_value=False)
         processor = AsyncMock()
+        processor.analysis_kind_ref = E01_ANALYSIS_KIND_REF
         processor.ensure_ready.return_value = True
 
         async def run_one_with_redelivery(
@@ -1836,10 +1856,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ), patch("magnet_provider.provider_process._event") as event:
             result = await _run_selected_job(
                 _selection("job:first"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(processor),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=processor,
                 terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -1901,10 +1919,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ), patch("magnet_provider.provider_process._publish_status"):
             result = await _run_selected_job(
                 _selection("job:first"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -1952,10 +1968,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(_StatusPublishError):
                 await _run_selected_job(
                     _selection("job:first"),
-                    identity=_ADMISSION_IDENTITY,
-                    authority=_authority(),
+                    capability=_capability_for_processor(),
                     provider_client=object(),  # type: ignore[arg-type]
-                    analysis_processor=object(),  # type: ignore[arg-type]
                     terminal_intents=_NoTerminalIntents(),
                     processor_available_status="ready",
                     status_path=Path("/unused"),
@@ -2765,10 +2779,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ), patch("magnet_provider.provider_process._event") as event:
             result = await _run_selected_job(
                 _selection("job:one"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -2850,10 +2862,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ), patch("magnet_provider.provider_process._event") as event:
             result = await _run_selected_job(
                 _selection("job:one"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=object(),  # type: ignore[arg-type]
                 terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -2915,10 +2925,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ), patch("magnet_provider.provider_process._event") as event:
             result = await _run_selected_job(
                 _selection("job:one"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=object(),  # type: ignore[arg-type]
                 terminal_intents=Store(),  # type: ignore[arg-type]
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -2976,10 +2984,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ) as event:
             result = await _run_selected_job(
                 _selection("job:one"),
-                identity=_ADMISSION_IDENTITY,
-                authority=_authority(),
+                capability=_capability_for_processor(),
                 provider_client=object(),  # type: ignore[arg-type]
-                analysis_processor=object(),  # type: ignore[arg-type]
                 terminal_intents=Store(),  # type: ignore[arg-type]
                 processor_available_status="ready",
                 status_path=Path("/unused"),
@@ -3010,11 +3016,9 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, 0)
         arguments = admit.call_args.kwargs
-        self.assertIs(arguments["identity"], lane.capability.identity)
+        self.assertIs(arguments["capability"], lane.capability)
         self.assertIs(arguments["provider_client"], lane.provider_client)
         self.assertIs(arguments["terminal_intents"], lane.terminal_intents)
-        self.assertIs(arguments["authority"], lane.capability.authority)
-        self.assertIs(arguments["analysis_processor"], lane.capability.processor)
         self.assertIs(arguments["status_path"], lane.status_path)
         self.assertIs(arguments["stop_event"], lane.stop_event)
 
@@ -3352,6 +3356,14 @@ def _bound_capability(runtime: object) -> BoundAnalysisCapability:
             runtime,  # type: ignore[arg-type]
         ),
     )
+
+
+def _capability_for_processor(
+    processor: object | None = None,
+) -> BoundAnalysisCapability:
+    if processor is None:
+        processor = _ReadyProcessor()
+    return _bound_capability(_CloseOwner(processor=processor))
 
 
 def _lane_context(
@@ -3708,14 +3720,8 @@ def _admission_arguments(
     analysis_processor: object | None = None,
 ) -> dict[str, object]:
     return {
-        "identity": _ADMISSION_IDENTITY,
-        "authority": _authority(),
+        "capability": _capability_for_processor(analysis_processor),
         "provider_client": provider,
-        "analysis_processor": (
-            _ReadyProcessor()
-            if analysis_processor is None
-            else analysis_processor
-        ),
         "terminal_intents": _NoTerminalIntents(),
         "page_size": 50,
         "maximum_pages": 2,

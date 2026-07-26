@@ -68,7 +68,6 @@ from magnet_provider.controller import (
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
     InvalidStartResponseEvidence,
-    ProviderAnalysisProcessor,
     ProviderProtocolFailure,
     ReconciliationEvidence,
     RunAuthority,
@@ -675,10 +674,8 @@ async def _serve(
 
     async def admit(operation_pace: _Pace) -> int:
         return await _admit_serially(
-            identity=capability.identity,
-            authority=capability.authority,
+            capability=capability,
             provider_client=lane.provider_client,
-            analysis_processor=capability.processor,
             terminal_intents=lane.terminal_intents,
             page_size=shared_config.feed_page_size,
             maximum_pages=shared_config.feed_maximum_pages,
@@ -863,10 +860,8 @@ async def _serve_terminal_recovery(
 # suspend this entire loop, so this seam cannot isolate availability across kinds.
 async def _admit_serially(
     *,
-    identity: CapabilityIdentity,
-    authority: RunAuthority,
+    capability: BoundAnalysisCapability,
     provider_client: ProviderHttpClient,
-    analysis_processor: ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentRecoveryStore,
     page_size: int,
     maximum_pages: int,
@@ -883,8 +878,7 @@ async def _admit_serially(
 
     try:
         if not await _wait_for_processor_ready(
-            analysis_processor,
-            identity=identity,
+            capability,
             # Runner readiness is necessary but cannot prove the independently
             # deployed provider API route. The normal feed traversal promotes
             # the process only after it receives a protocol-valid response.
@@ -903,7 +897,7 @@ async def _admit_serially(
         has_provider_execution_attempt = True
         while not stop_event.is_set():
             traversal = traverse_job_feed(
-                authority.generation,
+                capability.authority.generation,
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 page_limit=page_size,
                 maximum_pages=maximum_pages,
@@ -942,7 +936,7 @@ async def _admit_serially(
                             status_path,
                             feed_outcome,
                             stop_event,
-                            identity=identity,
+                            identity=capability.identity,
                         )
                     case JobFeedUnavailable():
                         if not feed_unready:
@@ -966,10 +960,8 @@ async def _admit_serially(
                         )
                         action = await _run_selected_job(
                             feed_outcome,
-                            identity=identity,
-                            authority=authority,
+                            capability=capability,
                             provider_client=provider_client,
-                            analysis_processor=analysis_processor,
                             terminal_intents=terminal_intents,
                             processor_available_status=processor_available_status,
                             status_path=status_path,
@@ -1190,10 +1182,8 @@ def _terminal_recovery_failed(
 async def _run_selected_job(
     selection: SelectedJob,
     *,
-    identity: CapabilityIdentity,
-    authority: RunAuthority,
+    capability: BoundAnalysisCapability,
     provider_client: ProviderHttpClient,
-    analysis_processor: ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentRecoveryStore,
     processor_available_status: str,
     status_path: Path,
@@ -1215,6 +1205,7 @@ async def _run_selected_job(
     unavailability; an integer ends the process operation.
     """
 
+    identity = capability.identity
     announced_terminal_retry_events: set[str] = set()
     terminal_retry_error: Exception | None = None
     attempt_observation_unready = False
@@ -1388,9 +1379,9 @@ async def _run_selected_job(
             outcome = await run_one(
                 selection,
                 capability_key=identity.key,
-                authority=authority,
+                authority=capability.authority,
                 provider_client=provider_client,
-                analysis_processor=analysis_processor,
+                analysis_processor=capability.processor,
                 terminal_intents=terminal_intents,
                 report_attempt_observation_availability=(
                     report_attempt_observation_availability
@@ -1472,8 +1463,7 @@ async def _run_selected_job(
                 # Server A status only after the processor is available.
                 _publish_if_running(status_path, "unready:runner", stop_event)
                 if not await _wait_for_processor_ready(
-                    analysis_processor,
-                    identity=identity,
+                    capability,
                     processor_available_status=processor_available_status,
                     last_published_status="unready:runner",
                     status_path=status_path,
@@ -1502,8 +1492,7 @@ async def _run_selected_job(
                 if await pace(stop_event, poll_interval):
                     return 0
                 if not await _wait_for_processor_ready(
-                    analysis_processor,
-                    identity=identity,
+                    capability,
                     processor_available_status=processor_available_status,
                     last_published_status="unready:runner",
                     status_path=status_path,
@@ -1542,9 +1531,8 @@ async def _run_selected_job(
 
 
 async def _wait_for_processor_ready(
-    analysis_processor: ProviderAnalysisProcessor,
+    capability: BoundAnalysisCapability,
     *,
-    identity: CapabilityIdentity,
     processor_available_status: str,
     last_published_status: str | None,
     status_path: Path,
@@ -1564,7 +1552,7 @@ async def _wait_for_processor_ready(
 
     while not stop_event.is_set():
         try:
-            processor_ready = await analysis_processor.ensure_ready()
+            processor_ready = await capability.processor.ensure_ready()
         except Exception:
             raise FatalRunError("analysis_processor_readiness_exception") from None
         if type(processor_ready) is not bool:
@@ -1586,7 +1574,10 @@ async def _wait_for_processor_ready(
             last_published_status = desired_status
         if processor_ready:
             return True
-        _event("runner_unavailable", **_runner_event_facts(identity))
+        _event(
+            "runner_unavailable",
+            **_runner_event_facts(capability.identity),
+        )
         if await pace(stop_event, poll_interval):
             return False
     return False
