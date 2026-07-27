@@ -75,6 +75,7 @@ def _two_capability_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
     )
     plan = ProviderExecutionPlan(
         product_id="fixture",
+        config_schema_id="fixture.config.v1",
         shared=_shared_policy(),
         lanes=(_lane(first), _lane(second)),
     )
@@ -175,28 +176,35 @@ class ProviderProductTests(unittest.TestCase):
 
         plan = ProviderExecutionPlan(
             product_id="fixture",
+            config_schema_id="fixture.config.v1",
             shared=shared,
             lanes=lanes,
         )
 
         self.assertEqual(plan.product_id, "fixture")
+        self.assertEqual(plan.config_schema_id, "fixture.config.v1")
         self.assertIs(plan.shared, shared)
         self.assertIs(plan.lanes, lanes)
 
     def test_execution_plan_rejects_unowned_shapes(self) -> None:
+        for schema_id in ("unsafe schema", "unsafe\nschema", "a" * 129):
+            with self.subTest(schema_id=schema_id), self.assertRaises(ValueError):
+                ProviderExecutionPlan(
+                    "fixture", schema_id, _shared_policy(), (_lane(_capability()),)
+                )
         with self.assertRaises(ValueError):
             ProviderExecutionPlan(
-                "Upper", _shared_policy(), (_lane(_capability()),)
+                "Upper", "fixture.config.v1", _shared_policy(), (_lane(_capability()),)
             )
         with self.assertRaises(TypeError):
             ProviderExecutionPlan(  # type: ignore[arg-type]
-                "fixture", object(), (_lane(_capability()),)
+                "fixture", "fixture.config.v1", object(), (_lane(_capability()),)
             )
         with self.assertRaises(TypeError):
-            ProviderExecutionPlan("fixture", _shared_policy(), ())
+            ProviderExecutionPlan("fixture", "fixture.config.v1", _shared_policy(), ())
         with self.assertRaises(TypeError):
             ProviderExecutionPlan(  # type: ignore[arg-type]
-                "fixture", _shared_policy(), (object(),)
+                "fixture", "fixture.config.v1", _shared_policy(), (object(),)
             )
 
     def test_product_plan_accepts_exact_definition_order(self) -> None:
@@ -226,7 +234,9 @@ class ProviderProductTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "product order"):
                 require_product_execution_plan(
                     product,
-                    ProviderExecutionPlan("fixture", _shared_policy(), lanes),
+                    ProviderExecutionPlan(
+                        "fixture", "fixture.config.v1", _shared_policy(), lanes
+                    ),
                 )
 
     def test_product_plan_rejects_wrong_carrier(self) -> None:

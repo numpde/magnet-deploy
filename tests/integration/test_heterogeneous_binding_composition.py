@@ -124,6 +124,7 @@ def _decode_product(
     spool_input = _spool_input(document["spool"])
     return ProviderExecutionPlan(
         product_id=_PRODUCT_ID,
+        config_schema_id="heterogeneous.fixture.v1",
         shared=_SHARED_POLICY,
         lanes=(
             _unix_lane(unix_input),

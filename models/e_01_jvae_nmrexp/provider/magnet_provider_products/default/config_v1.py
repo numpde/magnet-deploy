@@ -322,6 +322,7 @@ def _execution_plan(
     )
     return ProviderExecutionPlan(
         product_id=product_id,
+        config_schema_id=_SCHEMA_ID,
         shared=shared,
         lanes=(spec,),
     )

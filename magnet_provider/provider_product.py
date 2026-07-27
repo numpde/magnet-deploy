@@ -12,7 +12,12 @@ from magnet_provider.provider_policy import ProviderSharedPolicy
 
 
 _PRODUCT_ID = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
+_CONFIG_SCHEMA_ID = re.compile(
+    r"[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*",
+    re.ASCII,
+)
 _MAX_PRODUCT_ID_CHARACTERS = 128
+_MAX_CONFIG_SCHEMA_ID_CHARACTERS = 128
 
 
 class ProviderConfigDecoder(Protocol):
@@ -31,11 +36,18 @@ class ProviderExecutionPlan:
     """Carry configured product identity, shared policy, and ordered lanes."""
 
     product_id: str
+    config_schema_id: str
     shared: ProviderSharedPolicy
     lanes: tuple[CapabilityLaneSpec, ...]
 
     def __post_init__(self) -> None:
         _validate_product_id(self.product_id)
+        if (
+            type(self.config_schema_id) is not str
+            or len(self.config_schema_id) > _MAX_CONFIG_SCHEMA_ID_CHARACTERS
+            or _CONFIG_SCHEMA_ID.fullmatch(self.config_schema_id) is None
+        ):
+            raise ValueError("config_schema_id must be a bounded schema token")
         if type(self.shared) is not ProviderSharedPolicy:
             raise TypeError("shared must be an exact ProviderSharedPolicy")
         if type(self.lanes) is not tuple or not self.lanes:

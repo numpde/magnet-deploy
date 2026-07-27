@@ -184,6 +184,7 @@ class DefaultProviderConfigV1Tests(unittest.TestCase):
 
         lane, = plan.lanes
         self.assertEqual(plan.product_id, "default")
+        self.assertEqual(plan.config_schema_id, "magnet.provider.process.config.v1")
         self.assertIs(lane.definition, E01_CAPABILITY)
 
     def test_decode_retains_exact_e01_policy(self) -> None:

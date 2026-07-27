@@ -733,7 +733,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process.httpx.AsyncClient"
             ) as construct_http, patch(
                 "magnet_provider.provider_process.ProviderHttpClient"
-            ) as construct_provider:
+            ) as construct_provider, patch(
+                "magnet_provider.provider_process._event"
+            ) as event:
                 exit_code = await _validate_startup(
                     PRODUCT,
                     config_path,
@@ -746,6 +748,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         bind_endpoints.assert_not_called()
         construct_http.assert_not_called()
         construct_provider.assert_not_called()
+        event.assert_called_once_with(
+            "startup_validated",
+            product_id="default",
+            config_schema_id="magnet.provider.process.config.v1",
+        )
 
     async def test_preflight_checks_shared_channel_before_capability(self) -> None:
         events: list[str] = []
@@ -5517,6 +5524,7 @@ def _process_plan(
         spec = CapabilityLaneSpec(E01_CAPABILITY, _lane_policy(), Mock())
     return ProviderExecutionPlan(
         product_id=product_id,
+        config_schema_id="fixture.config.v1",
         shared=_shared_policy(drain_timeout=drain_timeout),
         lanes=(spec,),
     )

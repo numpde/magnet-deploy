@@ -891,6 +891,11 @@ async def _validate_startup(
         spec,
         credential,
     )
+    _event(
+        "startup_validated",
+        product_id=plan.product_id,
+        config_schema_id=plan.config_schema_id,
+    )
     return 0
 
 
