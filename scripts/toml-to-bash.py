@@ -29,6 +29,8 @@ def _require_closed(path: Path, schema_id: str, fields: list[str]) -> None:
 
 
 def _strings(mode: str, selected: object) -> tuple[str, ...]:
+    if mode == "keys" and isinstance(selected, dict):
+        return tuple(sorted(selected))
     if mode == "string" and isinstance(selected, str):
         return (selected,)
     if mode != "strings" or type(selected) is not list:

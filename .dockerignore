@@ -70,6 +70,7 @@ products/*
 !products/default/
 products/default/*
 !products/default/provider-deployment.toml
+!products/default/deployment.toml.example
 !models/
 models/*
 !models/*/

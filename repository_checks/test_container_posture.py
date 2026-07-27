@@ -268,8 +268,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         base_environment = os.environ.copy() | {
             "DEPLOYMENT_INPUT": "test-deployment",
             "DEPLOYMENT_INPUT_ORIGIN": "command line",
-            "TARGET_INPUT": "valid_target",
-            "TARGET_INPUT_ORIGIN": "command line",
         }
         for name in (
             "LOCALHOST_CA_CERTIFICATE_INPUT",
@@ -454,6 +452,12 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 encoding="ascii",
             )
             product_text = product.read_text(encoding="ascii")
+            target_example = root / "products/default/deployment.toml.example"
+            shutil.copy2(
+                Path(__file__).parent
+                / "fixtures/two-capability-deployment-targets.toml",
+                target_example,
+            )
             config = root / "config"
             config.mkdir()
             (config / "provider.toml.example").write_text(
@@ -524,6 +528,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 )
 
             provider_config = config / "deployments/local-a/provider.toml"
+            deployment_targets = config / "deployments/local-a/deployment.toml"
             e01_config = config / "deployments/local-a/capabilities/e01.toml"
             other_config = config / "deployments/local-a/capabilities/other.toml"
             installed_example = (
@@ -570,13 +575,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             other_manifest.write_text(collision, encoding="ascii")
             rejected = initialize()
             self.assertEqual(rejected.returncode, 2, rejected.stderr)
-            self.assertIn("publish the same input example", rejected.stderr)
+            self.assertIn("share one input example", rejected.stderr)
             self.assertFalse(provider_config.exists())
             other_manifest.write_text(other_manifest_text, encoding="ascii")
 
             first = initialize()
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertEqual(provider_config.read_text(), "provider config\n")
+            self.assertEqual(deployment_targets.read_text(), target_example.read_text())
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(e01_config.read_text(), "E01 config\n")
             self.assertEqual(e01_config.stat().st_mode & 0o777, 0o644)
@@ -589,6 +595,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             provider_config.write_text("operator config\n", encoding="ascii")
             provider_config.chmod(0o664)
             provider_config_inode = provider_config.stat().st_ino
+            deployment_targets.write_text("operator targets\n", encoding="ascii")
+            deployment_targets.chmod(0o664)
+            deployment_targets_inode = deployment_targets.stat().st_ino
             e01_config.write_text("operator E01 config\n", encoding="ascii")
             e01_config.chmod(0o664)
             e01_config_inode = e01_config.stat().st_ino
@@ -603,6 +612,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(provider_config.read_text(), "operator config\n")
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(provider_config.stat().st_ino, provider_config_inode)
+            self.assertEqual(deployment_targets.read_text(), "operator targets\n")
+            self.assertEqual(deployment_targets.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(
+                deployment_targets.stat().st_ino, deployment_targets_inode
+            )
             self.assertEqual(e01_config.read_text(), "operator E01 config\n")
             self.assertEqual(e01_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(e01_config.stat().st_ino, e01_config_inode)
@@ -615,6 +629,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 installed_other_example.read_text(), "updated other input\n"
             )
             provider_state = file_state(provider_config)
+            deployment_targets_state = file_state(deployment_targets)
             e01_state = file_state(e01_config)
             example_state = file_state(installed_example)
             other_state = file_state(other_config)
@@ -623,6 +638,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
             self.assertEqual(third.returncode, 0, third.stderr)
             self.assertEqual(file_state(provider_config), provider_state)
+            self.assertEqual(
+                file_state(deployment_targets), deployment_targets_state
+            )
             self.assertEqual(file_state(e01_config), e01_state)
             self.assertEqual(file_state(installed_example), example_state)
             self.assertEqual(file_state(other_config), other_state)
@@ -1832,6 +1850,7 @@ def _policy_lines(path: Path) -> list[str]:
 
 def _copy_default_product_deployment(root: Path) -> None:
     sources = (
+        "products/default/deployment.toml.example",
         "products/default/provider-deployment.toml",
         "models/e_01_jvae_nmrexp/provider/deployment.toml",
         "scripts/toml-to-bash.py",

@@ -56,6 +56,8 @@ case "$action" in
         ;;
     config|up)
         reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
+        reject_command_line_input TARGET "${TARGET_INPUT_ORIGIN:-}"
+        reject_command_line_input GPU_DEVICE "${GPU_DEVICE_INPUT_ORIGIN:-}"
         [[ "${PROVIDER_LOCALHOST:-0}" == 0 || \
             "${PROVIDER_LOCALHOST:-0}" == 1 ]] ||
             fail 'PROVIDER_LOCALHOST must be supplied by make as 0 or 1'
@@ -146,9 +148,11 @@ readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_product_deployment="$repo_root/products/default/provider-deployment.toml"
+readonly provider_targets_example="${provider_product_deployment%/*}/deployment.toml.example"
 readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
 readonly product_deployment_schema_id=magnet.provider.deployment.product.v1
 readonly capability_deployment_schema_id=magnet.provider.deployment.capability.v1
+readonly deployment_targets_schema_id=magnet.provider.deployment.targets.v1
 readonly -a capability_deployment_fields=(
     binding_config_environment capability_key gpu_device_environment runner_ref
     runner_image_environment runner_service runner_volume secret_example_template
@@ -178,6 +182,9 @@ product_binding_config_environment=
 product_secret_input_path=
 product_secret_example_template=
 product_secret_input_environment=
+provider_product_id=
+selected_product_target=
+selected_product_gpu_device=
 
 retain_product_topology() {
     local manifest=$1
@@ -232,6 +239,17 @@ read_toml_strings() {
     shift 2
     require_source_file "$source"
     rendered="$(python3 -B -P "$toml_to_bash" strings "$source" "$@")" || status=$?
+    (( status == 0 )) || return "$status"
+    toml_output=()
+    [[ -z "$rendered" ]] || mapfile -t toml_output <<< "$rendered"
+}
+
+read_toml_keys() {
+    local -n toml_output=$1
+    local source=$2 rendered status=0
+    shift 2
+    require_source_file "$source"
+    rendered="$(python3 -B -P "$toml_to_bash" keys "$source" "$@")" || status=$?
     (( status == 0 )) || return "$status"
     toml_output=()
     [[ -z "$rendered" ]] || mapfile -t toml_output <<< "$rendered"
@@ -292,12 +310,19 @@ retain_product_capability_manifest() {
     product_capability_manifests+=("$manifest")
 }
 
-load_provider_product_declaration() {
-    local -a manifests=()
+load_provider_product_identity() {
     require_source_file "$provider_product_deployment"
     require_source_file "$toml_to_bash"
     require_closed_toml "$provider_product_deployment" \
-        "$product_deployment_schema_id" capability_manifests
+        "$product_deployment_schema_id" product_id capability_manifests
+    read_toml_string provider_product_id \
+        "$provider_product_deployment" product_id || return
+    [[ -n "$provider_product_id" ]] || fail 'provider product_id is empty'
+}
+
+load_provider_product_declaration() {
+    local -a manifests=()
+    load_provider_product_identity
     read_toml_strings manifests \
         "$provider_product_deployment" capability_manifests || return
     ((${#manifests[@]} > 0)) ||
@@ -305,6 +330,45 @@ load_provider_product_declaration() {
     local manifest
     for manifest in "${manifests[@]}"; do
         retain_product_capability_manifest "$manifest"
+    done
+}
+
+require_target_capability_keys() {
+    local source=$1 key
+    local -a configured=()
+    read_toml_keys configured "$source" capabilities || return
+    ((${#configured[@]} == ${#product_capability_manifests[@]})) ||
+        fail 'deployment targets do not match the provider capabilities'
+    for key in "${configured[@]}"; do
+        [[ -n "${product_capability_keys_seen[$key]+selected}" ]] ||
+            fail "deployment targets select an unknown capability: $key"
+    done
+}
+
+require_deployment_targets() {
+    local source=$1 selected_product
+    require_closed_toml "$source" "$deployment_targets_schema_id" \
+        product_id capabilities
+    read_toml_string selected_product "$source" product_id || return
+    [[ "$selected_product" == "$provider_product_id" ]] ||
+        fail 'deployment targets select a different provider product'
+    require_target_capability_keys "$source"
+}
+
+read_selected_gpu() {
+    local -n selected_gpu=$1
+    local source=$2 key=$3
+    local -a fields=()
+    read_toml_keys fields "$source" capabilities "$key" || return
+    selected_gpu=
+    local field
+    for field in "${fields[@]}"; do
+        case "$field" in
+            target) ;;
+            gpu_device) read_toml_string selected_gpu \
+                "$source" capabilities "$key" gpu_device ;;
+            *) fail "deployment target for $key has unexpected field: $field" ;;
+        esac
     done
 }
 
@@ -334,6 +398,34 @@ read_runner_compose_environments() {
 resolve_product_runner_inputs() {
     RUNNER_INPUT_ORIGIN='command line' RUNNER_INPUT="$product_runner_ref" \
         resolve_runner_inputs "$1" "$2" 1
+}
+
+resolve_deployment_runner_inputs() {
+    local -n selected_runner=$1 selected_target=$2
+    [[ -n "$selected_product_target" ]] ||
+        fail 'deployment target selection has not been loaded'
+    selected_runner=$product_runner_ref
+    selected_target=$selected_product_target
+}
+
+retain_product_selection() {
+    local key=$1 _manifest=$2 source=$3 target gpu_device
+    [[ -z "$selected_product_target" ]] ||
+        fail 'deployment currently supports exactly one selected capability'
+    read_toml_string target "$source" capabilities "$key" target
+    read_selected_gpu gpu_device "$source" "$key"
+    [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+        fail "deployment target for $key is malformed"
+    selected_product_target=$target
+    selected_product_gpu_device=$gpu_device
+}
+
+select_deployment_capabilities() {
+    local source="$repo_root/config/deployments/$1/deployment.toml"
+    require_source_file "$source"
+    require_deployment_targets "$source"
+    # Product membership fixes traversal order; TOML table order does not.
+    visit_provider_capabilities retain_product_selection "$source"
 }
 
 export_product_capability_inputs() {
@@ -1596,15 +1688,13 @@ resolve_initialized_deployment() {
     resolved_deployment=$selected
 }
 
-resolve_runner_gpu_device() {
-    local -n resolve_runner_gpu_device_output=$1
-    local shared_compose=$2 target_compose=$3
-    local gpu_environment=$4 input_origin=$5 input_value=$6
-    local compose_variables status=0
+read_runner_compose_variables() {
+    local -n variables_output=$1
+    local shared_compose=$2 target_compose=$3 status=0
     # The target overlay declares whether GPU selection is part of this
     # runtime. Reading Compose's normalized inputs keeps target names out of
     # the operator policy.
-    compose_variables="$(
+    variables_output="$(
         run_bounded 30s docker compose \
             --project-directory "$repo_root" \
             -f "$shared_compose" -f "$target_compose" \
@@ -1614,51 +1704,83 @@ resolve_runner_gpu_device() {
         exit "$status"
     fi
     (( status == 0 )) || return "$status"
+}
 
-    local variable_name variable_required rest gpu_required=0
+compose_requires_variable() {
+    local -n required_output=$1
+    local compose_variables=$2 expected=$3
+    local variable_name variable_required rest
     read -r variable_name variable_required rest <<< "$compose_variables"
     [[ "$variable_name" == NAME && "$variable_required" == REQUIRED ]] ||
         fail 'Docker Compose returned an unrecognized variable inventory for the selected runner'
+    required_output=0
     while read -r variable_name variable_required rest; do
-        if [[ "$variable_name" == "$gpu_environment" && \
+        if [[ "$variable_name" == "$expected" && \
             "$variable_required" == true ]]; then
-            gpu_required=1
+            required_output=1
         fi
     done <<< "${compose_variables#*$'\n'}"
+}
 
-    local selected_gpu_device=''
-    if [[ "$input_origin" == 'command line' ]]; then
-        (( gpu_required == 1 )) ||
+require_gpu_uuid() {
+    [[ "$1" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+        fail 'GPU_DEVICE must be one NVIDIA GPU UUID'
+}
+
+read_nvidia_gpu_inventory() {
+    local -n inventory_output=$1
+    local status=0
+    inventory_output=
+    command -v nvidia-smi >/dev/null 2>&1 || return 0
+    inventory_output="$(
+        run_bounded 10s nvidia-smi \
+            --query-gpu=uuid --format=csv,noheader 2>/dev/null
+    )" || status=$?
+    (( status != 130 && status != 143 )) || exit "$status"
+    (( status == 0 )) || inventory_output=
+}
+
+select_interactive_gpu_device() {
+    local -n selected_output=$1
+    local inventory candidate
+    local -a choices=()
+    read_nvidia_gpu_inventory inventory
+    while IFS= read -r candidate; do
+        [[ "$candidate" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+            continue
+        choices+=("$candidate")
+    done <<< "$inventory"
+    resolve_operator_input selected_output GPU_DEVICE '' '' "${choices[@]}"
+}
+
+resolve_runner_gpu_device() {
+    local -n selected_output=$1
+    local shared=$2 target=$3 environment=$4 origin=$5 input=$6
+    local variables required selected=
+    read_runner_compose_variables variables "$shared" "$target" || return
+    compose_requires_variable required "$variables" "$environment"
+
+    if [[ "$origin" == 'command line' ]]; then
+        (( required == 1 )) ||
             fail 'GPU_DEVICE is not used by the selected runner target'
-        selected_gpu_device=$input_value
-    elif (( gpu_required == 1 )); then
-        local inventory candidate inventory_status=0
-        local -a gpu_choices=()
-        # Host enumeration is only an operator convenience. An ordinary probe
-        # failure falls back to manual entry; cancellation still aborts.
-        if command -v nvidia-smi >/dev/null 2>&1; then
-            inventory="$(
-                run_bounded 10s nvidia-smi \
-                    --query-gpu=uuid --format=csv,noheader 2>/dev/null
-            )" || inventory_status=$?
-            if (( inventory_status == 130 || inventory_status == 143 )); then
-                exit "$inventory_status"
-            fi
-            (( inventory_status == 0 )) || inventory=''
-            while IFS= read -r candidate; do
-                [[ "$candidate" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
-                    continue
-                gpu_choices+=("$candidate")
-            done <<< "$inventory"
-        fi
-        resolve_operator_input selected_gpu_device GPU_DEVICE '' '' \
-            "${gpu_choices[@]}" || exit $?
+        selected=$input
+    elif (( required == 1 )); then
+        select_interactive_gpu_device selected || exit $?
     fi
-    if (( gpu_required == 1 )); then
-        [[ "$selected_gpu_device" =~ ^GPU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
-            fail 'GPU_DEVICE must be one NVIDIA GPU UUID'
-    fi
-    resolve_runner_gpu_device_output=$selected_gpu_device
+    (( required == 0 )) || require_gpu_uuid "$selected"
+    selected_output=$selected
+}
+
+resolve_configured_gpu_device() {
+    local -n selected_output=$1
+    local shared=$2 target=$3 environment=$4 configured=$5
+    local variables required
+    read_runner_compose_variables variables "$shared" "$target" || return
+    compose_requires_variable required "$variables" "$environment"
+    (( required == 1 )) || [[ -z "$configured" ]] ||
+        fail 'gpu_device is not used by the selected runner target'
+    (( required == 0 )) || require_gpu_uuid "$configured"
+    selected_output=$configured
 }
 
 resolve_localhost_ca_certificate() {
@@ -1679,8 +1801,8 @@ resolve_localhost_ca_certificate() {
     printf '%s\n' "$certificate"
 }
 
-select_runner_gpu_device() {
-    local runner=$1 target=$2 gpu_environment=$3
+select_configured_runner_gpu_device() {
+    local runner=$1 target=$2 gpu_environment=$3 configured=$4
     local runner_root="$repo_root/models/$runner/runner"
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
@@ -1688,9 +1810,9 @@ select_runner_gpu_device() {
     require_source_file "$target_compose"
 
     local selected_device
-    resolve_runner_gpu_device selected_device "$shared_compose" "$target_compose" \
-        "$gpu_environment" "${GPU_DEVICE_INPUT_ORIGIN:-}" \
-        "${GPU_DEVICE_INPUT:-}" || return
+    resolve_configured_gpu_device selected_device \
+        "$shared_compose" "$target_compose" "$gpu_environment" "$configured" ||
+        return
     printf '%s\n' "$selected_device"
 }
 
@@ -1784,14 +1906,16 @@ render_deployment_config() {
 
     local deployment runner target
     resolve_initialized_deployment deployment || exit $?
-    resolve_product_runner_inputs runner target || exit $?
+    select_deployment_capabilities "$deployment"
+    resolve_deployment_runner_inputs runner target || exit $?
 
     local localhost_ca_certificate
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
     local gpu_device status=0
     gpu_device="$(
-        select_runner_gpu_device \
-            "$runner" "$target" "$product_gpu_device_environment"
+        select_configured_runner_gpu_device \
+            "$runner" "$target" "$product_gpu_device_environment" \
+            "$selected_product_gpu_device"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -2079,13 +2203,15 @@ run_deployment_up() (
 
     local deployment runner target
     resolve_initialized_deployment deployment || exit $?
-    resolve_product_runner_inputs runner target || exit $?
+    select_deployment_capabilities "$deployment"
+    resolve_deployment_runner_inputs runner target || exit $?
     local localhost_ca_certificate
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
     local gpu_device status=0
     gpu_device="$(
-        select_runner_gpu_device \
-            "$runner" "$target" "$product_gpu_device_environment"
+        select_configured_runner_gpu_device \
+            "$runner" "$target" "$product_gpu_device_environment" \
+            "$selected_product_gpu_device"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -2473,9 +2599,8 @@ preflight_capability_initialization() {
     local -n destinations=$8
     require_source_file "$binding_template"
     require_source_file "$input_template"
-    [[ -z "${destinations[$input_example]+claimed}" ]] || fail \
-        "provider capabilities ${destinations[$input_example]} and $key publish the same input example: $input_example"
-    destinations[$input_example]=$key
+    claim_capability_destination \
+        destinations "$input_example" "$key" 'input example'
     preflight_directory "$capability_directory" \
         "deployment capability $key config path" owner-write
     preflight_directory "$input_directory" \
@@ -2484,6 +2609,14 @@ preflight_capability_initialization() {
         "capability $key binding config" owner
     preflight_destination_file "$input_example" \
         "deployment capability $key input example" owner-write
+}
+
+claim_capability_destination() {
+    local -n claims=$1
+    local destination=$2 key=$3 description=$4
+    [[ -z "${claims[$destination]+claimed}" ]] || fail \
+        "provider capabilities ${claims[$destination]} and $key share one $description: $destination"
+    claims[$destination]=$key
 }
 
 publish_capability_initialization() {
@@ -2521,7 +2654,11 @@ initialize_deployment() {
     local config_directory="$config_parent/$deployment"
     local secret_directory="$secret_parent/$deployment"
     local provider_config="$config_directory/provider.toml"
+    local deployment_targets="$config_directory/deployment.toml"
     local -A capability_input_destinations=()
+
+    require_source_file "$provider_targets_example"
+    require_deployment_targets "$provider_targets_example"
 
     # Detect every existing path and ownership conflict before the first write.
     preflight_directory "$repo_root/config" 'deployment config root' owner
@@ -2531,6 +2668,8 @@ initialize_deployment() {
     preflight_directory "$config_directory" 'deployment config path' owner-write
     preflight_directory "$secret_directory" 'deployment secret path' owner-write
     preflight_destination_file "$provider_config" 'deployment config' owner
+    preflight_destination_file "$deployment_targets" \
+        'deployment target selection' owner
     visit_provider_capabilities with_capability_initialization_paths \
         preflight_capability_initialization "$config_directory" "$secret_directory" \
         capability_input_destinations
@@ -2543,13 +2682,16 @@ initialize_deployment() {
     ensure_directory "$secret_directory" 0700 'deployment secret path' owner-write
     publish_config_if_absent "$config_template" "$provider_config"
     normalize_file_control "$provider_config" 'deployment config'
+    publish_config_if_absent "$provider_targets_example" "$deployment_targets"
+    normalize_file_control "$deployment_targets" 'deployment target selection'
     visit_provider_capabilities with_capability_initialization_paths \
         publish_capability_initialization "$config_directory" "$secret_directory"
     initialization_started=0
     trap - EXIT
     printf '%s\n' \
         "Deployment initialized: $deployment" \
-        "  Edit: config/deployments/$deployment/provider.toml"
+        "  Edit: config/deployments/$deployment/provider.toml" \
+        "  Select targets: config/deployments/$deployment/deployment.toml"
     visit_provider_capabilities with_capability_initialization_paths \
         describe_capability_initialization "$config_directory" "$secret_directory"
     printf '%s\n' \

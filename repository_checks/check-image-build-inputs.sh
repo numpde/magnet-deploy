@@ -71,6 +71,7 @@ write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
 write_fixture compose/provider-localhost.yml $'services: {}\n'
 mkdir -p "$fixture/products/default" \
+    "$fixture/config/deployments/test" \
     "$fixture/models/e_01_jvae_nmrexp/provider" \
     "$fixture/models/test_runner/provider"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
@@ -79,6 +80,8 @@ cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-dep
     "$fixture/models/e_01_jvae_nmrexp/provider/deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment.toml" \
     "$fixture/models/test_runner/provider/deployment.toml"
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
+    "$fixture/config/deployments/test/deployment.toml"
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
 write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
@@ -323,9 +326,6 @@ run_deployment_config() {
         DEPLOYMENT_INPUT=test \
         DEPLOYMENT_INPUT_ORIGIN='command line' \
         RUNNER_INPUT_ORIGIN=undefined \
-        TARGET_INPUT=cpu \
-        TARGET_INPUT_ORIGIN='command line' \
-        GPU_DEVICE_INPUT_ORIGIN=undefined \
         LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN=undefined \
         PROVIDER_LOCALHOST=0 \
         FAKE_DOCKER_LOG="$docker_log" \
@@ -366,32 +366,26 @@ run_deployment_config \
     "$(<"$config_stderr")" == *"RUNNER is not an input to repository operation 'config'"* ]] ||
     fail 'deployment config accepted a product-owned runner selector'
 
-run_deployment_config \
-    TARGET_INPUT=cuda \
-    GPU_DEVICE_INPUT_ORIGIN='command line' \
-    GPU_DEVICE_INPUT=GPU-11111111-2222-3333-4444-555555555555 \
-    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cuda_variables"
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets-cuda.toml" \
+    "$fixture/config/deployments/test/deployment.toml"
+run_deployment_config FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cuda_variables"
 [[ "$config_status" == 0 && ! -s "$config_stderr" && \
     "$(<"$config_stdout")" == *"runner=$cuda_reference"* && \
     "$(<"$config_stdout")" == \
         *'gpu=GPU-11111111-2222-3333-4444-555555555555'* ]] ||
     fail 'deployment config did not project the target-declared GPU input'
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
+    "$fixture/config/deployments/test/deployment.toml"
 
-run_deployment_config \
-    GPU_DEVICE_INPUT_ORIGIN='command line' \
-    GPU_DEVICE_INPUT=GPU-11111111-2222-3333-4444-555555555555
-[[ "$config_status" == 2 && ! -s "$config_stdout" && \
-    "$(<"$config_stderr")" == *'GPU_DEVICE is not used'* ]] ||
-    fail 'deployment config admitted an unused GPU input'
+run_deployment_config TARGET_INPUT_ORIGIN='command line'
+[[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
+    "$(<"$config_stderr")" == *"TARGET is not an input"* ]] ||
+    fail 'deployment config accepted command-line target authority'
 
-run_deployment_config \
-    TARGET_INPUT=cuda \
-    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cuda_variables" \
-    FAKE_NVIDIA_SMI_STATUS=130
-mapfile -t config_commands < "$docker_log"
-[[ "$config_status" == 130 && ! -s "$config_stdout" && \
-    ${#config_commands[@]} -eq 1 ]] ||
-    fail 'deployment config did not preserve GPU discovery cancellation'
+run_deployment_config GPU_DEVICE_INPUT_ORIGIN='command line'
+[[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
+    "$(<"$config_stderr")" == *"GPU_DEVICE is not an input"* ]] ||
+    fail 'deployment config accepted command-line GPU authority'
 
 run_deployment_config \
     PROVIDER_LOCALHOST=1 \

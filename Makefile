@@ -124,17 +124,17 @@ help:
 		'                                Create one idempotent config/secret scaffold; does not install credentials.' \
 		'  make provider/deployment/list List initialized deployments.' \
 		'  First deployment: initialize, build provider, install credentials, edit config/endpoints, prepare secrets, build runner, then run up.' \
-		'  Current default-product target: TARGET=cpu-x86_64' \
+		'  Select each capability target in config/deployments/<name>/deployment.toml.' \
 		'  make provider/image/build' \
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
 		'  make runner/image/build RUNNER=<runner> TARGET=<target>' \
 		'                                Build from that runner common manifest plus only the selected target lock.' \
 		'                                Provider-only or other-target changes do not invalidate this runner image.' \
-		'  make provider/deployment/config DEPLOYMENT=<name> TARGET=<target>' \
+		'  make provider/deployment/config DEPLOYMENT=<name>' \
 		'                                Require local config and secret paths; render the Compose configuration.' \
 		'                                This preview does not select exact image IDs, parse documents, or change runtime state.' \
-		'  make provider/deployment/up DEPLOYMENT=<name> TARGET=<target>' \
+		'  make provider/deployment/up DEPLOYMENT=<name>' \
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
 		'                                Then reconcile that runner, start that provider, and verify both running image IDs.' \
@@ -143,10 +143,10 @@ help:
 		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
 		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
 		'                                Restart recovers local processes and retained terminal delivery; it cannot take over an orphaned attempt.' \
-		'  make provider/deployment/config/localhost DEPLOYMENT=<name> TARGET=<target> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
+		'  make provider/deployment/config/localhost DEPLOYMENT=<name> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Render the same deployment with the nmr.localhost host-gateway mapping and CA mount.' \
 		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \
-		'  make provider/deployment/up/localhost DEPLOYMENT=<name> TARGET=<target> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
+		'  make provider/deployment/up/localhost DEPLOYMENT=<name> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Replace the deployment with that same-host mapping and CA mount.' \
 		'                                Set [server_a].origin in config/deployments/<name>/provider.toml to the intended URL.' \
 		'                                This modifier neither rewrites nor probes that endpoint.' \

@@ -10,6 +10,7 @@ from magnet_provider_products.default import E01_WIRING, PRODUCT
 
 REVIEWED_ROOT = Path("/reviewed-root")
 PRODUCT_DEPLOYMENT = REVIEWED_ROOT / "products/default/provider-deployment.toml"
+PRODUCT_TARGETS = REVIEWED_ROOT / "products/default/deployment.toml.example"
 E01_DEPLOYMENT = REVIEWED_ROOT / "models/e_01_jvae_nmrexp/provider/deployment.toml"
 
 
@@ -33,6 +34,12 @@ class E01DeploymentWiringTests(unittest.TestCase):
 
     def test_product_declaration_matches_runtime_capability_order(self) -> None:
         self.assertEqual(_declared_capabilities(), _runtime_capabilities())
+
+    def test_deployment_documents_select_the_runtime_product(self) -> None:
+        for document in (PRODUCT_DEPLOYMENT, PRODUCT_TARGETS):
+            self.assertEqual(
+                _toml_string(document, "product_id"), PRODUCT.product_id
+            )
 
     def test_runner_service_matches_every_compose_contribution(self) -> None:
         service = _toml_string(E01_DEPLOYMENT, "runner_service")
