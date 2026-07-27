@@ -3368,6 +3368,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                     "cleanup_failed",
                     operation="terminal_intent_store_close",
                     reason="filesystem_unavailable",
+                    **_cleanup_facts(
+                        E01_CAPABILITY.identity,
+                        "terminal_intent_store",
+                    ),
                 ),
             ],
         )
@@ -5080,12 +5084,15 @@ def _e01_cleanup_facts() -> dict[str, str]:
     return _cleanup_facts(E01_CAPABILITY.identity)
 
 
-def _cleanup_facts(identity: CapabilityIdentity) -> dict[str, str]:
+def _cleanup_facts(
+    identity: CapabilityIdentity,
+    resource_name: str = "runtime",
+) -> dict[str, str]:
     return {
         "capability_key": identity.key,
         "analysis_kind_ref": identity.analysis_kind_ref,
         "runner_ref": identity.runner_ref,
-        "resource_name": "runtime",
+        "resource_name": resource_name,
     }
 
 

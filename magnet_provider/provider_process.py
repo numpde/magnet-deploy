@@ -466,17 +466,60 @@ def _report_cleanup_failure(
     if reason is not None:
         facts["reason"] = reason
     if owner is not None:
-        facts.update(_capability_cleanup_facts(owner))
+        facts.update(
+            _capability_cleanup_facts(owner.identity, owner.resource_name)
+        )
     _event("cleanup_failed", **facts)
 
 
-def _capability_cleanup_facts(owner: NamedCapabilityOwner) -> dict[str, str]:
+def _capability_cleanup_facts(
+    identity: CapabilityIdentity,
+    resource_name: str,
+) -> dict[str, str]:
     return {
-        "capability_key": owner.identity.key,
-        "analysis_kind_ref": owner.identity.analysis_kind_ref,
-        "runner_ref": owner.identity.runner_ref,
-        "resource_name": owner.resource_name,
+        "capability_key": identity.key,
+        "analysis_kind_ref": identity.analysis_kind_ref,
+        "runner_ref": identity.runner_ref,
+        "resource_name": resource_name,
     }
+
+
+def _close_terminal_intent_stores(
+    stores: tuple[tuple[CapabilityIdentity, FileTerminalIntentStore], ...],
+    *,
+    failures: set[_CleanupFailureKey],
+) -> None:
+    for identity, store in reversed(stores):
+        _close_terminal_intent_store(identity, store, failures)
+
+
+def _close_terminal_intent_store(
+    identity: CapabilityIdentity,
+    store: FileTerminalIntentStore,
+    failures: set[_CleanupFailureKey],
+) -> None:
+    try:
+        store.close()
+    except TerminalIntentError as error:
+        _report_terminal_store_close_failure(identity, error.reason, failures)
+
+
+def _report_terminal_store_close_failure(
+    identity: CapabilityIdentity,
+    reason: str,
+    failures: set[_CleanupFailureKey],
+) -> None:
+    operation = "terminal_intent_store_close"
+    key = (identity.key, "terminal_intent_store", operation)
+    if key in failures:
+        return
+    failures.add(key)
+    _event(
+        "cleanup_failed",
+        operation=operation,
+        reason=reason,
+        **_capability_cleanup_facts(identity, "terminal_intent_store"),
+    )
 
 
 async def _attempt_cleanup(
@@ -793,14 +836,10 @@ async def _run_provider(
                 operation="provider_response_cleanup_join",
             )
         if terminal_intents is not None:
-            try:
-                terminal_intents.close()
-            except TerminalIntentError as error:
-                _report_cleanup_failure(
-                    cleanup_failures,
-                    operation="terminal_intent_store_close",
-                    reason=error.reason,
-                )
+            _close_terminal_intent_stores(
+                ((spec.registration.definition.identity, terminal_intents),),
+                failures=cleanup_failures,
+            )
         # Repeated signals remain idempotent stop requests throughout cleanup;
         # Docker's outer stop fence, not a second signal, owns hard preemption.
         for handled_signal in reversed(installed_signal_handlers):
