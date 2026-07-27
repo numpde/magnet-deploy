@@ -35,6 +35,39 @@ def parse_e01_binding_config_v1(raw: bytes, /) -> E01BindingConfig:
         raise ValueError("E01 binding configuration policy is invalid") from None
 
 
+def render_e01_binding_config_v1(config: E01BindingConfig, /) -> bytes:
+    """Render the closed E01 schema and reject semantic round-trip drift."""
+
+    if type(config) is not E01BindingConfig:
+        raise TypeError("config must be an exact E01BindingConfig")
+    sections = (f'schema_id = "{SCHEMA_ID}"', _runner(config), _interpreter(config))
+    rendered = ("\n\n".join(sections) + "\n").encode("ascii")
+    if parse_e01_binding_config_v1(rendered) != config:
+        raise ValueError("rendered E01 binding policy changed validated semantics")
+    return rendered
+
+
+def _runner(config: E01BindingConfig) -> str:
+    policy = config.runner
+    return (
+        "[runner]\n"
+        f"startup_timeout_seconds = {policy.startup_timeout_seconds!r}\n"
+        f"request_timeout_seconds = {policy.request_timeout_seconds!r}"
+    )
+
+
+def _interpreter(config: E01BindingConfig) -> str:
+    policy = config.interpreter
+    calls = policy.call_policy
+    return (
+        "[interpreter]\n"
+        f"request_timeout_seconds = {calls.request_timeout_seconds!r}\n"
+        f"turn_timeout_seconds = {calls.turn_timeout_seconds!r}\n"
+        "interpretation_timeout_seconds = "
+        f"{policy.interpretation_timeout_seconds!r}"
+    )
+
+
 def _document(raw: bytes) -> dict[str, object]:
     if type(raw) is not bytes:
         raise ValueError("E01 binding configuration must be bytes")

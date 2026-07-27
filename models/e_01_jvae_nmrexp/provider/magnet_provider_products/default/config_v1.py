@@ -90,6 +90,15 @@ class _E01PolicyFields:
     interpretation: float
 
 
+@dataclass(frozen=True, slots=True)
+class DecodedDefaultConfigV1:
+    """Retain the validated legacy facts needed by runtime and migration."""
+
+    shared: ProviderSharedPolicy
+    lane: CapabilityLanePolicy
+    e01_binding: E01BindingConfig
+
+
 def decode_config_v1(
     raw: bytes,
     *,
@@ -97,6 +106,20 @@ def decode_config_v1(
     maximum_shutdown_drain_seconds: float,
 ) -> ProviderExecutionPlan:
     """Return the exact configured E01 lane without acquiring resources."""
+
+    decoded = decode_default_config_v1(
+        raw,
+        maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
+    )
+    return _execution_plan(product_id, decoded)
+
+
+def decode_default_config_v1(
+    raw: bytes,
+    *,
+    maximum_shutdown_drain_seconds: float,
+) -> DecodedDefaultConfigV1:
+    """Decode legacy bytes once for both runtime and migration projection."""
 
     document = _document(raw)
     tables = _tables(document)
@@ -108,7 +131,7 @@ def decode_config_v1(
     # V1 checks early to preserve which error wins when several fields are bad.
     require_shutdown_drain_limit(shared, maximum_shutdown_drain_seconds)
     binding = _typed_e01_binding(e01_values)
-    return _execution_plan(product_id, shared, lane, binding)
+    return DecodedDefaultConfigV1(shared, lane, binding)
 
 
 def _document(raw: bytes) -> dict[str, object]:
@@ -313,19 +336,17 @@ def _lane_policy(tables: dict[str, _ConfigTable]) -> CapabilityLanePolicy:
 
 def _execution_plan(
     product_id: str,
-    shared: ProviderSharedPolicy,
-    lane: CapabilityLanePolicy,
-    binding: E01BindingConfig,
+    decoded: DecodedDefaultConfigV1,
 ) -> ProviderExecutionPlan:
     spec = CapabilityLaneSpec(
         definition=E01_CAPABILITY,
-        policy=lane,
-        prepare_binding=partial(prepare_e01_binding, binding),
+        policy=decoded.lane,
+        prepare_binding=partial(prepare_e01_binding, decoded.e01_binding),
     )
     return ProviderExecutionPlan(
         product_id=product_id,
         config_schema_id=_SCHEMA_ID,
-        shared=shared,
+        shared=decoded.shared,
         lanes=(spec,),
     )
 
