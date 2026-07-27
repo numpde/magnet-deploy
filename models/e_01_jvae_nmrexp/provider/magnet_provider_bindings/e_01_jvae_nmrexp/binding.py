@@ -62,24 +62,47 @@ class _PreparationStage(str, Enum):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _E01RuntimePolicy:
-    interpretation_timeout_seconds: float
-    runner_startup_timeout_seconds: float
-    runner_request_timeout_seconds: float
+class E01RunnerPolicy:
+    """Retain the timeout envelope of the selected E01 runner adapter."""
+
+    startup_timeout_seconds: float
+    request_timeout_seconds: float
 
     def __post_init__(self) -> None:
-        interpretation = _positive_timeout(
-            self.interpretation_timeout_seconds,
-            "interpretation timeout",
+        startup = _runner_startup_timeout(self.startup_timeout_seconds)
+        request = _positive_timeout(self.request_timeout_seconds, "runner request")
+        object.__setattr__(self, "startup_timeout_seconds", startup)
+        object.__setattr__(self, "request_timeout_seconds", request)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class E01InterpreterPolicy:
+    """Combine generic OpenAI call policy with E01's aggregate deadline."""
+
+    call_policy: OpenAIChatCallPolicy
+    interpretation_timeout_seconds: float
+
+    def __post_init__(self) -> None:
+        if type(self.call_policy) is not OpenAIChatCallPolicy:
+            raise TypeError("call_policy must be an exact OpenAIChatCallPolicy")
+        timeout = _positive_timeout(
+            self.interpretation_timeout_seconds, "interpretation timeout"
         )
-        startup = _runner_startup_timeout(self.runner_startup_timeout_seconds)
-        request = _positive_timeout(
-            self.runner_request_timeout_seconds,
-            "runner request timeout",
-        )
-        object.__setattr__(self, "interpretation_timeout_seconds", interpretation)
-        object.__setattr__(self, "runner_startup_timeout_seconds", startup)
-        object.__setattr__(self, "runner_request_timeout_seconds", request)
+        object.__setattr__(self, "interpretation_timeout_seconds", timeout)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class E01BindingConfig:
+    """Retain the prepared timeout policy understood by the E01 binding."""
+
+    runner: E01RunnerPolicy
+    interpreter: E01InterpreterPolicy
+
+    def __post_init__(self) -> None:
+        if type(self.runner) is not E01RunnerPolicy:
+            raise TypeError("runner must be an exact E01RunnerPolicy")
+        if type(self.interpreter) is not E01InterpreterPolicy:
+            raise TypeError("interpreter must be an exact E01InterpreterPolicy")
 
 
 def _construct_runtime() -> E01Runtime:
@@ -89,21 +112,22 @@ def _construct_runtime() -> E01Runtime:
 def _prepare_runtime(
     runtime: AnalysisRuntime,
     *,
-    policy: _E01RuntimePolicy,
+    config: E01BindingConfig,
     endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
-    call_policy: OpenAIChatCallPolicy,
 ) -> None:
     e01_runtime = cast(E01Runtime, runtime)
     e01_runtime.prepare(
         bind_interpreter_endpoints=partial(
             bind_openai_chat_endpoints,
             endpoint_specs,
-            call_policy,
+            config.interpreter.call_policy,
         ),
-        interpretation_timeout_seconds=policy.interpretation_timeout_seconds,
+        interpretation_timeout_seconds=(
+            config.interpreter.interpretation_timeout_seconds
+        ),
         runner_socket_path=_RUNNER_SOCKET_PATH,
-        runner_startup_timeout_seconds=policy.runner_startup_timeout_seconds,
-        runner_request_timeout_seconds=policy.runner_request_timeout_seconds,
+        runner_startup_timeout_seconds=config.runner.startup_timeout_seconds,
+        runner_request_timeout_seconds=config.runner.request_timeout_seconds,
     )
 
 
@@ -111,33 +135,37 @@ def _prepare_binding(
     config: CapabilityProcessConfig,
     analysis_contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
-    runtime_policy = _runtime_policy(config)
-    endpoint_specs, call_policy = _prepare_endpoint_binding(config)
+    e01_config = _legacy_binding_config(config)
+    endpoint_specs = _endpoint_specs()
     return PreparedCapabilityBinding(
         identity=_IDENTITY,
         analysis_contract=analysis_contract,
         construct_runtime=_construct_runtime,
         prepare_runtime=partial(
             _prepare_runtime,
-            policy=runtime_policy,
+            config=e01_config,
             endpoint_specs=endpoint_specs,
-            call_policy=call_policy,
         ),
     )
 
 
-def _runtime_policy(config: CapabilityProcessConfig) -> _E01RuntimePolicy:
+def _legacy_binding_config(config: CapabilityProcessConfig) -> E01BindingConfig:
+    call_policy = _endpoint_call_policy(config)
     try:
-        return _E01RuntimePolicy(
-            interpretation_timeout_seconds=config.interpretation_timeout_seconds,
-            runner_startup_timeout_seconds=config.runner_startup_timeout_seconds,
-            runner_request_timeout_seconds=config.runner_request_timeout_seconds,
+        runner = E01RunnerPolicy(
+            startup_timeout_seconds=config.runner_startup_timeout_seconds,
+            request_timeout_seconds=config.runner_request_timeout_seconds,
         )
-    except ValueError:
+        interpreter = E01InterpreterPolicy(
+            call_policy=call_policy,
+            interpretation_timeout_seconds=config.interpretation_timeout_seconds,
+        )
+    except (TypeError, ValueError):
         raise CapabilityPreparationError(
             _PreparationStage.RUNTIME_POLICY.value,
             "invalid_configuration",
         ) from None
+    return E01BindingConfig(runner=runner, interpreter=interpreter)
 
 
 def _positive_timeout(value: object, name: str) -> float:
@@ -155,14 +183,6 @@ def _runner_startup_timeout(value: object) -> float:
     if timeout > _MAX_RUNNER_STARTUP_SECONDS:
         raise ValueError("runner startup timeout exceeds the E01 maximum")
     return timeout
-
-
-def _prepare_endpoint_binding(
-    config: CapabilityProcessConfig,
-) -> tuple[tuple[OpenAIChatEndpointSpec, ...], OpenAIChatCallPolicy]:
-    policy = _endpoint_call_policy(config)
-    specs = _endpoint_specs()
-    return specs, policy
 
 
 def _endpoint_call_policy(config: CapabilityProcessConfig) -> OpenAIChatCallPolicy:

@@ -80,9 +80,11 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             (True, 10),
             (0, 10),
             (float("inf"), 10),
+            (10**1000, 10),
             (4, False),
             (4, 0),
             (4, float("nan")),
+            (4, 10**1000),
         ):
             with self.subTest(
                 request_timeout=request_timeout,

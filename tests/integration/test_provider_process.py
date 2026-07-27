@@ -2962,8 +2962,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._construct_provider_client",
             return_value=provider,
         ), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.binding._prepare_endpoint_binding",
-            return_value=((sentinel.endpoint_spec,), sentinel.call_policy),
+            "magnet_provider_bindings.e_01_jvae_nmrexp.binding._endpoint_specs",
+            return_value=(sentinel.endpoint_spec,),
         ) as prepare_endpoints, patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding.bind_openai_chat_endpoints",
             autospec=True,
@@ -3006,10 +3006,12 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 "runner_request_timeout_seconds": 300.0,
             },
         )
-        prepare_endpoints.assert_called_once_with(_capability_config())
-        bind_endpoints.assert_called_once_with(
-            (sentinel.endpoint_spec,), sentinel.call_policy, http_client=interpreter
-        )
+        prepare_endpoints.assert_called_once_with()
+        endpoint_specs, call_policy = bind_endpoints.call_args.args
+        self.assertEqual(endpoint_specs, (sentinel.endpoint_spec,))
+        self.assertEqual(call_policy.request_timeout_seconds, 25.0)
+        self.assertEqual(call_policy.turn_timeout_seconds, 60.0)
+        self.assertIs(bind_endpoints.call_args.kwargs["http_client"], interpreter)
         capability = serve.call_args.kwargs["lane"].capability
         self.assertIs(capability.authority, authority)
         self.assertIs(capability.runtime_owner.owner, runtime)

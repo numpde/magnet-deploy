@@ -559,12 +559,13 @@ def _require_endpoint_url(value: object) -> None:
 
 
 def _require_timeout(value: object, field_name: str) -> float:
-    if (
-        not isinstance(value, (int, float))
-        or isinstance(value, bool)
-        or not math.isfinite(value)
-        or value <= 0
-    ):
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        raise ValueError(f"{field_name} must be positive and finite")
+    try:
+        valid = math.isfinite(value) and value > 0
+    except OverflowError:
+        valid = False
+    if not valid:
         raise ValueError(f"{field_name} must be positive and finite")
     return float(value)
 
