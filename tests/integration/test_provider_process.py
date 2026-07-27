@@ -3064,7 +3064,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         provider = _TrackedProviderClient(events)
         handlers: dict[signal.Signals, object] = {}
 
-        async def run_lane(**arguments: object) -> int:
+        async def run_lane(pace: object, **arguments: object) -> int:
             binding = arguments["binding"]
             if not isinstance(binding, _CapabilityRuntimeBinding):
                 raise AssertionError("lane binding must retain its exact owner")
@@ -3078,7 +3078,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 raise AssertionError("lane cutoff must be an exact event")
             forced_events.append(forced_shutdown)
             started.set()
-            pace = arguments["pace"]
             if not callable(pace):
                 raise AssertionError("lane pace must be callable")
             self.assertTrue(await pace(None, 1_000))

@@ -659,13 +659,21 @@ class _CapabilityRuntimeBinding:
         return owner
 
 
+@dataclass(frozen=True, slots=True)
+class _CapabilityLaneResources:
+    """Keep one lane's runtime binding paired with its terminal-intent store."""
+
+    binding: _CapabilityRuntimeBinding
+    terminal_intents: FileTerminalIntentStore
+
+
 async def _run_capability_lane(
+    pace: _Pace,
     *,
     binding: _CapabilityRuntimeBinding,
     provider_client: ProviderHttpClient,
     terminal_intents: FileTerminalIntentStore,
     status_board: CapabilityStatusBoard,
-    pace: _Pace,
     forced_shutdown: asyncio.Event,
 ) -> int:
     """Recover one lane before binding and serving its live runtime."""
@@ -704,6 +712,22 @@ async def _run_capability_lane(
     )
     return await _serve(
         lane=lane,
+        forced_shutdown=forced_shutdown,
+    )
+
+
+def _capability_lane_operation(
+    resources: _CapabilityLaneResources,
+    provider_client: ProviderHttpClient,
+    status_board: CapabilityStatusBoard,
+    forced_shutdown: asyncio.Event,
+) -> _ProcessOperation[int]:
+    return partial(
+        _run_capability_lane,
+        binding=resources.binding,
+        terminal_intents=resources.terminal_intents,
+        provider_client=provider_client,
+        status_board=status_board,
         forced_shutdown=forced_shutdown,
     )
 
@@ -749,17 +773,13 @@ async def _run_provider(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     spec, = plan.lanes
-    binding = _CapabilityRuntimeBinding(
-        spec=spec,
-        credential=credential,
-    )
     # Prove every local Server A fact before opening the connection pool, so a
     # configuration failure has no live transport that must be unwound.
     server_tls_trust = _load_server_tls_trust(plan.shared)
     provider_http_profile = _prepare_provider_http_profile(plan.shared, credential)
     server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
-    terminal_intents: FileTerminalIntentStore | None = None
+    resources: _CapabilityLaneResources | None = None
     stop_event = asyncio.Event()
     status_board = _ProviderStatusBoard(
         _STATUS_PATH,
@@ -781,26 +801,26 @@ async def _run_provider(
             provider_http_profile,
             server_http=server_http,
         )
-        terminal_intents = _open_lane_terminal_intent_store(
-            spec,
-            provider_client,
-            provider_ref=credential.provider_ref,
+        resources = _CapabilityLaneResources(
+            _CapabilityRuntimeBinding(spec, credential),
+            _open_lane_terminal_intent_store(
+                spec,
+                provider_client,
+                provider_ref=credential.provider_ref,
+            ),
         )
-        async def run_lane(operation_pace: _Pace) -> int:
-            return await _run_capability_lane(
-                binding=binding,
-                terminal_intents=terminal_intents,
-                provider_client=provider_client,
-                status_board=status_board,
-                pace=operation_pace,
-                forced_shutdown=forced_shutdown,
-            )
+        run_lane = _capability_lane_operation(
+            resources,
+            provider_client,
+            status_board,
+            forced_shutdown,
+        )
 
         async def force_close() -> None:
             forced_shutdown.set()
             await _close_server_and_capabilities(
                 server_http,
-                (binding.runtime_owner,),
+                (resources.binding.runtime_owner,),
                 failures=cleanup_failures,
                 interrupt_runtime=True,
             )
@@ -826,7 +846,11 @@ async def _run_provider(
     finally:
         await _close_server_and_capabilities(
             server_http,
-            (binding.runtime_owner,),
+            (
+                None
+                if resources is None
+                else resources.binding.runtime_owner,
+            ),
             failures=cleanup_failures,
         )
         if provider_client is not None:
@@ -835,9 +859,14 @@ async def _run_provider(
                 failures=cleanup_failures,
                 operation="provider_response_cleanup_join",
             )
-        if terminal_intents is not None:
+        if resources is not None:
             _close_terminal_intent_stores(
-                ((spec.registration.definition.identity, terminal_intents),),
+                (
+                    (
+                        spec.registration.definition.identity,
+                        resources.terminal_intents,
+                    ),
+                ),
                 failures=cleanup_failures,
             )
         # Repeated signals remain idempotent stop requests throughout cleanup;
