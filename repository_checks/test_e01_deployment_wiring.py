@@ -1,7 +1,8 @@
 """Prove the default product's runtime endpoint projections."""
 
 from pathlib import Path
-import subprocess
+import tomllib
+from typing import cast
 import unittest
 
 from magnet_provider_products.default import E01_WIRING, PRODUCT
@@ -10,7 +11,6 @@ from magnet_provider_products.default import E01_WIRING, PRODUCT
 REVIEWED_ROOT = Path("/reviewed-root")
 PRODUCT_DEPLOYMENT = REVIEWED_ROOT / "products/default/provider-deployment.toml"
 E01_DEPLOYMENT = REVIEWED_ROOT / "models/e_01_jvae_nmrexp/provider/deployment.toml"
-TOML_TO_BASH = REVIEWED_ROOT / "scripts/toml-to-bash.py"
 
 
 class E01DeploymentWiringTests(unittest.TestCase):
@@ -35,8 +35,8 @@ class E01DeploymentWiringTests(unittest.TestCase):
         self.assertEqual(_declared_capabilities(), _runtime_capabilities())
 
     def test_product_declaration_matches_its_compose_contributions(self) -> None:
-        service = _query_one(E01_DEPLOYMENT, "runner_service")
-        volume = _query_one(E01_DEPLOYMENT, "runner_volume")
+        service = _toml_string(E01_DEPLOYMENT, "runner_service")
+        volume = _toml_string(E01_DEPLOYMENT, "runner_volume")
         provider_path = E01_DEPLOYMENT.parent / "provider.compose.yml"
         check_path = E01_DEPLOYMENT.parent / "provider-check.compose.yml"
         provider = provider_path.read_text(encoding="utf-8")
@@ -56,7 +56,7 @@ class E01DeploymentWiringTests(unittest.TestCase):
             encoding="utf-8"
         )
         for name in ("binding_config_environment", "secret_input_environment"):
-            reference = f"${{{_query_one(E01_DEPLOYMENT, name)}:?"
+            reference = f"${{{_toml_string(E01_DEPLOYMENT, name)}:?"
             self.assertEqual(contribution.count(reference), 1)
 
     def test_base_provider_has_no_e01_runner_endpoint(self) -> None:
@@ -78,29 +78,33 @@ def _read(relative_path: str) -> str:
     return (REVIEWED_ROOT / relative_path).read_text(encoding="utf-8")
 
 
-def _query(mode: str, source: Path, *keys: str) -> list[str]:
-    completed = subprocess.run(
-        ["python", "-B", "-P", str(TOML_TO_BASH), mode, str(source), *keys],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return completed.stdout.splitlines()
+def _toml_value(source: Path, *keys: str) -> object:
+    with source.open("rb") as stream:
+        selected: object = tomllib.load(stream)
+    for key in keys:
+        assert isinstance(selected, dict)
+        selected = selected[key]
+    return selected
 
 
-def _query_one(source: Path, *keys: str) -> str:
-    values = _query("string", source, *keys)
-    if len(values) != 1:
-        raise AssertionError("TOML adapter did not return one string")
-    return values[0]
+def _toml_string(source: Path, *keys: str) -> str:
+    value = _toml_value(source, *keys)
+    assert type(value) is str
+    return value
+
+
+def _toml_strings(source: Path, *keys: str) -> list[str]:
+    value = _toml_value(source, *keys)
+    assert type(value) is list and all(type(item) is str for item in value)
+    return cast(list[str], value)
 
 
 def _declared_capabilities() -> list[tuple[str, str]]:
-    manifests = _query("strings", PRODUCT_DEPLOYMENT, "capability_manifests")
+    manifests = _toml_strings(PRODUCT_DEPLOYMENT, "capability_manifests")
     return [
         (
-            _query_one(REVIEWED_ROOT / manifest, "capability_key"),
-            _query_one(REVIEWED_ROOT / manifest, "runner_ref"),
+            _toml_string(REVIEWED_ROOT / manifest, "capability_key"),
+            _toml_string(REVIEWED_ROOT / manifest, "runner_ref"),
         )
         for manifest in manifests
     ]

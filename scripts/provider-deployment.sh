@@ -148,7 +148,6 @@ readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_product_deployment="$repo_root/products/default/provider-deployment.toml"
 readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
 declare -a product_capability_manifests=()
-declare -a product_capability_keys=()
 declare -A product_capability_fact_cache=()
 declare -A product_capability_keys_seen=()
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
@@ -250,11 +249,11 @@ read_capability_path_component() {
 }
 
 visit_provider_capabilities() {
-    local callback=$1 index
+    local callback=$1 manifest key
     shift
-    for index in "${!product_capability_manifests[@]}"; do
-        "$callback" "${product_capability_keys[$index]}" \
-            "${product_capability_manifests[$index]}" "$@"
+    for manifest in "${product_capability_manifests[@]}"; do
+        read_capability_fact key "$manifest" capability_key
+        "$callback" "$key" "$manifest" "$@"
     done
 }
 
@@ -264,7 +263,6 @@ retain_product_capability_manifest() {
     [[ -z "${product_capability_keys_seen[$key]+declared}" ]] ||
         fail "provider product repeats capability key: $key"
     product_capability_keys_seen[$key]=1
-    product_capability_keys+=("$key")
     product_capability_manifests+=("$manifest")
 }
 

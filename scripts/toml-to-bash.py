@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Read typed TOML values for a Bash caller without evaluating shell code."""
 
 from pathlib import Path
