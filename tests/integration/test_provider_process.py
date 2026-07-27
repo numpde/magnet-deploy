@@ -3089,6 +3089,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime.runner_contract_id = E01_RUNNER_CONTRACT_ID
 
         def prepare_runtime(**arguments: object) -> None:
+            events.append("runtime_prepare")
             bind = arguments["bind_interpreter_endpoints"]
             if not callable(bind):
                 raise AssertionError("runtime endpoint binder must be callable")
@@ -3121,6 +3122,14 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             events.append(f"signal_remove:{handled_signal.name}")
             return True
 
+        def load_contract(*_arguments: object) -> AnalysisContract:
+            events.append("contract")
+            return contract
+
+        def prepare_endpoint_specs() -> tuple[object, ...]:
+            events.append("endpoint_specs")
+            return (sentinel.endpoint_spec,)
+
         with patch(
             "magnet_provider.provider_process._load_startup_inputs",
             return_value=(
@@ -3129,13 +3138,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             ),
         ), patch(
             "magnet_provider.provider_process._load_analysis_contract",
-            return_value=contract,
+            side_effect=load_contract,
         ), patch(
             "magnet_provider.provider_process._construct_run_authority",
             return_value=authority,
         ), patch(
             "magnet_provider.provider_process.FileTerminalIntentStore",
-            return_value=FailingTerminalStore(),
+            return_value=FailingTerminalStore(events),
         ) as construct_terminal_store, patch(
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
@@ -3144,7 +3153,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             return_value=provider,
         ), patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding._endpoint_specs",
-            return_value=(sentinel.endpoint_spec,),
+            side_effect=prepare_endpoint_specs,
         ) as prepare_endpoints, patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding.bind_openai_chat_endpoints",
             autospec=True,
@@ -3201,6 +3210,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("analysis_runtime", serve.call_args.kwargs)
         self.assertNotIn("analysis_processor", serve.call_args.kwargs)
         runtime.aclose.assert_awaited_once_with()
+        self.assertLess(events.index("terminal_load"), events.index("contract"))
+        self.assertLess(events.index("contract"), events.index("endpoint_specs"))
+        self.assertLess(events.index("endpoint_specs"), events.index("runtime_prepare"))
         self.assertLess(events.index("endpoint_join"), events.index("interpreter_close"))
         first_signal_removal = next(
             index
