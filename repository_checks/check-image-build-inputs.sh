@@ -69,6 +69,9 @@ write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
 write_fixture compose/provider-localhost.yml $'services: {}\n'
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
+write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
+write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
+    $'services:\n  provider: {}\n'
 write_fixture secrets/deployments/test/provider.signing.private.json \
     $'{"fixture": true}\n'
 write_fixture secrets/deployments/test/openai-chat-completions.d/.keep ''
@@ -335,12 +338,13 @@ mapfile -t config_commands < "$docker_log"
     "${config_commands[0]}" == \
         *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
     "${config_commands[1]}" == \
-        *"-p magnet-deploy-provider-test --project-directory $fixture -f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/compose/provider-deployment.yml config"* && \
+        *"-p magnet-deploy-provider-test --project-directory $fixture -f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
     "$(<"$config_stdout")" == \
         *"provider=$provider_reference"* && \
     "$(<"$config_stdout")" == *"runner=$runner_reference"* && \
     "$(<"$config_stdout")" == *"deployment=test"* && \
     "$(<"$config_stdout")" == *"config=$fixture/config/deployments/test/provider.toml"* && \
+    "$(<"$config_stdout")" == *"e01_config=$fixture/config/deployments/test/capabilities/e01.toml"* && \
     "$(<"$config_stdout")" == *"credential=$fixture/secrets/deployments/test/provider.signing.private.json"* && \
     "$(<"$config_stdout")" == *"interpreter=$fixture/secrets/deployments/test/openai-chat-completions.d"* ]] ||
     fail 'deployment config did not atomically project its exact committed inputs'
