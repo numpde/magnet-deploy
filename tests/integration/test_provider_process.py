@@ -3075,92 +3075,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             await client.get("https://server-a.invalid/")
         self.assertEqual(transport.requests, 0)
 
-    async def test_provider_cutoff_interrupts_live_runtime_before_lane_join(
+    async def test_provider_cutoff_interrupts_every_runtime_before_lane_join(
         self,
     ) -> None:
-        events: list[str] = []
-        started = asyncio.Event()
-        interrupted = asyncio.Event()
-        forced_events: list[asyncio.Event] = []
-
-        class Server(_TrackedCloseOwner):
-            async def aclose(self_) -> None:
-                self.assertTrue(forced_events[0].is_set())
-                events.append("server_observed_forced")
-                await super().aclose()
-
-        server = Server("server", events=events)
-        runtime = _TrackedInterruptOwner(
-            "runtime", events=events, closed_event=interrupted
-        )
-        provider = _TrackedProviderClient(events)
-        handlers: dict[signal.Signals, object] = {}
-
-        async def run_lane(pace: object, **arguments: object) -> int:
-            binding = arguments["binding"]
-            if not isinstance(binding, _CapabilityRuntimeBinding):
-                raise AssertionError("lane binding must retain its exact owner")
-            binding.runtime_owner = NamedCapabilityOwner(
-                binding.spec.registration.definition.identity,
-                "runtime",
-                runtime,
-            )
-            forced_shutdown = arguments["forced_shutdown"]
-            if type(forced_shutdown) is not asyncio.Event:
-                raise AssertionError("lane cutoff must be an exact event")
-            forced_events.append(forced_shutdown)
-            started.set()
-            if not callable(pace):
-                raise AssertionError("lane pace must be callable")
-            self.assertTrue(await pace(None, 1_000))
-            await interrupted.wait()
-            self.assertTrue(forced_shutdown.is_set())
-            events.append("lane_joined")
-            return 0
-
-        def add_handler(handled: signal.Signals, callback: object) -> None:
-            handlers[handled] = callback
-
-        loop = asyncio.get_running_loop()
-        with patch(
-            "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(_process_plan(drain_timeout=0.001), _signing_credential()),
-        ), patch(
-            "magnet_provider.provider_process._open_server_http_client",
-            return_value=server,
-        ), patch(
-            "magnet_provider.provider_process._construct_provider_client",
-            return_value=provider,
-        ), patch(
-            "magnet_provider.provider_process.FileTerminalIntentStore",
-            return_value=_NoTerminalIntents(events),
-        ), patch(
-            "magnet_provider.provider_process._run_capability_lane",
-            side_effect=run_lane,
-        ), patch(
-            "magnet_provider.provider_process._publish_status"
-        ), patch.object(
-            loop, "add_signal_handler", side_effect=add_handler
-        ), patch.object(
-            loop, "remove_signal_handler"
-        ):
-            serving = asyncio.create_task(
-                _run_provider(
-                    _product(),
-                    Path("/unused"),
-                    maximum_shutdown_drain_seconds=330,
-                )
-            )
-            await started.wait()
-            handler = handlers[signal.SIGTERM]
-            if not callable(handler):
-                raise AssertionError("signal handler must be callable")
-            handler()
-            result = await serving
-
+        probe = _MultiLaneCutoffProbe()
+        result = await probe.run()
         self.assertEqual(result, 1)
-        self.assertLess(events.index("server_close"), events.index("runtime_interrupt"))
-        self.assertLess(events.index("runtime_close"), events.index("lane_joined"))
+        probe.assert_evidence(self)
 
     async def test_partial_signal_registration_is_unwound(self) -> None:
         primary = RuntimeError("private signal registration failure")
@@ -4892,6 +4813,22 @@ class _TrackedInterruptOwner(_TrackedCloseOwner):
         await super().interrupt()
 
 
+class _CutoffObservingServer(_TrackedCloseOwner):
+    def __init__(
+        self, events: list[str], forced_events: list[asyncio.Event]
+    ) -> None:
+        super().__init__("server", events=events)
+        self._forced_events = forced_events
+
+    async def aclose(self) -> None:
+        if len(self._forced_events) != 2:
+            raise AssertionError("every lane must receive the cutoff event")
+        first, second = self._forced_events
+        if first is not second or not first.is_set():
+            raise AssertionError("cutoff must precede Server A closure")
+        await super().aclose()
+
+
 class _TrackedEndpointOwner:
     endpoints: tuple[object, ...] = ()
 
@@ -5420,6 +5357,172 @@ class _MultiLaneActivationFailureProbe:
             self.lifecycle_events[-2:],
             ["fixture_two_store_close", "fixture_store_close"],
         )
+
+
+class _MultiLaneCutoffProbe:
+    def __init__(self) -> None:
+        self.product, self.plan = self._product_plan()
+        self.identities = tuple(
+            item.definition.identity for item in self.product.registrations
+        )
+        self.events: list[str] = []
+        self.started = self._events_by_identity()
+        self.interrupted = self._events_by_identity()
+        self.forced_events: list[asyncio.Event] = []
+        self.handlers: dict[signal.Signals, object] = {}
+        self.server = _CutoffObservingServer(
+            self.events, self.forced_events
+        )
+        self.runtimes = self._runtimes()
+
+    @staticmethod
+    def _product_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
+        product = _multi_capability_product()
+        plan = _multi_capability_plan(product)
+        return product, replace(
+            plan, shared=_shared_policy(drain_timeout=0.001)
+        )
+
+    def _events_by_identity(self) -> dict[str, asyncio.Event]:
+        return {item.key: asyncio.Event() for item in self.identities}
+
+    def _runtimes(self) -> dict[str, _TrackedInterruptOwner]:
+        return {item.key: self._runtime(item) for item in self.identities}
+
+    def _runtime(
+        self, identity: CapabilityIdentity
+    ) -> _TrackedInterruptOwner:
+        runtime = _TrackedInterruptOwner(
+            identity.key,
+            events=self.events,
+            closed_event=self.interrupted[identity.key],
+            processor=_TrackingProcessor(identity.analysis_kind_ref, ready=True),
+        )
+        runtime.runner_ref = identity.runner_ref
+        runtime.runner_contract_id = identity.runner_contract_id
+        return runtime
+
+    async def run_lane(self, pace: object, **arguments: object) -> int:
+        binding = arguments["binding"]
+        if not isinstance(binding, _CapabilityRuntimeBinding):
+            raise AssertionError("lane binding must retain its exact owner")
+        capability = binding.bind()
+        identity = capability.identity
+        if capability.runtime_owner is not binding.runtime_owner:
+            raise AssertionError("binding must publish the activated runtime")
+        forced_shutdown = self._require_cutoff(arguments, pace)
+        await self._observe_cutoff(identity, pace, forced_shutdown)
+        return 0
+
+    def _require_cutoff(
+        self, arguments: dict[str, object], pace: object
+    ) -> asyncio.Event:
+        forced_shutdown = arguments["forced_shutdown"]
+        if type(forced_shutdown) is not asyncio.Event or not callable(pace):
+            raise AssertionError("lane cutoff ports must retain exact types")
+        self.forced_events.append(forced_shutdown)
+        return forced_shutdown
+
+    async def _observe_cutoff(
+        self,
+        identity: CapabilityIdentity,
+        pace: object,
+        forced_shutdown: asyncio.Event,
+    ) -> None:
+        if not callable(pace):
+            raise AssertionError("lane pace must be callable")
+        self.started[identity.key].set()
+        if not await pace(None, 1_000):
+            raise AssertionError("lane must observe the process stop")
+        await self.interrupted[identity.key].wait()
+        if not forced_shutdown.is_set():
+            raise AssertionError("runtime interruption must follow cutoff")
+        self.events.append(f"{identity.key}_lane_joined")
+
+    def add_handler(self, handled: signal.Signals, callback: object) -> None:
+        self.handlers[handled] = callback
+
+    async def run(self) -> int:
+        loop = asyncio.get_running_loop()
+        with (
+            self._patches(),
+            patch.object(
+                loop, "add_signal_handler", side_effect=self.add_handler
+            ),
+            patch.object(loop, "remove_signal_handler"),
+        ):
+            return await self._run_and_stop()
+
+    async def _run_and_stop(self) -> int:
+        serving = asyncio.create_task(
+            _run_provider(
+                self.product,
+                Path("/unused"),
+                maximum_shutdown_drain_seconds=330,
+            )
+        )
+        await asyncio.gather(*(item.wait() for item in self.started.values()))
+        self._signal_stop()
+        return await serving
+
+    def _signal_stop(self) -> None:
+        handler = self.handlers[signal.SIGTERM]
+        if not callable(handler):
+            raise AssertionError("SIGTERM handler must be callable")
+        handler()
+
+    def _patches(self):
+        return patch.multiple(
+            "magnet_provider.provider_process",
+            **self._boundary_replacements(),
+            **self._lane_replacements(),
+        )
+
+    def _boundary_replacements(self) -> dict[str, object]:
+        stores = tuple(_NoTerminalIntents(self.events) for _ in self.identities)
+        return {
+            "_load_startup_inputs": Mock(
+                return_value=(self.plan, _signing_credential())
+            ),
+            "_open_server_http_client": Mock(return_value=self.server),
+            "_construct_provider_client": Mock(
+                return_value=_TrackedProviderClient(self.events)
+            ),
+            "FileTerminalIntentStore": Mock(side_effect=stores),
+            "_prepare_lane_binding": Mock(side_effect=self.prepare_binding),
+        }
+
+    def _lane_replacements(self) -> dict[str, object]:
+        return {
+            "_run_capability_lane": AsyncMock(side_effect=self.run_lane),
+            "_publish_status": Mock(),
+        }
+
+    def prepare_binding(
+        self, spec: CapabilityLaneSpec, _credential: object
+    ) -> tuple[PreparedCapabilityBinding, RunAuthority]:
+        identity = spec.registration.definition.identity
+        contract = _analysis_contract_for(spec.registration.definition)
+        prepared = _prepared_binding(
+            identity,
+            contract,
+            self.runtimes[identity.key],
+            lambda _runtime: None,
+        )
+        return prepared, _fixture_authority(spec.registration.definition)
+
+    def assert_evidence(self, test: unittest.TestCase) -> None:
+        test.assertIs(self.forced_events[0], self.forced_events[1])
+        server_close = self.events.index("server_close")
+        for identity in self.identities:
+            interrupt = f"{identity.key}_interrupt"
+            joined = f"{identity.key}_lane_joined"
+            test.assertEqual(self.events.count(interrupt), 1)
+            test.assertEqual(self.events.count(joined), 1)
+            test.assertLess(server_close, self.events.index(interrupt))
+            test.assertLess(
+                self.events.index(interrupt), self.events.index(joined)
+            )
 
 
 async def _run_multi_lane_provider(
