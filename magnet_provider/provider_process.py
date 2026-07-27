@@ -556,6 +556,45 @@ async def _attempt_runtime_cleanup(
         )
 
 
+async def _join_cleanup_task(task: asyncio.Task[None]) -> None:
+    """Join owned cleanup before re-raising caller cancellation once."""
+
+    owner = asyncio.current_task()
+    if owner is None:
+        raise RuntimeError("cleanup join requires an owning task")
+    cancellation = await _wait_for_cleanup_exit(task, owner)
+    try:
+        task.result()
+    except BaseException:
+        if cancellation is None:
+            raise
+    if cancellation is not None:
+        raise cancellation
+
+
+async def _wait_for_cleanup_exit(
+    task: asyncio.Task[None], owner: asyncio.Task[object]
+) -> asyncio.CancelledError | None:
+    """Shield cleanup while retaining the caller's first cancellation.
+
+    Re-raising that delivery, rather than scheduling another cancellation,
+    lets a caller deliberately catch it without receiving a duplicate later.
+    """
+
+    cancellation: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as error:
+            if not owner.cancelling():
+                break
+            if cancellation is None:
+                cancellation = error
+        except Exception:
+            break
+    return cancellation
+
+
 async def _close_server_and_capabilities(
     server_http: httpx.AsyncClient,
     runtime_owners: tuple[NamedCapabilityOwner | None, ...],
@@ -889,12 +928,16 @@ async def _run_provider(
 
         async def force_close() -> None:
             forced_shutdown.set()
-            await _close_server_and_capabilities(
-                server_http,
-                tuple(item.binding.runtime_owner for item in resources),
-                failures=cleanup_failures,
-                interrupt_runtime=True,
+            cleanup = asyncio.create_task(
+                _close_server_and_capabilities(
+                    server_http,
+                    tuple(item.binding.runtime_owner for item in resources),
+                    failures=cleanup_failures,
+                    interrupt_runtime=True,
+                ),
+                name="provider-forced-cleanup",
             )
+            await _join_cleanup_task(cleanup)
 
         try:
             exit_code = await _run_with_shutdown_drain(
@@ -915,16 +958,21 @@ async def _run_provider(
         except _ProcessOperationFailed:
             exit_code = 1
     finally:
-        # Repeated signals remain idempotent stop requests throughout cleanup;
-        # Docker's outer stop fence, not a second signal, owns hard preemption.
-        await _finalize_provider(
-            server_http,
-            provider_client,
-            tuple(resources),
-            loop,
-            tuple(installed_signal_handlers),
-            cleanup_failures,
+        # Repeated signals remain idempotent stop requests. External task
+        # cancellation waits for owned cleanup; Docker's outer stop fence owns
+        # hard preemption if a cleanup operation never returns.
+        finalizer = asyncio.create_task(
+            _finalize_provider(
+                server_http,
+                provider_client,
+                tuple(resources),
+                loop,
+                tuple(installed_signal_handlers),
+                cleanup_failures,
+            ),
+            name="provider-final-cleanup",
         )
+        await _join_cleanup_task(finalizer)
     if cleanup_failures:
         return 1
     return exit_code

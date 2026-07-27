@@ -124,6 +124,7 @@ from magnet_provider.provider_process import (
     _configure_process_logging,
     _construct_run_authority,
     _event,
+    _join_cleanup_task,
     _load_analysis_contract,
     _load_config,
     _load_startup_inputs,
@@ -3939,6 +3940,35 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cleanup_join_re_raises_cancellation_only_after_child_exit(
+        self,
+    ) -> None:
+        started = asyncio.Event()
+        release = asyncio.Event()
+        finished = asyncio.Event()
+
+        async def cleanup() -> None:
+            started.set()
+            await release.wait()
+            finished.set()
+
+        child = asyncio.create_task(cleanup())
+        await started.wait()
+        current = asyncio.current_task()
+        self.assertIsNotNone(current)
+        asyncio.get_running_loop().call_soon(current.cancel)  # type: ignore[union-attr]
+        asyncio.get_running_loop().call_later(0.01, release.set)
+        try:
+            with self.assertRaises(asyncio.CancelledError):
+                await _join_cleanup_task(child)
+            await asyncio.sleep(0)
+        finally:
+            self.assertEqual(current.cancelling(), 1)  # type: ignore[union-attr]
+            self.assertEqual(current.uncancel(), 0)  # type: ignore[union-attr]
+        self.assertTrue(finished.is_set())
+        self.assertTrue(child.done())
+        self.assertFalse(child.cancelled())
+
     async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
         policy = replace(_lane_policy(), operational_poll_interval_seconds=23)
         spec = _lane_spec(E01_CAPABILITY, policy, Mock())
