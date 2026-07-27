@@ -295,7 +295,7 @@ visit_provider_capabilities() {
     done
 }
 
-visit_render_capabilities() {
+visit_product_capabilities_checked() {
     local callback=$1 manifest key
     shift
     for manifest in "${product_capability_manifests[@]}"; do
@@ -430,7 +430,7 @@ load_provider_product_rendering() {
     load_provider_product_declaration || return
     local -A namespaces=()
     seed_provider_render_namespaces namespaces || return
-    visit_render_capabilities \
+    visit_product_capabilities_checked \
         claim_capability_render_namespaces namespaces || return
 }
 
@@ -2061,11 +2061,11 @@ render_selected_compose_files() {
 append_product_compose_files() {
     local targets=$1 revision=$2 platform=$3 deployment=$4 files_name=$5
     local -n files=$files_name
-    visit_render_capabilities append_capability_runner \
+    visit_product_capabilities_checked append_capability_runner \
         "$targets" "$revision" "$platform" "$files_name" || return
     require_source_file "$provider_compose" || return
     files+=(-f "$provider_compose")
-    visit_render_capabilities append_capability_provider \
+    visit_product_capabilities_checked append_capability_provider \
         "$deployment" "$files_name" || return
     require_source_file "$provider_deployment_compose" || return
     files+=(-f "$provider_deployment_compose")
@@ -2967,10 +2967,22 @@ run_deployment_down() {
         'No volume removal was requested; any retained deployment volumes remain.'
 }
 
+retain_status_runner() {
+    local _key=$1 manifest=$2 counts_name=$3 service
+    local -n counts=$counts_name
+    read_capability_fact service "$manifest" runner_service || return
+    [[ "$service" != provider && -z "${counts[$service]+declared}" ]] ||
+        fail "provider product repeats status service: $service"
+    counts[$service]=0
+}
+
 run_deployment_status() {
     local deployment
     resolve_observed_deployment deployment
     local project="$deployment_project_prefix-$deployment"
+    local -A runner_counts=()
+    visit_product_capabilities_checked \
+        retain_status_runner runner_counts || return
     local container_snapshot container_status=0
     container_snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
@@ -2981,8 +2993,8 @@ run_deployment_status() {
         "Cannot complete provider status: Docker could not inspect deployment project $project."
 
     local running_provider_id=''
-    local provider_count=0 runner_count=0 oneoff_count=0
-    local row service_field oneoff_field deployment_field id_field image_field
+    local provider_count=0 oneoff_count=0
+    local row service service_field oneoff_field deployment_field id_field image_field
     local inputs_field revision_field target_field state_field status_field
     local checkout_field extra field
     local -a container_rows=()
@@ -3010,8 +3022,9 @@ run_deployment_status() {
                 [[ "$field" != *[[:cntrl:]]* ]] ||
                     fail "Cannot complete provider status: Docker returned an unsafe container record for $project."
             done
-            [[ "$service_field" == service=provider || \
-                "$service_field" == "service=$product_runner_service" ]] ||
+            service=${service_field#service=}
+            [[ "$service" == provider || \
+                -n "${runner_counts[$service]+declared}" ]] ||
                 fail "Cannot complete provider status: project $project contains an unknown service."
             container_rows+=("$row")
             if [[ "$oneoff_field" == oneoff=True ]]; then
@@ -3026,10 +3039,10 @@ run_deployment_status() {
                     [[ "$state_field" != state=running ]] ||
                         running_provider_id=${id_field#id=}
                     ;;
-                "service=$product_runner_service")
-                    ((runner_count += 1))
-                    (( runner_count <= 1 )) ||
-                        fail "Cannot complete provider status: project $project has multiple runner containers."
+                *)
+                    ((runner_counts[$service] += 1))
+                    (( runner_counts[$service] <= 1 )) || fail \
+                        "Cannot complete provider status: project $project has multiple containers for runner service $service."
                     ;;
             esac
         done <<< "$container_snapshot"
@@ -3195,7 +3208,8 @@ list_deployments() {
 
 case "$action" in
     config) load_provider_product_rendering ;;
-    provider-check|provider-interpreter-outage-check|runner-logs|status|up)
+    status) load_provider_product_declaration ;;
+    provider-check|provider-interpreter-outage-check|runner-logs|up)
         load_provider_product_deployment
         ;;
     init) load_provider_product_declaration ;;

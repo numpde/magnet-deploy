@@ -781,6 +781,30 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             docker_log.unlink()
             failed = status(FAKE_DOCKER_PS_STATUS="7")
             failed_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            _select_two_capability_product(root)
+            other_runner = container_row(
+                "runner-other", "False", "7" * 64, "running"
+            )
+            multi_runner = status(
+                FAKE_DOCKER_PS_OUTPUT="\n".join((*rows, other_runner)),
+                FAKE_DOCKER_EXEC_OUTPUT="ready\n",
+            )
+            multi_runner_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            duplicate_runner = status(
+                FAKE_DOCKER_PS_OUTPUT="\n".join(
+                    (*rows, other_runner, other_runner)
+                ),
+            )
+            duplicate_runner_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            unknown_runner = status(
+                FAKE_DOCKER_PS_OUTPUT=container_row(
+                    "runner-unknown", "False", "8" * 64, "running"
+                ),
+            )
+            unknown_runner_commands = docker_log.read_text().splitlines()
 
         self.assertEqual(valid.returncode, 0, valid.stderr)
         self.assertEqual(
@@ -821,6 +845,18 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(failed.stdout, "")
         self.assertIn("Docker could not inspect deployment project", failed.stderr)
         assert_observation_commands(failed_commands, 1)
+        self.assertEqual(multi_runner.returncode, 0, multi_runner.stderr)
+        self.assertIn("service=runner-e01", multi_runner.stdout)
+        self.assertIn("service=runner-other", multi_runner.stdout)
+        assert_observation_commands(multi_runner_commands, 3)
+        self.assertEqual(duplicate_runner.returncode, 2)
+        self.assertEqual(duplicate_runner.stdout, "")
+        self.assertIn("runner service runner-other", duplicate_runner.stderr)
+        assert_observation_commands(duplicate_runner_commands, 1)
+        self.assertEqual(unknown_runner.returncode, 2)
+        self.assertEqual(unknown_runner.stdout, "")
+        self.assertIn("unknown service", unknown_runner.stderr)
+        assert_observation_commands(unknown_runner_commands, 1)
 
     def test_named_deployment_logs_follow_one_owned_container(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -1859,6 +1895,17 @@ def _copy_default_product_deployment(root: Path) -> None:
         destination = root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REVIEWED_ROOT / relative, destination)
+
+
+def _select_two_capability_product(root: Path) -> None:
+    fixture = Path(__file__).parent / "fixtures/image-build-inputs"
+    shutil.copy2(
+        fixture / "provider-deployment-two-capabilities.toml",
+        root / "products/default/provider-deployment.toml",
+    )
+    destination = root / "models/other/provider/deployment.toml"
+    destination.parent.mkdir(parents=True)
+    shutil.copy2(fixture / "capability-deployment-other.toml", destination)
 
 
 def _policy_lines_from_text(value: str) -> list[str]:
