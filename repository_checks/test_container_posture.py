@@ -477,6 +477,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 'runner_ref = "other_runner"\n'
                 'runner_service = "runner-other"\n'
                 'runner_volume = "runner-session-other"\n'
+                'runner_image_environment = "OTHER_RUNNER_IMAGE_REF"\n'
+                'gpu_device_environment = "OTHER_GPU_DEVICE"\n'
                 'binding_config_environment = "OTHER_CONFIG_PATH"\n'
                 f'secret_input_path = "{other_input_name}"\n'
                 f'secret_example_template = '

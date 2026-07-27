@@ -70,6 +70,16 @@ class E01DeploymentWiringTests(unittest.TestCase):
             reference = f"${{{_toml_string(E01_DEPLOYMENT, name)}:?"
             self.assertEqual(contribution.count(reference), 1)
 
+    def test_runner_input_names_match_the_e01_contributions(self) -> None:
+        runner = _read("models/e_01_jvae_nmrexp/runner/serve.compose.yml")
+        cuda = _read(
+            "models/e_01_jvae_nmrexp/runner/targets/cuda13-x86_64/serve.compose.yml"
+        )
+        image = _toml_string(E01_DEPLOYMENT, "runner_image_environment")
+        gpu = _toml_string(E01_DEPLOYMENT, "gpu_device_environment")
+        self.assertEqual(runner.count(f"${{{image}:?"), 1)
+        self.assertEqual(cuda.count(f"${{{gpu}:?"), 1)
+
     def test_base_provider_has_no_e01_runner_endpoint(self) -> None:
         provider = _read("compose/provider.yml")
         interpreter = str(E01_WIRING.interpreter_config_container_path)

@@ -13,7 +13,7 @@ services:
         target: /run/config/magnet-provider/capabilities/e01.toml
         read_only: true
       - type: bind
-        source: "${INTERPRETER_CONFIG_PATH:?set INTERPRETER_CONFIG_PATH through make}"
+        source: "${E01_INTERPRETER_CONFIG_PATH:?set E01_INTERPRETER_CONFIG_PATH through make}"
         target: /run/secrets/magnet-provider/openai-chat-completions.d
         read_only: true
 

@@ -97,14 +97,14 @@ if [ "${1:-}" = compose ]; then
             if [ "${FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV:-0}" -eq 1 ]; then
                 printf 'provider=%s\nrunner=%s\ndeployment=%s\ngpu=%s\nca=%s\nconfig=%s\ne01_config=%s\ncredential=%s\ninterpreter=%s\n' \
                     "${PROVIDER_IMAGE_REF:-}" \
-                    "${RUNNER_IMAGE_REF:-}" \
+                    "${E01_RUNNER_IMAGE_REF:-}" \
                     "${PROVIDER_DEPLOYMENT:-}" \
-                    "${GPU_DEVICE:-}" \
+                    "${E01_GPU_DEVICE:-}" \
                     "${LOCALHOST_CA_CERTIFICATE_PATH:-}" \
                     "${PROVIDER_CONFIG_PATH:-}" \
                     "${E01_BINDING_CONFIG_PATH:-}" \
                     "${PROVIDER_SIGNING_CREDENTIAL_PATH:-}" \
-                    "${INTERPRETER_CONFIG_PATH:-}"
+                    "${E01_INTERPRETER_CONFIG_PATH:-}"
             else
                 printf '%s' "${FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT:-}"
             fi

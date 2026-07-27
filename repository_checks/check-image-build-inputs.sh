@@ -70,11 +70,15 @@ write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
 write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
 write_fixture compose/provider-localhost.yml $'services: {}\n'
-mkdir -p "$fixture/products/default" "$fixture/models/e_01_jvae_nmrexp/provider"
+mkdir -p "$fixture/products/default" \
+    "$fixture/models/e_01_jvae_nmrexp/provider" \
+    "$fixture/models/test_runner/provider"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
     "$fixture/products/default/provider-deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment.toml" \
     "$fixture/models/e_01_jvae_nmrexp/provider/deployment.toml"
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment.toml" \
+    "$fixture/models/test_runner/provider/deployment.toml"
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
 write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
@@ -305,8 +309,8 @@ run_runner_build FAKE_RUNNER_CHECK_COMMIT_REPO="$fixture"
 
 readonly config_stdout="$work/deployment-config.stdout"
 readonly config_stderr="$work/deployment-config.stderr"
-readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nIMAGE_PLATFORM true\nRUNNER_IMAGE_REF true\n'
-readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nIMAGE_PLATFORM true\nRUNNER_IMAGE_REF true\nGPU_DEVICE true\n'
+readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
+readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_GPU_DEVICE true\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 
 run_deployment_config() {
     : > "$docker_log"

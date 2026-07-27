@@ -3,7 +3,7 @@
 # provider session.
 services:
   runner-e01:
-    image: "${RUNNER_IMAGE_REF:?set RUNNER_IMAGE_REF through make}"
+    image: "${E01_RUNNER_IMAGE_REF:?set E01_RUNNER_IMAGE_REF through make}"
     pull_policy: never
     # The supervisor deliberately exits after owner loss or a failed boot.
     # Docker, rather than an inner restart loop, publishes the next listener.

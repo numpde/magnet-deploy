@@ -144,12 +144,12 @@ actual_lock_copies=$(grep -E '^COPY models/.*/runner/targets/.*/requirements\.lo
 [[ "$(grep -Ec -- '--(extra-)?index-url' "$dockerfile")" == 0 ]] ||
     fail "runner image must consume package indexes from the generated target lock: $dockerfile"
 
-export RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local
+export E01_RUNNER_IMAGE_REF=magnet-deploy/check-inputs:local
 export RUNNER_CHECK_IMAGE_REF=magnet-deploy/check-inputs:local
 # Config rendering cannot grant device access. This syntactically valid dummy
 # satisfies the current CUDA overlay while the runtime still requires an
 # operator-selected GPU UUID.
-export GPU_DEVICE=GPU-00000000-0000-0000-0000-000000000000
+export E01_GPU_DEVICE=GPU-00000000-0000-0000-0000-000000000000
 for target_root in "${target_roots[@]}"; do
     compose_files=(
         -f "$runner_root/serve.compose.yml"

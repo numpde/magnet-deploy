@@ -150,8 +150,9 @@ readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
 readonly product_deployment_schema_id=magnet.provider.deployment.product.v1
 readonly capability_deployment_schema_id=magnet.provider.deployment.capability.v1
 readonly -a capability_deployment_fields=(
-    binding_config_environment capability_key runner_ref runner_service runner_volume
-    secret_example_template secret_input_environment secret_input_path
+    binding_config_environment capability_key gpu_device_environment runner_ref
+    runner_image_environment runner_service runner_volume secret_example_template
+    secret_input_environment secret_input_path
 )
 declare -a product_capability_manifests=()
 declare -A product_capability_fact_cache=()
@@ -169,6 +170,8 @@ product_session_volume=
 product_compose=
 product_check_compose=
 product_runner_ref=
+product_runner_image_environment=
+product_gpu_device_environment=
 product_binding_config_path=
 product_binding_config_template=
 product_binding_config_environment=
@@ -180,6 +183,10 @@ retain_product_topology() {
     local manifest=$1
     read_capability_fact product_runner_service "$manifest" runner_service
     read_capability_fact product_session_volume "$manifest" runner_volume
+    read_capability_fact \
+        product_runner_image_environment "$manifest" runner_image_environment
+    read_capability_fact \
+        product_gpu_device_environment "$manifest" gpu_device_environment
     # Each model owns the provider and proof contributions beside its manifest.
     product_compose="${manifest%/*}/provider.compose.yml"
     product_check_compose="${manifest%/*}/provider-check.compose.yml"
@@ -310,6 +317,20 @@ load_provider_product_deployment() {
         fail 'provider product declares no capability inputs'
 }
 
+read_runner_compose_environments() {
+    local -n image_environment=$1 gpu_environment=$2
+    local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml"
+    require_source_file "$toml_to_bash"
+    require_closed_toml "$manifest" "$capability_deployment_schema_id" \
+        "${capability_deployment_fields[@]}"
+    local declared_runner
+    read_capability_fact declared_runner "$manifest" runner_ref
+    [[ "$declared_runner" == "$runner" ]] ||
+        fail "runner deployment declaration does not select $runner: $manifest"
+    read_capability_fact image_environment "$manifest" runner_image_environment
+    read_capability_fact gpu_environment "$manifest" gpu_device_environment
+}
+
 resolve_product_runner_inputs() {
     RUNNER_INPUT_ORIGIN='command line' RUNNER_INPUT="$product_runner_ref" \
         resolve_runner_inputs "$1" "$2" 1
@@ -319,6 +340,13 @@ export_product_capability_inputs() {
     [[ $# -eq 2 ]] || fail 'provider capability input export is incomplete'
     export "$product_binding_config_environment=$1"
     export "$product_secret_input_environment=$2"
+}
+
+export_runner_compose_inputs() {
+    local image_environment=$1 image=$2 gpu_environment=$3 gpu=$4
+    export "$image_environment=$image"
+    unset -v "$gpu_environment"
+    [[ -z "$gpu" ]] || export "$gpu_environment=$gpu"
 }
 
 exit_external_failure() {
@@ -838,6 +866,9 @@ run_runner_check() {
 
     local runner target
     resolve_runner_inputs runner target 1 || exit $?
+    local runner_image_environment gpu_device_environment
+    read_runner_compose_environments \
+        runner_image_environment gpu_device_environment "$runner"
     local runner_root="$repo_root/models/$runner/runner"
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
@@ -893,18 +924,17 @@ run_runner_check() {
         'No disposable runner service was started.'
 
     export IMAGE_PLATFORM="$image_platform"
-    export RUNNER_IMAGE_REF="$exact_runner_image"
     export RUNNER_CHECK_IMAGE_REF="$exact_probe_image"
     local gpu_device=''
     status=0
     resolve_runner_gpu_device gpu_device "$shared_compose" "$target_compose" \
-        "${GPU_DEVICE_INPUT_ORIGIN:-}" "${GPU_DEVICE_INPUT:-}" || status=$?
+        "$gpu_device_environment" "${GPU_DEVICE_INPUT_ORIGIN:-}" \
+        "${GPU_DEVICE_INPUT:-}" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin runner proof: Docker Compose could not inspect the selected runner inputs.' \
         'No disposable runner service was started.'
-    if [[ -n "$gpu_device" ]]; then
-        export GPU_DEVICE="$gpu_device"
-    fi
+    export_runner_compose_inputs "$runner_image_environment" \
+        "$exact_runner_image" "$gpu_device_environment" "$gpu_device"
 
     local check_lock
     derive_disposable_proof_scope \
@@ -1153,7 +1183,8 @@ run_provider_check() (
     local gpu_device=''
     status=0
     resolve_runner_gpu_device gpu_device "$shared_compose" "$target_compose" \
-        "${GPU_DEVICE_INPUT_ORIGIN:-}" "${GPU_DEVICE_INPUT:-}" || status=$?
+        "$product_gpu_device_environment" "${GPU_DEVICE_INPUT_ORIGIN:-}" \
+        "${GPU_DEVICE_INPUT:-}" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: Docker Compose could not inspect the selected runner inputs. No disposable service was started.'
 
@@ -1370,7 +1401,8 @@ run_provider_check() (
         'Cannot begin provider proof: provider file access could not be granted to the private fixture.'
 
     export IMAGE_PLATFORM="$image_platform"
-    export RUNNER_IMAGE_REF="$runner_image_id"
+    export_runner_compose_inputs "$product_runner_image_environment" \
+        "$runner_image_id" "$product_gpu_device_environment" "$gpu_device"
     export PROVIDER_IMAGE_REF="$provider_image_id"
     export PROVIDER_CHECK_FIXTURE_IMAGE_REF="$fixture_image_id"
     export PROVIDER_CONFIG_PATH="$provider_fixture/provider.toml"
@@ -1383,10 +1415,6 @@ run_provider_check() (
     export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
     export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
     export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
-    if [[ -n "$gpu_device" ]]; then
-        export GPU_DEVICE="$gpu_device"
-    fi
-
     composition_snapshot="$fixture_directory/compose.yml"
     local rendered_composition
     status=0
@@ -1571,7 +1599,7 @@ resolve_initialized_deployment() {
 resolve_runner_gpu_device() {
     local -n resolve_runner_gpu_device_output=$1
     local shared_compose=$2 target_compose=$3
-    local input_origin=$4 input_value=$5
+    local gpu_environment=$4 input_origin=$5 input_value=$6
     local compose_variables status=0
     # The target overlay declares whether GPU selection is part of this
     # runtime. Reading Compose's normalized inputs keeps target names out of
@@ -1592,7 +1620,8 @@ resolve_runner_gpu_device() {
     [[ "$variable_name" == NAME && "$variable_required" == REQUIRED ]] ||
         fail 'Docker Compose returned an unrecognized variable inventory for the selected runner'
     while read -r variable_name variable_required rest; do
-        if [[ "$variable_name" == GPU_DEVICE && "$variable_required" == true ]]; then
+        if [[ "$variable_name" == "$gpu_environment" && \
+            "$variable_required" == true ]]; then
             gpu_required=1
         fi
     done <<< "${compose_variables#*$'\n'}"
@@ -1651,7 +1680,7 @@ resolve_localhost_ca_certificate() {
 }
 
 select_runner_gpu_device() {
-    local runner=$1 target=$2
+    local runner=$1 target=$2 gpu_environment=$3
     local runner_root="$repo_root/models/$runner/runner"
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
@@ -1660,7 +1689,8 @@ select_runner_gpu_device() {
 
     local selected_device
     resolve_runner_gpu_device selected_device "$shared_compose" "$target_compose" \
-        "${GPU_DEVICE_INPUT_ORIGIN:-}" "${GPU_DEVICE_INPUT:-}" || return
+        "$gpu_environment" "${GPU_DEVICE_INPUT_ORIGIN:-}" \
+        "${GPU_DEVICE_INPUT:-}" || return
     printf '%s\n' "$selected_device"
 }
 
@@ -1706,10 +1736,8 @@ render_deployment_composition() (
         require_source_file "$provider_localhost_compose"
     fi
     export IMAGE_PLATFORM="$image_platform"
-    export RUNNER_IMAGE_REF="$runner_image_ref"
-    if [[ -n "$gpu_device" ]]; then
-        export GPU_DEVICE="$gpu_device"
-    fi
+    export_runner_compose_inputs "$product_runner_image_environment" \
+        "$runner_image_ref" "$product_gpu_device_environment" "$gpu_device"
 
     export PROVIDER_IMAGE_REF="$provider_image_ref"
     export PROVIDER_CONFIG_PATH="$provider_config"
@@ -1762,7 +1790,8 @@ render_deployment_config() {
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
     local gpu_device status=0
     gpu_device="$(
-        select_runner_gpu_device "$runner" "$target"
+        select_runner_gpu_device \
+            "$runner" "$target" "$product_gpu_device_environment"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -2055,7 +2084,8 @@ run_deployment_up() (
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
     local gpu_device status=0
     gpu_device="$(
-        select_runner_gpu_device "$runner" "$target"
+        select_runner_gpu_device \
+            "$runner" "$target" "$product_gpu_device_environment"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
