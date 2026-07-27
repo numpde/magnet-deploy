@@ -1,7 +1,3 @@
 services:
   provider:
     image: magnet-deploy/teardown-only
-    depends_on:
-      - runner
-  runner:
-    image: magnet-deploy/teardown-only

@@ -424,6 +424,7 @@ run_runner_runtime() {
         FAKE_DOCKER_RUNNER_TARGET=cpu \
         FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
         FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT=$'services:\n  runner: {}\n' \
+        FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider-check\nrunner\n' \
         FAKE_RUNNER_CHECK_LOG="$runner_check_log" \
         "$@" \
         "$fixture/scripts/provider-deployment.sh" runner-check \

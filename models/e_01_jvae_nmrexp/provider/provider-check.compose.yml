@@ -1,0 +1,5 @@
+services:
+  runner-e01:
+    # Production restarts after provider loss. The bounded proof observes the
+    # first supervisor's terminal result instead.
+    restart: "no"

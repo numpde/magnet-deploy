@@ -4,7 +4,7 @@ services:
     depends_on:
       # The socket disappears after attachment, so READY proves model readiness;
       # Compose owns only peer-process startup ordering.
-      runner:
+      runner-e01:
         condition: service_started
     volumes:
       - runner-session-e01:/run/magnet/capabilities/e01
@@ -17,7 +17,7 @@ services:
         target: /run/secrets/magnet-provider/openai-chat-completions.d
         read_only: true
 
-  runner:
+  runner-e01:
     labels:
       io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
 

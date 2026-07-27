@@ -44,6 +44,35 @@ class E01DeploymentWiringTests(unittest.TestCase):
         self.assertEqual(runner.count(runner_mount), 1)
         self.assertEqual(runner_check.count(runner_mount), 1)
 
+    def test_runner_service_projection(self) -> None:
+        service = E01_WIRING.runner_service_name
+        paths = (
+            "models/e_01_jvae_nmrexp/runner/serve.compose.yml",
+            "models/e_01_jvae_nmrexp/runner/serve-check.compose.yml",
+            "models/e_01_jvae_nmrexp/provider/provider-check.compose.yml",
+        )
+        for path in paths:
+            self.assertEqual(_read(path).count(f"  {service}:\n"), 1)
+
+    def test_every_runner_target_projects_the_service(self) -> None:
+        service = E01_WIRING.runner_service_name
+        targets = tuple(
+            REVIEWED_ROOT.glob(
+                "models/e_01_jvae_nmrexp/runner/targets/*/serve.compose.yml"
+            )
+        )
+        self.assertTrue(targets)
+        for target in targets:
+            self.assertEqual(
+                target.read_text(encoding="utf-8").count(f"  {service}:\n"), 1
+            )
+
+    def test_provider_depends_on_the_selected_runner_service(self) -> None:
+        provider = _read("models/e_01_jvae_nmrexp/provider/provider.compose.yml")
+        service = E01_WIRING.runner_service_name
+        dependency = f"      {service}:\n        condition: service_started"
+        self.assertEqual(provider.count(dependency), 1)
+
     def test_base_provider_has_no_e01_runner_endpoint(self) -> None:
         provider = _read("compose/provider.yml")
         interpreter = str(E01_WIRING.interpreter_config_container_path)
@@ -61,13 +90,23 @@ class E01DeploymentWiringTests(unittest.TestCase):
         self.assertNotIn("  runner:\n", base)
         self.assertNotIn(f"  {volume}:\n", base)
         self.assertEqual(contribution.count(DEPLOYMENT_LABEL), 2)
-        self.assertIn("  runner:\n    labels:\n      " + DEPLOYMENT_LABEL, contribution)
+        service = E01_WIRING.runner_service_name
+        self.assertIn(f"  {service}:\n    labels:\n      " + DEPLOYMENT_LABEL, contribution)
         self.assertIn(
             f"  {volume}:\n    labels:\n      " + DEPLOYMENT_LABEL,
             contribution,
         )
         ownership = f'"${{project}}_{volume}") expected={volume} ;;'
         self.assertEqual(deployment.count(ownership), 1)
+        self.assertEqual(
+            deployment.count(f"readonly e01_runner_service={service}"), 1
+        )
+
+    def test_generic_proof_and_teardown_do_not_name_e01_runner(self) -> None:
+        service = E01_WIRING.runner_service_name
+        for path in ("compose/provider-check.yml", "compose/provider-teardown.yml"):
+            self.assertNotIn(service, _read(path))
+            self.assertNotIn("  runner:\n", _read(path))
 
 
 def _read(relative_path: str) -> str:

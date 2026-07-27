@@ -2,7 +2,7 @@
 # only provider channel; the supervisor binds each worker boot to one attached
 # provider session.
 services:
-  runner:
+  runner-e01:
     image: "${RUNNER_IMAGE_REF:?set RUNNER_IMAGE_REF through make}"
     pull_policy: never
     # The supervisor deliberately exits after owner loss or a failed boot.

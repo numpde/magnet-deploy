@@ -139,6 +139,8 @@ readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_e01_compose="$repo_root/models/e_01_jvae_nmrexp/provider/provider.compose.yml"
+readonly provider_e01_check_compose="$repo_root/models/e_01_jvae_nmrexp/provider/provider-check.compose.yml"
+readonly e01_runner_service=runner-e01
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
@@ -532,6 +534,7 @@ build_runner_image() {
 # only the effect facts it needs here; selection and composition stay local.
 runner_check_project=''
 runner_check_snapshot=''
+runner_check_service=''
 runner_check_cleanup_required=0
 runner_check_assertions_passed=0
 
@@ -565,6 +568,17 @@ run_runner_check_compose() {
         -p "$runner_check_project" \
         --project-directory "$repo_root" \
         -f "$runner_check_snapshot" "$@"
+}
+
+select_runner_check_service() {
+    local inventory=$1 candidate=${1#provider-check$'\n'}
+    if [[ "$candidate" == "$inventory" ]]; then
+        candidate=${inventory%$'\n'provider-check}
+    fi
+    [[ "$candidate" != "$inventory" && \
+        "$candidate" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail \
+        'Cannot begin runner proof: the selected composition must contain exactly one safe runner service and provider-check.'
+    printf '%s\n' "$candidate"
 }
 
 exit_interrupted_runner_check() {
@@ -602,7 +616,8 @@ cleanup_runner_check() {
             exit_interrupted_runner_check "$evidence_status"
         fi
         evidence_status=0
-        run_runner_check_compose 60s logs --no-color --tail 80 runner >&2 ||
+        run_runner_check_compose 60s logs --no-color --tail 80 \
+            "$runner_check_service" >&2 ||
             evidence_status=$?
         if (( evidence_status == 130 || evidence_status == 143 )); then
             exit_interrupted_runner_check "$evidence_status"
@@ -770,13 +785,28 @@ run_runner_check() {
         'No disposable runner service was started.' \
         'Rerun the command from the current clean checkout.'
 
+    # The selected runner declaration owns its Compose service name. The
+    # harness contributes only provider-check, so the remaining service is it.
+    local service_inventory
+    status=0
+    service_inventory="$(
+        run_runner_check_compose 60s config --services
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin runner proof: Docker Compose could not list the selected services.' \
+        'No disposable runner service was started.'
+    runner_check_service="$(select_runner_check_service "$service_inventory")"
+
     # A failed Compose call may have partially committed, so cleanup ownership
     # begins before the first requested mutation rather than after success.
     runner_check_cleanup_required=1
     run_runner_check_compose 2m down --volumes --remove-orphans
-    run_runner_check_compose 3m up -d --no-build --pull never runner
+    run_runner_check_compose 3m up -d --no-build --pull never \
+        "$runner_check_service"
     local runner_container
-    runner_container="$(run_runner_check_compose 60s ps -q runner)"
+    runner_container="$(
+        run_runner_check_compose 60s ps -q "$runner_check_service"
+    )"
     [[ "$runner_container" =~ ^[0-9a-f]{64}$ ]] || fail \
         'Cannot complete runner proof: the disposable project did not identify exactly one runner container.'
     status=0
@@ -890,6 +920,7 @@ run_provider_check() (
     require_source_file "$provider_compose"
     require_source_file "$provider_check_compose"
     require_source_file "$provider_e01_compose"
+    require_source_file "$provider_e01_check_compose"
 
     local runner target
     resolve_runner_inputs runner target 1 || exit $?
@@ -1193,7 +1224,8 @@ run_provider_check() (
             --project-directory "$repo_root" \
             -f "$shared_compose" -f "$target_compose" \
             -f "$provider_compose" -f "$provider_e01_compose" \
-            -f "$provider_check_compose" config
+            -f "$provider_check_compose" \
+            -f "$provider_e01_check_compose" config
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: Docker Compose could not render the disposable topology. No provider or runner service was started.'
@@ -1228,7 +1260,8 @@ run_provider_check() (
         run_provider_check_compose 60s ps -q --no-trunc --all provider
     )"
     runner_container="$(
-        run_provider_check_compose 60s ps -q --no-trunc --all runner
+        run_provider_check_compose 60s ps -q --no-trunc --all \
+            "$e01_runner_service"
     )"
     local observed
     for observed in "$fixture_container" "$provider_container" "$runner_container"; do
@@ -1648,7 +1681,7 @@ require_deployment_resource_ownership() {
                 (( provider_count <= 1 )) || fail \
                     'Cannot begin provider replacement: the project has multiple durable provider services. No existing provider was stopped.'
                 ;;
-            runner)
+            "$e01_runner_service")
                 ((runner_count += 1))
                 (( runner_count <= 1 )) || fail \
                     'Cannot begin provider replacement: the project has multiple durable runner services. No existing provider was stopped.'
@@ -2026,13 +2059,15 @@ run_deployment_up() (
 
     status=0
     run_captured_deployment_compose 2m "$project" "$composition_snapshot" \
-        up -d --no-deps --no-build --pull never runner || status=$?
+        up -d --no-deps --no-build --pull never \
+        "$e01_runner_service" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot continue provider replacement: the provider stop completed, but runner reconciliation did not.' \
         'The provider is stopped or absent; runner state may be partial.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
     require_running_service_image \
-        "$project" "$composition_snapshot" runner "$runner_image_id" \
+        "$project" "$composition_snapshot" "$e01_runner_service" \
+        "$runner_image_id" \
         'The provider is stopped or absent; provider startup was not attempted.' \
         "$deployment"
 
@@ -2407,7 +2442,7 @@ run_deployment_status() {
                     fail "Cannot complete provider status: Docker returned an unsafe container record for $project."
             done
             [[ "$service_field" == service=provider || \
-                "$service_field" == service=runner ]] ||
+                "$service_field" == "service=$e01_runner_service" ]] ||
                 fail "Cannot complete provider status: project $project contains an unknown service."
             container_rows+=("$row")
             if [[ "$oneoff_field" == oneoff=True ]]; then
@@ -2422,7 +2457,7 @@ run_deployment_status() {
                     [[ "$state_field" != state=running ]] ||
                         running_provider_id=${id_field#id=}
                     ;;
-                service=runner)
+                "service=$e01_runner_service")
                     ((runner_count += 1))
                     (( runner_count <= 1 )) ||
                         fail "Cannot complete provider status: project $project has multiple runner containers."
@@ -2480,7 +2515,7 @@ run_deployment_status() {
 }
 
 suggest_log_candidates() {
-    local service=$1 snapshot status=0
+    local role=$1 service=$2 snapshot status=0
     snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.service=$service" \
@@ -2492,7 +2527,7 @@ suggest_log_candidates() {
     fi
     if (( status != 0 )); then
         printf 'Potential %s containers unavailable: Docker inspection failed.\n' \
-            "$service" >&2
+            "$role" >&2
         return 0
     fi
 
@@ -2512,24 +2547,24 @@ suggest_log_candidates() {
 
     if ((${#candidates[@]} == 0)); then
         printf 'Potential %s containers: none found for this checkout.\n' \
-            "$service" >&2
+            "$role" >&2
         return 0
     fi
-    printf 'Potential %s containers:\n' "$service" >&2
+    printf 'Potential %s containers:\n' "$role" >&2
     local candidate
     for candidate in "${candidates[@]}"; do
         IFS=$'\t' read -r candidate_deployment state container_id <<< "$candidate"
         printf '  DEPLOYMENT=%s state=%s container=%s\n' \
             "$candidate_deployment" "$state" "${container_id:0:12}" >&2
         printf '    make %s/logs DEPLOYMENT=%s\n' \
-            "$service" "$candidate_deployment" >&2
+            "$role" "$candidate_deployment" >&2
     done
 }
 
 follow_deployment_logs() {
-    local service=$1 deployment
-    [[ "$service" == provider || "$service" == runner ]] ||
-        fail "unknown provider deployment log service: $service"
+    local role=$1 service=$2 deployment
+    [[ "$role" == provider || "$role" == runner ]] ||
+        fail "unknown provider deployment log role: $role"
     resolve_observed_deployment deployment
     local project="$deployment_project_prefix-$deployment"
     local snapshot status=0
@@ -2542,19 +2577,19 @@ follow_deployment_logs() {
             --format '{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}'
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
-        "Cannot show $service logs: Docker could not inspect deployment project $project."
+        "Cannot show $role logs: Docker could not inspect deployment project $project."
 
     local -a records=()
     [[ -z "$snapshot" ]] || mapfile -t records <<< "$snapshot"
     if ((${#records[@]} != 1)); then
         if ((${#records[@]} == 0)); then
             printf 'Cannot show %s logs: project %s has no %s container.\n' \
-                "$service" "$project" "$service" >&2
+                "$role" "$project" "$role" >&2
         else
             printf 'Cannot show %s logs: project %s does not identify exactly one %s container.\n' \
-                "$service" "$project" "$service" >&2
+                "$role" "$project" "$role" >&2
         fi
-        suggest_log_candidates "$service"
+        suggest_log_candidates "$role" "$service"
         return 2
     fi
 
@@ -2562,13 +2597,13 @@ follow_deployment_logs() {
     IFS=$'\t' read -r container_id checkout extra <<< "${records[0]}"
     [[ "$container_id" =~ ^[0-9a-f]{64}$ && -n "$checkout" && \
         -z "${extra:-}" ]] ||
-        fail "Cannot show $service logs: Docker returned an unrecognized log-container record."
+        fail "Cannot show $role logs: Docker returned an unrecognized log-container record."
     [[ "$checkout" == "$repo_root" ]] ||
-        fail "Cannot show $service logs: the selected container does not belong to this checkout."
+        fail "Cannot show $role logs: the selected container does not belong to this checkout."
 
     printf 'Following %s logs: DEPLOYMENT=%s container=%s\n' \
-        "$service" "$deployment" "${container_id:0:12}" >&2
-    if [[ "$service" == provider ]]; then
+        "$role" "$deployment" "${container_id:0:12}" >&2
+    if [[ "$role" == provider ]]; then
         printf '%s\n' \
             'Provider INFO logging is event-driven; healthy idle polling is intentionally silent.' \
             'No following lines means this container has no retained or new provider events.' >&2
@@ -2598,10 +2633,10 @@ case "$action" in
     provider-check) run_provider_check nominal ;;
     provider-interpreter-outage-check) \
         run_provider_check interpreter-outage ;;
-    provider-logs) follow_deployment_logs provider ;;
+    provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
     runner-check) run_runner_check ;;
-    runner-logs) follow_deployment_logs runner ;;
+    runner-logs) follow_deployment_logs runner "$e01_runner_service" ;;
     status) run_deployment_status ;;
     up) run_deployment_up ;;
 esac

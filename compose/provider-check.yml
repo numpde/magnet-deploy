@@ -1,7 +1,4 @@
 services:
-  runner:
-    restart: "no"
-
   provider:
     restart: "no"
     # Production recovers after process or host failure. This disposable proof
@@ -9,8 +6,6 @@ services:
     depends_on:
       fixture:
         condition: service_healthy
-      runner:
-        condition: service_started
     volumes:
       # The fake API remains behind the production HTTPS boundary. Its
       # run-local CA enters through the same explicit trust seam used by a

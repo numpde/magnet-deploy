@@ -41,7 +41,7 @@ require_rendered_restart_policy() {
     local expected=$1 actual
     shift
     actual=$(
-        docker compose "$@" config runner --format json |
+        docker compose "$@" config runner-e01 --format json |
         sed -nE 's/^[[:space:]]*"restart":[[:space:]]*"([^"]+)",?$/\1/p'
     ) || fail 'could not render the runner Compose policy'
     [[ -n "$actual" && "$actual" != *$'\n'* ]] ||

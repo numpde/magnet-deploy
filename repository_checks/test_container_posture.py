@@ -575,7 +575,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
             rows = (
                 container_row("provider", "False", provider_id, "running"),
-                container_row("runner", "False", runner_id, "running"),
+                container_row("runner-e01", "False", runner_id, "running"),
                 container_row("provider", "True", oneoff_id, "exited"),
             )
             base_environment = {
@@ -849,7 +849,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(
             runner_commands,
             [
-                expected_selection("runner"),
+                expected_selection("runner-e01"),
                 f"logs --follow --timestamps --tail 200 {runner_id}",
             ],
         )
@@ -883,7 +883,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         assert_not_followed(multiple)
         self.assertEqual(
             multiple_commands,
-            [expected_selection("runner"), expected_candidate_query("runner")],
+            [
+                expected_selection("runner-e01"),
+                expected_candidate_query("runner-e01"),
+            ],
         )
 
         self.assertEqual(malformed.returncode, 2)
@@ -1231,14 +1234,16 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 self.assertNotIn('restart: "no"', compose)
                 self.assertNotIn("restart: always", compose)
 
-        provider_check = (
-            REVIEWED_ROOT / "compose/provider-check.yml"
-        ).read_text(encoding="utf-8")
-        for service in ("runner", "provider"):
-            self.assertIn(
-                f'  {service}:\n    restart: "no"',
-                provider_check,
-            )
+        provider_check = (REVIEWED_ROOT / "compose/provider-check.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('  provider:\n    restart: "no"', provider_check)
+        e01_check = REVIEWED_ROOT / (
+            "models/e_01_jvae_nmrexp/provider/provider-check.compose.yml"
+        )
+        e01_check_text = e01_check.read_text(encoding="utf-8")
+        self.assertIn("  runner-e01:\n", e01_check_text)
+        self.assertIn('    restart: "no"', e01_check_text)
         for path in sorted(
             (REVIEWED_ROOT / "models").glob(
                 "*/runner/serve-check.compose.yml"
@@ -1382,6 +1387,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "\n)\n\nrender_deployment_composition()", 1
         )[0]
         self.assertIn('-f "$provider_e01_compose"', provider_proof)
+        self.assertIn('-f "$provider_e01_check_compose"', provider_proof)
         deployment_export = 'export PROVIDER_DEPLOYMENT="$project"'
         composition_render = 'rendered_composition="$(\n        run_bounded 60s docker compose'
         self.assertLess(
@@ -1429,10 +1435,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             '"$image_identity_resolver" runner "$runner_tag" "$runner_input_id" "$target"',
             "validate-startup /run/config/magnet-provider/provider.toml",
             "stop_provider_and_require_stable_stop",
-            "up -d --no-deps --no-build --pull never runner",
             'up -d --wait --wait-timeout "$provider_startup_wait_seconds"',
             '--no-deps --no-build --pull never --force-recreate provider',
-            'runner "$runner_image_id"',
             'provider "$provider_image_id"',
         ):
             self.assertIn(required, continued_up_body)
@@ -1441,6 +1445,16 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             2,
         )
         self.assertEqual(continued_up_body.count("require_running_service_image"), 2)
+        self.assertRegex(
+            continued_up_body,
+            r'up -d --no-deps --no-build --pull never\s+"\$e01_runner_service"',
+        )
+        self.assertRegex(
+            continued_up_body,
+            r'require_running_service_image\s+"\$project"\s+'
+            r'"\$composition_snapshot"\s+"\$e01_runner_service"\s+'
+            r'"\$runner_image_id"',
+        )
         self.assertNotIn("--remove-orphans", continued_up_body)
         self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
         self.assertIn(

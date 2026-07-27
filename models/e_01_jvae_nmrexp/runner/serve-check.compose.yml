@@ -1,5 +1,5 @@
 services:
-  runner:
+  runner-e01:
     # The production service restarts after an unexpected provider loss. This
     # bounded check instead observes the first supervisor's terminal status.
     restart: "no"
