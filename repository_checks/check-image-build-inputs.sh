@@ -69,7 +69,7 @@ write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
 write_fixture compose/provider-localhost.yml $'services: {}\n'
 write_fixture products/default/provider-deployment.bash \
-    $'declare_provider_capability runner-e01 runner-session-e01 models/e_01_jvae_nmrexp/provider/provider.compose.yml models/e_01_jvae_nmrexp/provider/provider-check.compose.yml\ndeclare_provider_capability_inputs capabilities/e01.toml models/e_01_jvae_nmrexp/provider/e01.toml.example E01_BINDING_CONFIG_PATH openai-chat-completions.d secrets/openai-chat-completions.d/10-remote.toml.example INTERPRETER_CONFIG_PATH\n'
+    $'declare_provider_capability test test_runner runner-e01 runner-session-e01 models/e_01_jvae_nmrexp/provider/provider.compose.yml models/e_01_jvae_nmrexp/provider/provider-check.compose.yml capabilities/e01.toml models/e_01_jvae_nmrexp/provider/e01.toml.example E01_BINDING_CONFIG_PATH openai-chat-completions.d secrets/openai-chat-completions.d/10-remote.toml.example INTERPRETER_CONFIG_PATH\n'
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
 write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
@@ -351,6 +351,12 @@ mapfile -t config_commands < "$docker_log"
     "$(<"$config_stdout")" == *"interpreter=$fixture/secrets/deployments/test/openai-chat-completions.d"* ]] ||
     fail 'deployment config did not atomically project its exact committed inputs'
 git -C "$fixture" restore -- unrelated.txt
+
+run_deployment_config RUNNER_INPUT=other_runner
+[[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
+    "$(<"$config_stderr")" == \
+        *'provider product capability test requires RUNNER=test_runner'* ]] ||
+    fail 'deployment config accepted a runner outside the selected product'
 
 run_deployment_config \
     TARGET_INPUT=cuda \

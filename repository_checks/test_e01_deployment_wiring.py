@@ -64,8 +64,8 @@ def _read(relative_path: str) -> str:
 
 def _deployment_topology() -> tuple[str, str, str, str]:
     capture = (
-        'declare_provider_capability() { printf "%s\\n" "$@"; }; '
-        'declare_provider_capability_inputs() { :; }; source "$1"'
+        'declare_provider_capability() { '
+        'printf "%s\\n" "$3" "$4" "$5" "$6"; }; source "$1"'
     )
     completed = subprocess.run(
         ["bash", "-c", capture, "bash", str(PRODUCT_DEPLOYMENT)],

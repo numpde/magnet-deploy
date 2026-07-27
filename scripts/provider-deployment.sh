@@ -151,6 +151,8 @@ product_runner_service=
 product_session_volume=
 product_compose=
 product_check_compose=
+product_capability_key=
+product_runner_ref=
 product_binding_config_path=
 product_binding_config_template=
 product_binding_config_environment=
@@ -158,18 +160,14 @@ product_secret_input_path=
 product_secret_example_template=
 product_secret_input_environment=
 
-declare_provider_capability() {
-    [[ $# -eq 4 ]] || fail 'provider capability declaration is incomplete'
-    [[ -z "$product_compose" ]] ||
-        fail 'deployment currently supports exactly one product capability'
+retain_product_topology() {
     product_runner_service=$1
     product_session_volume=$2
     product_compose="$repo_root/$3"
     product_check_compose="$repo_root/$4"
 }
 
-declare_provider_capability_inputs() {
-    [[ $# -eq 6 ]] || fail 'provider capability input declaration is incomplete'
+retain_product_inputs() {
     product_binding_config_path=$1
     product_binding_config_template="$repo_root/$2"
     product_binding_config_environment=$3
@@ -178,15 +176,38 @@ declare_provider_capability_inputs() {
     product_secret_input_environment=$6
 }
 
+retain_single_product_capability() {
+    [[ $# -eq 12 ]] || fail 'provider capability declaration is incomplete'
+    [[ -z "$product_compose" ]] ||
+        fail 'deployment currently supports exactly one product capability'
+    product_capability_key=$1
+    product_runner_ref=$2
+    retain_product_topology "$3" "$4" "$5" "$6"
+    retain_product_inputs "$7" "$8" "$9" "${10}" "${11}" "${12}"
+}
+
+visit_provider_capabilities() {
+    local callback=$1
+    # Bash's dynamic scope lets the sourced declaration call only this
+    # consumer for the duration of the visit.
+    declare_provider_capability() { "$callback" "$@"; }
+    source "$provider_product_deployment"
+    unset -f declare_provider_capability
+}
+
 load_provider_product_deployment() {
     require_source_file "$provider_product_deployment"
-    # The product declaration calls the narrow function above; it does not
-    # teach the generic deployment script any binding-specific vocabulary.
-    source "$provider_product_deployment"
+    # The product declaration calls only the visitor supplied by its consumer.
+    visit_provider_capabilities retain_single_product_capability
     [[ -n "$product_compose" ]] ||
         fail 'provider product declares no deployable capability'
     [[ -n "$product_binding_config_path" ]] ||
         fail 'provider product declares no capability inputs'
+}
+
+require_product_runner() {
+    [[ "$1" == "$product_runner_ref" ]] || fail \
+        "provider product capability $product_capability_key requires RUNNER=$product_runner_ref"
 }
 
 export_product_capability_inputs() {
@@ -970,6 +991,7 @@ run_provider_check() (
 
     local runner target
     resolve_runner_inputs runner target 1 || exit $?
+    require_product_runner "$runner"
     local runner_root="$repo_root/models/$runner/runner"
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
@@ -1632,6 +1654,7 @@ render_deployment_config() {
     local deployment runner target
     resolve_initialized_deployment deployment || exit $?
     resolve_runner_inputs runner target 1 || exit $?
+    require_product_runner "$runner"
 
     local localhost_ca_certificate
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
@@ -1926,6 +1949,7 @@ run_deployment_up() (
     local deployment runner target
     resolve_initialized_deployment deployment || exit $?
     resolve_runner_inputs runner target 1 || exit $?
+    require_product_runner "$runner"
     local localhost_ca_certificate
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
     local gpu_device status=0
