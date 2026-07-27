@@ -43,11 +43,14 @@ Interpreter credentials are separate: copy the initialized deployment's
 fill in one usable endpoint, for example under
 `secrets/deployments/localhost/openai-chat-completions.d/`.
 
-Edit `config/deployments/localhost/provider.toml`, then run
-`make provider/secrets/prepare DEPLOYMENT=localhost`. Repeat preparation after
-adding or replacing an interpreter endpoint file. Each deployment name owns
-its config, credentials, Compose project, lifecycle lock, containers, and
-retained terminal-delivery state; provider and runner images remain shared.
+Review both `config/deployments/localhost/provider.toml` and
+`config/deployments/localhost/capabilities/e01.toml`, then run
+`make provider/secrets/prepare DEPLOYMENT=localhost`. The first document owns
+generic process and lane policy; the second owns E01 runner and interpreter
+policy. Repeat preparation after adding or replacing an interpreter endpoint
+file. Each deployment name owns its config, credentials, Compose project,
+lifecycle lock, containers, and retained terminal-delivery state; provider and
+runner images remain shared.
 
 ### Build the deployment images
 
@@ -110,7 +113,7 @@ credential before starting it; the `localhost` and `prod` trees are independent.
 ```sh
 make provider/deployment/init DEPLOYMENT=prod
 make provider/credential/install DEPLOYMENT=prod
-# Edit config/deployments/prod/provider.toml and add the prod interpreter endpoint.
+# Review provider.toml and capabilities/e01.toml, then add the prod interpreter endpoint.
 make provider/secrets/prepare DEPLOYMENT=prod
 
 make provider/deployment/config \
