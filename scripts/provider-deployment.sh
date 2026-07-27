@@ -390,6 +390,50 @@ load_provider_product_deployment() {
         fail 'provider product declares no capability inputs'
 }
 
+claim_render_namespace() {
+    local -n claims=$1
+    local kind=$2 value=$3 key=$4 index="$2:$3"
+    [[ -z "${claims[$index]+claimed}" ]] ||
+        fail "provider capabilities ${claims[$index]} and $key share $kind: $value"
+    claims[$index]=$key
+}
+
+claim_capability_render_namespaces() {
+    local key=$1 manifest=$2 claims_name=$3 value field
+    read_capability_fact value "$manifest" runner_service || return
+    claim_render_namespace "$claims_name" service "$value" "$key" || return
+    read_capability_fact value "$manifest" runner_volume || return
+    claim_render_namespace "$claims_name" volume "$value" "$key" || return
+    for field in runner_image_environment gpu_device_environment \
+        binding_config_environment secret_input_environment; do
+        read_capability_fact value "$manifest" "$field" || return
+        claim_render_namespace \
+            "$claims_name" environment "$value" "$key" || return
+    done
+}
+
+seed_provider_render_namespaces() {
+    local claims_name=$1 field
+    claim_render_namespace "$claims_name" service provider provider || return
+    claim_render_namespace \
+        "$claims_name" volume provider-state provider || return
+    for field in IMAGE_PLATFORM PROVIDER_IMAGE_REF PROVIDER_CONFIG_PATH \
+        PROVIDER_SIGNING_CREDENTIAL_PATH PROVIDER_DEPLOYMENT \
+        PROVIDER_STOP_GRACE_SECONDS PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS \
+        PROVIDER_STARTUP_WAIT_SECONDS LOCALHOST_CA_CERTIFICATE_PATH; do
+        claim_render_namespace \
+            "$claims_name" environment "$field" provider || return
+    done
+}
+
+load_provider_product_rendering() {
+    load_provider_product_declaration || return
+    local -A namespaces=()
+    seed_provider_render_namespaces namespaces || return
+    visit_render_capabilities \
+        claim_capability_render_namespaces namespaces || return
+}
+
 read_runner_compose_environments() {
     local -n image_environment=$1 gpu_environment=$2
     local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml"
@@ -3150,7 +3194,7 @@ list_deployments() {
 }
 
 case "$action" in
-    config) load_provider_product_declaration ;;
+    config) load_provider_product_rendering ;;
     provider-check|provider-interpreter-outage-check|runner-logs|status|up)
         load_provider_product_deployment
         ;;

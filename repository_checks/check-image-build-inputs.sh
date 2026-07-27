@@ -464,6 +464,26 @@ mapfile -t config_commands < "$docker_log"
     "$(<"$config_stdout")" == *"OTHER_SECRET_INPUT_PATH=$fixture/secrets/deployments/test/batch-credentials.d"* ]] ||
     fail 'deployment config did not render every capability in product order'
 
+assert_preview_collision() {
+    local field=$1 value=$2 namespace=$3
+    local manifest="$fixture/models/other/provider/deployment.toml"
+    sed -i "s/^$field = .*/$field = \"$value\"/" "$manifest"
+    run_deployment_config
+    [[ "$config_status" == 2 && ! -s "$config_stdout" && \
+        ! -s "$docker_log" && \
+        "$(<"$config_stderr")" == *"share $namespace: $value"* ]] ||
+        fail "deployment config admitted a shared $namespace namespace"
+    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment-other.toml" \
+        "$manifest"
+}
+
+assert_preview_collision runner_service provider service
+assert_preview_collision runner_volume runner-session-e01 volume
+assert_preview_collision \
+    runner_image_environment E01_RUNNER_IMAGE_REF environment
+assert_preview_collision \
+    runner_image_environment PROVIDER_IMAGE_REF environment
+
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
     "$fixture/products/default/provider-deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
