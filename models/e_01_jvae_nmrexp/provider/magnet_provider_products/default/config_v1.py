@@ -17,12 +17,14 @@ from magnet_provider.provider_policy import (
 )
 from magnet_provider.provider_product import ProviderExecutionPlan
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
+    E01_CAPABILITY,
+    prepare_e01_binding,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01BindingConfig,
     E01InterpreterPolicy,
     E01RunnerPolicy,
-    E01_CAPABILITY,
     E01_MAX_RUNNER_STARTUP_SECONDS,
-    prepare_e01_binding,
 )
 
 

@@ -440,6 +440,29 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.preparation_stage, "failure_policy")
         self.assertEqual(raised.exception.detail, "invalid_configuration")
 
+    def test_invalid_e01_binding_document_has_capability_evidence(self) -> None:
+        failure = _v1_2_preparation_failure(
+            Mock(return_value=b'private_path = "/secret/config.toml"')
+        )
+
+        self.assertIs(failure.identity, E01_CAPABILITY.identity)
+        self.assertEqual(failure.preparation_stage, "binding_config")
+        self.assertEqual(failure.detail, "invalid_configuration")
+        self.assertNotIn("secret", str(failure))
+
+    def test_e01_binding_read_failure_has_capability_evidence(self) -> None:
+        failure = _v1_2_preparation_failure(
+            Mock(
+                side_effect=LocalInputSnapshotError(
+                    LocalInputFailureReason.UNREADABLE
+                )
+            )
+        )
+
+        self.assertIs(failure.identity, E01_CAPABILITY.identity)
+        self.assertEqual(failure.preparation_stage, "binding_document")
+        self.assertEqual(failure.detail, "unreadable")
+
     def test_untyped_failure_policy_parser_error_remains_fatal(self) -> None:
         failure = ValueError("private parser material")
         definition = replace(
@@ -695,7 +718,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config_path = root / "provider.toml"
-            config_path.write_text(_CONFIG, encoding="utf-8")
+            config_path.write_text(_CONFIG_V1_2, encoding="utf-8")
             credential_path = root / "provider.signing.private.json"
             credential_path.write_bytes(_credential(Ed25519PrivateKey.generate()))
             interpreter_directory = root / "openai-chat-completions.d"
@@ -717,15 +740,18 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process._SIGNING_CREDENTIAL_PATH",
                 credential_path,
             ), patch(
+                "magnet_provider.capability_definition.read_bounded_regular_file",
+                return_value=_E01_BINDING_CONFIG.encode("utf-8"),
+            ) as read_binding_document, patch(
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
                 "_INTERPRETER_CONFIG_DIRECTORY",
                 interpreter_directory,
-            ), patch.object(
-                e01_binding,
-                "_endpoint_specs",
+            ), patch(
+                "magnet_provider_bindings.e_01_jvae_nmrexp.binding._endpoint_specs",
                 wraps=e01_binding._endpoint_specs,
-            ) as prepare_binding, patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.binding.E01Runtime"
+            ) as prepare_binding, patch.object(
+                e01_binding,
+                "E01Runtime",
             ) as construct_runtime, patch(
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
                 "bind_openai_chat_endpoints"
@@ -743,6 +769,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertEqual(exit_code, 0)
+        read_binding_document.assert_called_once_with(
+            Path("/run/config/magnet-provider/capabilities/e01.toml"),
+            maximum_bytes=8192,
+        )
         prepare_binding.assert_called_once_with()
         construct_runtime.assert_not_called()
         bind_endpoints.assert_not_called()
@@ -751,7 +781,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         event.assert_called_once_with(
             "startup_validated",
             product_id="default",
-            config_schema_id="magnet.provider.process.config.v1",
+            config_schema_id="magnet.provider.process.config.v1-2",
         )
 
     async def test_preflight_checks_shared_channel_before_capability(self) -> None:
@@ -2931,21 +2961,22 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_terminal_recovery_exit_leaves_lane_unbound(self) -> None:
         events: list[str] = []
-        definition = _unopened_definition()
-        preparer = Mock()
-        spec = CapabilityLaneSpec(definition, _lane_policy(), preparer)
-        product = _product(definition)
+        spec = _v1_2_spec()
+        product = _product(E01_CAPABILITY)
         serve = AsyncMock()
         recovery = AsyncMock(return_value=1)
         loop = asyncio.get_running_loop()
 
         with (
             _startup_patches(events, spec),
-            _definition_process_patches(serve, events, definition),
+            _definition_process_patches(serve, events, E01_CAPABILITY),
             patch(
                 "magnet_provider.provider_process._serve_terminal_recovery",
                 recovery,
             ),
+            patch(
+                "magnet_provider.capability_definition.read_bounded_regular_file"
+            ) as read_binding_document,
             patch(
                 "magnet_provider.provider_process.CapabilityLaneContext"
             ) as context,
@@ -2961,8 +2992,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         context.assert_not_called()
         serve.assert_not_awaited()
         self.assertNotIn("authority", events)
-        preparer.assert_not_called()
-        definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
+        read_binding_document.assert_not_called()
 
     async def test_lane_context_failure_closes_bound_runtime(self) -> None:
         events: list[str] = []
@@ -5170,6 +5200,31 @@ def _analysis_contract_for(
     )
 
 
+def _v1_2_spec() -> CapabilityLaneSpec:
+    spec, = PRODUCT.decode_config(
+        _CONFIG_V1_2.encode("utf-8"),
+        maximum_shutdown_drain_seconds=330,
+    ).lanes
+    return spec
+
+
+def _v1_2_preparation_failure(
+    reader: Mock,
+) -> _CapabilityPreparationStartupError:
+    with patch(
+        "magnet_provider.provider_process._load_analysis_contract",
+        return_value=_analysis_contract_for(E01_CAPABILITY),
+    ), patch(
+        "magnet_provider.capability_definition.read_bounded_regular_file",
+        new=reader,
+    ):
+        try:
+            _prepare_lane_binding(_v1_2_spec(), _signing_credential())
+        except _CapabilityPreparationStartupError as error:
+            return error
+    raise AssertionError("capability preparation unexpectedly succeeded")
+
+
 def _product(
     definition: CapabilityDefinition | None = None,
 ) -> ProviderProduct:
@@ -5623,6 +5678,47 @@ maximum_retry_interval_seconds = 60
 
 [shutdown]
 drain_timeout_seconds = 330
+"""
+_CONFIG_V1_2 = """\
+schema_id = "magnet.provider.process.config.v1-2"
+product_id = "default"
+
+[server_a]
+origin = "https://api.example.test"
+http_io_timeout_seconds = 30
+
+[shutdown]
+drain_timeout_seconds = 330
+
+[capabilities.e01]
+operational_poll_interval_seconds = 5
+
+[capabilities.e01.run_generation]
+id = "test-generation"
+not_before = 2026-07-17T00:00:00Z
+
+[capabilities.e01.feed]
+page_size = 50
+maximum_pages = 2
+
+[capabilities.e01.attempt_observation]
+maximum_gap_seconds = 45
+
+[capabilities.e01.analysis_unavailable]
+initial_retry_interval_seconds = 5
+maximum_retry_interval_seconds = 60
+"""
+_E01_BINDING_CONFIG = """\
+schema_id = "magnet.provider.binding.e01.config.v1"
+
+[runner]
+startup_timeout_seconds = 45
+request_timeout_seconds = 300
+
+[interpreter]
+request_timeout_seconds = 25
+turn_timeout_seconds = 60
+interpretation_timeout_seconds = 240
 """
 _HUGE_TIMEOUT_FIELDS = (
     ("startup_timeout_seconds = 45", "runner startup timeout"),

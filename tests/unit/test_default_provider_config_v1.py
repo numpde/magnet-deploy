@@ -9,9 +9,10 @@ from unittest.mock import patch, sentinel
 
 from magnet_provider.provider_product import ProviderExecutionPlan
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
-    E01BindingConfig,
     E01_CAPABILITY,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import E01BindingConfig
+from magnet_provider_products.default import PRODUCT
 from magnet_provider_products.default import config_v1
 
 
@@ -50,6 +51,17 @@ def _decode(raw: bytes, *, maximum_drain: float = 330) -> ProviderExecutionPlan:
     return config_v1.decode_config_v1(
         raw,
         product_id="default",
+        maximum_shutdown_drain_seconds=maximum_drain,
+    )
+
+
+def _decode_product(
+    raw: bytes,
+    *,
+    maximum_drain: float = 330,
+) -> ProviderExecutionPlan:
+    return PRODUCT.decode_config(
+        raw,
         maximum_shutdown_drain_seconds=maximum_drain,
     )
 
@@ -145,13 +157,14 @@ _FORBIDDEN_DECODE_EFFECTS = (
 
 class DefaultProviderConfigV1Tests(unittest.TestCase):
     def test_rejects_non_bytes_with_exact_evidence(self) -> None:
-        with self.assertRaises(ValueError) as raised:
-            config_v1.decode_config_v1(  # type: ignore[arg-type]
-                "not bytes",
-                product_id="default",
-                maximum_shutdown_drain_seconds=330,
+        for decoder in (_decode, _decode_product):
+            with self.subTest(decoder=decoder.__name__), self.assertRaises(
+                ValueError
+            ) as raised:
+                decoder("not bytes")  # type: ignore[arg-type]
+            self.assertEqual(
+                str(raised.exception), "provider configuration must be bytes"
             )
-        self.assertEqual(str(raised.exception), "provider configuration must be bytes")
 
     def test_preserves_exact_document_and_table_errors(self) -> None:
         self._assert_errors((*_DOCUMENT_ERRORS, *_TABLE_ERRORS))
@@ -163,12 +176,15 @@ class DefaultProviderConfigV1Tests(unittest.TestCase):
         self._assert_errors(_PRECEDENCE_ERRORS)
 
     def test_enforces_the_deployment_drain_ceiling(self) -> None:
-        with self.assertRaises(ValueError) as raised:
-            _decode(_EXAMPLE.encode("utf-8"), maximum_drain=329)
-        self.assertEqual(
-            str(raised.exception),
-            "provider configuration shutdown drain exceeds its deployment maximum",
-        )
+        for decoder in (_decode, _decode_product):
+            with self.subTest(decoder=decoder.__name__), self.assertRaises(
+                ValueError
+            ) as raised:
+                decoder(_EXAMPLE.encode("utf-8"), maximum_drain=329)
+            self.assertEqual(
+                str(raised.exception),
+                "provider configuration shutdown drain exceeds its deployment maximum",
+            )
 
     def test_decode_performs_no_io_or_activation(self) -> None:
         with ExitStack() as stack:
@@ -197,12 +213,13 @@ class DefaultProviderConfigV1Tests(unittest.TestCase):
         self.assertEqual(_e01_policy_facts(binding), (45, 300, 25, 60, 240))
 
     def _assert_errors(self, cases: tuple[tuple[bytes, str], ...]) -> None:
-        for raw, expected in cases:
-            with self.subTest(expected=expected), self.assertRaises(
-                ValueError
-            ) as raised:
-                _decode(raw)
-            self.assertEqual(str(raised.exception), expected)
+        for decoder in (_decode, _decode_product):
+            for raw, expected in cases:
+                with self.subTest(
+                    decoder=decoder.__name__, expected=expected
+                ), self.assertRaises(ValueError) as raised:
+                    decoder(raw)
+                self.assertEqual(str(raised.exception), expected)
 
 
 def _e01_policy_facts(binding: E01BindingConfig) -> tuple[float, ...]:

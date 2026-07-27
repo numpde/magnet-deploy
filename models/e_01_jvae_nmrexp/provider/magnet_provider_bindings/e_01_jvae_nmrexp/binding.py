@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import Enum
 from functools import partial
-import math
 from pathlib import Path
 from typing import cast
 
@@ -19,10 +17,15 @@ from magnet_provider.capability_definition import (
 )
 from magnet_provider.controller import AnalysisFailurePolicy
 from magnet_provider.openai_chat_interpreter import (
-    OpenAIChatCallPolicy,
     OpenAIChatEndpointSpec,
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
+    parse_e01_binding_config_v1,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
+    E01BindingConfig as _E01BindingConfig,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH,
@@ -46,7 +49,6 @@ _INTERPRETER_CONFIG_DIRECTORY = Path(
     "/run/secrets/magnet-provider/openai-chat-completions.d"
 )
 _RUNNER_SOCKET_PATH = "/run/magnet/runner.sock"
-E01_MAX_RUNNER_STARTUP_SECONDS = 45.0
 _IDENTITY = CapabilityIdentity(
     key="e01",
     analysis_kind_ref=E01_ANALYSIS_KIND_REF,
@@ -60,50 +62,6 @@ class _PreparationStage(str, Enum):
     ENDPOINT_SPECS = "endpoint_specs"
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class E01RunnerPolicy:
-    """Retain the timeout envelope of the selected E01 runner adapter."""
-
-    startup_timeout_seconds: float
-    request_timeout_seconds: float
-
-    def __post_init__(self) -> None:
-        startup = _runner_startup_timeout(self.startup_timeout_seconds)
-        request = _positive_timeout(self.request_timeout_seconds, "runner request")
-        object.__setattr__(self, "startup_timeout_seconds", startup)
-        object.__setattr__(self, "request_timeout_seconds", request)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class E01InterpreterPolicy:
-    """Combine generic OpenAI call policy with E01's aggregate deadline."""
-
-    call_policy: OpenAIChatCallPolicy
-    interpretation_timeout_seconds: float
-
-    def __post_init__(self) -> None:
-        if type(self.call_policy) is not OpenAIChatCallPolicy:
-            raise TypeError("call_policy must be an exact OpenAIChatCallPolicy")
-        timeout = _positive_timeout(
-            self.interpretation_timeout_seconds, "interpretation timeout"
-        )
-        object.__setattr__(self, "interpretation_timeout_seconds", timeout)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class E01BindingConfig:
-    """Retain the prepared timeout policy understood by the E01 binding."""
-
-    runner: E01RunnerPolicy
-    interpreter: E01InterpreterPolicy
-
-    def __post_init__(self) -> None:
-        if type(self.runner) is not E01RunnerPolicy:
-            raise TypeError("runner must be an exact E01RunnerPolicy")
-        if type(self.interpreter) is not E01InterpreterPolicy:
-            raise TypeError("interpreter must be an exact E01InterpreterPolicy")
-
-
 def _construct_runtime() -> E01Runtime:
     return E01Runtime()
 
@@ -111,7 +69,7 @@ def _construct_runtime() -> E01Runtime:
 def _prepare_runtime(
     runtime: AnalysisRuntime,
     *,
-    config: E01BindingConfig,
+    config: _E01BindingConfig,
     endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
 ) -> None:
     e01_runtime = cast(E01Runtime, runtime)
@@ -131,10 +89,10 @@ def _prepare_runtime(
 
 
 def prepare_e01_binding(
-    config: E01BindingConfig,
+    config: _E01BindingConfig,
     analysis_contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
-    if type(config) is not E01BindingConfig:
+    if type(config) is not _E01BindingConfig:
         raise TypeError("config must be an exact E01BindingConfig")
     endpoint_specs = _endpoint_specs()
     return PreparedCapabilityBinding(
@@ -149,21 +107,18 @@ def prepare_e01_binding(
     )
 
 
-def _positive_timeout(value: object, name: str) -> float:
+def prepare_e01_binding_document(
+    raw: bytes,
+    analysis_contract: AnalysisContract,
+) -> PreparedCapabilityBinding:
     try:
-        valid = type(value) in (int, float) and math.isfinite(value) and value > 0
-    except OverflowError:
-        valid = False
-    if not valid:
-        raise ValueError(f"{name} must be finite and positive")
-    return float(value)
-
-
-def _runner_startup_timeout(value: object) -> float:
-    timeout = _positive_timeout(value, "runner startup timeout")
-    if timeout > E01_MAX_RUNNER_STARTUP_SECONDS:
-        raise ValueError("runner startup timeout exceeds the E01 maximum")
-    return timeout
+        config = parse_e01_binding_config_v1(raw)
+    except ValueError:
+        raise CapabilityPreparationError(
+            "binding_config",
+            "invalid_configuration",
+        ) from None
+    return prepare_e01_binding(config, analysis_contract)
 
 
 def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:

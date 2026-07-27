@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from enum import Enum
 import os
 from pathlib import Path
@@ -30,6 +31,19 @@ class LocalInputSnapshotError(ValueError):
             raise TypeError("reason must be an exact LocalInputFailureReason")
         self.reason = reason
         super().__init__("local input snapshot failed")
+
+
+@dataclass(frozen=True, slots=True)
+class LocalDocumentSpec:
+    """Name one bounded regular-file input without interpreting its bytes."""
+
+    path: Path
+    maximum_bytes: int
+
+    def __post_init__(self) -> None:
+        _require_request(self.path, self.maximum_bytes)
+        if not self.path.is_absolute():
+            raise ValueError("local document path must be absolute")
 
 
 def read_bounded_regular_file(

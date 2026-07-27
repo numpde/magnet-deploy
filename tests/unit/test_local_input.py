@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from magnet_provider.local_input import (
+    LocalDocumentSpec,
     LocalInputFailureReason,
     LocalInputSnapshotError,
     read_bounded_regular_file,
@@ -17,6 +18,15 @@ from magnet_provider.local_input import (
 
 
 class LocalInputSnapshotTests(unittest.TestCase):
+    def test_document_spec_requires_absolute_bounded_input(self) -> None:
+        spec = LocalDocumentSpec(Path("/run/config/input.toml"), 1024)
+
+        self.assertEqual(spec.path, Path("/run/config/input.toml"))
+        self.assertEqual(spec.maximum_bytes, 1024)
+        for path, maximum in ((Path("relative"), 1), (Path("/input"), 0)):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                LocalDocumentSpec(path, maximum)
+
     def test_reads_empty_and_exact_limit_files(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "input"

@@ -14,6 +14,11 @@ from magnet_provider.attempt_outcome import (
     require_result_schema_id,
 )
 from magnet_provider.controller import AnalysisFailurePolicy
+from magnet_provider.local_input import (
+    LocalDocumentSpec,
+    LocalInputSnapshotError,
+    read_bounded_regular_file,
+)
 
 
 _STATE_SLOT = re.compile(
@@ -96,6 +101,35 @@ class CapabilityBindingPreparer(Protocol):
         analysis_contract: AnalysisContract,
         /,
     ) -> PreparedCapabilityBinding: ...
+
+
+class _DocumentCapabilityBindingPreparer(Protocol):
+    def __call__(
+        self,
+        raw: bytes,
+        analysis_contract: AnalysisContract,
+        /,
+    ) -> PreparedCapabilityBinding: ...
+
+
+def prepare_document_capability_binding(
+    document: LocalDocumentSpec,
+    prepare: _DocumentCapabilityBindingPreparer,
+    analysis_contract: AnalysisContract,
+) -> PreparedCapabilityBinding:
+    """Snapshot binding bytes mechanically, then delegate their meaning."""
+
+    try:
+        raw = read_bounded_regular_file(
+            document.path,
+            maximum_bytes=document.maximum_bytes,
+        )
+    except LocalInputSnapshotError as error:
+        raise CapabilityPreparationError(
+            "binding_document",
+            error.reason.value,
+        ) from None
+    return prepare(raw, analysis_contract)
 
 
 @dataclass(frozen=True, slots=True)

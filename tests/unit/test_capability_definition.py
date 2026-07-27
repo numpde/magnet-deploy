@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
 
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
@@ -11,8 +12,14 @@ from magnet_provider.capability_definition import (
     CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
+    prepare_document_capability_binding,
 )
 from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRule
+from magnet_provider.local_input import (
+    LocalDocumentSpec,
+    LocalInputFailureReason,
+    LocalInputSnapshotError,
+)
 
 
 _FAILURE_POLICY = AnalysisFailurePolicy(
@@ -99,6 +106,36 @@ class CapabilityPreparationErrorTests(unittest.TestCase):
                 CapabilityPreparationError(value, "invalid_configuration")
             with self.subTest(value=value), self.assertRaises(ValueError):
                 CapabilityPreparationError("endpoint_specs", value)
+
+    def test_document_preparer_separates_mechanical_read_from_meaning(self) -> None:
+        contract = AnalysisContract(
+            result_schema_id="fixture.result.v1",
+            maximum_result_bytes=1024,
+            failure_policy=_FAILURE_POLICY,
+        )
+        prepared = Mock(spec=PreparedCapabilityBinding)
+        prepare = Mock(return_value=prepared)
+        document = LocalDocumentSpec(Path("/config/binding.toml"), 64)
+        with patch(
+            "magnet_provider.capability_definition.read_bounded_regular_file",
+            return_value=b"binding bytes",
+        ) as read:
+            result = prepare_document_capability_binding(document, prepare, contract)
+
+        self.assertIs(result, prepared)
+        read.assert_called_once_with(document.path, maximum_bytes=64)
+        prepare.assert_called_once_with(b"binding bytes", contract)
+
+    def test_document_preparer_exports_only_closed_mechanical_reason(self) -> None:
+        document = LocalDocumentSpec(Path("/config/binding.toml"), 64)
+        with patch(
+            "magnet_provider.capability_definition.read_bounded_regular_file",
+            side_effect=LocalInputSnapshotError(LocalInputFailureReason.TOO_LARGE),
+        ), self.assertRaises(CapabilityPreparationError) as raised:
+            prepare_document_capability_binding(document, Mock(), Mock())
+
+        self.assertEqual(raised.exception.stage, "binding_document")
+        self.assertEqual(raised.exception.reason, "too_large")
 
 
 class PreparedCapabilityBindingTests(unittest.TestCase):

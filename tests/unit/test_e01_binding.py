@@ -15,11 +15,13 @@ from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRul
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
+    E01_CAPABILITY,
+    prepare_e01_binding,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01BindingConfig,
     E01InterpreterPolicy,
     E01RunnerPolicy,
-    E01_CAPABILITY,
-    prepare_e01_binding,
 )
 
 
