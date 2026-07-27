@@ -1472,16 +1472,22 @@ render_deployment_composition() (
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
     local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
+    local e01_config="$repo_root/config/deployments/$deployment/capabilities/e01.toml"
     local signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
     local interpreter_config="$repo_root/secrets/deployments/$deployment/openai-chat-completions.d"
     require_source_file "$shared_compose"
     require_source_file "$target_compose"
     require_source_file "$provider_compose"
+    require_source_file "$provider_e01_compose"
     require_source_file "$provider_deployment_compose"
     [[ -f "$provider_config" && ! -L "$provider_config" ]] || fail \
         "Cannot render the selected provider deployment: config is unavailable at $provider_config." \
         "Initialize or repair it with: make provider/deployment/init DEPLOYMENT=$deployment"
     require_source_file "$provider_config"
+    [[ -f "$e01_config" && ! -L "$e01_config" ]] || fail \
+        "Cannot render the selected provider deployment: E01 binding config is unavailable at $e01_config." \
+        "Initialize or repair it with: make provider/deployment/init DEPLOYMENT=$deployment"
+    require_source_file "$e01_config"
     [[ -f "$signing_credential" && ! -L "$signing_credential" ]] || fail \
         "Cannot render the selected provider deployment: credential is unavailable at $signing_credential." \
         "Install it with: make provider/credential/install DEPLOYMENT=$deployment"
@@ -1502,6 +1508,7 @@ render_deployment_composition() (
 
     export PROVIDER_IMAGE_REF="$provider_image_ref"
     export PROVIDER_CONFIG_PATH="$provider_config"
+    export E01_BINDING_CONFIG_PATH="$e01_config"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
     export INTERPRETER_CONFIG_PATH="$interpreter_config"
     export PROVIDER_DEPLOYMENT="$deployment"
@@ -1515,6 +1522,7 @@ render_deployment_composition() (
         -f "$shared_compose"
         -f "$target_compose"
         -f "$provider_compose"
+        -f "$provider_e01_compose"
         -f "$provider_deployment_compose"
     )
     if [[ -n "$localhost_ca_certificate" ]]; then
@@ -2107,7 +2115,7 @@ publish_config_if_absent() {
     fi
 
     create_initialization_stage \
-        "${destination%/*}/.provider.toml.tmp.XXXXXX" \
+        "${destination%/*}/.${destination##*/}.tmp.XXXXXX" \
         "cannot create a staged deployment config beside: $destination"
     if ! run_initialization_effect \
         install -m 0644 -- "$source" "$initialization_stage"; then
@@ -2214,16 +2222,20 @@ initialize_deployment() {
     validate_deployment_name "$deployment" || exit $?
 
     local config_template="$repo_root/config/provider.toml.example"
+    local e01_config_template="$repo_root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
     local endpoint_template="$repo_root/secrets/openai-chat-completions.d/10-remote.toml.example"
     require_source_file "$config_template"
+    require_source_file "$e01_config_template"
     require_source_file "$endpoint_template"
 
     local config_parent="$repo_root/config/deployments"
     local secret_parent="$repo_root/secrets/deployments"
     local config_directory="$config_parent/$deployment"
+    local capability_directory="$config_directory/capabilities"
     local secret_directory="$secret_parent/$deployment"
     local endpoint_directory="$secret_directory/openai-chat-completions.d"
     local provider_config="$config_directory/provider.toml"
+    local e01_config="$capability_directory/e01.toml"
     local endpoint_example="$endpoint_directory/10-remote.toml.example"
 
     # Detect every existing path and ownership conflict before the first write.
@@ -2232,9 +2244,11 @@ initialize_deployment() {
     preflight_directory "$config_parent" 'deployment config parent' owner-write
     preflight_directory "$secret_parent" 'deployment secret parent' owner-write
     preflight_directory "$config_directory" 'deployment config path' owner-write
+    preflight_directory "$capability_directory" 'deployment capability config path' owner-write
     preflight_directory "$secret_directory" 'deployment secret path' owner-write
     preflight_directory "$endpoint_directory" 'deployment endpoint path' owner-write
     preflight_destination_file "$provider_config" 'deployment config' owner
+    preflight_destination_file "$e01_config" 'E01 binding config' owner
     preflight_destination_file \
         "$endpoint_example" 'deployment endpoint example' owner-write
 
@@ -2243,16 +2257,20 @@ initialize_deployment() {
     ensure_directory "$config_parent" 0700 'deployment config parent' owner-write
     ensure_directory "$secret_parent" 0700 'deployment secret parent' owner-write
     ensure_directory "$config_directory" 0755 'deployment config path' owner-write
+    ensure_directory "$capability_directory" 0755 'deployment capability config path' owner-write
     ensure_directory "$secret_directory" 0700 'deployment secret path' owner-write
     ensure_directory "$endpoint_directory" 0700 'deployment endpoint path' owner-write
     publish_config_if_absent "$config_template" "$provider_config"
     normalize_file_control "$provider_config" 'deployment config'
+    publish_config_if_absent "$e01_config_template" "$e01_config"
+    normalize_file_control "$e01_config" 'E01 binding config'
     refresh_endpoint_example "$endpoint_template" "$endpoint_example"
     initialization_started=0
     trap - EXIT
     printf '%s\n' \
         "Deployment initialized: $deployment" \
         "  Edit: config/deployments/$deployment/provider.toml" \
+        "  Edit: config/deployments/$deployment/capabilities/e01.toml" \
         "  Add interpreter endpoint: secrets/deployments/$deployment/openai-chat-completions.d/*.toml" \
         "  Install API credential: make provider/credential/install DEPLOYMENT=$deployment" \
         "  Prepare access: make provider/secrets/prepare DEPLOYMENT=$deployment"

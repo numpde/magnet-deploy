@@ -451,6 +451,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             (config / "provider.toml.example").write_text(
                 "provider config\n", encoding="ascii"
             )
+            e01_template = root / "models/e_01_jvae_nmrexp/provider"
+            e01_template.mkdir(parents=True)
+            (e01_template / "e01.toml.example").write_text(
+                "E01 config\n", encoding="ascii"
+            )
             endpoint = root / "secrets/openai-chat-completions.d"
             endpoint.mkdir(parents=True)
             (endpoint / "10-remote.toml.example").write_text(
@@ -481,6 +486,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 )
 
             provider_config = config / "deployments/local-a/provider.toml"
+            e01_config = config / "deployments/local-a/capabilities/e01.toml"
             installed_example = (
                 root
                 / "secrets/deployments/local-a/openai-chat-completions.d"
@@ -491,12 +497,17 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertEqual(provider_config.read_text(), "provider config\n")
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(e01_config.read_text(), "E01 config\n")
+            self.assertEqual(e01_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(installed_example.read_text(), "endpoint config\n")
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
 
             provider_config.write_text("operator config\n", encoding="ascii")
             provider_config.chmod(0o664)
             provider_config_inode = provider_config.stat().st_ino
+            e01_config.write_text("operator E01 config\n", encoding="ascii")
+            e01_config.chmod(0o664)
+            e01_config_inode = e01_config.stat().st_ino
             (endpoint / "10-remote.toml.example").write_text(
                 "updated endpoint config\n", encoding="ascii"
             )
@@ -505,17 +516,22 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(provider_config.read_text(), "operator config\n")
             self.assertEqual(provider_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(provider_config.stat().st_ino, provider_config_inode)
+            self.assertEqual(e01_config.read_text(), "operator E01 config\n")
+            self.assertEqual(e01_config.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(e01_config.stat().st_ino, e01_config_inode)
             self.assertEqual(
                 installed_example.read_text(),
                 "updated endpoint config\n",
             )
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
             provider_state = file_state(provider_config)
+            e01_state = file_state(e01_config)
             example_state = file_state(installed_example)
             third = initialize()
 
             self.assertEqual(third.returncode, 0, third.stderr)
             self.assertEqual(file_state(provider_config), provider_state)
+            self.assertEqual(file_state(e01_config), e01_state)
             self.assertEqual(file_state(installed_example), example_state)
 
     def test_named_deployment_status_is_atomic_and_read_only(self) -> None:
@@ -1369,11 +1385,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             '-f "$shared_compose"',
             '-f "$target_compose"',
             '-f "$provider_compose"',
+            '-f "$provider_e01_compose"',
             '-f "$provider_deployment_compose"',
         ):
             self.assertEqual(renderer.count(compose_input), 1)
-        self.assertNotIn("provider_e01_compose", renderer)
-        self.assertNotIn("E01_BINDING_CONFIG_PATH", renderer)
+        self.assertIn('E01_BINDING_CONFIG_PATH="$e01_config"', renderer)
         self.assertEqual(
             renderer.count(
                 'compose_files+=(-f "$provider_localhost_compose")'

@@ -1,0 +1,11 @@
+schema_id = "magnet.provider.binding.e01.config.v1"
+
+[runner]
+startup_timeout_seconds = 45
+request_timeout_seconds = 300
+
+[interpreter]
+# Bound one HTTP attempt tightly enough that the turn can make its retry.
+request_timeout_seconds = 25
+turn_timeout_seconds = 60
+interpretation_timeout_seconds = 240
