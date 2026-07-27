@@ -103,6 +103,7 @@ from magnet_provider.local_input import (
     LocalInputSnapshotError,
 )
 from magnet_provider.provider_process import (
+    _CapabilityInvariantStartupError,
     _CapabilityPreparationStartupError,
     _CapabilityRuntimeBinding,
     _LaneExitedEarly,
@@ -389,6 +390,38 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    def test_run_reports_attributed_capability_invariant(self) -> None:
+        failure = _CapabilityInvariantStartupError(
+            _FIXTURE_IDENTITY, "prepared_identity_drift"
+        )
+        with patch(
+            "magnet_provider.provider_process._run_provider",
+            new_callable=AsyncMock,
+            side_effect=failure,
+        ), patch(
+            "magnet_provider.provider_process._configure_process_logging"
+        ), self.assertLogs(
+            "magnet_provider.provider_process", level="ERROR"
+        ) as logs:
+            exit_code = main(
+                _product(),
+                ["run", "/fixture.toml", "--maximum-shutdown-drain-seconds", "45"],
+            )
+
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(
+            logs.records[0].getMessage(),
+            "provider_event=process_failed startup_stage=analysis_capability "
+            "capability_key=fixture analysis_kind_ref=fixture_analysis "
+            "reason=prepared_identity_drift",
+        )
+
+    def test_capability_invariant_reason_is_closed(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unknown capability invariant"):
+            _CapabilityInvariantStartupError(
+                _FIXTURE_IDENTITY, "private_composition_detail"
+            )
+
     def test_invalid_failure_policy_has_bounded_capability_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             policy_path = Path(temporary) / "analysis_failure_policy.toml"
@@ -522,8 +555,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         prepared = _prepared_binding(copied_identity, contract, object(), Mock())
         definition = replace(definition, prepare_binding=Mock(return_value=prepared))
 
-        with self.assertRaisesRegex(_StartupValidationError, "identity drift"):
+        with self.assertRaises(_CapabilityInvariantStartupError) as raised:
             _prepare_capability_binding(definition, _capability_config(), contract)
+
+        self.assertIs(raised.exception.identity, definition.identity)
+        self.assertEqual(raised.exception.reason, "prepared_identity_drift")
 
     def test_rejects_prepared_contract_drift(self) -> None:
         definition = _fixture_definition()
@@ -534,8 +570,26 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         )
         definition = replace(definition, prepare_binding=Mock(return_value=prepared))
 
-        with self.assertRaisesRegex(_StartupValidationError, "contract drift"):
+        with self.assertRaises(_CapabilityInvariantStartupError) as raised:
             _prepare_capability_binding(definition, _capability_config(), contract)
+
+        self.assertIs(raised.exception.identity, definition.identity)
+        self.assertEqual(raised.exception.reason, "prepared_contract_drift")
+
+    def test_rejects_invalid_prepared_binding_with_static_identity(self) -> None:
+        definition = replace(
+            _fixture_definition(), prepare_binding=Mock(return_value=object())
+        )
+
+        with self.assertRaises(_CapabilityInvariantStartupError) as raised:
+            _prepare_capability_binding(
+                definition,
+                _capability_config(),
+                _analysis_contract_for(definition),
+            )
+
+        self.assertIs(raised.exception.identity, definition.identity)
+        self.assertEqual(raised.exception.reason, "invalid_prepared_binding")
 
     def test_capability_preparation_failure_retains_safe_owner_evidence(self) -> None:
         definition = replace(
@@ -2608,9 +2662,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime = _mismatched_runtime()
         serve = AsyncMock()
         definition = _analysis_definition(runtime, events)
-        with self.assertRaisesRegex(_StartupValidationError, "analysis_capability"):
+        with self.assertRaises(_CapabilityInvariantStartupError) as raised:
             await _run_with_definition(definition, serve, events)
 
+        self.assertIs(raised.exception.identity, definition.identity)
+        self.assertEqual(raised.exception.reason, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
         self.assertIn(
@@ -2627,9 +2683,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         definition = _analysis_definition(runtime, events)
         serve = AsyncMock()
 
-        with self.assertRaisesRegex(_StartupValidationError, "analysis_capability"):
+        with self.assertRaises(_CapabilityInvariantStartupError) as raised:
             await _run_with_definition(definition, serve, events)
 
+        self.assertIs(raised.exception.identity, definition.identity)
+        self.assertEqual(raised.exception.reason, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
 

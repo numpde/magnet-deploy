@@ -414,7 +414,31 @@ class _CapabilityPreparationStartupError(_StartupValidationError):
             raise TypeError("error must be an exact CapabilityPreparationError")
         self.identity = identity
         self.preparation_stage = error.stage
+        self.reason = error.reason
         super().__init__("capability_preparation", error.reason)
+
+
+_CAPABILITY_INVARIANT_REASONS = frozenset(
+    {
+        "invalid_prepared_binding",
+        "prepared_identity_drift",
+        "prepared_contract_drift",
+        "invalid_runtime_owner",
+    }
+)
+
+
+class _CapabilityInvariantStartupError(_StartupValidationError):
+    """Attribute a closed internal composition failure to its static owner."""
+
+    def __init__(self, identity: CapabilityIdentity, reason: str) -> None:
+        if type(identity) is not CapabilityIdentity:
+            raise TypeError("identity must be an exact CapabilityIdentity")
+        if type(reason) is not str or reason not in _CAPABILITY_INVARIANT_REASONS:
+            raise ValueError("unknown capability invariant reason")
+        self.identity = identity
+        self.reason = reason
+        super().__init__("analysis_capability", reason)
 
 
 def _report_cleanup_failure(
@@ -789,9 +813,9 @@ def _bind_analysis_capability(
 ) -> BoundAnalysisCapability:
     try:
         return BoundAnalysisCapability(authority, runtime_owner)
-    except (TypeError, ValueError) as error:
-        raise _StartupValidationError(
-            "analysis_capability", str(error)
+    except (TypeError, ValueError):
+        raise _CapabilityInvariantStartupError(
+            runtime_owner.identity, "invalid_runtime_owner"
         ) from None
 
 
@@ -824,11 +848,17 @@ def _prepare_capability_binding(
             error,
         ) from None
     if type(prepared) is not PreparedCapabilityBinding:
-        raise _StartupValidationError("analysis_capability", "invalid prepared binding")
+        raise _CapabilityInvariantStartupError(
+            definition.identity, "invalid_prepared_binding"
+        )
     if prepared.identity is not definition.identity:
-        raise _StartupValidationError("analysis_capability", "prepared identity drift")
+        raise _CapabilityInvariantStartupError(
+            definition.identity, "prepared_identity_drift"
+        )
     if prepared.analysis_contract is not contract:
-        raise _StartupValidationError("analysis_capability", "prepared contract drift")
+        raise _CapabilityInvariantStartupError(
+            definition.identity, "prepared_contract_drift"
+        )
     return prepared
 
 
@@ -904,14 +934,14 @@ def _load_analysis_contract(
     definition: CapabilityDefinition,
 ) -> AnalysisContract:
     failure_policy = _load_failure_policy(definition)
-    try:
-        return AnalysisContract(
-            result_schema_id=definition.result_schema_id,
-            maximum_result_bytes=definition.maximum_result_bytes,
-            failure_policy=failure_policy,
-        )
-    except (TypeError, ValueError) as error:
-        raise _StartupValidationError("run_authority", str(error)) from None
+    # Static definition facts were checked at product construction. An
+    # impossible contract-constructor failure is an internal fatal defect, not
+    # operator configuration evidence, so its text never enters startup logs.
+    return AnalysisContract(
+        result_schema_id=definition.result_schema_id,
+        maximum_result_bytes=definition.maximum_result_bytes,
+        failure_policy=failure_policy,
+    )
 
 
 def _load_failure_policy(
@@ -2362,7 +2392,18 @@ def main(
                     error.identity.key,
                     error.identity.analysis_kind_ref,
                     error.preparation_stage,
-                    error.detail,
+                    error.reason,
+                )
+                return 2
+            except _CapabilityInvariantStartupError as error:
+                _LOGGER.error(
+                    "provider_event=%s startup_stage=%s capability_key=%s "
+                    "analysis_kind_ref=%s reason=%s",
+                    failure_event,
+                    error.stage,
+                    error.identity.key,
+                    error.identity.analysis_kind_ref,
+                    error.reason,
                 )
                 return 2
             except _StartupValidationError as error:
