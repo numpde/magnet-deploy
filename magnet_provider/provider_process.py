@@ -879,13 +879,12 @@ async def _validate_startup(
 ) -> int:
     """Validate mounted inputs without capability activation or network requests."""
 
-    _require_single_capability(product)
+    _require_product(product)
     plan, credential = _load_startup_inputs(
         product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    spec, = plan.lanes
     # Preflight proves the same local trust and signing facts as runtime, but
     # deliberately leaves connection-pool ownership to runtime activation.
     _load_server_tls_trust(plan.shared)
@@ -893,10 +892,8 @@ async def _validate_startup(
     # Shared prerequisites precede capability-owned reads in runtime too. This
     # keeps competing-invalid-input precedence identical without moving model
     # preparation ahead of retained-terminal recovery in the live path.
-    _prepare_lane_binding(
-        spec,
-        credential,
-    )
+    for spec in plan.lanes:
+        _prepare_lane_binding(spec, credential)
     _event(
         "startup_validated",
         product_id=plan.product_id,

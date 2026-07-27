@@ -2978,19 +2978,58 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
 
-    async def test_multi_capability_product_fails_before_startup_effects(self) -> None:
+    async def test_runtime_rejects_multi_capability_before_startup_effects(self) -> None:
         product = _multi_capability_product()
         with patch("magnet_provider.provider_process._load_startup_inputs") as load:
-            for operation in (_run_provider, _validate_startup):
-                with self.subTest(operation=operation.__name__), self.assertRaisesRegex(
-                    _StartupValidationError, "provider_product"
-                ):
-                    await operation(
-                        product, Path("/unused"), maximum_shutdown_drain_seconds=330
-                    )
+            with self.assertRaisesRegex(
+                _StartupValidationError, "provider_product"
+            ):
+                await _run_provider(
+                    product,
+                    Path("/unused"),
+                    maximum_shutdown_drain_seconds=330,
+                )
         load.assert_not_called()
         for registration in product.registrations:
             registration.definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
+
+    async def test_preflight_prepares_every_registration_in_order(self) -> None:
+        product = _multi_capability_product()
+        lanes = tuple(
+            CapabilityLaneSpec(item, _lane_policy())
+            for item in product.registrations
+        )
+        plan = ProviderExecutionPlan(
+            product.product_id,
+            "fixture.config.v1",
+            _shared_policy(drain_timeout=330),
+            lanes,
+        )
+        credential = _signing_credential()
+        prepare = Mock()
+
+        with patch(
+            "magnet_provider.provider_process._load_startup_inputs",
+            return_value=(plan, credential),
+        ), patch(
+            "magnet_provider.provider_process._load_server_tls_trust"
+        ), patch(
+            "magnet_provider.provider_process._prepare_provider_http_profile"
+        ), patch(
+            "magnet_provider.provider_process._prepare_lane_binding",
+            prepare,
+        ):
+            result = await _validate_startup(
+                product,
+                Path("/unused"),
+                maximum_shutdown_drain_seconds=330,
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            prepare.call_args_list,
+            [call(lane, credential) for lane in lanes],
+        )
 
     async def test_httpx_close_failure_still_blocks_later_sends(self) -> None:
         transport = _CloseFailingTransport()
