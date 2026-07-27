@@ -4673,15 +4673,22 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_forced_close_attempts_server_then_every_runtime(self) -> None:
         events: list[str] = []
+        first_started = asyncio.Event()
+        second_started = asyncio.Event()
+        release_runtimes = asyncio.Event()
         server_http = _TrackedCloseOwner(
             "server", events=events, fail=True
         )
         first_runtime = _TrackedInterruptOwner(
             "first_runtime", events=events, fail=True,
+            close_started=first_started,
+            close_release=release_runtimes,
             processor=_ReadyProcessor(),
         )
         second_runtime = _TrackedInterruptOwner(
             "second_runtime", events=events, fail=True,
+            close_started=second_started,
+            close_release=release_runtimes,
             processor=_ReadyProcessor(),
         )
         cleanup_failures = set()
@@ -4691,27 +4698,39 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with patch("magnet_provider.provider_process._event") as event:
-            await _close_server_and_capabilities(
-                server_http,  # type: ignore[arg-type]
-                owners,
-                failures=cleanup_failures,
-                interrupt_runtime=True,
+            closing = asyncio.create_task(
+                _close_server_and_capabilities(
+                    server_http,  # type: ignore[arg-type]
+                    owners,
+                    failures=cleanup_failures,
+                    interrupt_runtime=True,
+                )
             )
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(
+                        first_started.wait(), second_started.wait()
+                    ),
+                    1,
+                )
+                self.assertTrue(server_http.closed)
+            finally:
+                release_runtimes.set()
+                await closing
 
         self.assertTrue(first_runtime.closed)
         self.assertTrue(second_runtime.closed)
-        self.assertTrue(server_http.closed)
-        self.assertEqual(
-            events,
-            [
-                "server_close",
+        self.assertEqual(events[0], "server_close")
+        self.assertCountEqual(
+            events[1:],
+            (
                 "first_runtime_interrupt",
                 "first_runtime_close",
                 "second_runtime_interrupt",
                 "second_runtime_close",
-            ],
+            ),
         )
-        self.assertEqual(
+        self.assertCountEqual(
             event.call_args_list,
             [
                 call("cleanup_failed", operation="server_http_close"),

@@ -577,15 +577,37 @@ async def _close_server_and_capabilities(
         failures=failures,
         operation="server_http_close",
     )
-    for runtime_owner in runtime_owners:
-        if runtime_owner is None:
-            continue
-        cleanup = (
-            runtime_owner.interrupt()
-            if interrupt_runtime
-            else runtime_owner.aclose()
-        )
-        await _attempt_runtime_cleanup(runtime_owner, cleanup, failures=failures)
+    await _close_capability_runtimes(
+        runtime_owners,
+        failures=failures,
+        interrupt_runtime=interrupt_runtime,
+    )
+
+
+async def _close_capability_runtimes(
+    runtime_owners: tuple[NamedCapabilityOwner | None, ...],
+    *,
+    failures: set[_CleanupFailureKey],
+    interrupt_runtime: bool,
+) -> None:
+    """Start every child cleanup before waiting for any one child to finish."""
+
+    async with asyncio.TaskGroup() as tasks:
+        for runtime_owner in runtime_owners:
+            if runtime_owner is None:
+                continue
+            tasks.create_task(
+                _attempt_runtime_cleanup(
+                    runtime_owner,
+                    (
+                        runtime_owner.interrupt()
+                        if interrupt_runtime
+                        else runtime_owner.aclose()
+                    ),
+                    failures=failures,
+                ),
+                name=f"provider-runtime-cleanup:{runtime_owner.identity.key}",
+            )
 
 
 def _require_product(product: ProviderProduct) -> ProviderProduct:
