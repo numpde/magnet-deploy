@@ -1299,7 +1299,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "mem_limit: 256m",
             "memswap_limit: 256m",
             "condition: service_started",
-            "runner-session:/run/magnet",
+            "runner-session-e01:/run/magnet/capabilities/e01",
             "provider-state:/var/lib/magnet-provider",
             "/run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev",
             f"uid={provider_uid},gid={provider_uid}",

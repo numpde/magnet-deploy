@@ -34,10 +34,15 @@ class E01DeploymentWiringTests(unittest.TestCase):
     def test_runner_session_mount_projection(self) -> None:
         provider = _read("models/e_01_jvae_nmrexp/provider/provider.compose.yml")
         runner = _read("models/e_01_jvae_nmrexp/runner/serve.compose.yml")
-        provider_mount = f":{E01_WIRING.provider_session_directory}"
-        runner_mount = f":{E01_WIRING.runner_session_directory}"
+        runner_check = _read(
+            "models/e_01_jvae_nmrexp/runner/serve-check.compose.yml"
+        )
+        volume = E01_WIRING.session_volume_name
+        provider_mount = f"{volume}:{E01_WIRING.provider_session_directory}"
+        runner_mount = f"{volume}:{E01_WIRING.runner_session_directory}"
         self.assertEqual(provider.count(provider_mount), 1)
         self.assertEqual(runner.count(runner_mount), 1)
+        self.assertEqual(runner_check.count(runner_mount), 1)
 
     def test_base_provider_has_no_e01_runner_endpoint(self) -> None:
         provider = _read("compose/provider.yml")
@@ -51,14 +56,18 @@ class E01DeploymentWiringTests(unittest.TestCase):
     def test_deployment_labels_belong_to_the_e01_contribution(self) -> None:
         base = _read("compose/provider-deployment.yml")
         contribution = _read("models/e_01_jvae_nmrexp/provider/provider.compose.yml")
+        deployment = _read("scripts/provider-deployment.sh")
+        volume = E01_WIRING.session_volume_name
         self.assertNotIn("  runner:\n", base)
-        self.assertNotIn("  runner-session:\n", base)
+        self.assertNotIn(f"  {volume}:\n", base)
         self.assertEqual(contribution.count(DEPLOYMENT_LABEL), 2)
         self.assertIn("  runner:\n    labels:\n      " + DEPLOYMENT_LABEL, contribution)
         self.assertIn(
-            "  runner-session:\n    labels:\n      " + DEPLOYMENT_LABEL,
+            f"  {volume}:\n    labels:\n      " + DEPLOYMENT_LABEL,
             contribution,
         )
+        ownership = f'"${{project}}_{volume}") expected={volume} ;;'
+        self.assertEqual(deployment.count(ownership), 1)
 
 
 def _read(relative_path: str) -> str:

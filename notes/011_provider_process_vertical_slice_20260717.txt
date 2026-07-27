@@ -624,7 +624,7 @@ configuration and secrets mount at fixed paths:
     /run/config/magnet-provider/server-a-ca.crt       localhost modifier only
     /run/secrets/magnet-provider/provider.signing.private.json
     /run/secrets/magnet-provider/openai-chat-completions.d/*.toml
-    /run/magnet/runner.sock
+    /run/magnet/capabilities/e01/runner.sock
     /run/magnet-provider/status
 
 The operator-supplied provider TOML owns shared process and generic lane policy:

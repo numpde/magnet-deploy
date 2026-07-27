@@ -17,6 +17,7 @@ class E01DeploymentWiring:
     provider_session_directory: Path
     runner_session_directory: Path
     runner_socket_name: str
+    session_volume_name: str
 
     @property
     def binding_document(self) -> LocalDocumentSpec:

@@ -7,7 +7,7 @@ services:
       runner:
         condition: service_started
     volumes:
-      - runner-session:/run/magnet
+      - runner-session-e01:/run/magnet/capabilities/e01
       - type: bind
         source: "${E01_BINDING_CONFIG_PATH:?set E01_BINDING_CONFIG_PATH through make}"
         target: /run/config/magnet-provider/capabilities/e01.toml
@@ -22,6 +22,6 @@ services:
       io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
 
 volumes:
-  runner-session:
+  runner-session-e01:
     labels:
       io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"

@@ -1678,7 +1678,7 @@ require_deployment_resource_ownership() {
             observed_volume_deployment extra <<< "$row"
         case "$volume_name" in
             "${project}_provider-state") expected=provider-state ;;
-            "${project}_runner-session") expected=runner-session ;;
+            "${project}_runner-session-e01") expected=runner-session-e01 ;;
             *) continue ;;
         esac
         [[ "$volume_project" == "$project" && \

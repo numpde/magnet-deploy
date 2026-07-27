@@ -38,6 +38,7 @@ _WIRING = E01DeploymentWiring(
     provider_session_directory=Path("/fixture/provider-session"),
     runner_session_directory=Path("/fixture/runner-session"),
     runner_socket_name="runner.sock",
+    session_volume_name="fixture-runner-session",
 )
 
 

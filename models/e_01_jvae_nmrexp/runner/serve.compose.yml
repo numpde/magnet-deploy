@@ -28,7 +28,7 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
-      - runner-session:/run/magnet
+      - runner-session-e01:/run/magnet
     logging:
       driver: json-file
       options:
@@ -36,7 +36,7 @@ services:
         max-size: 10m
 
 volumes:
-  runner-session:
+  runner-session-e01:
     driver: local
     driver_opts:
       type: tmpfs

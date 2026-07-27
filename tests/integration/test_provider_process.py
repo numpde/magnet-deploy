@@ -3268,7 +3268,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             {
                 "bind_interpreter_endpoints": prepared["bind_interpreter_endpoints"],
                 "interpretation_timeout_seconds": 240.0,
-                "runner_socket_path": "/run/magnet/runner.sock",
+                "runner_socket_path": "/run/magnet/capabilities/e01/runner.sock",
                 "runner_startup_timeout_seconds": 45.0,
                 "runner_request_timeout_seconds": 300.0,
             },
