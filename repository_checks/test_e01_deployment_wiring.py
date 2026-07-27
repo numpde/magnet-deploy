@@ -7,6 +7,10 @@ from magnet_provider_products.default import E01_WIRING
 
 
 REVIEWED_ROOT = Path("/reviewed-root")
+DEPLOYMENT_LABEL = (
+    'io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set '
+    'PROVIDER_DEPLOYMENT through make}"'
+)
 
 
 class E01DeploymentWiringTests(unittest.TestCase):
@@ -43,6 +47,18 @@ class E01DeploymentWiringTests(unittest.TestCase):
         self.assertNotIn(session_mount, provider)
         self.assertNotIn("runner-session", provider)
         self.assertNotIn("      runner:\n", provider)
+
+    def test_deployment_labels_belong_to_the_e01_contribution(self) -> None:
+        base = _read("compose/provider-deployment.yml")
+        contribution = _read("models/e_01_jvae_nmrexp/provider/provider.compose.yml")
+        self.assertNotIn("  runner:\n", base)
+        self.assertNotIn("  runner-session:\n", base)
+        self.assertEqual(contribution.count(DEPLOYMENT_LABEL), 2)
+        self.assertIn("  runner:\n    labels:\n      " + DEPLOYMENT_LABEL, contribution)
+        self.assertIn(
+            "  runner-session:\n    labels:\n      " + DEPLOYMENT_LABEL,
+            contribution,
+        )
 
 
 def _read(relative_path: str) -> str:

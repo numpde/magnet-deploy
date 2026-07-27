@@ -16,3 +16,12 @@ services:
         source: "${INTERPRETER_CONFIG_PATH:?set INTERPRETER_CONFIG_PATH through make}"
         target: /run/secrets/magnet-provider/openai-chat-completions.d
         read_only: true
+
+  runner:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"
+
+volumes:
+  runner-session:
+    labels:
+      io.magnet.deployment: "${PROVIDER_DEPLOYMENT:?set PROVIDER_DEPLOYMENT through make}"

@@ -1177,6 +1177,7 @@ run_provider_check() (
     export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture/server-a-ca.crt"
     export PROVIDER_CHECK_PEER_DIRECTORY="$peer_fixture"
     export PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER="$interpreter_outage_container_path"
+    export PROVIDER_DEPLOYMENT="$project"
     export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
     export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
     export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"

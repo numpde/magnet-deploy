@@ -1382,6 +1382,12 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "\n)\n\nrender_deployment_composition()", 1
         )[0]
         self.assertIn('-f "$provider_e01_compose"', provider_proof)
+        deployment_export = 'export PROVIDER_DEPLOYMENT="$project"'
+        composition_render = 'rendered_composition="$(\n        run_bounded 60s docker compose'
+        self.assertLess(
+            provider_proof.index(deployment_export),
+            provider_proof.index(composition_render),
+        )
 
         renderer = runtime.split(
             "\nrender_deployment_composition() (\n", 1
