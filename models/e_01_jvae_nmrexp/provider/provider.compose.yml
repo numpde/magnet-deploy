@@ -1,7 +1,13 @@
-# Add the E01 binding document selected by the default provider product.
+# Contribute the E01 binding document and its private runner session.
 services:
   provider:
+    depends_on:
+      # The socket disappears after attachment, so READY proves model readiness;
+      # Compose owns only peer-process startup ordering.
+      runner:
+        condition: service_started
     volumes:
+      - runner-session:/run/magnet
       - type: bind
         source: "${E01_BINDING_CONFIG_PATH:?set E01_BINDING_CONFIG_PATH through make}"
         target: /run/config/magnet-provider/capabilities/e01.toml

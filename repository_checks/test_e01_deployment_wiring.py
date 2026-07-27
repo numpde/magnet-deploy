@@ -28,14 +28,20 @@ class E01DeploymentWiringTests(unittest.TestCase):
         self.assertEqual(checker.count(f'"{expected}"'), 1)
 
     def test_runner_session_mount_projection(self) -> None:
-        provider = _read("compose/provider.yml")
+        provider = _read("models/e_01_jvae_nmrexp/provider/provider.compose.yml")
         runner = _read("models/e_01_jvae_nmrexp/runner/serve.compose.yml")
         provider_mount = f":{E01_WIRING.provider_session_directory}"
         runner_mount = f":{E01_WIRING.runner_session_directory}"
         self.assertEqual(provider.count(provider_mount), 1)
         self.assertEqual(runner.count(runner_mount), 1)
 
+    def test_base_provider_has_no_e01_runner_endpoint(self) -> None:
+        provider = _read("compose/provider.yml")
+        session_mount = f":{E01_WIRING.provider_session_directory}\n"
+        self.assertNotIn(session_mount, provider)
+        self.assertNotIn("runner-session", provider)
+        self.assertNotIn("      runner:\n", provider)
+
 
 def _read(relative_path: str) -> str:
     return (REVIEWED_ROOT / relative_path).read_text(encoding="utf-8")
-

@@ -1286,6 +1286,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         compose = (
             REVIEWED_ROOT / "compose/provider.yml"
         ).read_text(encoding="utf-8")
+        e01_compose = (
+            REVIEWED_ROOT
+            / "models/e_01_jvae_nmrexp/provider/provider.compose.yml"
+        ).read_text(encoding="utf-8")
+        product_compose = compose + e01_compose
         for required in (
             f'user: "{provider_uid}:{provider_uid}"',
             "read_only: true",
@@ -1306,8 +1311,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "PROVIDER_STARTUP_WAIT_SECONDS",
         ):
             with self.subTest(required=required):
-                self.assertIn(required, compose)
-        self.assertNotIn("magnet_provider.provider_process", compose)
+                self.assertIn(required, product_compose)
+        self.assertNotIn("magnet_provider.provider_process", product_compose)
         for forbidden in (
             "privileged:",
             "network_mode: host",
@@ -1315,7 +1320,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "restart: always",
         ):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, compose)
+                self.assertNotIn(forbidden, product_compose)
 
         localhost_compose = (
             REVIEWED_ROOT / "compose/provider-localhost.yml"

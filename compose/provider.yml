@@ -24,20 +24,10 @@ services:
     cpus: 1.0
     mem_limit: 256m
     memswap_limit: 256m
-    # DESIGN-SMELL: One fixed runner service and socket volume leave no
-    # addressable endpoint for a second analysis-kind runner in this provider
-    # deployment.
-    depends_on:
-      # The socket name disappears after attachment, so the runner has no honest
-      # steady Compose healthcheck. The provider's READY handshake proves the
-      # selected model loaded before Job admission.
-      runner:
-        condition: service_started
     tmpfs:
       - /tmp:size=16m,mode=1777,noexec,nosuid,nodev,uid=65532,gid=65532
       - /run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev,uid=65532,gid=65532
     volumes:
-      - runner-session:/run/magnet
       # This volume backs the one-slot terminal-intent store, which retains an
       # exact complete/fail command until local retirement completes.
       - provider-state:/var/lib/magnet-provider
