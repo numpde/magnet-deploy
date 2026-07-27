@@ -48,11 +48,16 @@ from magnet_provider.analysis_capability import (
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.capability_definition import (
     AnalysisContract,
+    CapabilityBindingPreparer,
     CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
-from magnet_provider.capability_lane import CapabilityLaneContext, CapabilityLaneSpec
+from magnet_provider.capability_lane import (
+    CapabilityLaneContext,
+    CapabilityLaneSpec,
+    CapabilityRegistration,
+)
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
@@ -431,7 +436,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
             with self.assertRaises(_CapabilityPreparationStartupError) as raised:
                 _prepare_lane_binding(
-                    CapabilityLaneSpec(definition, _lane_policy(), Mock()),
+                    _lane_spec(definition, _lane_policy(), Mock()),
                     _signing_credential(),
                 )
 
@@ -530,7 +535,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     def test_lane_binding_prepares_contract_and_authority(self) -> None:
         definition = _fixture_definition()
         configured_preparer = Mock()
-        spec = CapabilityLaneSpec(
+        spec = _lane_spec(
             definition, _lane_policy(), configured_preparer
         )
         contract = AnalysisContract(
@@ -576,7 +581,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "fixture", "fixture_analysis", "fixture_runner", "fixture.runner.v1"
         )
         prepared = _prepared_binding(copied_identity, contract, object(), Mock())
-        spec = CapabilityLaneSpec(
+        spec = _lane_spec(
             definition, _lane_policy(), Mock(return_value=prepared)
         )
 
@@ -593,7 +598,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         prepared = _prepared_binding(
             definition.identity, copied_contract, object(), Mock()
         )
-        spec = CapabilityLaneSpec(
+        spec = _lane_spec(
             definition, _lane_policy(), Mock(return_value=prepared)
         )
 
@@ -605,7 +610,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
     def test_rejects_invalid_prepared_binding_with_static_identity(self) -> None:
         definition = _fixture_definition()
-        spec = CapabilityLaneSpec(
+        spec = _lane_spec(
             definition, _lane_policy(), Mock(return_value=object())
         )
 
@@ -620,7 +625,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
     def test_capability_preparation_failure_retains_safe_owner_evidence(self) -> None:
         definition = _fixture_definition()
-        spec = CapabilityLaneSpec(
+        spec = _lane_spec(
             definition,
             _lane_policy(),
             Mock(
@@ -643,7 +648,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     def test_untyped_capability_preparation_failure_remains_fatal(self) -> None:
         failure = ValueError("private unclassified binding defect")
         definition = _fixture_definition()
-        spec = CapabilityLaneSpec(
+        spec = _lane_spec(
             definition, _lane_policy(), Mock(side_effect=failure)
         )
 
@@ -872,7 +877,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     def test_load_config_delegates_exact_bytes_to_the_product(self) -> None:
         plan = _process_plan(drain_timeout=123.5, product_id="default")
         decoder = Mock(return_value=plan)
-        product = replace(PRODUCT, decode_config=decoder)
+        product = replace(PRODUCT, decode_document=decoder)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.toml"
             path.write_bytes(_CONFIG.encode("utf-8"))
@@ -882,7 +887,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIs(loaded, plan)
-        decoder.assert_called_once_with(_CONFIG.encode("utf-8"))
+        decoder.assert_called_once_with(
+            _CONFIG.encode("utf-8"),
+            product_id=product.product_id,
+            registrations=product.registrations,
+        )
 
     def test_plan_drift_fails_before_signing_or_preparation(self) -> None:
         prepare_binding = Mock()
@@ -890,9 +899,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         plan = _process_plan(
             drain_timeout=330,
             product_id="default",
-            spec=CapabilityLaneSpec(copied, _lane_policy(), prepare_binding),
+            spec=_lane_spec(copied, _lane_policy(), prepare_binding),
         )
-        product = replace(PRODUCT, decode_config=Mock(return_value=plan))
+        product = replace(PRODUCT, decode_document=Mock(return_value=plan))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.toml"
             path.write_bytes(b"ignored by fixture decoder")
@@ -918,9 +927,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         plan = _process_plan(
             drain_timeout=330,
             product_id="other",
-            spec=CapabilityLaneSpec(E01_CAPABILITY, _lane_policy(), prepare_binding),
+            spec=_lane_spec(E01_CAPABILITY, _lane_policy(), prepare_binding),
         )
-        product = replace(PRODUCT, decode_config=Mock(return_value=plan))
+        product = replace(PRODUCT, decode_document=Mock(return_value=plan))
 
         error = self._startup_config_error(product, b"ignored")
 
@@ -945,8 +954,13 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 config.lanes[0].policy,
                 _lane_policy(),
             )
-            self.assertIs(config.lanes[0].definition, E01_CAPABILITY)
-            self.assertTrue(callable(config.lanes[0].prepare_binding))
+            self.assertIs(
+                config.lanes[0].registration.definition,
+                E01_CAPABILITY,
+            )
+            self.assertTrue(
+                callable(config.lanes[0].registration.prepare_binding)
+            )
 
             path.write_text(
                 _CONFIG.replace(
@@ -1086,7 +1100,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         plan = _process_plan(drain_timeout=13, product_id="default")
         decoder = Mock(return_value=plan)
-        product = replace(PRODUCT, decode_config=decoder)
+        product = replace(PRODUCT, decode_document=decoder)
 
         error = self._startup_config_error(
             product,
@@ -1095,7 +1109,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIn("deployment maximum", error.detail)
-        decoder.assert_called_once_with(b"ignored by fixture decoder")
+        decoder.assert_called_once_with(
+            b"ignored by fixture decoder",
+            product_id=product.product_id,
+            registrations=product.registrations,
+        )
 
     def _startup_config_error(
         self,
@@ -2538,7 +2556,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
     def test_lane_spec_opens_its_exact_terminal_store(self) -> None:
-        spec = CapabilityLaneSpec(E01_CAPABILITY, _lane_policy(), Mock())
+        spec = _lane_spec(E01_CAPABILITY, _lane_policy(), Mock())
         provider = Mock(origin="https://api.example.test")
         terminal_store = object()
 
@@ -2804,7 +2822,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(_CapabilityInvariantStartupError) as raised:
             await _run_with_definition(spec, serve, events)
 
-        self.assertIs(raised.exception.identity, spec.definition.identity)
+        self.assertIs(
+            raised.exception.identity,
+            spec.registration.definition.identity,
+        )
         self.assertEqual(raised.exception.reason, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
@@ -2825,7 +2846,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(_CapabilityInvariantStartupError) as raised:
             await _run_with_definition(spec, serve, events)
 
-        self.assertIs(raised.exception.identity, spec.definition.identity)
+        self.assertIs(
+            raised.exception.identity,
+            spec.registration.definition.identity,
+        )
         self.assertEqual(raised.exception.reason, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
@@ -2892,7 +2916,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         lane = serve.call_args.kwargs["lane"]
         self.assertIs(lane.spec, spec)
         self.assertIs(lane.capability.runtime_owner.owner, runtime)
-        self.assertIs(lane.capability.identity, spec.definition.identity)
+        self.assertIs(
+            lane.capability.identity,
+            spec.registration.definition.identity,
+        )
         self.assertEqual(
             [event for event in events if event in _RUNTIME_ORDER_EVENTS],
             list(_RUNTIME_ORDER_EVENTS),
@@ -2962,8 +2989,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                         product, Path("/unused"), maximum_shutdown_drain_seconds=330
                     )
         load.assert_not_called()
-        for definition in product.capabilities:
-            definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
+        for registration in product.registrations:
+            registration.definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
 
     async def test_httpx_close_failure_still_blocks_later_sends(self) -> None:
         transport = _CloseFailingTransport()
@@ -3003,7 +3030,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             if not isinstance(binding, _CapabilityRuntimeBinding):
                 raise AssertionError("lane binding must retain its exact owner")
             binding.runtime_owner = NamedCapabilityOwner(
-                binding.spec.definition.identity, "runtime", runtime
+                binding.spec.registration.definition.identity,
+                "runtime",
+                runtime,
             )
             forced_shutdown = arguments["forced_shutdown"]
             if type(forced_shutdown) is not asyncio.Event:
@@ -3371,7 +3400,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         terminal_intents = RetainedStore(events)
         definition = _unopened_definition()
         preparer = Mock()
-        spec = CapabilityLaneSpec(definition, _lane_policy(), preparer)
+        spec = _lane_spec(definition, _lane_policy(), preparer)
 
         def load_analysis_contract(*_args: object) -> object:
             events.append("analysis_contract_load")
@@ -3477,7 +3506,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         product = _multi_capability_product()
-        first, second = product.capabilities
+        first, second = (item.definition for item in product.registrations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         runner_waiting = asyncio.Event()
@@ -3512,7 +3541,10 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             status_board = _ProviderStatusBoard(
                 Path(directory) / "status",
-                tuple(item.identity.key for item in product.capabilities),
+                tuple(
+                    item.definition.identity.key
+                    for item in product.registrations
+                ),
                 stop,
             )
             operations = (
@@ -3546,7 +3578,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_analysis_retry_does_not_block_another_lane(self) -> None:
         product = _multi_capability_product()
-        first, second = product.capabilities
+        first, second = (item.definition for item in product.registrations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         analysis_waiting = asyncio.Event()
@@ -3591,7 +3623,10 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             status_board = _ProviderStatusBoard(
                 Path(directory) / "status",
-                tuple(item.identity.key for item in product.capabilities),
+                tuple(
+                    item.definition.identity.key
+                    for item in product.registrations
+                ),
                 stop,
             )
             operations = (
@@ -3628,7 +3663,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_feed_unavailability_does_not_block_another_lane(self) -> None:
         product = _multi_capability_product()
-        first, second = product.capabilities
+        first, second = (item.definition for item in product.registrations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         feed_waiting = asyncio.Event()
@@ -3674,7 +3709,10 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             status_board = _ProviderStatusBoard(
                 Path(directory) / "status",
-                tuple(item.identity.key for item in product.capabilities),
+                tuple(
+                    item.definition.identity.key
+                    for item in product.registrations
+                ),
                 stop,
             )
             operations = (
@@ -3707,7 +3745,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reconciliation_hold_does_not_block_another_lane(self) -> None:
         product = _multi_capability_product()
-        first, second = product.capabilities
+        first, second = (item.definition for item in product.registrations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         hold_published = asyncio.Event()
@@ -3754,7 +3792,10 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             status_path = Path(directory) / "status"
             status_board = _ProviderStatusBoard(
                 status_path,
-                tuple(item.identity.key for item in product.capabilities),
+                tuple(
+                    item.definition.identity.key
+                    for item in product.registrations
+                ),
                 stop,
             )
             operations = (
@@ -3805,16 +3846,16 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         product = _multi_capability_product()
-        first, second = product.capabilities
+        first, second = (item.definition for item in product.registrations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         first_recovering = asyncio.Event()
         second_serving = asyncio.Event()
 
         first_binding = Mock(spec=_CapabilityRuntimeBinding)
-        first_binding.spec = CapabilityLaneSpec(first, _lane_policy(), Mock())
+        first_binding.spec = _lane_spec(first, _lane_policy(), Mock())
         second_binding = Mock(spec=_CapabilityRuntimeBinding)
-        second_binding.spec = CapabilityLaneSpec(second, _lane_policy(), Mock())
+        second_binding.spec = _lane_spec(second, _lane_policy(), Mock())
         second_capability = _capability_for_definition(
             second,
             _TrackingProcessor(second.identity.analysis_kind_ref, ready=True),
@@ -3860,12 +3901,15 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=forced_shutdown,
                 )
 
-            return binding.spec.definition.identity.key, run
+            return binding.spec.registration.definition.identity.key, run
 
         with tempfile.TemporaryDirectory() as directory:
             status_board = _ProviderStatusBoard(
                 Path(directory) / "status",
-                tuple(item.identity.key for item in product.capabilities),
+                tuple(
+                    item.definition.identity.key
+                    for item in product.registrations
+                ),
                 stop,
             )
             operations = (
@@ -3899,7 +3943,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
         policy = replace(_lane_policy(), operational_poll_interval_seconds=23)
-        spec = CapabilityLaneSpec(E01_CAPABILITY, policy, Mock())
+        spec = _lane_spec(E01_CAPABILITY, policy, Mock())
         store = _NoTerminalIntents()
         recover = AsyncMock(return_value=None)
         arguments = _terminal_recovery_service_arguments(spec, store)
@@ -3913,7 +3957,10 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(result)
         recover.assert_awaited_once()
-        self.assertIs(recover.call_args.kwargs["identity"], spec.definition.identity)
+        self.assertIs(
+            recover.call_args.kwargs["identity"],
+            spec.registration.definition.identity,
+        )
         self.assertEqual(recover.call_args.kwargs["poll_interval"], 23)
 
     async def test_terminal_store_reports_first_cause_per_phase(self) -> None:
@@ -4968,7 +5015,7 @@ def _lane_context(
     policy: CapabilityLanePolicy,
 ) -> CapabilityLaneContext:
     return CapabilityLaneContext(
-        spec=CapabilityLaneSpec(E01_CAPABILITY, policy, Mock()),
+        spec=_lane_spec(E01_CAPABILITY, policy, Mock()),
         capability=capability,
         provider_client=provider_client,  # type: ignore[arg-type]
         terminal_intents=terminal_intents,  # type: ignore[arg-type]
@@ -5083,7 +5130,7 @@ def _analysis_definition(
             construct_runtime=construct_runtime,
         )
 
-    return CapabilityLaneSpec(
+    return _lane_spec(
         _fixture_definition(),
         _lane_policy(),
         prepare_binding,
@@ -5105,7 +5152,7 @@ def _definition_with_runtime(
             construct_runtime=construct_runtime,
         )
 
-    return CapabilityLaneSpec(
+    return _lane_spec(
         _fixture_definition(),
         _lane_policy(),
         Mock(side_effect=prepare_binding),
@@ -5170,8 +5217,8 @@ def _product(
         definition = _fixture_definition()
     return ProviderProduct(
         product_id="fixture",
-        capabilities=(definition,),
-        decode_config=Mock(),
+        registrations=(CapabilityRegistration(definition, Mock()),),
+        decode_document=Mock(),
     )
 
 
@@ -5189,8 +5236,11 @@ def _multi_capability_product() -> ProviderProduct:
     )
     return ProviderProduct(
         product_id="multi_fixture",
-        capabilities=(first, second),
-        decode_config=Mock(),
+        registrations=(
+            CapabilityRegistration(first, Mock()),
+            CapabilityRegistration(second, Mock()),
+        ),
+        decode_document=Mock(),
     )
 
 
@@ -5213,7 +5263,7 @@ async def _run_with_definition(
     serve: AsyncMock,
     events: list[str],
 ) -> int:
-    definition = spec.definition
+    definition = spec.registration.definition
     loop = asyncio.get_running_loop()
     with (
         _startup_patches(events, spec),
@@ -5444,7 +5494,7 @@ def _lane_executor_arguments(
 
 def _lane_executor_binding() -> Mock:
     binding = Mock(spec=_CapabilityRuntimeBinding)
-    binding.spec = CapabilityLaneSpec(E01_CAPABILITY, _lane_policy(), Mock())
+    binding.spec = _lane_spec(E01_CAPABILITY, _lane_policy(), Mock())
     return binding
 
 
@@ -5514,7 +5564,10 @@ def _process_plan(
     spec: CapabilityLaneSpec | None = None,
 ) -> ProviderExecutionPlan:
     if spec is None:
-        spec = CapabilityLaneSpec(E01_CAPABILITY, _lane_policy(), Mock())
+        if product_id == PRODUCT.product_id:
+            spec = CapabilityLaneSpec(PRODUCT.registrations[0], _lane_policy())
+        else:
+            spec = _lane_spec(E01_CAPABILITY, _lane_policy(), Mock())
     return ProviderExecutionPlan(
         product_id=product_id,
         config_schema_id="fixture.config.v1",
@@ -5529,6 +5582,17 @@ def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
         server_a_http_io_timeout_seconds=30,
         server_a_tls_ca_certificate_path=None,
         shutdown_drain_timeout_seconds=drain_timeout,
+    )
+
+
+def _lane_spec(
+    definition: CapabilityDefinition,
+    policy: CapabilityLanePolicy,
+    prepare_binding: CapabilityBindingPreparer,
+) -> CapabilityLaneSpec:
+    return CapabilityLaneSpec(
+        CapabilityRegistration(definition, prepare_binding),
+        policy,
     )
 
 

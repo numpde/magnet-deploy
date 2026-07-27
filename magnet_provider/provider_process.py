@@ -555,16 +555,19 @@ def _require_single_capability(
     product: ProviderProduct,
 ) -> CapabilityDefinition:
     product = _require_product(product)
-    if len(product.capabilities) != 1:
+    if len(product.registrations) != 1:
         raise _StartupValidationError(
             "provider_product",
             "this runtime requires exactly one capability",
         )
-    return product.capabilities[0]
+    return product.registrations[0].definition
 
 
 def _terminal_intent_path(spec: CapabilityLaneSpec) -> Path:
-    return _TERMINAL_INTENT_DIRECTORY / spec.definition.terminal_state_slot
+    return (
+        _TERMINAL_INTENT_DIRECTORY
+        / spec.registration.definition.terminal_state_slot
+    )
 
 
 def _open_lane_terminal_intent_store(
@@ -638,7 +641,10 @@ async def _run_capability_lane(
     )
     if recovery_exit is not None:
         return recovery_exit
-    status_board.set_terminal_redelivery(spec.definition.identity.key, False)
+    status_board.set_terminal_redelivery(
+        spec.registration.definition.identity.key,
+        False,
+    )
     # A signal can race the empty/reconciled result. Do not bind the model once
     # shutdown has become observable.
     if stop_event.is_set():
@@ -714,7 +720,7 @@ async def _run_provider(
     stop_event = asyncio.Event()
     status_board = _ProviderStatusBoard(
         _STATUS_PATH,
-        tuple(item.identity.key for item in product.capabilities),
+        tuple(item.definition.identity.key for item in product.registrations),
         stop_event,
     )
     loop = asyncio.get_running_loop()
@@ -760,7 +766,7 @@ async def _run_provider(
             exit_code = await _run_with_shutdown_drain(
                 partial(
                     _run_lane_collection,
-                    operations=((spec.definition.identity.key, run_lane),),
+                    operations=((spec.registration.definition.identity.key, run_lane),),
                     stop_event=stop_event,
                 ),
                 pace=_paced_wait,
@@ -842,9 +848,9 @@ def _prepare_capability_binding(
     spec: CapabilityLaneSpec,
     contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
-    definition = spec.definition
+    definition = spec.registration.definition
     try:
-        prepared = spec.prepare_binding(contract)
+        prepared = spec.registration.prepare_binding(contract)
     except CapabilityPreparationError as error:
         raise _CapabilityPreparationStartupError(
             definition.identity,
@@ -930,7 +936,7 @@ def _prepare_lane_binding(
 ) -> tuple[PreparedCapabilityBinding, RunAuthority]:
     """Validate one binding and authority without acquiring runtime resources."""
 
-    definition = spec.definition
+    definition = spec.registration.definition
     contract = _load_analysis_contract(definition)
     prepared = _prepare_capability_binding(spec, contract)
     authority = _construct_run_authority(
@@ -1196,7 +1202,7 @@ async def _serve_terminal_recovery(
     """Recover durable delivery inside the process-owned drain fence."""
 
     return await _recover_terminal_intent(
-        identity=spec.definition.identity,
+        identity=spec.registration.definition.identity,
         terminal_intents=terminal_intents,
         provider_client=provider_client,
         status_board=status_board,

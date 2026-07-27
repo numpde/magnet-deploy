@@ -24,7 +24,7 @@ from magnet_provider.capability_definition import (
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
-from magnet_provider.capability_lane import CapabilityLaneSpec
+from magnet_provider.capability_lane import CapabilityLaneSpec, CapabilityRegistration
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
@@ -115,18 +115,22 @@ _PRODUCT_ID = "heterogeneous_fixture"
 
 def _decode_product(
     raw: bytes,
+    *,
+    product_id: str,
+    registrations: tuple[CapabilityRegistration, ...],
 ) -> ProviderExecutionPlan:
     document = tomllib.loads(raw.decode("utf-8"))
-    unix_input = _unix_input(document["unix_session"])
-    spool_input = _spool_input(document["spool"])
+    if product_id != _PRODUCT_ID:
+        raise ValueError("fixture product identity drift")
+    if _unix_input(document["unix_session"]) != _UNIX_CONFIG:
+        raise ValueError("fixture Unix input drift")
+    if _spool_input(document["spool"]) != _SPOOL_CONFIG:
+        raise ValueError("fixture spool input drift")
     return ProviderExecutionPlan(
-        product_id=_PRODUCT_ID,
+        product_id=product_id,
         config_schema_id="heterogeneous.fixture.v1",
         shared=_SHARED_POLICY,
-        lanes=(
-            _unix_lane(unix_input),
-            _spool_lane(spool_input),
-        ),
+        lanes=tuple(CapabilityLaneSpec(item, _LANE_POLICY) for item in registrations),
     )
 
 
@@ -148,29 +152,6 @@ def _spool_input(value: object) -> _SpoolInput:
         lease_seconds=value["lease_seconds"],  # type: ignore[arg-type]
         maximum_batch_items=value["maximum_batch_items"],  # type: ignore[arg-type]
     )
-
-
-def _unix_lane(config: _UnixSessionInput) -> CapabilityLaneSpec:
-    return CapabilityLaneSpec(
-        _UNIX_DEFINITION,
-        _LANE_POLICY,
-        partial(_prepare_unix_binding, config),
-    )
-
-
-def _spool_lane(config: _SpoolInput) -> CapabilityLaneSpec:
-    return CapabilityLaneSpec(
-        _SPOOL_DEFINITION,
-        _LANE_POLICY,
-        partial(_prepare_spool_binding, config),
-    )
-
-
-PRODUCT = ProviderProduct(
-    product_id=_PRODUCT_ID,
-    capabilities=(_UNIX_DEFINITION, _SPOOL_DEFINITION),
-    decode_config=_decode_product,
-)
 
 
 class _Processor:
@@ -313,6 +294,26 @@ def _prepare_spool_runtime(config: _SpoolInput, runtime: object) -> None:
     runtime.prepare(config)
 
 
+_DOCUMENT = tomllib.loads(_CONFIG.decode("utf-8"))
+_UNIX_CONFIG = _unix_input(_DOCUMENT["unix_session"])
+_SPOOL_CONFIG = _spool_input(_DOCUMENT["spool"])
+_REGISTRATIONS = (
+    CapabilityRegistration(
+        _UNIX_DEFINITION,
+        partial(_prepare_unix_binding, _UNIX_CONFIG),
+    ),
+    CapabilityRegistration(
+        _SPOOL_DEFINITION,
+        partial(_prepare_spool_binding, _SPOOL_CONFIG),
+    ),
+)
+PRODUCT = ProviderProduct(
+    product_id=_PRODUCT_ID,
+    registrations=_REGISTRATIONS,
+    decode_document=_decode_product,
+)
+
+
 def _contract(definition: CapabilityDefinition) -> AnalysisContract:
     return AnalysisContract(
         result_schema_id=definition.result_schema_id,
@@ -334,8 +335,10 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
     def test_product_decoder_emits_static_product_order(self) -> None:
         plan = _decoded_plan()
 
-        for lane, definition in zip(plan.lanes, PRODUCT.capabilities, strict=True):
-            self.assertIs(lane.definition, definition)
+        for lane, registration in zip(
+            plan.lanes, PRODUCT.registrations, strict=True
+        ):
+            self.assertIs(lane.registration, registration)
 
     async def test_both_bindings_activate_run_interrupt_and_close(self) -> None:
         plan = _decoded_plan()
@@ -359,7 +362,9 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unix_constructor_is_resource_empty(self) -> None:
         lane = _decoded_plan().lanes[0]
-        prepared = lane.prepare_binding(_contract(lane.definition))
+        prepared = lane.registration.prepare_binding(
+            _contract(lane.registration.definition)
+        )
         runtime = prepared.construct_runtime()
         self.assertIsNone(runtime.owner)
         try:

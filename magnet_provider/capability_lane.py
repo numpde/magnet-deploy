@@ -52,21 +52,31 @@ class CapabilityStatusBoard(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class CapabilityLaneSpec:
-    """Bind static capability identity to decoded policy and preparation."""
+class CapabilityRegistration:
+    """Pair one reviewed capability definition with its binding preparation."""
 
     definition: CapabilityDefinition
-    policy: CapabilityLanePolicy
     prepare_binding: CapabilityBindingPreparer
 
     def __post_init__(self) -> None:
         if type(self.definition) is not CapabilityDefinition:
             raise TypeError("definition must be an exact CapabilityDefinition")
-        if type(self.policy) is not CapabilityLanePolicy:
-            raise TypeError("policy must be an exact CapabilityLanePolicy")
         if not callable(self.prepare_binding):
             raise TypeError("prepare_binding must be callable")
 
+
+@dataclass(frozen=True, slots=True)
+class CapabilityLaneSpec:
+    """Bind one product registration to its decoded generic lane policy."""
+
+    registration: CapabilityRegistration
+    policy: CapabilityLanePolicy
+
+    def __post_init__(self) -> None:
+        if type(self.registration) is not CapabilityRegistration:
+            raise TypeError("registration must be an exact CapabilityRegistration")
+        if type(self.policy) is not CapabilityLanePolicy:
+            raise TypeError("policy must be an exact CapabilityLanePolicy")
 
 @dataclass(frozen=True, slots=True)
 class CapabilityLaneContext:
@@ -84,7 +94,7 @@ class CapabilityLaneContext:
             raise TypeError("spec must be an exact CapabilityLaneSpec")
         if type(self.capability) is not BoundAnalysisCapability:
             raise TypeError("capability must be an exact BoundAnalysisCapability")
-        if self.capability.identity != self.spec.definition.identity:
+        if self.capability.identity != self.spec.registration.definition.identity:
             raise ValueError("capability identity does not match lane definition")
         if not isinstance(self.status_board, CapabilityStatusBoard):
             raise TypeError("status_board must retain lane status facts")

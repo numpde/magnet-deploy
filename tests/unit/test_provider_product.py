@@ -8,7 +8,10 @@ from unittest.mock import Mock
 
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.capability_definition import CapabilityDefinition
-from magnet_provider.capability_lane import CapabilityLaneSpec
+from magnet_provider.capability_lane import (
+    CapabilityLaneSpec,
+    CapabilityRegistration,
+)
 from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import (
     ProviderExecutionPlan,
@@ -41,7 +44,11 @@ def _capability(
     )
 
 
-def _lane(definition: CapabilityDefinition) -> CapabilityLaneSpec:
+def _registration(definition: CapabilityDefinition) -> CapabilityRegistration:
+    return CapabilityRegistration(definition, Mock())
+
+
+def _lane(registration: CapabilityRegistration) -> CapabilityLaneSpec:
     policy = CapabilityLanePolicy(
         generation_id="fixture-generation",
         not_before=datetime(2026, 7, 17, tzinfo=UTC),
@@ -53,7 +60,7 @@ def _lane(definition: CapabilityDefinition) -> CapabilityLaneSpec:
         analysis_unavailable_initial_retry_interval_seconds=1,
         analysis_unavailable_maximum_retry_interval_seconds=1,
     )
-    return CapabilityLaneSpec(definition, policy, Mock())
+    return CapabilityLaneSpec(registration, policy)
 
 
 def _shared_policy() -> ProviderSharedPolicy:
@@ -68,32 +75,46 @@ def _shared_policy() -> ProviderSharedPolicy:
 def _two_capability_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
     first = _capability()
     second = _capability(key="other", analysis_kind_ref="other_analysis")
+    registrations = (_registration(first), _registration(second))
     product = ProviderProduct(
         product_id="fixture",
-        capabilities=(first, second),
-        decode_config=_DECODER,
+        registrations=registrations,
+        decode_document=_DECODER,
     )
     plan = ProviderExecutionPlan(
         product_id="fixture",
         config_schema_id="fixture.config.v1",
         shared=_shared_policy(),
-        lanes=(_lane(first), _lane(second)),
+        lanes=tuple(_lane(item) for item in registrations),
     )
     return product, plan
 
 
 class ProviderProductTests(unittest.TestCase):
-    def test_retains_one_closed_capability_tuple(self) -> None:
-        capabilities = (_capability(),)
+    def test_retains_one_closed_registration_tuple(self) -> None:
+        registrations = (_registration(_capability()),)
         product = ProviderProduct(
             product_id="fixture",
-            capabilities=capabilities,
-            decode_config=_DECODER,
+            registrations=registrations,
+            decode_document=_DECODER,
         )
 
         self.assertEqual(product.product_id, "fixture")
-        self.assertIs(product.capabilities, capabilities)
-        self.assertIs(product.decode_config, _DECODER)
+        self.assertIs(product.registrations, registrations)
+        self.assertIs(product.decode_document, _DECODER)
+
+    def test_decode_supplies_exact_product_composition(self) -> None:
+        registrations = (_registration(_capability()),)
+        decoder = Mock(return_value=Mock())
+        product = ProviderProduct("fixture", registrations, decoder)
+
+        product.decode_config(b"policy")
+
+        decoder.assert_called_once_with(
+            b"policy",
+            product_id="fixture",
+            registrations=registrations,
+        )
 
     def test_rejects_invalid_product_ids(self) -> None:
         invalid = (object(), "", "Upper", "two__parts", "trailing_", "a" * 129)
@@ -101,25 +122,25 @@ class ProviderProductTests(unittest.TestCase):
             with self.subTest(product_id=product_id), self.assertRaises(ValueError):
                 ProviderProduct(  # type: ignore[arg-type]
                     product_id=product_id,
-                    capabilities=(_capability(),),
-                    decode_config=_DECODER,
+                    registrations=(_registration(_capability()),),
+                    decode_document=_DECODER,
                 )
 
-    def test_rejects_empty_or_non_tuple_capabilities(self) -> None:
-        for capabilities in ((), [_capability()]):
-            with self.subTest(capabilities=capabilities), self.assertRaises(TypeError):
+    def test_rejects_empty_or_non_tuple_registrations(self) -> None:
+        for registrations in ((), [_registration(_capability())]):
+            with self.subTest(registrations=registrations), self.assertRaises(TypeError):
                 ProviderProduct(  # type: ignore[arg-type]
                     product_id="fixture",
-                    capabilities=capabilities,
-                    decode_config=_DECODER,
+                    registrations=registrations,
+                    decode_document=_DECODER,
                 )
 
-    def test_rejects_non_definition_members(self) -> None:
-        with self.assertRaisesRegex(TypeError, "CapabilityDefinition"):
+    def test_rejects_non_registration_members(self) -> None:
+        with self.assertRaisesRegex(TypeError, "CapabilityRegistration"):
             ProviderProduct(  # type: ignore[arg-type]
                 product_id="fixture",
-                capabilities=(object(),),
-                decode_config=_DECODER,
+                registrations=(object(),),
+                decode_document=_DECODER,
             )
 
     def test_rejects_duplicate_capability_keys_and_analysis_kinds(self) -> None:
@@ -133,8 +154,8 @@ class ProviderProductTests(unittest.TestCase):
             ):
                 ProviderProduct(
                     product_id="fixture",
-                    capabilities=(first, second),
-                    decode_config=_DECODER,
+                    registrations=(_registration(first), _registration(second)),
+                    decode_document=_DECODER,
                 )
 
     def test_rejects_duplicate_terminal_state_slots(self) -> None:
@@ -147,16 +168,16 @@ class ProviderProductTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "terminal state slots"):
             ProviderProduct(
                 product_id="fixture",
-                capabilities=(first, second),
-                decode_config=_DECODER,
+                registrations=(_registration(first), _registration(second)),
+                decode_document=_DECODER,
             )
 
     def test_rejects_non_callable_decoder(self) -> None:
-        with self.assertRaisesRegex(TypeError, "decode_config"):
+        with self.assertRaisesRegex(TypeError, "decode_document"):
             ProviderProduct(
                 product_id="fixture",
-                capabilities=(_capability(),),
-                decode_config=object(),  # type: ignore[arg-type]
+                registrations=(_registration(_capability()),),
+                decode_document=object(),  # type: ignore[arg-type]
             )
 
     def test_rejects_product_subclass(self) -> None:
@@ -166,13 +187,13 @@ class ProviderProductTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "exact ProviderProduct"):
             ProductSubclass(
                 product_id="fixture",
-                capabilities=(_capability(),),
-                decode_config=_DECODER,
+                registrations=(_registration(_capability()),),
+                decode_document=_DECODER,
             )
 
     def test_execution_plan_retains_exact_configured_lanes(self) -> None:
         shared = _shared_policy()
-        lanes = (_lane(_capability()),)
+        lanes = (_lane(_registration(_capability())),)
 
         plan = ProviderExecutionPlan(
             product_id="fixture",
@@ -190,15 +211,24 @@ class ProviderProductTests(unittest.TestCase):
         for schema_id in ("unsafe schema", "unsafe\nschema", "a" * 129):
             with self.subTest(schema_id=schema_id), self.assertRaises(ValueError):
                 ProviderExecutionPlan(
-                    "fixture", schema_id, _shared_policy(), (_lane(_capability()),)
+                    "fixture",
+                    schema_id,
+                    _shared_policy(),
+                    (_lane(_registration(_capability())),),
                 )
         with self.assertRaises(ValueError):
             ProviderExecutionPlan(
-                "Upper", "fixture.config.v1", _shared_policy(), (_lane(_capability()),)
+                "Upper",
+                "fixture.config.v1",
+                _shared_policy(),
+                (_lane(_registration(_capability())),),
             )
         with self.assertRaises(TypeError):
             ProviderExecutionPlan(  # type: ignore[arg-type]
-                "fixture", "fixture.config.v1", object(), (_lane(_capability()),)
+                "fixture",
+                "fixture.config.v1",
+                object(),
+                (_lane(_registration(_capability())),),
             )
         with self.assertRaises(TypeError):
             ProviderExecutionPlan("fixture", "fixture.config.v1", _shared_policy(), ())
@@ -207,7 +237,7 @@ class ProviderProductTests(unittest.TestCase):
                 "fixture", "fixture.config.v1", _shared_policy(), (object(),)
             )
 
-    def test_product_plan_accepts_exact_definition_order(self) -> None:
+    def test_product_plan_accepts_exact_registration_order(self) -> None:
         product, plan = _two_capability_plan()
 
         self.assertIs(require_product_execution_plan(product, plan), plan)
@@ -220,16 +250,18 @@ class ProviderProductTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "product identity"):
             require_product_execution_plan(second_product, plan)
 
-    def test_product_plan_rejects_definition_drift(self) -> None:
+    def test_product_plan_rejects_registration_drift(self) -> None:
         product, matching = _two_capability_plan()
-        first, _second = product.capabilities
+        first, _second = product.registrations
         third = _capability(key="third", analysis_kind_ref="third_analysis")
         copied = replace(first)
+        replacement_preparer = CapabilityRegistration(first.definition, Mock())
         for lanes in (
             (matching.lanes[1], matching.lanes[0]),
             (_lane(first),),
-            (*matching.lanes, _lane(third)),
+            (*matching.lanes, _lane(_registration(third))),
             (_lane(copied), matching.lanes[1]),
+            (_lane(replacement_preparer), matching.lanes[1]),
         ):
             with self.assertRaisesRegex(ValueError, "product order"):
                 require_product_execution_plan(
@@ -242,8 +274,8 @@ class ProviderProductTests(unittest.TestCase):
     def test_product_plan_rejects_wrong_carrier(self) -> None:
         product = ProviderProduct(
             product_id="fixture",
-            capabilities=(_capability(),),
-            decode_config=_DECODER,
+            registrations=(_registration(_capability()),),
+            decode_document=_DECODER,
         )
 
         with self.assertRaisesRegex(TypeError, "exact ProviderExecutionPlan"):

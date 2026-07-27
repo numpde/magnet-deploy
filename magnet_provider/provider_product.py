@@ -6,8 +6,10 @@ from dataclasses import dataclass
 import re
 from typing import Protocol
 
-from magnet_provider.capability_definition import CapabilityDefinition
-from magnet_provider.capability_lane import CapabilityLaneSpec
+from magnet_provider.capability_lane import (
+    CapabilityLaneSpec,
+    CapabilityRegistration,
+)
 from magnet_provider.provider_policy import ProviderSharedPolicy
 
 
@@ -26,6 +28,9 @@ class ProviderConfigDecoder(Protocol):
     def __call__(
         self,
         raw: bytes,
+        *,
+        product_id: str,
+        registrations: tuple[CapabilityRegistration, ...],
     ) -> ProviderExecutionPlan: ...
 
 
@@ -57,23 +62,34 @@ class ProviderExecutionPlan:
 @dataclass(frozen=True, slots=True)
 class ProviderProduct:
     product_id: str
-    capabilities: tuple[CapabilityDefinition, ...]
-    decode_config: ProviderConfigDecoder
+    registrations: tuple[CapabilityRegistration, ...]
+    decode_document: ProviderConfigDecoder
 
     def __post_init__(self) -> None:
         _validate_product(self)
+
+    def decode_config(self, raw: bytes, /) -> ProviderExecutionPlan:
+        """Decode through the document contract selected by this product."""
+
+        return self.decode_document(
+            raw,
+            product_id=self.product_id,
+            registrations=self.registrations,
+        )
 
 
 def _validate_product(product: ProviderProduct) -> None:
     if type(product) is not ProviderProduct:
         raise TypeError("product must be an exact ProviderProduct")
     _validate_product_id(product.product_id)
-    if type(product.capabilities) is not tuple or not product.capabilities:
-        raise TypeError("capabilities must be a non-empty exact tuple")
-    if any(type(item) is not CapabilityDefinition for item in product.capabilities):
-        raise TypeError("capabilities must contain exact CapabilityDefinition values")
-    if not callable(product.decode_config):
-        raise TypeError("decode_config must be callable")
+    if type(product.registrations) is not tuple or not product.registrations:
+        raise TypeError("registrations must be a non-empty exact tuple")
+    if any(type(item) is not CapabilityRegistration for item in product.registrations):
+        raise TypeError(
+            "registrations must contain exact CapabilityRegistration values"
+        )
+    if not callable(product.decode_document):
+        raise TypeError("decode_document must be callable")
     _require_unique_product_facts(product)
 
 
@@ -87,11 +103,12 @@ def _validate_product_id(value: object) -> None:
 
 
 def _require_unique_product_facts(product: ProviderProduct) -> None:
-    keys = tuple(item.identity.key for item in product.capabilities)
+    definitions = tuple(item.definition for item in product.registrations)
+    keys = tuple(item.identity.key for item in definitions)
     analysis_kinds = tuple(
-        item.identity.analysis_kind_ref for item in product.capabilities
+        item.identity.analysis_kind_ref for item in definitions
     )
-    state_slots = tuple(item.terminal_state_slot for item in product.capabilities)
+    state_slots = tuple(item.terminal_state_slot for item in definitions)
     _require_unique(keys, "capability keys")
     _require_unique(analysis_kinds, "analysis kinds")
     _require_unique(state_slots, "terminal state slots")
@@ -112,10 +129,10 @@ def require_product_execution_plan(
         raise TypeError("decoder must return an exact ProviderExecutionPlan")
     if plan.product_id != product.product_id:
         raise ValueError("execution plan does not match provider product identity")
-    definitions = tuple(lane.definition for lane in plan.lanes)
-    if len(definitions) != len(product.capabilities) or any(
-        actual is not expected
-        for actual, expected in zip(definitions, product.capabilities, strict=True)
+    actual = tuple(lane.registration for lane in plan.lanes)
+    if len(actual) != len(product.registrations) or any(
+        item is not expected
+        for item, expected in zip(actual, product.registrations, strict=True)
     ):
         raise ValueError("execution plan does not match provider product order")
     return plan

@@ -13,7 +13,7 @@ from magnet_provider.capability_definition import (
 from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRule
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_CAPABILITY
-from magnet_provider_products.default import PRODUCT
+from magnet_provider_products.default import DEFAULT_REGISTRATION, PRODUCT
 
 
 _POLICY = Path("/reviewed-root/config/provider.toml.example").read_bytes()
@@ -41,8 +41,9 @@ class DefaultProviderConfigTests(unittest.TestCase):
             plan = PRODUCT.decode_config(_POLICY)
 
         self.assertEqual(plan.config_schema_id, "magnet.provider.process.config.v1-2")
-        self.assertIs(plan.lanes[0].definition, E01_CAPABILITY)
-        self.assertTrue(callable(plan.lanes[0].prepare_binding))
+        self.assertIs(plan.lanes[0].registration, DEFAULT_REGISTRATION)
+        self.assertIs(plan.lanes[0].registration.definition, E01_CAPABILITY)
+        self.assertTrue(callable(plan.lanes[0].registration.prepare_binding))
 
     def test_rejects_the_retired_process_schema(self) -> None:
         retired = _POLICY.replace(b"config.v1-2", b"config.v1")
@@ -59,7 +60,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
         ):
             lane, = PRODUCT.decode_config(_POLICY).lanes
             contract = _contract()
-            prepared = lane.prepare_binding(contract)
+            prepared = lane.registration.prepare_binding(contract)
 
         read.assert_called_once_with(
             Path("/run/config/magnet-provider/capabilities/e01.toml"),
@@ -76,7 +77,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
         ):
             lane, = PRODUCT.decode_config(_POLICY).lanes
             with self.assertRaises(CapabilityPreparationError) as raised:
-                lane.prepare_binding(_contract())
+                lane.registration.prepare_binding(_contract())
 
         self.assertEqual(raised.exception.stage, "binding_config")
         self.assertEqual(raised.exception.reason, "invalid_configuration")

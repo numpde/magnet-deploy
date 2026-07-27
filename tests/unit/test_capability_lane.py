@@ -16,6 +16,7 @@ from magnet_provider.capability_definition import CapabilityDefinition
 from magnet_provider.capability_lane import (
     CapabilityLaneContext,
     CapabilityLaneSpec,
+    CapabilityRegistration,
     CapabilityStatusBoard,
 )
 from magnet_provider.controller import (
@@ -54,6 +55,12 @@ def _policy() -> CapabilityLanePolicy:
     )
 
 
+def _registration(
+    definition: CapabilityDefinition, preparer: Mock
+) -> CapabilityRegistration:
+    return CapabilityRegistration(definition, preparer)
+
+
 def _authority(definition: CapabilityDefinition) -> RunAuthority:
     generation = RunGenerationIdentity(
         provider_ref="provider:fixture",
@@ -90,7 +97,7 @@ def _context_inputs() -> tuple[tuple[object, ...], Mock]:
     board = Mock(spec=CapabilityStatusBoard)
     board.stop_event = stop
     inputs = (
-        CapabilityLaneSpec(definition, _policy(), hooks[1]),
+        CapabilityLaneSpec(_registration(definition, hooks[1]), _policy()),
         _bound_capability(definition, runtime),
         Mock(),
         Mock(),
@@ -106,17 +113,21 @@ class CapabilityLaneSpecTests(unittest.TestCase):
         definition = _definition(*hooks)
         policy = _policy()
 
-        spec = CapabilityLaneSpec(definition, policy, hooks[1])
+        registration = _registration(definition, hooks[1])
+        spec = CapabilityLaneSpec(registration, policy)
 
-        self.assertIs(spec.definition, definition)
+        self.assertIs(spec.registration, registration)
+        self.assertIs(spec.registration.definition, definition)
         self.assertIs(spec.policy, policy)
-        self.assertIs(spec.prepare_binding, hooks[1])
+        self.assertIs(spec.registration.prepare_binding, hooks[1])
         for hook in hooks:
             hook.assert_not_called()
 
     def test_is_frozen(self) -> None:
         hooks = tuple(Mock() for _ in range(2))
-        spec = CapabilityLaneSpec(_definition(*hooks), _policy(), hooks[1])
+        spec = CapabilityLaneSpec(
+            _registration(_definition(*hooks), hooks[1]), _policy()
+        )
 
         with self.assertRaises(FrozenInstanceError):
             spec.policy = _policy()  # type: ignore[misc]
@@ -124,15 +135,23 @@ class CapabilityLaneSpecTests(unittest.TestCase):
     def test_rejects_non_exact_inputs(self) -> None:
         hooks = tuple(Mock() for _ in range(2))
         definition = _definition(*hooks)
-        for candidate_definition, policy, preparer in (
-            (object(), _policy(), hooks[1]),
-            (definition, object(), hooks[1]),
-            (definition, _policy(), object()),
+        for registration, policy in (
+            (object(), _policy()),
+            (_registration(definition, hooks[1]), object()),
         ):
             with self.assertRaises(TypeError):
                 CapabilityLaneSpec(  # type: ignore[arg-type]
-                    candidate_definition, policy, preparer
+                    registration, policy
                 )
+
+    def test_registration_rejects_invalid_inputs(self) -> None:
+        definition = _definition(Mock(), Mock())
+        for candidate, preparer in (
+            (object(), Mock()),
+            (definition, object()),
+        ):
+            with self.assertRaises(TypeError):
+                CapabilityRegistration(candidate, preparer)  # type: ignore[arg-type]
 
 
 class CapabilityLaneContextTests(unittest.TestCase):
@@ -185,12 +204,14 @@ class CapabilityLaneContextTests(unittest.TestCase):
         inputs, _runtime_owner = _context_inputs()
         spec = inputs[0]
         assert isinstance(spec, CapabilityLaneSpec)
-        definition = spec.definition
+        definition = spec.registration.definition
         other_identity = replace(definition.identity, key="other")
         mismatched_spec = CapabilityLaneSpec(
-            replace(definition, identity=other_identity),
+            CapabilityRegistration(
+                replace(definition, identity=other_identity),
+                spec.registration.prepare_binding,
+            ),
             _policy(),
-            spec.prepare_binding,
         )
 
         with self.assertRaisesRegex(ValueError, "identity"):
