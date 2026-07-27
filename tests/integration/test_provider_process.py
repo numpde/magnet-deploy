@@ -116,6 +116,7 @@ from magnet_provider.provider_process import (
     _configure_process_logging,
     _construct_run_authority,
     _event,
+    _load_analysis_contract,
     _load_config,
     _load_server_tls_trust,
     _load_signing_credential,
@@ -388,7 +389,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    def test_invalid_failure_policy_preserves_its_startup_stage(self) -> None:
+    def test_invalid_failure_policy_has_bounded_capability_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             policy_path = Path(temporary) / "analysis_failure_policy.toml"
             policy_path.write_text("not valid TOML =", encoding="utf-8")
@@ -396,18 +397,46 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 E01_CAPABILITY,
                 failure_policy_path=policy_path,
             )
-            with self.assertRaises(_StartupValidationError) as raised:
+            with self.assertRaises(_CapabilityPreparationStartupError) as raised:
                 _prepare_lane_binding(
                     CapabilityLaneSpec(definition, _lane_policy()),
                     _capability_config(),
                     _signing_credential(),
                 )
 
-        self.assertEqual(raised.exception.stage, "analysis_failure_policy")
-        self.assertEqual(
-            raised.exception.detail,
-            "analysis failure policy is not valid TOML",
+        self.assertIs(raised.exception.identity, definition.identity)
+        self.assertEqual(raised.exception.stage, "capability_preparation")
+        self.assertEqual(raised.exception.preparation_stage, "failure_policy")
+        self.assertEqual(raised.exception.detail, "invalid_configuration")
+
+    def test_untyped_failure_policy_parser_error_remains_fatal(self) -> None:
+        failure = ValueError("private parser material")
+        definition = replace(
+            _fixture_definition(),
+            parse_failure_policy=Mock(side_effect=failure),
         )
+
+        with patch(
+            "magnet_provider.provider_process._read_regular_file",
+            return_value=b"fixture",
+        ), self.assertRaises(ValueError) as raised:
+            _load_analysis_contract(definition)
+
+        self.assertIs(raised.exception, failure)
+
+    def test_unreadable_failure_policy_has_capability_evidence(self) -> None:
+        definition = _fixture_definition()
+
+        with patch(
+            "magnet_provider.provider_process._read_regular_file",
+            side_effect=ValueError("provider local file is unreadable"),
+        ), self.assertRaises(_CapabilityPreparationStartupError) as raised:
+            _load_analysis_contract(definition)
+
+        self.assertIs(raised.exception.identity, definition.identity)
+        self.assertEqual(raised.exception.preparation_stage, "failure_policy")
+        self.assertEqual(raised.exception.detail, "input_unavailable")
+        definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
 
     def test_lane_policy_projects_the_complete_generation_identity(self) -> None:
         policy = replace(

@@ -917,17 +917,30 @@ def _load_analysis_contract(
 def _load_failure_policy(
     definition: CapabilityDefinition,
 ) -> AnalysisFailurePolicy:
+    raw = _read_failure_policy_input(definition)
     try:
-        return definition.parse_failure_policy(
-            _read_regular_file(
-                definition.failure_policy_path,
-                maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
-            )
+        return definition.parse_failure_policy(raw)
+    except CapabilityPreparationError as error:
+        # Bindings own semantic interpretation. Generic code accepts only
+        # their reviewed codes; arbitrary parser text remains a fatal defect.
+        raise _CapabilityPreparationStartupError(
+            definition.identity,
+            error,
+        ) from None
+
+
+def _read_failure_policy_input(definition: CapabilityDefinition) -> bytes:
+    try:
+        return _read_regular_file(
+            definition.failure_policy_path,
+            maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
         )
-    except (TypeError, ValueError) as error:
-        raise _StartupValidationError(
-            "analysis_failure_policy",
-            str(error),
+    except ValueError:
+        error = CapabilityPreparationError(
+            "failure_policy", "input_unavailable"
+        )
+        raise _CapabilityPreparationStartupError(
+            definition.identity, error
         ) from None
 
 

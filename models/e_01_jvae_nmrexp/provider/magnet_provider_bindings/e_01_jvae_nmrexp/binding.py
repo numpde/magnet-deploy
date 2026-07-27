@@ -17,6 +17,7 @@ from magnet_provider.capability_definition import (
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
+from magnet_provider.controller import AnalysisFailurePolicy
 from magnet_provider.openai_chat_interpreter import (
     OpenAIChatCallPolicy,
     OpenAIChatEndpointSpec,
@@ -56,6 +57,7 @@ _IDENTITY = CapabilityIdentity(
 
 
 class _PreparationStage(str, Enum):
+    FAILURE_POLICY = "failure_policy"
     RUNTIME_POLICY = "runtime_policy"
     ENDPOINT_CALL_POLICY = "endpoint_call_policy"
     ENDPOINT_SPECS = "endpoint_specs"
@@ -210,12 +212,24 @@ def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:
         ) from None
 
 
+def _parse_failure_policy(raw: bytes) -> AnalysisFailurePolicy:
+    """Export reviewed evidence instead of parser-controlled text."""
+
+    try:
+        return parse_e01_analysis_failure_policy(raw)
+    except ValueError:
+        raise CapabilityPreparationError(
+            _PreparationStage.FAILURE_POLICY.value,
+            "invalid_configuration",
+        ) from None
+
+
 E01_CAPABILITY = CapabilityDefinition(
     identity=_IDENTITY,
     result_schema_id=RESULT_SCHEMA_ID,
     maximum_result_bytes=MAX_RESULT_BYTES,
     failure_policy_path=POLICY_PATH,
-    parse_failure_policy=parse_e01_analysis_failure_policy,
+    parse_failure_policy=_parse_failure_policy,
     prepare_binding=_prepare_binding,
     terminal_state_slot="terminal-intent.v1.json",
 )
