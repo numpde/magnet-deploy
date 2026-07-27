@@ -446,6 +446,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             for name in ("operator-input.sh", "provider-deployment.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
+            _copy_default_product_deployment(root)
             config = root / "config"
             config.mkdir()
             (config / "provider.toml.example").write_text(
@@ -1409,7 +1410,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             '-f "$provider_deployment_compose"',
         ):
             self.assertEqual(renderer.count(compose_input), 1)
-        self.assertIn('E01_BINDING_CONFIG_PATH="$e01_config"', renderer)
+        self.assertNotIn("E01_BINDING_CONFIG_PATH", runtime)
+        self.assertNotIn("INTERPRETER_CONFIG_PATH", runtime)
         self.assertEqual(
             renderer.count(
                 'compose_files+=(-f "$provider_localhost_compose")'

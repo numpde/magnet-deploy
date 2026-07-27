@@ -8,6 +8,7 @@ from magnet_provider_products.default import E01_WIRING
 
 
 REVIEWED_ROOT = Path("/reviewed-root")
+PRODUCT_DEPLOYMENT = REVIEWED_ROOT / "products/default/provider-deployment.bash"
 
 
 class E01DeploymentWiringTests(unittest.TestCase):
@@ -62,10 +63,12 @@ def _read(relative_path: str) -> str:
 
 
 def _deployment_topology() -> tuple[str, str, str, str]:
-    declaration = REVIEWED_ROOT / "products/default/provider-deployment.bash"
-    capture = 'declare_provider_capability() { printf "%s\\n" "$@"; }; source "$1"'
+    capture = (
+        'declare_provider_capability() { printf "%s\\n" "$@"; }; '
+        'declare_provider_capability_inputs() { :; }; source "$1"'
+    )
     completed = subprocess.run(
-        ["bash", "-c", capture, "bash", str(declaration)],
+        ["bash", "-c", capture, "bash", str(PRODUCT_DEPLOYMENT)],
         check=True,
         capture_output=True,
         text=True,

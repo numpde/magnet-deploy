@@ -151,6 +151,12 @@ product_runner_service=
 product_session_volume=
 product_compose=
 product_check_compose=
+product_binding_config_path=
+product_binding_config_template=
+product_binding_config_environment=
+product_secret_input_path=
+product_secret_example_template=
+product_secret_input_environment=
 
 declare_provider_capability() {
     [[ $# -eq 4 ]] || fail 'provider capability declaration is incomplete'
@@ -162,6 +168,16 @@ declare_provider_capability() {
     product_check_compose="$repo_root/$4"
 }
 
+declare_provider_capability_inputs() {
+    [[ $# -eq 6 ]] || fail 'provider capability input declaration is incomplete'
+    product_binding_config_path=$1
+    product_binding_config_template="$repo_root/$2"
+    product_binding_config_environment=$3
+    product_secret_input_path=$4
+    product_secret_example_template="$repo_root/$5"
+    product_secret_input_environment=$6
+}
+
 load_provider_product_deployment() {
     require_source_file "$provider_product_deployment"
     # The product declaration calls the narrow function above; it does not
@@ -169,6 +185,14 @@ load_provider_product_deployment() {
     source "$provider_product_deployment"
     [[ -n "$product_compose" ]] ||
         fail 'provider product declares no deployable capability'
+    [[ -n "$product_binding_config_path" ]] ||
+        fail 'provider product declares no capability inputs'
+}
+
+export_product_capability_inputs() {
+    [[ $# -eq 2 ]] || fail 'provider capability input export is incomplete'
+    export "$product_binding_config_environment=$1"
+    export "$product_secret_input_environment=$2"
 }
 
 exit_external_failure() {
@@ -1173,8 +1197,9 @@ run_provider_check() (
 
     local provider_fixture="$fixture_directory/provider"
     local peer_fixture="$fixture_directory/peer"
-    local interpreter_fixture="$provider_fixture/openai-chat-completions.d"
-    local capability_fixture="$provider_fixture/capabilities"
+    local binding_fixture="$provider_fixture/$product_binding_config_path"
+    local capability_fixture="${binding_fixture%/*}"
+    local interpreter_fixture="$provider_fixture/$product_secret_input_path"
     local secret_access="$repo_root/scripts/provider-secret-access.sh"
     require_source_file "$secret_access"
     # shellcheck source=scripts/provider-secret-access.sh
@@ -1187,7 +1212,7 @@ run_provider_check() (
     )
     local -a fixture_files=(
         "$provider_fixture/provider.toml"
-        "$capability_fixture/e01.toml"
+        "$binding_fixture"
         "$provider_fixture/provider.signing.private.json"
         "$provider_fixture/server-a-ca.crt"
         "$interpreter_fixture/10-fixture.toml"
@@ -1224,9 +1249,8 @@ run_provider_check() (
     export PROVIDER_IMAGE_REF="$provider_image_id"
     export PROVIDER_CHECK_FIXTURE_IMAGE_REF="$fixture_image_id"
     export PROVIDER_CONFIG_PATH="$provider_fixture/provider.toml"
-    export E01_BINDING_CONFIG_PATH="$capability_fixture/e01.toml"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$provider_fixture/provider.signing.private.json"
-    export INTERPRETER_CONFIG_PATH="$interpreter_fixture"
+    export_product_capability_inputs "$binding_fixture" "$interpreter_fixture"
     export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture/server-a-ca.crt"
     export PROVIDER_CHECK_PEER_DIRECTORY="$peer_fixture"
     export PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER="$interpreter_outage_container_path"
@@ -1528,9 +1552,9 @@ render_deployment_composition() (
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
     local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
-    local e01_config="$repo_root/config/deployments/$deployment/capabilities/e01.toml"
+    local binding_config="$repo_root/config/deployments/$deployment/$product_binding_config_path"
     local signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
-    local interpreter_config="$repo_root/secrets/deployments/$deployment/openai-chat-completions.d"
+    local capability_input="$repo_root/secrets/deployments/$deployment/$product_secret_input_path"
     require_source_file "$shared_compose"
     require_source_file "$target_compose"
     require_source_file "$provider_compose"
@@ -1540,18 +1564,18 @@ render_deployment_composition() (
         "Cannot render the selected provider deployment: config is unavailable at $provider_config." \
         "Initialize or repair it with: make provider/deployment/init DEPLOYMENT=$deployment"
     require_source_file "$provider_config"
-    [[ -f "$e01_config" && ! -L "$e01_config" ]] || fail \
-        "Cannot render the selected provider deployment: E01 binding config is unavailable at $e01_config." \
+    [[ -f "$binding_config" && ! -L "$binding_config" ]] || fail \
+        "Cannot render the selected provider deployment: capability binding config is unavailable at $binding_config." \
         "Initialize or repair it with: make provider/deployment/init DEPLOYMENT=$deployment"
-    require_source_file "$e01_config"
+    require_source_file "$binding_config"
     [[ -f "$signing_credential" && ! -L "$signing_credential" ]] || fail \
         "Cannot render the selected provider deployment: credential is unavailable at $signing_credential." \
         "Install it with: make provider/credential/install DEPLOYMENT=$deployment"
     require_source_file "$signing_credential"
-    [[ -d "$interpreter_config" && ! -L "$interpreter_config" ]] || fail \
-        "Cannot render the selected provider deployment: interpreter endpoint directory is unavailable at $interpreter_config." \
+    [[ -d "$capability_input" && ! -L "$capability_input" ]] || fail \
+        "Cannot render the selected provider deployment: capability input directory is unavailable at $capability_input." \
         "Initialize it with: make provider/deployment/init DEPLOYMENT=$deployment"
-    require_source_directory "$interpreter_config"
+    require_source_directory "$capability_input"
 
     if [[ -n "$localhost_ca_certificate" ]]; then
         require_source_file "$provider_localhost_compose"
@@ -1564,9 +1588,8 @@ render_deployment_composition() (
 
     export PROVIDER_IMAGE_REF="$provider_image_ref"
     export PROVIDER_CONFIG_PATH="$provider_config"
-    export E01_BINDING_CONFIG_PATH="$e01_config"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
-    export INTERPRETER_CONFIG_PATH="$interpreter_config"
+    export_product_capability_inputs "$binding_config" "$capability_input"
     export PROVIDER_DEPLOYMENT="$deployment"
     export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
     export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
@@ -2193,11 +2216,11 @@ publish_config_if_absent() {
     clear_initialization_stage
 }
 
-refresh_endpoint_example() {
+refresh_capability_input_example() {
     local source=$1 destination=$2
     if [[ -e "$destination" || -L "$destination" ]]; then
         [[ -f "$destination" && ! -L "$destination" ]] ||
-            fail "deployment endpoint example is not a regular file: $destination"
+            fail "deployment capability input example is not a regular file: $destination"
         local comparison_status=0
         cmp -s -- "$source" "$destination" || comparison_status=$?
         if (( comparison_status == 130 || comparison_status == 143 )); then
@@ -2205,19 +2228,19 @@ refresh_endpoint_example() {
         fi
         (( comparison_status != 0 )) || return 0
         (( comparison_status == 1 )) ||
-            fail "cannot compare deployment endpoint example: $destination"
+            fail "cannot compare deployment capability input example: $destination"
     fi
 
     create_initialization_stage \
-        "${destination%/*}/.10-remote.toml.example.tmp.XXXXXX" \
-        "cannot create a staged deployment endpoint example beside: $destination"
+        "${destination%/*}/.${destination##*/}.tmp.XXXXXX" \
+        "cannot create a staged deployment capability input beside: $destination"
     if ! run_initialization_effect \
         install -m 0600 -- "$source" "$initialization_stage"; then
-        fail "cannot stage deployment endpoint example: $destination"
+        fail "cannot stage deployment capability input example: $destination"
     fi
     if ! run_initialization_effect \
         mv -fT -- "$initialization_stage" "$destination"; then
-        fail "cannot refresh deployment endpoint example: $destination"
+        fail "cannot refresh deployment capability input example: $destination"
     fi
     initialization_stage=''
 }
@@ -2281,21 +2304,19 @@ initialize_deployment() {
     validate_deployment_name "$deployment" || exit $?
 
     local config_template="$repo_root/config/provider.toml.example"
-    local e01_config_template="$repo_root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
-    local endpoint_template="$repo_root/secrets/openai-chat-completions.d/10-remote.toml.example"
     require_source_file "$config_template"
-    require_source_file "$e01_config_template"
-    require_source_file "$endpoint_template"
+    require_source_file "$product_binding_config_template"
+    require_source_file "$product_secret_example_template"
 
     local config_parent="$repo_root/config/deployments"
     local secret_parent="$repo_root/secrets/deployments"
     local config_directory="$config_parent/$deployment"
-    local capability_directory="$config_directory/capabilities"
     local secret_directory="$secret_parent/$deployment"
-    local endpoint_directory="$secret_directory/openai-chat-completions.d"
     local provider_config="$config_directory/provider.toml"
-    local e01_config="$capability_directory/e01.toml"
-    local endpoint_example="$endpoint_directory/10-remote.toml.example"
+    local binding_config="$config_directory/$product_binding_config_path"
+    local capability_directory="${binding_config%/*}"
+    local input_directory="$secret_directory/$product_secret_input_path"
+    local input_example="$input_directory/${product_secret_example_template##*/}"
 
     # Detect every existing path and ownership conflict before the first write.
     preflight_directory "$repo_root/config" 'deployment config root' owner
@@ -2305,11 +2326,11 @@ initialize_deployment() {
     preflight_directory "$config_directory" 'deployment config path' owner-write
     preflight_directory "$capability_directory" 'deployment capability config path' owner-write
     preflight_directory "$secret_directory" 'deployment secret path' owner-write
-    preflight_directory "$endpoint_directory" 'deployment endpoint path' owner-write
+    preflight_directory "$input_directory" 'deployment capability input path' owner-write
     preflight_destination_file "$provider_config" 'deployment config' owner
-    preflight_destination_file "$e01_config" 'E01 binding config' owner
+    preflight_destination_file "$binding_config" 'capability binding config' owner
     preflight_destination_file \
-        "$endpoint_example" 'deployment endpoint example' owner-write
+        "$input_example" 'deployment capability input example' owner-write
 
     initialization_started=1
     trap finish_initialization EXIT
@@ -2318,19 +2339,20 @@ initialize_deployment() {
     ensure_directory "$config_directory" 0755 'deployment config path' owner-write
     ensure_directory "$capability_directory" 0755 'deployment capability config path' owner-write
     ensure_directory "$secret_directory" 0700 'deployment secret path' owner-write
-    ensure_directory "$endpoint_directory" 0700 'deployment endpoint path' owner-write
+    ensure_directory "$input_directory" 0700 'deployment capability input path' owner-write
     publish_config_if_absent "$config_template" "$provider_config"
     normalize_file_control "$provider_config" 'deployment config'
-    publish_config_if_absent "$e01_config_template" "$e01_config"
-    normalize_file_control "$e01_config" 'E01 binding config'
-    refresh_endpoint_example "$endpoint_template" "$endpoint_example"
+    publish_config_if_absent "$product_binding_config_template" "$binding_config"
+    normalize_file_control "$binding_config" 'capability binding config'
+    refresh_capability_input_example \
+        "$product_secret_example_template" "$input_example"
     initialization_started=0
     trap - EXIT
     printf '%s\n' \
         "Deployment initialized: $deployment" \
         "  Edit: config/deployments/$deployment/provider.toml" \
-        "  Edit: config/deployments/$deployment/capabilities/e01.toml" \
-        "  Add interpreter endpoint: secrets/deployments/$deployment/openai-chat-completions.d/*.toml" \
+        "  Edit: config/deployments/$deployment/$product_binding_config_path" \
+        "  Add capability input: secrets/deployments/$deployment/$product_secret_input_path/*.toml" \
         "  Install API credential: make provider/credential/install DEPLOYMENT=$deployment" \
         "  Prepare access: make provider/secrets/prepare DEPLOYMENT=$deployment"
 }
@@ -2648,7 +2670,7 @@ list_deployments() {
 }
 
 case "$action" in
-    config|provider-check|provider-interpreter-outage-check|runner-logs|status|up)
+    config|init|provider-check|provider-interpreter-outage-check|runner-logs|status|up)
         load_provider_product_deployment
         ;;
 esac
