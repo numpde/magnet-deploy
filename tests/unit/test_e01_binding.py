@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -23,10 +24,21 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01InterpreterPolicy,
     E01RunnerPolicy,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
+    E01DeploymentWiring,
+)
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
+_WIRING = E01DeploymentWiring(
+    capability_key="e01",
+    binding_config_container_path=Path("/fixture/e01.toml"),
+    interpreter_config_container_path=Path("/fixture/endpoints"),
+    provider_session_directory=Path("/fixture/provider-session"),
+    runner_session_directory=Path("/fixture/runner-session"),
+    runner_socket_name="runner.sock",
+)
 
 
 def _analysis_contract() -> AnalysisContract:
@@ -98,6 +110,17 @@ class E01BindingConfigTests(unittest.TestCase):
 
 
 class E01CapabilityDefinitionTests(unittest.TestCase):
+    def test_rejects_foreign_deployment_wiring(self) -> None:
+        contract = _analysis_contract()
+        invalid = object()
+        with self.assertRaises(TypeError):
+            prepare_e01_binding(
+                _e01_config(), contract, invalid  # type: ignore[arg-type]
+            )
+        foreign = replace(_WIRING, capability_key="other")
+        with self.assertRaises(ValueError):
+            prepare_e01_binding(_e01_config(), contract, foreign)
+
     def test_exports_one_exact_static_definition(self) -> None:
         self.assertIs(type(E01_CAPABILITY), CapabilityDefinition)
         self.assertEqual(
@@ -132,7 +155,9 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
                 f"{_BINDING_MODULE}._endpoint_specs",
                 return_value=(object(),),
             ):
-                prepared = prepare_e01_binding(_e01_config(), _analysis_contract())
+                prepared = prepare_e01_binding(
+                    _e01_config(), _analysis_contract(), _WIRING
+                )
             build.assert_not_called()
             constructed = prepared.construct_runtime()
 
@@ -145,7 +170,9 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=(object(),),
         ):
-            prepared = prepare_e01_binding(_e01_config(), _analysis_contract())
+            prepared = prepare_e01_binding(
+                _e01_config(), _analysis_contract(), _WIRING
+            )
         with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient") as http, patch(
             f"{_RUNTIME_MODULE}.E01RunnerBootOwner"
         ) as runner, patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor") as processor:
@@ -163,11 +190,16 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=specs,
         ):
-            prepared_binding = prepare_e01_binding(config, _analysis_contract())
+            prepared_binding = prepare_e01_binding(
+                config, _analysis_contract(), _WIRING
+            )
             prepared_binding.prepare_runtime(runtime)
 
         prepared = runtime.prepare.call_args.kwargs
-        self.assertEqual(prepared["runner_socket_path"], "/run/magnet/runner.sock")
+        self.assertEqual(
+            prepared["runner_socket_path"],
+            "/fixture/provider-session/runner.sock",
+        )
         self.assertEqual(prepared["interpretation_timeout_seconds"], 240.0)
         self.assertEqual(prepared["runner_startup_timeout_seconds"], 45.0)
         self.assertEqual(prepared["runner_request_timeout_seconds"], 300.0)
@@ -179,11 +211,11 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
             return_value=specs,
         ) as load:
-            prepared_specs = e01_binding._endpoint_specs()
+            prepared_specs = e01_binding._endpoint_specs(_WIRING)
 
         self.assertIs(prepared_specs, specs)
         load.assert_called_once_with(
-            Path("/run/secrets/magnet-provider/openai-chat-completions.d")
+            Path("/fixture/endpoints")
         )
 
     def test_untyped_preparation_failure_remains_fatal(self) -> None:
@@ -193,7 +225,9 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             side_effect=failure,
         ), patch(f"{_BINDING_MODULE}.E01Runtime") as construct:
             with self.assertRaises(ValueError) as raised:
-                prepare_e01_binding(_e01_config(), _analysis_contract())
+                prepare_e01_binding(
+                    _e01_config(), _analysis_contract(), _WIRING
+                )
 
         self.assertIs(raised.exception, failure)
         construct.assert_not_called()
@@ -204,7 +238,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
             side_effect=ValueError(private),
         ), self.assertRaises(CapabilityPreparationError) as raised:
-            e01_binding._endpoint_specs()
+            e01_binding._endpoint_specs(_WIRING)
 
         self.assertEqual(raised.exception.stage, "endpoint_specs")
         self.assertEqual(raised.exception.reason, "invalid_configuration")
@@ -224,12 +258,14 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             autospec=True,
             return_value=endpoints,
         ) as bind:
-            prepared_binding = prepare_e01_binding(config, _analysis_contract())
+            prepared_binding = prepare_e01_binding(
+                config, _analysis_contract(), _WIRING
+            )
             prepared_binding.prepare_runtime(runtime)
             callback = runtime.prepare.call_args.kwargs["bind_interpreter_endpoints"]
             self.assertIs(callback(http_client=interpreter_http), endpoints)
 
-        prepare.assert_called_once_with()
+        prepare.assert_called_once_with(_WIRING)
         call_policy = config.interpreter.call_policy
         bind.assert_called_once_with(
             specs, call_policy, http_client=interpreter_http

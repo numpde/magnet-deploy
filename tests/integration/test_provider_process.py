@@ -151,7 +151,7 @@ from magnet_provider.provider_process import (
 )
 from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import ProviderExecutionPlan, ProviderProduct
-from magnet_provider_products.default import PRODUCT
+from magnet_provider_products.default import E01_WIRING, PRODUCT
 from magnet_provider.startup_documents import (
     ProviderSigningCredential,
     _CREDENTIAL_SCHEMA_ID,
@@ -741,6 +741,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 encoding="utf-8",
             )
+            candidate_wiring = replace(
+                E01_WIRING,
+                interpreter_config_container_path=interpreter_directory,
+            )
+            load_endpoint_specs = e01_binding._endpoint_specs
 
             with patch(
                 "magnet_provider.provider_process._SIGNING_CREDENTIAL_PATH",
@@ -749,12 +754,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.capability_definition.read_bounded_regular_file",
                 return_value=_E01_BINDING_CONFIG.encode("utf-8"),
             ) as read_binding_document, patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
-                "_INTERPRETER_CONFIG_DIRECTORY",
-                interpreter_directory,
-            ), patch(
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding._endpoint_specs",
-                wraps=e01_binding._endpoint_specs,
+                side_effect=lambda _wiring: load_endpoint_specs(
+                    candidate_wiring
+                ),
             ) as prepare_binding, patch.object(
                 e01_binding,
                 "E01Runtime",
@@ -779,7 +782,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             Path("/run/config/magnet-provider/capabilities/e01.toml"),
             maximum_bytes=8192,
         )
-        prepare_binding.assert_called_once_with()
+        prepare_binding.assert_called_once_with(E01_WIRING)
         construct_runtime.assert_not_called()
         bind_endpoints.assert_not_called()
         construct_http.assert_not_called()
@@ -3196,7 +3199,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             events.append("contract")
             return contract
 
-        def prepare_endpoint_specs() -> tuple[object, ...]:
+        def prepare_endpoint_specs(_wiring: object) -> tuple[object, ...]:
             events.append("endpoint_specs")
             return (sentinel.endpoint_spec,)
 
@@ -3269,7 +3272,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 "runner_request_timeout_seconds": 300.0,
             },
         )
-        prepare_endpoints.assert_called_once_with()
+        prepare_endpoints.assert_called_once_with(E01_WIRING)
         endpoint_specs, call_policy = bind_endpoints.call_args.args
         self.assertEqual(endpoint_specs, (sentinel.endpoint_spec,))
         self.assertEqual(call_policy.request_timeout_seconds, 25.0)

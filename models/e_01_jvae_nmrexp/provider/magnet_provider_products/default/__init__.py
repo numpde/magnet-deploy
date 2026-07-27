@@ -5,30 +5,38 @@ from pathlib import Path
 
 from magnet_provider.capability_definition import prepare_document_capability_binding
 from magnet_provider.capability_lane import CapabilityRegistration
-from magnet_provider.local_input import LocalDocumentSpec
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_CAPABILITY,
     prepare_e01_binding_document,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
-    MAXIMUM_DOCUMENT_BYTES,
+from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
+    E01DeploymentWiring,
 )
 from magnet_provider_products.default.config import decode_default_config
 
 
 DEFAULT_PRODUCT_ID = "default"
-# This path is static product/deployment wiring. Operator policy may
-# parameterize E01, but it cannot redirect the selected binding document.
+_CONFIG_DIRECTORY = Path("/run/config/magnet-provider")
+_SECRET_DIRECTORY = Path("/run/secrets/magnet-provider")
+E01_WIRING = E01DeploymentWiring(
+    capability_key=E01_CAPABILITY.identity.key,
+    binding_config_container_path=_CONFIG_DIRECTORY / "capabilities/e01.toml",
+    interpreter_config_container_path=(
+        _SECRET_DIRECTORY / "openai-chat-completions.d"
+    ),
+    provider_session_directory=Path("/run/magnet"),
+    runner_session_directory=Path("/run/magnet"),
+    runner_socket_name="runner.sock",
+)
+# Product composition fixes E01's local peers and inputs. Operator policy may
+# parameterize their behavior, but it cannot redirect the selected resources.
 DEFAULT_REGISTRATION = CapabilityRegistration(
     E01_CAPABILITY,
     partial(
         prepare_document_capability_binding,
-        LocalDocumentSpec(
-            Path("/run/config/magnet-provider/capabilities/e01.toml"),
-            MAXIMUM_DOCUMENT_BYTES,
-        ),
-        prepare_e01_binding_document,
+        E01_WIRING.binding_document,
+        partial(prepare_e01_binding_document, wiring=E01_WIRING),
     ),
 )
 PRODUCT = ProviderProduct(

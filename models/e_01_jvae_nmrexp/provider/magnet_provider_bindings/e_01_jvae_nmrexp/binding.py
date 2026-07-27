@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from enum import Enum
 from functools import partial
-from pathlib import Path
 from typing import cast
 
 from magnet_provider.analysis_capability import CapabilityIdentity
@@ -14,6 +13,7 @@ from magnet_provider.capability_definition import (
     CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
+    RuntimePreparer,
 )
 from magnet_provider.controller import AnalysisFailurePolicy
 from magnet_provider.openai_chat_interpreter import (
@@ -26,6 +26,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01BindingConfig as _E01BindingConfig,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
+    E01DeploymentWiring,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH,
@@ -45,10 +48,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
 )
 
 
-_INTERPRETER_CONFIG_DIRECTORY = Path(
-    "/run/secrets/magnet-provider/openai-chat-completions.d"
-)
-_RUNNER_SOCKET_PATH = "/run/magnet/runner.sock"
 _IDENTITY = CapabilityIdentity(
     key="e01",
     analysis_kind_ref=E01_ANALYSIS_KIND_REF,
@@ -71,6 +70,7 @@ def _prepare_runtime(
     *,
     config: _E01BindingConfig,
     endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
+    wiring: E01DeploymentWiring,
 ) -> None:
     e01_runtime = cast(E01Runtime, runtime)
     e01_runtime.prepare(
@@ -82,7 +82,7 @@ def _prepare_runtime(
         interpretation_timeout_seconds=(
             config.interpreter.interpretation_timeout_seconds
         ),
-        runner_socket_path=_RUNNER_SOCKET_PATH,
+        runner_socket_path=str(wiring.provider_runner_socket_path),
         runner_startup_timeout_seconds=config.runner.startup_timeout_seconds,
         runner_request_timeout_seconds=config.runner.request_timeout_seconds,
     )
@@ -91,25 +91,57 @@ def _prepare_runtime(
 def prepare_e01_binding(
     config: _E01BindingConfig,
     analysis_contract: AnalysisContract,
+    wiring: E01DeploymentWiring,
 ) -> PreparedCapabilityBinding:
+    _require_binding_inputs(config, wiring)
+    return _prepared_binding(
+        config, analysis_contract, wiring, _endpoint_specs(wiring)
+    )
+
+
+def _require_binding_inputs(
+    config: object, wiring: object
+) -> None:
     if type(config) is not _E01BindingConfig:
         raise TypeError("config must be an exact E01BindingConfig")
-    endpoint_specs = _endpoint_specs()
+    if type(wiring) is not E01DeploymentWiring:
+        raise TypeError("wiring must be an exact E01DeploymentWiring")
+    if wiring.capability_key != _IDENTITY.key:
+        raise ValueError("wiring capability must match the E01 identity")
+
+
+def _prepared_binding(
+    config: _E01BindingConfig,
+    analysis_contract: AnalysisContract,
+    wiring: E01DeploymentWiring,
+    endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
+) -> PreparedCapabilityBinding:
     return PreparedCapabilityBinding(
         identity=_IDENTITY,
         analysis_contract=analysis_contract,
         construct_runtime=_construct_runtime,
-        prepare_runtime=partial(
-            _prepare_runtime,
-            config=config,
-            endpoint_specs=endpoint_specs,
-        ),
+        prepare_runtime=_runtime_preparer(config, wiring, endpoint_specs),
+    )
+
+
+def _runtime_preparer(
+    config: _E01BindingConfig,
+    wiring: E01DeploymentWiring,
+    endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
+) -> RuntimePreparer:
+    return partial(
+        _prepare_runtime,
+        config=config,
+        endpoint_specs=endpoint_specs,
+        wiring=wiring,
     )
 
 
 def prepare_e01_binding_document(
     raw: bytes,
     analysis_contract: AnalysisContract,
+    *,
+    wiring: E01DeploymentWiring,
 ) -> PreparedCapabilityBinding:
     try:
         config = parse_e01_binding_config_v1(raw)
@@ -118,14 +150,18 @@ def prepare_e01_binding_document(
             "binding_config",
             "invalid_configuration",
         ) from None
-    return prepare_e01_binding(config, analysis_contract)
+    return prepare_e01_binding(config, analysis_contract, wiring)
 
 
-def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:
+def _endpoint_specs(
+    wiring: E01DeploymentWiring,
+) -> tuple[OpenAIChatEndpointSpec, ...]:
     # Local parsing failures may contain paths or configured endpoint material.
     # Export only the reviewed stage and reason codes to the generic process.
     try:
-        return load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_DIRECTORY)
+        return load_openai_chat_endpoint_specs(
+            wiring.interpreter_config_container_path
+        )
     except ValueError:
         raise CapabilityPreparationError(
             _PreparationStage.ENDPOINT_SPECS.value,
