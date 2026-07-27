@@ -907,8 +907,26 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             runner, runner_commands = run_logs(
                 "runner-logs",
+                CAPABILITY_INPUT="e01",
+                CAPABILITY_INPUT_ORIGIN="command line",
                 FAKE_DOCKER_PS_OUTPUT=f"{runner_id}\t{root}",
                 FAKE_DOCKER_LOGS_OUTPUT="runner line\n",
+            )
+            missing_capability, missing_capability_commands = run_logs(
+                "runner-logs",
+            )
+            unknown_capability, unknown_capability_commands = run_logs(
+                "runner-logs",
+                CAPABILITY_INPUT="unknown",
+                CAPABILITY_INPUT_ORIGIN="command line",
+            )
+            _select_two_capability_product(root)
+            other_runner, other_runner_commands = run_logs(
+                "runner-logs",
+                CAPABILITY_INPUT="other",
+                CAPABILITY_INPUT_ORIGIN="command line",
+                FAKE_DOCKER_PS_OUTPUT=f"{'6' * 64}\t{root}",
+                FAKE_DOCKER_LOGS_OUTPUT="other runner line\n",
             )
             missing, missing_commands = run_logs(
                 "provider-logs",
@@ -927,8 +945,19 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             multiple, multiple_commands = run_logs(
                 "runner-logs",
+                CAPABILITY_INPUT="e01",
+                CAPABILITY_INPUT_ORIGIN="command line",
                 FAKE_DOCKER_PS_OUTPUT=(
                     f"{runner_id}\t{root}\n{candidate_id}\t{root}"
+                ),
+            )
+            runner_missing, runner_missing_commands = run_logs(
+                "runner-logs",
+                CAPABILITY_INPUT="e01",
+                CAPABILITY_INPUT_ORIGIN="command line",
+                FAKE_DOCKER_CANDIDATE_OUTPUT=(
+                    f"{candidate_id}\trunning\tmagnet-deploy-provider-other-a\t"
+                    f"{root}\tother-a"
                 ),
             )
             malformed, malformed_commands = run_logs(
@@ -949,6 +978,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "TARGET_INPUT_ORIGIN",
                 "GPU_DEVICE_INPUT_ORIGIN",
                 "LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN",
+                "CAPABILITY_INPUT_ORIGIN",
             ):
                 completed, commands = run_logs(
                     "provider-logs",
@@ -1004,6 +1034,27 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             ],
         )
 
+        self.assertEqual(missing_capability.returncode, 2)
+        self.assertIn("CAPABILITY must be set", missing_capability.stderr)
+        self.assertIn("CAPABILITY=e01", missing_capability.stderr)
+        assert_not_followed(missing_capability)
+        self.assertEqual(missing_capability_commands, [])
+
+        self.assertEqual(unknown_capability.returncode, 2)
+        self.assertIn("CAPABILITY must select", unknown_capability.stderr)
+        assert_not_followed(unknown_capability)
+        self.assertEqual(unknown_capability_commands, [])
+
+        self.assertEqual(other_runner.returncode, 0, other_runner.stderr)
+        self.assertEqual(other_runner.stdout, "other runner line\n")
+        self.assertEqual(
+            other_runner_commands,
+            [
+                expected_selection("runner-other"),
+                f"logs --follow --timestamps --tail 200 {'6' * 64}",
+            ],
+        )
+
         self.assertEqual(missing.returncode, 2)
         self.assertIn("has no provider container", missing.stderr)
         self.assertIn("make provider/logs DEPLOYMENT=other-a", missing.stderr)
@@ -1033,6 +1084,20 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         assert_not_followed(multiple)
         self.assertEqual(
             multiple_commands,
+            [
+                expected_selection("runner-e01"),
+                expected_candidate_query("runner-e01"),
+            ],
+        )
+
+        self.assertEqual(runner_missing.returncode, 2)
+        self.assertIn(
+            "make runner/logs DEPLOYMENT=other-a CAPABILITY=e01",
+            runner_missing.stderr,
+        )
+        assert_not_followed(runner_missing)
+        self.assertEqual(
+            runner_missing_commands,
             [
                 expected_selection("runner-e01"),
                 expected_candidate_query("runner-e01"),

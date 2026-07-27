@@ -24,9 +24,11 @@ export TEST_BASE_IMAGE IMAGE_PLATFORM
 override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
 override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
+override CAPABILITY_INPUT := $(value CAPABILITY)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
 override DEPLOYMENT_INPUT_ORIGIN := $(origin DEPLOYMENT)
+override CAPABILITY_INPUT_ORIGIN := $(origin CAPABILITY)
 override PROFILE_INPUT := $(value PROFILE)
 override PROFILE_INPUT_ORIGIN := $(origin PROFILE)
 override PROVIDER_REF_INPUT := $(value PROVIDER_REF)
@@ -48,8 +50,9 @@ override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 override MAGNET_DIR_INPUT := $(value MAGNET_DIR)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR MAGNET_DIR
+unexport DEPLOYMENT CAPABILITY PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR MAGNET_DIR
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
+export CAPABILITY_INPUT CAPABILITY_INPUT_ORIGIN
 export PROFILE_INPUT PROFILE_INPUT_ORIGIN PROVIDER_REF_INPUT PROVIDER_REF_INPUT_ORIGIN
 export CREDENTIAL_REF_INPUT CREDENTIAL_REF_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
@@ -155,7 +158,7 @@ help:
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
 		'  make provider/logs DEPLOYMENT=<name>' \
 		'                                Show the last 200 provider-process log lines, then follow live output.' \
-		'  make runner/logs DEPLOYMENT=<name>' \
+		'  make runner/logs DEPLOYMENT=<name> CAPABILITY=<key>' \
 		'                                Show the last 200 model-runner log lines, then follow live output.' \
 		'                                Each command follows only that container; press Ctrl-C to stop.' \
 		'  make provider/test/runtime TARGET=<target>' \
@@ -379,7 +382,13 @@ check/runner-selector:
 		if [[ -e "$$tmp/expanded" ]]; then \
 			printf '%s\n' "GNU Make evaluated RUNNER while rendering $$target" >&2; exit 2; \
 		fi; \
-	done
+	done; \
+	rm -f "$$tmp/expanded"; \
+	$(MAKE) --no-print-directory help \
+		'CAPABILITY=$$(shell touch '"$$tmp"'/expanded)' >/dev/null; \
+	if [[ -e "$$tmp/expanded" ]]; then \
+		printf '%s\n' 'GNU Make evaluated CAPABILITY while rendering help' >&2; exit 2; \
+	fi
 
 test/unit:
 	@$(NON_ROOT_GUARD); \

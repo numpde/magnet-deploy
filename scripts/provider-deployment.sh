@@ -21,6 +21,9 @@ reject_command_line_input() {
         fail "$name is not an input to repository operation '$action'"
 }
 
+[[ "$action" == runner-logs ]] ||
+    reject_command_line_input CAPABILITY "${CAPABILITY_INPUT_ORIGIN:-}"
+
 reject_non_deployment_inputs() {
     reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
     reject_command_line_input TARGET "${TARGET_INPUT_ORIGIN:-}"
@@ -3097,7 +3100,7 @@ run_deployment_status() {
 }
 
 suggest_log_candidates() {
-    local role=$1 service=$2 snapshot status=0
+    local role=$1 service=$2 capability=${3:-} snapshot status=0
     snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.service=$service" \
@@ -3138,13 +3141,18 @@ suggest_log_candidates() {
         IFS=$'\t' read -r candidate_deployment state container_id <<< "$candidate"
         printf '  DEPLOYMENT=%s state=%s container=%s\n' \
             "$candidate_deployment" "$state" "${container_id:0:12}" >&2
-        printf '    make %s/logs DEPLOYMENT=%s\n' \
-            "$role" "$candidate_deployment" >&2
+        if [[ "$role" == runner ]]; then
+            printf '    make runner/logs DEPLOYMENT=%s CAPABILITY=%s\n' \
+                "$candidate_deployment" "$capability" >&2
+        else
+            printf '    make provider/logs DEPLOYMENT=%s\n' \
+                "$candidate_deployment" >&2
+        fi
     done
 }
 
 follow_deployment_logs() {
-    local role=$1 service=$2 deployment
+    local role=$1 service=$2 capability=${3:-} deployment
     [[ "$role" == provider || "$role" == runner ]] ||
         fail "unknown provider deployment log role: $role"
     resolve_observed_deployment deployment
@@ -3171,7 +3179,7 @@ follow_deployment_logs() {
             printf 'Cannot show %s logs: project %s does not identify exactly one %s container.\n' \
                 "$role" "$project" "$role" >&2
         fi
-        suggest_log_candidates "$role" "$service"
+        suggest_log_candidates "$role" "$service" "$capability"
         return 2
     fi
 
@@ -3194,6 +3202,38 @@ follow_deployment_logs() {
     exec docker logs --follow --timestamps --tail 200 "$container_id"
 }
 
+append_capability_choice() {
+    local key=$1 _manifest=$2 choices_name=$3
+    local -n choice_output=$choices_name
+    choice_output+=("$key")
+}
+
+runner_service_for_capability() {
+    local -n service_output=$1
+    local selected=$2 manifest key matched_service
+    for manifest in "${product_capability_manifests[@]}"; do
+        read_capability_fact key "$manifest" capability_key || return
+        [[ "$key" != "$selected" ]] || {
+            read_capability_fact \
+                matched_service "$manifest" runner_service || return
+            service_output=$matched_service
+            return 0
+        }
+    done
+    fail 'CAPABILITY must select one declared provider capability'
+}
+
+follow_runner_logs() {
+    local -a choices=()
+    visit_product_capabilities_checked append_capability_choice choices || return
+    local capability service
+    resolve_operator_input capability CAPABILITY \
+        "${CAPABILITY_INPUT_ORIGIN:-}" "${CAPABILITY_INPUT:-}" \
+        "${choices[@]}" || return
+    runner_service_for_capability service "$capability" || return
+    follow_deployment_logs runner "$service" "$capability"
+}
+
 list_deployments() {
     local inventory name
     inventory="$(list_initialized_deployments "$repo_root")"
@@ -3209,7 +3249,8 @@ list_deployments() {
 case "$action" in
     config) load_provider_product_rendering ;;
     status) load_provider_product_declaration ;;
-    provider-check|provider-interpreter-outage-check|runner-logs|up)
+    runner-logs) load_provider_product_declaration ;;
+    provider-check|provider-interpreter-outage-check|up)
         load_provider_product_deployment
         ;;
     init) load_provider_product_declaration ;;
@@ -3227,7 +3268,7 @@ case "$action" in
     provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
     runner-check) run_runner_check ;;
-    runner-logs) follow_deployment_logs runner "$product_runner_service" ;;
+    runner-logs) follow_runner_logs ;;
     status) run_deployment_status ;;
     up) run_deployment_up ;;
 esac
