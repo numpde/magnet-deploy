@@ -94,7 +94,12 @@ if [ "${1:-}" = compose ]; then
                 printf '\n# concurrent composition drift\n' >> \
                     "$FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH"
             fi
-            if [ "${FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV:-0}" -eq 1 ]; then
+            if [ -n "${FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES:-}" ]; then
+                for name in $FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES; do
+                    value=$(printenv "$name" 2>/dev/null || :)
+                    printf '%s=%s\n' "$name" "$value"
+                done
+            elif [ "${FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV:-0}" -eq 1 ]; then
                 printf 'provider=%s\nrunner=%s\ndeployment=%s\ngpu=%s\nca=%s\nconfig=%s\ne01_config=%s\ncredential=%s\ninterpreter=%s\n' \
                     "${PROVIDER_IMAGE_REF:-}" \
                     "${E01_RUNNER_IMAGE_REF:-}" \

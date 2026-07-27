@@ -67,28 +67,48 @@ write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
 write_fixture models/test_runner/runner/targets/cuda/requirements.lock $'cuda==1\n'
 write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
     $'services:\n  runner: {}\n'
+write_fixture models/other_runner/runner/Dockerfile.runner $'FROM scratch\n'
+write_fixture models/other_runner/runner/check-inputs.sh $'#!/bin/sh\nexit 0\n'
+chmod 0755 "$fixture/models/other_runner/runner/check-inputs.sh"
+write_fixture models/other_runner/runner/image-inputs.txt \
+    $'models/other_runner/runner/Dockerfile.runner\nmodels/other_runner/runner/worker.py\n'
+write_fixture models/other_runner/runner/worker.py $'WORKER=1\n'
+write_fixture models/other_runner/runner/serve.compose.yml \
+    $'services:\n  runner-other: {}\n'
+write_fixture models/other_runner/runner/targets/edge/requirements.lock \
+    $'edge==1\n'
+write_fixture models/other_runner/runner/targets/edge/serve.compose.yml \
+    $'services:\n  runner-other:\n    environment:\n      GPU: ${OTHER_GPU_DEVICE:?}\n'
 write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
 write_fixture compose/provider-localhost.yml $'services: {}\n'
 mkdir -p "$fixture/products/default" \
     "$fixture/config/deployments/test" \
     "$fixture/models/e_01_jvae_nmrexp/provider" \
-    "$fixture/models/test_runner/provider"
+    "$fixture/models/test_runner/provider" \
+    "$fixture/models/other/provider"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
     "$fixture/products/default/provider-deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment.toml" \
     "$fixture/models/e_01_jvae_nmrexp/provider/deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment.toml" \
     "$fixture/models/test_runner/provider/deployment.toml"
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment-other.toml" \
+    "$fixture/models/other/provider/deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
     "$fixture/config/deployments/test/deployment.toml"
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
 write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/binding-config-other.toml" \
+    "$fixture/config/deployments/test/capabilities/other.toml"
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
+    $'services:\n  provider: {}\n'
+write_fixture models/other/provider/provider.compose.yml \
     $'services:\n  provider: {}\n'
 write_fixture secrets/deployments/test/provider.signing.private.json \
     $'{"fixture": true}\n'
 write_fixture secrets/deployments/test/openai-chat-completions.d/.keep ''
+write_fixture secrets/deployments/test/batch-credentials.d/.keep ''
 write_fixture localhost-ca.crt $'fixture CA\n'
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
@@ -314,6 +334,7 @@ readonly config_stdout="$work/deployment-config.stdout"
 readonly config_stderr="$work/deployment-config.stderr"
 readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_GPU_DEVICE true\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
+readonly two_capability_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nOTHER_GPU_DEVICE true\nOTHER_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 
 run_deployment_config() {
     : > "$docker_log"
@@ -407,6 +428,47 @@ run_deployment_config FAKE_DOCKER_COMPOSE_VARIABLES_STATUS=7
 [[ "$config_status" == 7 && ! -s "$config_stdout" && \
     "$(<"$config_stderr")" == *'no preview was published'* ]] ||
     fail 'runner-input inspection failure lost deployment-preview context'
+
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment-two-capabilities.toml" \
+    "$fixture/products/default/provider-deployment.toml"
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets-two-capabilities.toml" \
+    "$fixture/config/deployments/test/deployment.toml"
+two_capability_revision=$(commit_fixture 'select two fixture capabilities')
+two_e01_id=$(input_id "$two_capability_revision" runner test_runner cpu)
+two_e01_reference="$(
+    "$fixture/scripts/local-image-reference.sh" \
+        runner "$two_e01_id" test_runner cpu
+)"
+other_id=$(input_id "$two_capability_revision" runner other_runner edge)
+other_reference="$(
+    "$fixture/scripts/local-image-reference.sh" \
+        runner "$other_id" other_runner edge
+)"
+
+run_deployment_config \
+    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_capability_variables" \
+    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV=0 \
+    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES='E01_RUNNER_IMAGE_REF OTHER_RUNNER_IMAGE_REF E01_GPU_DEVICE OTHER_GPU_DEVICE E01_BINDING_CONFIG_PATH OTHER_BINDING_CONFIG_PATH E01_INTERPRETER_CONFIG_PATH OTHER_SECRET_INPUT_PATH'
+mapfile -t config_commands < "$docker_log"
+[[ "$config_status" == 0 && ! -s "$config_stderr" && \
+    ${#config_commands[@]} -eq 3 && \
+    "${config_commands[0]}" == *"models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
+    "${config_commands[1]}" == *"models/other_runner/runner/targets/edge/serve.compose.yml config --variables"* && \
+    "${config_commands[2]}" == \
+        *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/models/other_runner/runner/serve.compose.yml -f $fixture/models/other_runner/runner/targets/edge/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/models/other/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
+    "$(<"$config_stdout")" == *"E01_RUNNER_IMAGE_REF=$two_e01_reference"* && \
+    "$(<"$config_stdout")" == *"OTHER_RUNNER_IMAGE_REF=$other_reference"* && \
+    "$(<"$config_stdout")" == *$'E01_GPU_DEVICE=\n'* && \
+    "$(<"$config_stdout")" == *'OTHER_GPU_DEVICE=GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'* && \
+    "$(<"$config_stdout")" == *"OTHER_BINDING_CONFIG_PATH=$fixture/config/deployments/test/capabilities/other.toml"* && \
+    "$(<"$config_stdout")" == *"OTHER_SECRET_INPUT_PATH=$fixture/secrets/deployments/test/batch-credentials.d"* ]] ||
+    fail 'deployment config did not render every capability in product order'
+
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
+    "$fixture/products/default/provider-deployment.toml"
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
+    "$fixture/config/deployments/test/deployment.toml"
+commit_fixture 'restore singleton deployment fixture' >/dev/null
 
 readonly runner_runtime_stdout="$work/runner-runtime.stdout"
 readonly runner_runtime_stderr="$work/runner-runtime.stderr"

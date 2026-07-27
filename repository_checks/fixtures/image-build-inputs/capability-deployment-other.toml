@@ -1,0 +1,13 @@
+schema_id = "magnet.provider.deployment.capability.v1"
+
+capability_key = "other"
+runner_ref = "other_runner"
+runner_service = "runner-other"
+runner_volume = "runner-session-other"
+runner_image_environment = "OTHER_RUNNER_IMAGE_REF"
+gpu_device_environment = "OTHER_GPU_DEVICE"
+
+binding_config_environment = "OTHER_BINDING_CONFIG_PATH"
+secret_input_path = "batch-credentials.d"
+secret_example_template = "secrets/batch-credentials.d/10-worker.toml.example"
+secret_input_environment = "OTHER_SECRET_INPUT_PATH"

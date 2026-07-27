@@ -295,6 +295,15 @@ visit_provider_capabilities() {
     done
 }
 
+visit_render_capabilities() {
+    local callback=$1 manifest key
+    shift
+    for manifest in "${product_capability_manifests[@]}"; do
+        read_capability_fact key "$manifest" capability_key || return
+        "$callback" "$key" "$manifest" "$@" || return
+    done
+}
+
 retain_product_capability_manifest() {
     local manifest="$repo_root/$1" key
     require_closed_toml "$manifest" "$capability_deployment_schema_id" \
@@ -366,7 +375,7 @@ read_selected_gpu() {
         case "$field" in
             target) ;;
             gpu_device) read_toml_string selected_gpu \
-                "$source" capabilities "$key" gpu_device ;;
+                "$source" capabilities "$key" gpu_device || return ;;
             *) fail "deployment target for $key has unexpected field: $field" ;;
         esac
     done
@@ -436,9 +445,39 @@ export_product_capability_inputs() {
 
 export_runner_compose_inputs() {
     local image_environment=$1 image=$2 gpu_environment=$3 gpu=$4
-    export "$image_environment=$image"
-    unset -v "$gpu_environment"
+    export "$image_environment=$image" || return
+    unset -v "$gpu_environment" || return
     [[ -z "$gpu" ]] || export "$gpu_environment=$gpu"
+}
+
+read_capability_target() {
+    local -n target_output=$1 gpu_output=$2
+    local source=$3 key=$4
+    read_toml_string \
+        target_output "$source" capabilities "$key" target || return
+    read_selected_gpu gpu_output "$source" "$key" || return
+    [[ "$target_output" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+        fail "deployment target for $key is malformed"
+}
+
+resolve_preview_runner_image() {
+    local -n image_output=$1
+    local runner=$2 target=$3 revision=$4 platform=$5 input_id
+    input_id="$(
+        "$image_build_inputs" id runner "$revision" "$platform" "$runner" "$target"
+    )" || return
+    image_output="$(
+        "$local_image_reference" runner "$input_id" "$runner" "$target"
+    )" || return
+}
+
+append_runner_compose_files() {
+    local -n files=$1
+    local runner=$2 target=$3
+    local root="$repo_root/models/$runner/runner"
+    require_source_file "$root/serve.compose.yml" || return
+    require_source_file "$root/targets/$target/serve.compose.yml" || return
+    files+=(-f "$root/serve.compose.yml" -f "$root/targets/$target/serve.compose.yml")
 }
 
 exit_external_failure() {
@@ -1816,9 +1855,8 @@ select_configured_runner_gpu_device() {
     printf '%s\n' "$selected_device"
 }
 
-# DESIGN-SMELL: Deployment composition accepts one runner, target, and image
-# tuple and renders one fixed runner service. Supporting several kind-specific
-# runners cuts across selection, ownership, status, logs, and replacement.
+# Replacement remains singleton until its image and cleanup ledgers are
+# capability-keyed. Preview composition must not weaken its exact-image inputs.
 render_deployment_composition() (
     [[ $# -eq 8 ]] || fail \
         'selected deployment renderer received incomplete inputs'
@@ -1897,78 +1935,178 @@ render_deployment_composition() (
     printf '%s\n' "$rendered_composition"
 )
 
-render_deployment_config() {
-    local image_platform=${IMAGE_PLATFORM:-}
-    [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
-        'Cannot render provider deployment config: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
-    require_source_executable "$image_build_inputs"
-    require_source_executable "$local_image_reference"
+export_capability_provider_inputs() {
+    local key=$1 manifest=$2 deployment=$3 secret_component
+    local binding_environment secret_environment
+    local binding="$repo_root/config/deployments/$deployment/capabilities/$key.toml"
+    read_capability_path_component \
+        secret_component "$manifest" secret_input_path || return
+    local secret="$repo_root/secrets/deployments/$deployment/$secret_component"
+    require_source_file "$binding" || return
+    require_source_directory "$secret" || return
+    read_capability_fact \
+        binding_environment "$manifest" binding_config_environment || return
+    read_capability_fact \
+        secret_environment "$manifest" secret_input_environment || return
+    export "$binding_environment=$binding" "$secret_environment=$secret"
+}
 
-    local deployment runner target
-    resolve_initialized_deployment deployment || exit $?
-    select_deployment_capabilities "$deployment"
-    resolve_deployment_runner_inputs runner target || exit $?
+export_capability_runner_inputs() {
+    local manifest=$1 runner=$2 target=$3 revision=$4 platform=$5 gpu=$6
+    local image image_environment gpu_environment
+    read_capability_fact \
+        image_environment "$manifest" runner_image_environment || return
+    read_capability_fact \
+        gpu_environment "$manifest" gpu_device_environment || return
+    resolve_preview_runner_image image "$runner" "$target" \
+        "$revision" "$platform" || return
+    gpu="$(select_configured_runner_gpu_device \
+        "$runner" "$target" "$gpu_environment" "$gpu")" || return
+    export_runner_compose_inputs "$image_environment" "$image" \
+        "$gpu_environment" "$gpu" || return
+}
 
-    local localhost_ca_certificate
-    localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
-    local gpu_device status=0
-    gpu_device="$(
-        select_configured_runner_gpu_device \
-            "$runner" "$target" "$product_gpu_device_environment" \
-            "$selected_product_gpu_device"
-    )" || status=$?
-    if (( status == 130 || status == 143 )); then
-        exit "$status"
-    fi
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot render provider deployment config: Docker Compose could not inspect the selected runner inputs. No runtime state was changed and no preview was published.'
+append_capability_runner() {
+    local key=$1 manifest=$2 targets=$3 revision=$4 platform=$5
+    local files_name=$6 runner target gpu
+    read_capability_fact runner "$manifest" runner_ref || return
+    read_capability_target target gpu "$targets" "$key" || return
+    export_capability_runner_inputs \
+        "$manifest" "$runner" "$target" "$revision" "$platform" "$gpu" || return
+    append_runner_compose_files "$files_name" "$runner" "$target" || return
+}
 
-    local revision
-    status=0
-    revision="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
+append_capability_provider() {
+    local key=$1 manifest=$2 deployment=$3 files_name=$4
+    local -n compose_output=$files_name
+    local contribution="${manifest%/*}/provider.compose.yml"
+    export_capability_provider_inputs \
+        "$key" "$manifest" "$deployment" || return
+    require_source_file "$contribution" || return
+    compose_output+=(-f "$contribution")
+}
+
+export_provider_render_inputs() {
+    local deployment=$1 image=$2 platform=$3
+    local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
+    local signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
+    require_source_file "$provider_config" || return
+    require_source_file "$signing_credential" || return
+    export IMAGE_PLATFORM="$platform" PROVIDER_IMAGE_REF="$image" || return
+    export PROVIDER_CONFIG_PATH="$provider_config" || return
+    export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential" || return
+    export PROVIDER_DEPLOYMENT="$deployment" || return
+    export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds" || return
+    export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds" || return
+    export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
+}
+
+render_selected_compose_files() {
+    local deployment=$1
+    local -n files=$2
+    local rendered status=0
+    rendered="$(run_bounded 60s docker compose \
+        -p "$deployment_project_prefix-$deployment" \
+        --project-directory "$repo_root" "${files[@]}" config)" || status=$?
+    (( status == 0 )) || return "$status"
+    [[ -n "$rendered" ]] || fail \
+        'Cannot render the selected provider deployment: Docker Compose returned an empty composition. No runtime state was changed.'
+    printf '%s\n' "$rendered"
+}
+
+append_product_compose_files() {
+    local targets=$1 revision=$2 platform=$3 deployment=$4 files_name=$5
+    local -n files=$files_name
+    visit_render_capabilities append_capability_runner \
+        "$targets" "$revision" "$platform" "$files_name" || return
+    require_source_file "$provider_compose" || return
+    files+=(-f "$provider_compose")
+    visit_render_capabilities append_capability_provider \
+        "$deployment" "$files_name" || return
+    require_source_file "$provider_deployment_compose" || return
+    files+=(-f "$provider_deployment_compose")
+}
+
+append_localhost_compose() {
+    local -n files=$1
+    local certificate=$2
+    [[ -n "$certificate" ]] || return 0
+    require_source_file "$provider_localhost_compose" || return
+    export LOCALHOST_CA_CERTIFICATE_PATH="$certificate" || return
+    files+=(-f "$provider_localhost_compose")
+}
+
+render_deployment_preview() (
+    [[ $# -eq 6 ]] || fail 'deployment renderer received incomplete inputs'
+    local deployment=$1 targets=$2 provider_image=$3
+    local localhost_ca=$4 platform=$5 revision=$6
+    local -a compose_files=()
+    export_provider_render_inputs "$deployment" "$provider_image" "$platform" || return
+    append_product_compose_files \
+        "$targets" "$revision" "$platform" "$deployment" compose_files || return
+    append_localhost_compose compose_files "$localhost_ca" || return
+    render_selected_compose_files "$deployment" compose_files || return
+)
+
+read_preview_revision() {
+    local -n revision_output=$1
+    local status=0
+    revision_output="$(git -C "$repo_root" rev-parse --verify HEAD)" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
     fi
     (( status == 0 )) || fail \
         'Cannot render provider deployment config: Git could not identify the committed checkout revision.'
-    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail \
+    [[ "$revision_output" =~ ^[0-9a-f]{40}$ ]] || fail \
         'Cannot render provider deployment config: Git returned a malformed checkout revision.'
+}
 
-    local provider_input_id runner_input_id provider_image_ref runner_image_ref
-    status=0
-    provider_input_id="$(
-        "$image_build_inputs" id provider "$revision" "$image_platform"
+resolve_preview_provider_image() {
+    local -n image_output=$1
+    local revision=$2 platform=$3 input_id status=0
+    input_id="$(
+        "$image_build_inputs" id provider "$revision" "$platform"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot render provider deployment config: committed provider inputs could not be identified.'
-    status=0
-    runner_input_id="$(
-        "$image_build_inputs" id runner "$revision" "$image_platform" \
-            "$runner" "$target"
-    )" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot render provider deployment config: committed runner inputs could not be identified.'
-    provider_image_ref="$(
-        "$local_image_reference" provider "$provider_input_id"
-    )"
-    runner_image_ref="$(
-        "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
-    )"
+    image_output="$(
+        "$local_image_reference" provider "$input_id"
+    )" || return
+}
 
-    local rendered_config
-    status=0
+publish_deployment_preview() {
+    local deployment=$1 targets=$2 provider_image=$3 localhost_ca=$4
+    local platform=$5 revision=$6 rendered_config status=0
     rendered_config="$(
-        render_deployment_composition \
-            "$deployment" "$runner" "$target" \
-            "$provider_image_ref" "$runner_image_ref" \
-            "$localhost_ca_certificate" "$image_platform" "$gpu_device"
+        render_deployment_preview \
+            "$deployment" "$targets" "$provider_image" \
+            "$localhost_ca" "$platform" "$revision"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
     fi
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot render provider deployment config: Docker Compose could not inspect or render the selected deployment. No runtime state was changed and no preview was published.'
+        'Cannot render provider deployment config: selected capability inputs or Docker Compose could not be resolved. No runtime state was changed and no preview was published.'
     printf '%s\n' "$rendered_config"
+}
+
+render_deployment_config() {
+    local platform=${IMAGE_PLATFORM:-}
+    [[ "$platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
+        'Cannot render provider deployment config: IMAGE_PLATFORM must be supplied by make as OS/architecture.'
+    require_source_executable "$image_build_inputs"
+    require_source_executable "$local_image_reference"
+    local deployment targets localhost_ca revision provider_image
+    resolve_initialized_deployment deployment || exit $?
+    targets="$repo_root/config/deployments/$deployment/deployment.toml"
+    require_source_file "$targets"
+    require_deployment_targets "$targets"
+    localhost_ca="$(resolve_localhost_ca_certificate)"
+    read_preview_revision revision
+    resolve_preview_provider_image provider_image "$revision" "$platform"
+    publish_deployment_preview \
+        "$deployment" "$targets" "$provider_image" \
+        "$localhost_ca" "$platform" "$revision"
 }
 
 require_deployment_resource_ownership() {
@@ -3012,7 +3150,8 @@ list_deployments() {
 }
 
 case "$action" in
-    config|provider-check|provider-interpreter-outage-check|runner-logs|status|up)
+    config) load_provider_product_declaration ;;
+    provider-check|provider-interpreter-outage-check|runner-logs|status|up)
         load_provider_product_deployment
         ;;
     init) load_provider_product_declaration ;;
