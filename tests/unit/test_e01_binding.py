@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -14,28 +13,18 @@ from magnet_provider.capability_definition import (
 )
 from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRule
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
-from magnet_provider.startup_documents import CapabilityProcessConfig
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01BindingConfig,
     E01InterpreterPolicy,
     E01RunnerPolicy,
     E01_CAPABILITY,
+    prepare_e01_binding,
 )
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
-
-
-def _runtime_config() -> CapabilityProcessConfig:
-    return CapabilityProcessConfig(
-        runner_startup_timeout_seconds=45.0,
-        runner_request_timeout_seconds=300.0,
-        interpreter_request_timeout_seconds=30.0,
-        interpreter_turn_timeout_seconds=90.0,
-        interpretation_timeout_seconds=240.0,
-    )
 
 
 def _analysis_contract() -> AnalysisContract:
@@ -141,9 +130,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
                 f"{_BINDING_MODULE}._endpoint_specs",
                 return_value=(object(),),
             ):
-                prepared = E01_CAPABILITY.prepare_binding(
-                    _runtime_config(), _analysis_contract()
-                )
+                prepared = prepare_e01_binding(_e01_config(), _analysis_contract())
             build.assert_not_called()
             constructed = prepared.construct_runtime()
 
@@ -156,9 +143,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=(object(),),
         ):
-            prepared = E01_CAPABILITY.prepare_binding(
-                _runtime_config(), _analysis_contract()
-            )
+            prepared = prepare_e01_binding(_e01_config(), _analysis_contract())
         with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient") as http, patch(
             f"{_RUNTIME_MODULE}.E01RunnerBootOwner"
         ) as runner, patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor") as processor:
@@ -170,15 +155,13 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
 
     def test_prepares_runtime_with_e01_resource_facts(self) -> None:
         runtime = Mock()
-        config = _runtime_config()
+        config = _e01_config()
         specs = (object(),)
         with patch(
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=specs,
         ):
-            prepared_binding = E01_CAPABILITY.prepare_binding(
-                config, _analysis_contract()
-            )
+            prepared_binding = prepare_e01_binding(config, _analysis_contract())
             prepared_binding.prepare_runtime(runtime)
 
         prepared = runtime.prepare.call_args.kwargs
@@ -201,14 +184,6 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             Path("/run/secrets/magnet-provider/openai-chat-completions.d")
         )
 
-    def test_prepares_the_call_policy_from_e01_config(self) -> None:
-        config = e01_binding._legacy_binding_config(_runtime_config())
-        policy = config.interpreter.call_policy
-
-        self.assertIs(type(policy), OpenAIChatCallPolicy)
-        self.assertEqual(policy.request_timeout_seconds, 30.0)
-        self.assertEqual(policy.turn_timeout_seconds, 90.0)
-
     def test_untyped_preparation_failure_remains_fatal(self) -> None:
         failure = ValueError("unexpected binding defect")
         with patch(
@@ -216,33 +191,10 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             side_effect=failure,
         ), patch(f"{_BINDING_MODULE}.E01Runtime") as construct:
             with self.assertRaises(ValueError) as raised:
-                E01_CAPABILITY.prepare_binding(_runtime_config(), _analysis_contract())
+                prepare_e01_binding(_e01_config(), _analysis_contract())
 
         self.assertIs(raised.exception, failure)
         construct.assert_not_called()
-
-    def test_endpoint_call_policy_failure_is_bounded(self) -> None:
-        private = "/private/path?api_key=secret\nforged"
-        with patch(
-            f"{_BINDING_MODULE}.OpenAIChatCallPolicy",
-            side_effect=ValueError(private),
-        ), self.assertRaises(CapabilityPreparationError) as raised:
-            e01_binding._legacy_binding_config(_runtime_config())
-
-        self.assertEqual(raised.exception.stage, "endpoint_call_policy")
-        self.assertEqual(raised.exception.reason, "invalid_configuration")
-        self.assertNotIn(private, str(raised.exception))
-
-    def test_huge_endpoint_timeout_is_bounded(self) -> None:
-        config = replace(
-            _runtime_config(),
-            interpreter_request_timeout_seconds=10**1000,
-        )
-        with self.assertRaises(CapabilityPreparationError) as raised:
-            e01_binding._legacy_binding_config(config)
-
-        self.assertEqual(raised.exception.stage, "endpoint_call_policy")
-        self.assertEqual(raised.exception.reason, "invalid_configuration")
 
     def test_endpoint_spec_failure_is_bounded(self) -> None:
         private = "/private/path?api_key=secret\nforged"
@@ -256,28 +208,8 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
         self.assertEqual(raised.exception.reason, "invalid_configuration")
         self.assertNotIn(private, str(raised.exception))
 
-    def test_rejects_invalid_runtime_policy_before_endpoint_reads(self) -> None:
-        invalid = (
-            ("interpretation_timeout_seconds", 0),
-            ("runner_startup_timeout_seconds", 46),
-            ("runner_request_timeout_seconds", float("inf")),
-        )
-        with patch(f"{_BINDING_MODULE}._endpoint_specs") as prepare:
-            for field, value in invalid:
-                with self.subTest(field=field), self.assertRaises(
-                    CapabilityPreparationError
-                ) as raised:
-                    E01_CAPABILITY.prepare_binding(
-                        replace(_runtime_config(), **{field: value}),
-                        _analysis_contract(),
-                    )
-                self.assertEqual(raised.exception.stage, "runtime_policy")
-                self.assertEqual(raised.exception.reason, "invalid_configuration")
-
-        prepare.assert_not_called()
-
     def test_runtime_binds_only_the_prepared_endpoint_snapshot(self) -> None:
-        config = _runtime_config()
+        config = _e01_config()
         interpreter_http = Mock()
         endpoints = object()
         runtime = Mock()
@@ -290,15 +222,13 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             autospec=True,
             return_value=endpoints,
         ) as bind:
-            prepared_binding = E01_CAPABILITY.prepare_binding(
-                config, _analysis_contract()
-            )
+            prepared_binding = prepare_e01_binding(config, _analysis_contract())
             prepared_binding.prepare_runtime(runtime)
             callback = runtime.prepare.call_args.kwargs["bind_interpreter_endpoints"]
             self.assertIs(callback(http_client=interpreter_http), endpoints)
 
         prepare.assert_called_once_with()
-        call_policy = e01_binding._legacy_binding_config(config).interpreter.call_policy
+        call_policy = config.interpreter.call_policy
         bind.assert_called_once_with(
             specs, call_policy, http_client=interpreter_http
         )

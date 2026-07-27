@@ -36,7 +36,6 @@ def _definition(*hooks: Mock) -> CapabilityDefinition:
         maximum_result_bytes=1024,
         failure_policy_path=Path("/reviewed/failure-policy.toml"),
         parse_failure_policy=hooks[0],
-        prepare_binding=hooks[1],
         terminal_state_slot="terminal-intent.fixture.v1.json",
     )
 
@@ -91,7 +90,7 @@ def _context_inputs() -> tuple[tuple[object, ...], Mock]:
     board = Mock(spec=CapabilityStatusBoard)
     board.stop_event = stop
     inputs = (
-        CapabilityLaneSpec(definition, _policy()),
+        CapabilityLaneSpec(definition, _policy(), hooks[1]),
         _bound_capability(definition, runtime),
         Mock(),
         Mock(),
@@ -107,16 +106,17 @@ class CapabilityLaneSpecTests(unittest.TestCase):
         definition = _definition(*hooks)
         policy = _policy()
 
-        spec = CapabilityLaneSpec(definition, policy)
+        spec = CapabilityLaneSpec(definition, policy, hooks[1])
 
         self.assertIs(spec.definition, definition)
         self.assertIs(spec.policy, policy)
+        self.assertIs(spec.prepare_binding, hooks[1])
         for hook in hooks:
             hook.assert_not_called()
 
     def test_is_frozen(self) -> None:
         hooks = tuple(Mock() for _ in range(2))
-        spec = CapabilityLaneSpec(_definition(*hooks), _policy())
+        spec = CapabilityLaneSpec(_definition(*hooks), _policy(), hooks[1])
 
         with self.assertRaises(FrozenInstanceError):
             spec.policy = _policy()  # type: ignore[misc]
@@ -124,13 +124,14 @@ class CapabilityLaneSpecTests(unittest.TestCase):
     def test_rejects_non_exact_inputs(self) -> None:
         hooks = tuple(Mock() for _ in range(2))
         definition = _definition(*hooks)
-        for candidate_definition, policy in (
-            (object(), _policy()),
-            (definition, object()),
+        for candidate_definition, policy, preparer in (
+            (object(), _policy(), hooks[1]),
+            (definition, object(), hooks[1]),
+            (definition, _policy(), object()),
         ):
             with self.assertRaises(TypeError):
                 CapabilityLaneSpec(  # type: ignore[arg-type]
-                    candidate_definition, policy
+                    candidate_definition, policy, preparer
                 )
 
 
@@ -187,7 +188,9 @@ class CapabilityLaneContextTests(unittest.TestCase):
         definition = spec.definition
         other_identity = replace(definition.identity, key="other")
         mismatched_spec = CapabilityLaneSpec(
-            replace(definition, identity=other_identity), _policy()
+            replace(definition, identity=other_identity),
+            _policy(),
+            spec.prepare_binding,
         )
 
         with self.assertRaisesRegex(ValueError, "identity"):

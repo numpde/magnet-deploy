@@ -101,11 +101,13 @@ from magnet_provider.local_input import (
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
-from magnet_provider.provider_product import ProviderProduct
+from magnet_provider.provider_product import (
+    ProviderExecutionPlan,
+    ProviderProduct,
+    require_product_execution_plan,
+)
 from magnet_provider.startup_documents import (
-    CapabilityProcessConfig,
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
-    ProviderProcessConfig,
     ProviderSigningCredential,
     parse_provider_signing_credential,
 )
@@ -577,14 +579,12 @@ def _open_lane_terminal_intent_store(
 @dataclass(slots=True)
 class _CapabilityRuntimeBinding:
     spec: CapabilityLaneSpec
-    binding_config: CapabilityProcessConfig
     credential: ProviderSigningCredential
     runtime_owner: NamedCapabilityOwner | None = field(init=False, default=None)
 
     def bind(self) -> BoundAnalysisCapability:
         prepared, authority = _prepare_lane_binding(
             self.spec,
-            self.binding_config,
             self.credential,
         )
         owner = self._activate(prepared)
@@ -689,22 +689,21 @@ async def _run_provider(
 ) -> int:
     """Recover retained API work before loading new-analysis authority."""
 
-    definition = _require_single_capability(product)
-    config, credential = _load_startup_inputs(
+    _require_single_capability(product)
+    plan, credential = _load_startup_inputs(
         product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    spec = CapabilityLaneSpec(definition, config.lane)
+    spec, = plan.lanes
     binding = _CapabilityRuntimeBinding(
         spec=spec,
-        binding_config=config.capability,
         credential=credential,
     )
     # Prove every local Server A fact before opening the connection pool, so a
     # configuration failure has no live transport that must be unwound.
-    server_tls_trust = _load_server_tls_trust(config.shared)
-    provider_http_profile = _prepare_provider_http_profile(config.shared, credential)
+    server_tls_trust = _load_server_tls_trust(plan.shared)
+    provider_http_profile = _prepare_provider_http_profile(plan.shared, credential)
     server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
@@ -757,7 +756,7 @@ async def _run_provider(
             exit_code = await _run_with_shutdown_drain(
                 partial(
                     _run_lane_collection,
-                    operations=((definition.identity.key, run_lane),),
+                    operations=((spec.definition.identity.key, run_lane),),
                     stop_event=stop_event,
                 ),
                 pace=_paced_wait,
@@ -765,7 +764,7 @@ async def _run_provider(
                 task_failure_event="capability_lanes_failed",
                 status_board=status_board,
                 shutdown_drain_timeout=(
-                    config.shared.shutdown_drain_timeout_seconds
+                    plan.shared.shutdown_drain_timeout_seconds
                 ),
                 force_close=force_close,
             )
@@ -836,12 +835,12 @@ def _activate_prepared_runtime(
 
 
 def _prepare_capability_binding(
-    definition: CapabilityDefinition,
-    config: CapabilityProcessConfig,
+    spec: CapabilityLaneSpec,
     contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
+    definition = spec.definition
     try:
-        prepared = definition.prepare_binding(config, contract)
+        prepared = spec.prepare_binding(contract)
     except CapabilityPreparationError as error:
         raise _CapabilityPreparationStartupError(
             definition.identity,
@@ -870,23 +869,22 @@ async def _validate_startup(
 ) -> int:
     """Validate mounted inputs without capability activation or network requests."""
 
-    definition = _require_single_capability(product)
-    config, credential = _load_startup_inputs(
+    _require_single_capability(product)
+    plan, credential = _load_startup_inputs(
         product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    spec = CapabilityLaneSpec(definition, config.lane)
+    spec, = plan.lanes
     # Preflight proves the same local trust and signing facts as runtime, but
     # deliberately leaves connection-pool ownership to runtime activation.
-    _load_server_tls_trust(config.shared)
-    _prepare_provider_http_profile(config.shared, credential)
+    _load_server_tls_trust(plan.shared)
+    _prepare_provider_http_profile(plan.shared, credential)
     # Shared prerequisites precede capability-owned reads in runtime too. This
     # keeps competing-invalid-input precedence identical without moving model
     # preparation ahead of retained-terminal recovery in the live path.
     _prepare_lane_binding(
         spec,
-        config.capability,
         credential,
     )
     return 0
@@ -897,7 +895,7 @@ def _load_startup_inputs(
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> tuple[ProviderProcessConfig, ProviderSigningCredential]:
+) -> tuple[ProviderExecutionPlan, ProviderSigningCredential]:
     """Load process configuration and signing identity ahead of recovery."""
 
     try:
@@ -919,14 +917,13 @@ def _load_startup_inputs(
 
 def _prepare_lane_binding(
     spec: CapabilityLaneSpec,
-    binding_config: CapabilityProcessConfig,
     credential: ProviderSigningCredential,
 ) -> tuple[PreparedCapabilityBinding, RunAuthority]:
     """Validate one binding and authority without acquiring runtime resources."""
 
     definition = spec.definition
     contract = _load_analysis_contract(definition)
-    prepared = _prepare_capability_binding(definition, binding_config, contract)
+    prepared = _prepare_capability_binding(spec, contract)
     authority = _construct_run_authority(
         prepared.identity, spec.policy, credential, prepared.analysis_contract
     )
@@ -2212,14 +2209,15 @@ def _load_config(
     path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> ProviderProcessConfig:
+) -> ProviderExecutionPlan:
     """Read the configured file and delegate its document contract."""
 
     raw = _read_regular_file(path, maximum_bytes=_CONFIG_MAX_BYTES)
-    return product.decode_config(
+    plan = product.decode_config(
         raw,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
+    return require_product_execution_plan(product, plan)
 
 
 def _load_signing_credential(path: Path) -> ProviderSigningCredential:

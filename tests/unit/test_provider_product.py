@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 import unittest
 from unittest.mock import Mock
 
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.capability_definition import CapabilityDefinition
-from magnet_provider.provider_product import ProviderProduct
+from magnet_provider.capability_lane import CapabilityLaneSpec
+from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_product import (
+    ProviderExecutionPlan,
+    ProviderProduct,
+    require_product_execution_plan,
+)
 
 
 _DECODER = Mock()
@@ -30,9 +37,40 @@ def _capability(
         maximum_result_bytes=1,
         failure_policy_path=Path(f"/{key}.policy.toml"),
         parse_failure_policy=Mock(),
-        prepare_binding=Mock(),
         terminal_state_slot=f"terminal-intent.{key}.v1.json",
     )
+
+
+def _lane(definition: CapabilityDefinition) -> CapabilityLaneSpec:
+    policy = CapabilityLanePolicy(
+        generation_id="fixture-generation",
+        not_before=datetime(2026, 7, 17, tzinfo=UTC),
+        not_after=None,
+        feed_page_size=1,
+        feed_maximum_pages=1,
+        operational_poll_interval_seconds=1,
+        maximum_cancellation_observation_gap_seconds=1,
+        analysis_unavailable_initial_retry_interval_seconds=1,
+        analysis_unavailable_maximum_retry_interval_seconds=1,
+    )
+    return CapabilityLaneSpec(definition, policy, Mock())
+
+
+def _shared_policy() -> ProviderSharedPolicy:
+    return ProviderSharedPolicy(
+        server_a_origin="https://api.example.test",
+        server_a_http_io_timeout_seconds=1,
+        server_a_tls_ca_certificate_path=None,
+        shutdown_drain_timeout_seconds=1,
+    )
+
+
+def _two_capability_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
+    first = _capability()
+    second = _capability(key="other", analysis_kind_ref="other_analysis")
+    product = ProviderProduct((first, second), _DECODER)
+    plan = ProviderExecutionPlan(_shared_policy(), (_lane(first), _lane(second)))
+    return product, plan
 
 
 class ProviderProductTests(unittest.TestCase):
@@ -94,6 +132,50 @@ class ProviderProductTests(unittest.TestCase):
 
         with self.assertRaisesRegex(TypeError, "exact ProviderProduct"):
             ProductSubclass(capabilities=(_capability(),), decode_config=_DECODER)
+
+    def test_execution_plan_retains_exact_configured_lanes(self) -> None:
+        shared = _shared_policy()
+        lanes = (_lane(_capability()),)
+
+        plan = ProviderExecutionPlan(shared, lanes)
+
+        self.assertIs(plan.shared, shared)
+        self.assertIs(plan.lanes, lanes)
+
+    def test_execution_plan_rejects_unowned_shapes(self) -> None:
+        with self.assertRaises(TypeError):
+            ProviderExecutionPlan(object(), (_lane(_capability()),))  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            ProviderExecutionPlan(_shared_policy(), ())
+        with self.assertRaises(TypeError):
+            ProviderExecutionPlan(_shared_policy(), (object(),))  # type: ignore[arg-type]
+
+    def test_product_plan_accepts_exact_definition_order(self) -> None:
+        product, plan = _two_capability_plan()
+
+        self.assertIs(require_product_execution_plan(product, plan), plan)
+
+    def test_product_plan_rejects_definition_drift(self) -> None:
+        product, matching = _two_capability_plan()
+        first, _second = product.capabilities
+        third = _capability(key="third", analysis_kind_ref="third_analysis")
+        copied = replace(first)
+        for lanes in (
+            (matching.lanes[1], matching.lanes[0]),
+            (_lane(first),),
+            (*matching.lanes, _lane(third)),
+            (_lane(copied), matching.lanes[1]),
+        ):
+            with self.assertRaisesRegex(ValueError, "product order"):
+                require_product_execution_plan(
+                    product, ProviderExecutionPlan(_shared_policy(), lanes)
+                )
+
+    def test_product_plan_rejects_wrong_carrier(self) -> None:
+        product = ProviderProduct((_capability(),), _DECODER)
+
+        with self.assertRaisesRegex(TypeError, "exact ProviderExecutionPlan"):
+            require_product_execution_plan(product, object())  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

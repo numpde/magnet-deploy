@@ -38,7 +38,6 @@ def _definition_values() -> dict[str, object]:
         "maximum_result_bytes": 1024,
         "failure_policy_path": Path("/reviewed/failure-policy.toml"),
         "parse_failure_policy": _callable,
-        "prepare_binding": _callable,
         "terminal_state_slot": "terminal-intent.fixture.v1.json",
     }
 
@@ -75,12 +74,8 @@ class CapabilityDefinitionTests(unittest.TestCase):
                 _definition(**{field: value})
 
     def test_rejects_non_callable_hooks(self) -> None:
-        for field in (
-            "parse_failure_policy",
-            "prepare_binding",
-        ):
-            with self.subTest(field=field), self.assertRaises(TypeError):
-                _definition(**{field: object()})
+        with self.assertRaises(TypeError):
+            _definition(parse_failure_policy=object())
 
     def test_rejects_definition_subclass(self) -> None:
         class DefinitionSubclass(CapabilityDefinition):

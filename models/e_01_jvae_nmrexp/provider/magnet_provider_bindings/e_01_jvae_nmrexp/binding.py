@@ -24,7 +24,6 @@ from magnet_provider.openai_chat_interpreter import (
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
 )
-from magnet_provider.startup_documents import CapabilityProcessConfig
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH,
     parse_e01_analysis_failure_policy,
@@ -58,8 +57,6 @@ _IDENTITY = CapabilityIdentity(
 
 class _PreparationStage(str, Enum):
     FAILURE_POLICY = "failure_policy"
-    RUNTIME_POLICY = "runtime_policy"
-    ENDPOINT_CALL_POLICY = "endpoint_call_policy"
     ENDPOINT_SPECS = "endpoint_specs"
 
 
@@ -133,11 +130,12 @@ def _prepare_runtime(
     )
 
 
-def _prepare_binding(
-    config: CapabilityProcessConfig,
+def prepare_e01_binding(
+    config: E01BindingConfig,
     analysis_contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
-    e01_config = _legacy_binding_config(config)
+    if type(config) is not E01BindingConfig:
+        raise TypeError("config must be an exact E01BindingConfig")
     endpoint_specs = _endpoint_specs()
     return PreparedCapabilityBinding(
         identity=_IDENTITY,
@@ -145,29 +143,10 @@ def _prepare_binding(
         construct_runtime=_construct_runtime,
         prepare_runtime=partial(
             _prepare_runtime,
-            config=e01_config,
+            config=config,
             endpoint_specs=endpoint_specs,
         ),
     )
-
-
-def _legacy_binding_config(config: CapabilityProcessConfig) -> E01BindingConfig:
-    call_policy = _endpoint_call_policy(config)
-    try:
-        runner = E01RunnerPolicy(
-            startup_timeout_seconds=config.runner_startup_timeout_seconds,
-            request_timeout_seconds=config.runner_request_timeout_seconds,
-        )
-        interpreter = E01InterpreterPolicy(
-            call_policy=call_policy,
-            interpretation_timeout_seconds=config.interpretation_timeout_seconds,
-        )
-    except (TypeError, ValueError):
-        raise CapabilityPreparationError(
-            _PreparationStage.RUNTIME_POLICY.value,
-            "invalid_configuration",
-        ) from None
-    return E01BindingConfig(runner=runner, interpreter=interpreter)
 
 
 def _positive_timeout(value: object, name: str) -> float:
@@ -185,19 +164,6 @@ def _runner_startup_timeout(value: object) -> float:
     if timeout > _MAX_RUNNER_STARTUP_SECONDS:
         raise ValueError("runner startup timeout exceeds the E01 maximum")
     return timeout
-
-
-def _endpoint_call_policy(config: CapabilityProcessConfig) -> OpenAIChatCallPolicy:
-    try:
-        return OpenAIChatCallPolicy(
-            request_timeout_seconds=config.interpreter_request_timeout_seconds,
-            turn_timeout_seconds=config.interpreter_turn_timeout_seconds,
-        )
-    except ValueError:
-        raise CapabilityPreparationError(
-            _PreparationStage.ENDPOINT_CALL_POLICY.value,
-            "invalid_configuration",
-        ) from None
 
 
 def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:
@@ -230,6 +196,5 @@ E01_CAPABILITY = CapabilityDefinition(
     maximum_result_bytes=MAX_RESULT_BYTES,
     failure_policy_path=POLICY_PATH,
     parse_failure_policy=_parse_failure_policy,
-    prepare_binding=_prepare_binding,
     terminal_state_slot="terminal-intent.v1.json",
 )

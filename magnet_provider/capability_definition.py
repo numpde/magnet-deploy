@@ -14,7 +14,6 @@ from magnet_provider.attempt_outcome import (
     require_result_schema_id,
 )
 from magnet_provider.controller import AnalysisFailurePolicy
-from magnet_provider.startup_documents import CapabilityProcessConfig
 
 
 _STATE_SLOT = re.compile(
@@ -94,7 +93,6 @@ class PreparedCapabilityBinding:
 class CapabilityBindingPreparer(Protocol):
     def __call__(
         self,
-        config: CapabilityProcessConfig,
         analysis_contract: AnalysisContract,
         /,
     ) -> PreparedCapabilityBinding: ...
@@ -107,7 +105,6 @@ class CapabilityDefinition:
     maximum_result_bytes: int
     failure_policy_path: Path
     parse_failure_policy: FailurePolicyParser
-    prepare_binding: CapabilityBindingPreparer
     terminal_state_slot: str
 
     def __post_init__(self) -> None:
@@ -122,7 +119,6 @@ def _validate_definition(definition: CapabilityDefinition) -> None:
     require_result_schema_id(definition.result_schema_id)
     _validate_result_limit(definition.maximum_result_bytes)
     _validate_failure_policy_source(definition)
-    _validate_runtime_hooks(definition)
     _validate_state_slot(definition.terminal_state_slot)
 
 
@@ -138,10 +134,6 @@ def _validate_failure_policy_source(definition: CapabilityDefinition) -> None:
         raise ValueError("failure_policy_path must be absolute")
     if not callable(definition.parse_failure_policy):
         raise TypeError("parse_failure_policy must be callable")
-
-
-def _validate_runtime_hooks(definition: CapabilityDefinition) -> None:
-    _validate_hooks(definition, ("prepare_binding",))
 
 
 def _validate_hooks(owner: object, names: tuple[str, ...]) -> None:

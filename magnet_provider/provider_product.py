@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from magnet_provider.capability_definition import CapabilityDefinition
-
-if TYPE_CHECKING:
-    from magnet_provider.startup_documents import ProviderProcessConfig
+from magnet_provider.capability_lane import CapabilityLaneSpec
+from magnet_provider.provider_policy import ProviderSharedPolicy
 
 
 class ProviderConfigDecoder(Protocol):
@@ -19,7 +18,23 @@ class ProviderConfigDecoder(Protocol):
         raw: bytes,
         *,
         maximum_shutdown_drain_seconds: float,
-    ) -> ProviderProcessConfig: ...
+    ) -> ProviderExecutionPlan: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderExecutionPlan:
+    """Carry decoded shared policy and product-ordered configured lanes."""
+
+    shared: ProviderSharedPolicy
+    lanes: tuple[CapabilityLaneSpec, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.shared) is not ProviderSharedPolicy:
+            raise TypeError("shared must be an exact ProviderSharedPolicy")
+        if type(self.lanes) is not tuple or not self.lanes:
+            raise TypeError("lanes must be a non-empty exact tuple")
+        if any(type(item) is not CapabilityLaneSpec for item in self.lanes):
+            raise TypeError("lanes must contain exact CapabilityLaneSpec values")
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,3 +72,20 @@ def _require_unique_product_facts(product: ProviderProduct) -> None:
 def _require_unique(values: tuple[str, ...], fact_name: str) -> None:
     if len(set(values)) != len(values):
         raise ValueError(f"provider product {fact_name} must be unique")
+
+
+def require_product_execution_plan(
+    product: ProviderProduct,
+    plan: ProviderExecutionPlan,
+) -> ProviderExecutionPlan:
+    """Reject positional or copied capability composition before effects."""
+
+    if type(plan) is not ProviderExecutionPlan:
+        raise TypeError("decoder must return an exact ProviderExecutionPlan")
+    definitions = tuple(lane.definition for lane in plan.lanes)
+    if len(definitions) != len(product.capabilities) or any(
+        actual is not expected
+        for actual, expected in zip(definitions, product.capabilities, strict=True)
+    ):
+        raise ValueError("execution plan does not match provider product order")
+    return plan
