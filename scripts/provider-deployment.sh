@@ -2404,6 +2404,7 @@ normalize_file_control() {
 with_capability_initialization_paths() {
     local key=$1 manifest=$2 callback=$3
     local config_directory=$4 secret_directory=$5
+    shift 5
     local secret_path secret_template
     read_capability_path_component secret_path "$manifest" secret_input_path
     read_capability_fact secret_template "$manifest" secret_example_template
@@ -2412,14 +2413,18 @@ with_capability_initialization_paths() {
     "$callback" "$key" "${manifest%/*}/$key.toml.example" \
         "$binding_config" "${binding_config%/*}" \
         "$repo_root/$secret_template" \
-        "$input_directory/${secret_template##*/}" "$input_directory"
+        "$input_directory/${secret_template##*/}" "$input_directory" "$@"
 }
 
 preflight_capability_initialization() {
     local key=$1 binding_template=$2 binding_config=$3 capability_directory=$4
     local input_template=$5 input_example=$6 input_directory=$7
+    local -n destinations=$8
     require_source_file "$binding_template"
     require_source_file "$input_template"
+    [[ -z "${destinations[$input_example]+claimed}" ]] || fail \
+        "provider capabilities ${destinations[$input_example]} and $key publish the same input example: $input_example"
+    destinations[$input_example]=$key
     preflight_directory "$capability_directory" \
         "deployment capability $key config path" owner-write
     preflight_directory "$input_directory" \
@@ -2465,6 +2470,7 @@ initialize_deployment() {
     local config_directory="$config_parent/$deployment"
     local secret_directory="$secret_parent/$deployment"
     local provider_config="$config_directory/provider.toml"
+    local -A capability_input_destinations=()
 
     # Detect every existing path and ownership conflict before the first write.
     preflight_directory "$repo_root/config" 'deployment config root' owner
@@ -2475,7 +2481,8 @@ initialize_deployment() {
     preflight_directory "$secret_directory" 'deployment secret path' owner-write
     preflight_destination_file "$provider_config" 'deployment config' owner
     visit_provider_capabilities with_capability_initialization_paths \
-        preflight_capability_initialization "$config_directory" "$secret_directory"
+        preflight_capability_initialization "$config_directory" "$secret_directory" \
+        capability_input_destinations
 
     initialization_started=1
     trap finish_initialization EXIT

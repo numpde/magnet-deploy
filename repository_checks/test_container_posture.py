@@ -469,7 +469,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             other_input_name = (
                 f"other $(touch {marker_name}) `echo` 'quoted' *"
             )
-            (other_template / "deployment.toml").write_text(
+            other_manifest = other_template / "deployment.toml"
+            other_manifest_text = (
                 'capability_key = "other"\n'
                 'runner_ref = "other_runner"\n'
                 'runner_service = "runner-other"\n'
@@ -478,9 +479,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 f'secret_input_path = "{other_input_name}"\n'
                 f'secret_example_template = '
                 f'"secrets/{other_input_name}/20-local.toml.example"\n'
-                'secret_input_environment = "OTHER_INPUT_PATH"\n',
-                encoding="ascii",
+                'secret_input_environment = "OTHER_INPUT_PATH"\n'
             )
+            other_manifest.write_text(other_manifest_text, encoding="ascii")
             (other_template / "other.toml.example").write_text(
                 "other config\n", encoding="ascii"
             )
@@ -539,6 +540,20 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertFalse(provider_config.exists())
             self.assertFalse(e01_config.exists())
             other_config.rmdir()
+
+            collision = other_manifest_text.replace(
+                f'secret_input_path = "{other_input_name}"',
+                'secret_input_path = "openai-chat-completions.d"',
+            ).replace(
+                f'secrets/{other_input_name}/20-local.toml.example',
+                'secrets/openai-chat-completions.d/10-remote.toml.example',
+            )
+            other_manifest.write_text(collision, encoding="ascii")
+            rejected = initialize()
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertIn("publish the same input example", rejected.stderr)
+            self.assertFalse(provider_config.exists())
+            other_manifest.write_text(other_manifest_text, encoding="ascii")
 
             first = initialize()
             self.assertEqual(first.returncode, 0, first.stderr)
