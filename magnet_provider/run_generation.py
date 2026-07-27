@@ -94,12 +94,27 @@ def run_generation_admits(
     )
 
 
+def require_generation_id(value: object) -> str:
+    """Return one generation ID after applying the shared identity contract."""
+
+    if type(value) is not str:
+        raise TypeError("generation_id must be an exact str")
+    if (
+        len(value) > MAX_GENERATION_ID_BYTES
+        or _GENERATION_ID.fullmatch(value) is None
+    ):
+        raise ValueError(
+            "generation_id must be 1-64 lowercase ASCII letters, digits, "
+            "dot, underscore, or hyphen, with alphanumeric ends"
+        )
+    return value
+
+
 def _validate_identity(value: object) -> None:
     if type(value) is not RunGenerationIdentity:
         raise TypeError("identity must be an exact RunGenerationIdentity")
     provider_ref = value.provider_ref
     analysis_kind_ref = value.analysis_kind_ref
-    generation_id = value.generation_id
     if type(value.scope) is not CreatedAtWindow:
         raise TypeError("scope must be an exact CreatedAtWindow")
 
@@ -108,16 +123,7 @@ def _validate_identity(value: object) -> None:
     if not is_provider_ref(provider_ref):
         raise ValueError("provider_ref must be a bounded provider ref")
     _require_analysis_kind_ref(analysis_kind_ref)
-    if type(generation_id) is not str:
-        raise TypeError("generation_id must be an exact str")
-    if (
-        len(generation_id) > MAX_GENERATION_ID_BYTES
-        or _GENERATION_ID.fullmatch(generation_id) is None
-    ):
-        raise ValueError(
-            "generation_id must be 1-64 lowercase ASCII letters, digits, "
-            "dot, underscore, or hyphen, with alphanumeric ends"
-        )
+    require_generation_id(value.generation_id)
 
 
 def _validate_window(value: object) -> None:

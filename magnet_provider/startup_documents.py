@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from base64 import b64decode, b64encode
 from dataclasses import dataclass
-from datetime import UTC, datetime
 import math
 from pathlib import Path
 import tomllib
@@ -32,12 +31,12 @@ from magnet_provider.canonical_json import (
     parse_canonical_json_bytes,
 )
 from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
-from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 
 
 _MAX_RUNNER_STARTUP_SECONDS = 45
 PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES = 16 * 1024
 _CONFIG_SCHEMA_ID = "magnet.provider.process.config.v1"
+_ConfigTable = dict[str, object]
 _CREDENTIAL_SCHEMA_ID = "nmr.provider.private_signing_credential.v1"
 _CREDENTIAL_BINDINGS = frozenset(
     {
@@ -184,24 +183,6 @@ def parse_provider_process_config(
         },
     )
     shutdown = _table(document, "shutdown", {"drain_timeout_seconds"})
-    not_before = _utc_datetime(generation["not_before"], "not_before")
-    not_after_value = generation.get("not_after")
-    not_after = (
-        None
-        if not_after_value is None
-        else _utc_datetime(not_after_value, "not_after")
-    )
-    page_size = _positive_int(feed["page_size"], "page_size")
-    if page_size > MAX_JOB_FEED_PAGE_ITEMS:
-        raise ValueError("page_size exceeds the provider feed contract")
-    shutdown_drain_timeout_seconds = _timeout(
-        shutdown["drain_timeout_seconds"],
-        "shutdown drain timeout",
-    )
-    if shutdown_drain_timeout_seconds > maximum_shutdown_drain_seconds:
-        raise ValueError(
-            "provider configuration shutdown drain exceeds its deployment maximum"
-        )
     runner_startup_timeout_seconds = _timeout(
         runner["startup_timeout_seconds"],
         "runner startup timeout",
@@ -211,37 +192,10 @@ def parse_provider_process_config(
             "provider configuration runner startup timeout exceeds its "
             "provider maximum"
         )
-    analysis_unavailable_initial_retry_interval_seconds = _timeout(
-        analysis_unavailable["initial_retry_interval_seconds"],
-        "analysis-unavailable initial retry interval",
-    )
-    analysis_unavailable_maximum_retry_interval_seconds = _timeout(
-        analysis_unavailable["maximum_retry_interval_seconds"],
-        "analysis-unavailable maximum retry interval",
-    )
-    if (
-        analysis_unavailable_maximum_retry_interval_seconds
-        < analysis_unavailable_initial_retry_interval_seconds
-    ):
-        raise ValueError(
-            "analysis-unavailable maximum retry interval must not be below "
-            "its initial interval"
-        )
-    server_a_origin = _text(server_a["origin"], "origin")
-    server_a_timeout = _timeout(
-        server_a["http_io_timeout_seconds"], "server_a timeout"
-    )
-    observation_gap = _timeout(
-        attempt_observation["maximum_gap_seconds"],
-        "maximum cancellation observation gap",
-    )
-    server_a_ca = _optional_absolute_path(
+    server_a_ca = _optional_path(
         server_a.get("tls_ca_certificate_path"),
         "server_a TLS CA certificate path",
     )
-    generation_id = _text(generation["id"], "generation id")
-    feed_maximum_pages = _positive_int(feed["maximum_pages"], "maximum_pages")
-    poll_interval = _timeout(feed["poll_interval_seconds"], "poll interval")
     runner_request_timeout = _timeout(
         runner["request_timeout_seconds"], "runner request timeout"
     )
@@ -254,27 +208,22 @@ def parse_provider_process_config(
     interpretation_timeout = _timeout(
         interpreter["interpretation_timeout_seconds"], "interpretation timeout"
     )
-    shared_policy = ProviderSharedPolicy(
-        server_a_origin=server_a_origin,
-        server_a_http_io_timeout_seconds=server_a_timeout,
-        server_a_tls_ca_certificate_path=server_a_ca,
-        shutdown_drain_timeout_seconds=shutdown_drain_timeout_seconds,
-    )
-    lane_policy = CapabilityLanePolicy(
-        generation_id=generation_id,
-        not_before=not_before,
-        not_after=not_after,
-        feed_page_size=page_size,
-        feed_maximum_pages=feed_maximum_pages,
-        operational_poll_interval_seconds=poll_interval,
-        maximum_cancellation_observation_gap_seconds=observation_gap,
-        analysis_unavailable_initial_retry_interval_seconds=(
-            analysis_unavailable_initial_retry_interval_seconds
-        ),
-        analysis_unavailable_maximum_retry_interval_seconds=(
-            analysis_unavailable_maximum_retry_interval_seconds
-        ),
-    )
+    try:
+        shared_policy = _shared_policy(server_a, shutdown, server_a_ca)
+        lane_policy = _lane_policy(
+            generation, feed, attempt_observation, analysis_unavailable
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError(str(error)) from None
+    # The deployment supplies this ceiling; it is not intrinsic policy and
+    # therefore cannot be enforced by ProviderSharedPolicy itself.
+    if (
+        shared_policy.shutdown_drain_timeout_seconds
+        > maximum_shutdown_drain_seconds
+    ):
+        raise ValueError(
+            "provider configuration shutdown drain exceeds its deployment maximum"
+        )
     capability_config = CapabilityProcessConfig(
         runner_startup_timeout_seconds=runner_startup_timeout_seconds,
         runner_request_timeout_seconds=runner_request_timeout,
@@ -350,6 +299,36 @@ def parse_provider_signing_credential(raw: bytes) -> ProviderSigningCredential:
     )
 
 
+def _shared_policy(
+    server_a: dict[str, object],
+    shutdown: dict[str, object],
+    ca_path: Path | None,
+) -> ProviderSharedPolicy:
+    # Raw values intentionally enter the validating value constructor here.
+    return ProviderSharedPolicy(  # type: ignore[arg-type]
+        server_a_origin=server_a["origin"],
+        server_a_http_io_timeout_seconds=server_a["http_io_timeout_seconds"],
+        server_a_tls_ca_certificate_path=ca_path,
+        shutdown_drain_timeout_seconds=shutdown["drain_timeout_seconds"],
+    )
+
+
+def _lane_policy(
+    generation: _ConfigTable, feed: _ConfigTable,
+    observation: _ConfigTable, retry: _ConfigTable,
+) -> CapabilityLanePolicy:
+    # The policy owns semantic validation; this decoder only projects fields.
+    return CapabilityLanePolicy(  # type: ignore[arg-type]
+        generation_id=generation["id"], not_before=generation["not_before"],
+        not_after=generation.get("not_after"),
+        feed_page_size=feed["page_size"], feed_maximum_pages=feed["maximum_pages"],
+        operational_poll_interval_seconds=feed["poll_interval_seconds"],
+        maximum_cancellation_observation_gap_seconds=observation["maximum_gap_seconds"],
+        analysis_unavailable_initial_retry_interval_seconds=retry["initial_retry_interval_seconds"],
+        analysis_unavailable_maximum_retry_interval_seconds=retry["maximum_retry_interval_seconds"],
+    )
+
+
 def _table(
     document: dict[str, object],
     name: str,
@@ -385,19 +364,10 @@ def _text(value: object, name: str) -> str:
     return value
 
 
-def _optional_absolute_path(value: object, name: str) -> Path | None:
+def _optional_path(value: object, name: str) -> Path | None:
     if value is None:
         return None
-    path = Path(_text(value, name))
-    if not path.is_absolute():
-        raise ValueError(f"provider configuration {name} must be absolute")
-    return path
-
-
-def _positive_int(value: object, name: str) -> int:
-    if type(value) is not int or value < 1:
-        raise ValueError(f"provider configuration {name} is invalid")
-    return value
+    return Path(_text(value, name))
 
 
 def _timeout(value: object, name: str) -> float:
@@ -408,9 +378,3 @@ def _timeout(value: object, name: str) -> float:
     ):
         raise ValueError(f"provider configuration {name} is invalid")
     return float(value)
-
-
-def _utc_datetime(value: object, name: str) -> datetime:
-    if type(value) is not datetime or value.tzinfo is not UTC:
-        raise ValueError(f"provider configuration {name} must be UTC")
-    return value

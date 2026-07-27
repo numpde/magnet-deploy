@@ -4,19 +4,41 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import math
 from pathlib import Path
+
+from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
+from magnet_provider.run_generation import CreatedAtWindow, require_generation_id
 
 
 @dataclass(frozen=True, slots=True)
 class ProviderSharedPolicy:
+    """Retain intrinsically valid process-wide transport and drain policy."""
+
     server_a_origin: str
     server_a_http_io_timeout_seconds: float
     server_a_tls_ca_certificate_path: Path | None
     shutdown_drain_timeout_seconds: float
 
+    def __post_init__(self) -> None:
+        _require_text(self.server_a_origin, "server_a_origin")
+        _require_optional_absolute_path(self.server_a_tls_ca_certificate_path)
+        http_timeout = _positive_seconds(
+            self.server_a_http_io_timeout_seconds,
+            "server_a_http_io_timeout_seconds",
+        )
+        drain_timeout = _positive_seconds(
+            self.shutdown_drain_timeout_seconds,
+            "shutdown_drain_timeout_seconds",
+        )
+        object.__setattr__(self, "server_a_http_io_timeout_seconds", http_timeout)
+        object.__setattr__(self, "shutdown_drain_timeout_seconds", drain_timeout)
+
 
 @dataclass(frozen=True, slots=True)
 class CapabilityLanePolicy:
+    """Retain intrinsically valid admission and retry policy for one lane."""
+
     generation_id: str
     not_before: datetime
     not_after: datetime | None
@@ -26,3 +48,81 @@ class CapabilityLanePolicy:
     maximum_cancellation_observation_gap_seconds: float
     analysis_unavailable_initial_retry_interval_seconds: float
     analysis_unavailable_maximum_retry_interval_seconds: float
+
+    def __post_init__(self) -> None:
+        require_generation_id(self.generation_id)
+        CreatedAtWindow(self.not_before, self.not_after)
+        _require_feed_bounds(self.feed_page_size, self.feed_maximum_pages)
+        poll, gap = _cadence_intervals(self)
+        initial, maximum = _retry_intervals(self)
+        if maximum < initial:
+            raise ValueError("analysis retry maximum must not be below its initial value")
+        object.__setattr__(self, "operational_poll_interval_seconds", poll)
+        object.__setattr__(self, "maximum_cancellation_observation_gap_seconds", gap)
+        object.__setattr__(self, "analysis_unavailable_initial_retry_interval_seconds", initial)
+        object.__setattr__(self, "analysis_unavailable_maximum_retry_interval_seconds", maximum)
+
+
+def _require_text(value: object, name: str) -> None:
+    if type(value) is not str:
+        raise TypeError(f"{name} must be an exact str")
+    if not value or value != value.strip():
+        raise ValueError(f"{name} must be non-empty trimmed text")
+
+
+def _require_optional_absolute_path(value: object) -> None:
+    if value is None:
+        return
+    if not isinstance(value, Path):
+        raise TypeError("server_a_tls_ca_certificate_path must be a Path")
+    if not value.is_absolute():
+        raise ValueError("server_a_tls_ca_certificate_path must be absolute")
+
+
+def _positive_seconds(value: object, name: str) -> float:
+    if type(value) not in (int, float):
+        raise TypeError(f"{name} must be an exact int or float")
+    try:
+        valid = math.isfinite(value) and value > 0
+    except OverflowError:
+        valid = False
+    if not valid:
+        raise ValueError(f"{name} must be finite and positive")
+    return float(value)
+
+
+def _require_feed_bounds(page_size: object, maximum_pages: object) -> None:
+    if type(page_size) is not int:
+        raise TypeError("feed_page_size must be an exact int")
+    if not 0 < page_size <= MAX_JOB_FEED_PAGE_ITEMS:
+        raise ValueError("feed_page_size must fit the provider feed contract")
+    if type(maximum_pages) is not int:
+        raise TypeError("feed_maximum_pages must be an exact int")
+    if maximum_pages < 1:
+        raise ValueError("feed_maximum_pages must be positive")
+
+
+def _cadence_intervals(policy: CapabilityLanePolicy) -> tuple[float, float]:
+    return (
+        _positive_seconds(
+            policy.operational_poll_interval_seconds,
+            "operational_poll_interval_seconds",
+        ),
+        _positive_seconds(
+            policy.maximum_cancellation_observation_gap_seconds,
+            "maximum_cancellation_observation_gap_seconds",
+        ),
+    )
+
+
+def _retry_intervals(policy: CapabilityLanePolicy) -> tuple[float, float]:
+    return (
+        _positive_seconds(
+            policy.analysis_unavailable_initial_retry_interval_seconds,
+            "analysis_unavailable_initial_retry_interval_seconds",
+        ),
+        _positive_seconds(
+            policy.analysis_unavailable_maximum_retry_interval_seconds,
+            "analysis_unavailable_maximum_retry_interval_seconds",
+        ),
+    )
