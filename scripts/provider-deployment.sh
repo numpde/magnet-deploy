@@ -43,12 +43,19 @@ case "$action" in
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
-    runner-check|provider-check|provider-interpreter-outage-check)
+    runner-check)
         reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
         reject_command_line_input LOCALHOST_CA_CERTIFICATE \
             "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
         ;;
+    provider-check|provider-interpreter-outage-check)
+        reject_command_line_input DEPLOYMENT "${DEPLOYMENT_INPUT_ORIGIN:-}"
+        reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
+        reject_command_line_input LOCALHOST_CA_CERTIFICATE \
+            "${LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN:-}"
+        ;;
     config|up)
+        reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
         [[ "${PROVIDER_LOCALHOST:-0}" == 0 || \
             "${PROVIDER_LOCALHOST:-0}" == 1 ]] ||
             fail 'PROVIDER_LOCALHOST must be supplied by make as 0 or 1'
@@ -152,7 +159,6 @@ product_runner_service=
 product_session_volume=
 product_compose=
 product_check_compose=
-product_capability_key=
 product_runner_ref=
 product_binding_config_path=
 product_binding_config_template=
@@ -180,7 +186,6 @@ retain_product_inputs() {
 retain_single_product_capability() {
     [[ -z "$product_compose" ]] ||
         fail 'deployment currently supports exactly one product capability'
-    product_capability_key=$1
     product_runner_ref=$2
     retain_product_topology "$3" "$4" "$5" "$6"
     retain_product_inputs "$7" "$8" "$9" "${10}" "${11}" "${12}"
@@ -217,9 +222,9 @@ load_provider_product_deployment() {
         fail 'provider product declares no capability inputs'
 }
 
-require_product_runner() {
-    [[ "$1" == "$product_runner_ref" ]] || fail \
-        "provider product capability $product_capability_key requires RUNNER=$product_runner_ref"
+resolve_product_runner_inputs() {
+    RUNNER_INPUT_ORIGIN='command line' RUNNER_INPUT="$product_runner_ref" \
+        resolve_runner_inputs "$1" "$2" 1
 }
 
 export_product_capability_inputs() {
@@ -979,9 +984,8 @@ reconcile_owned_provider_fixture_init_container() {
     fi
 }
 
-# DESIGN-SMELL: This proof accepts any runner selector, but its peer fixture and
-# semantic input are E01-specific. Runner declarations cannot yet supply the
-# provider-level proof case required for another analysis kind.
+# DESIGN-SMELL: The default product still supplies one E01-specific proof
+# composition and semantic case rather than capability-owned proof inputs.
 run_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
@@ -1002,8 +1006,7 @@ run_provider_check() (
     require_source_file "$product_check_compose"
 
     local runner target
-    resolve_runner_inputs runner target 1 || exit $?
-    require_product_runner "$runner"
+    resolve_product_runner_inputs runner target || exit $?
     local runner_root="$repo_root/models/$runner/runner"
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
@@ -1665,8 +1668,7 @@ render_deployment_config() {
 
     local deployment runner target
     resolve_initialized_deployment deployment || exit $?
-    resolve_runner_inputs runner target 1 || exit $?
-    require_product_runner "$runner"
+    resolve_product_runner_inputs runner target || exit $?
 
     local localhost_ca_certificate
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
@@ -1960,8 +1962,7 @@ run_deployment_up() (
 
     local deployment runner target
     resolve_initialized_deployment deployment || exit $?
-    resolve_runner_inputs runner target 1 || exit $?
-    require_product_runner "$runner"
+    resolve_product_runner_inputs runner target || exit $?
     local localhost_ca_certificate
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
     local gpu_device status=0
@@ -2338,41 +2339,43 @@ with_capability_initialization_paths() {
     shift 3
     local binding_config="$config_directory/$7"
     local input_directory="$secret_directory/${10}"
-    "$callback" "$repo_root/$8" "$binding_config" \
+    "$callback" "$1" "$repo_root/$8" "$binding_config" \
         "${binding_config%/*}" "$repo_root/${11}" \
         "$input_directory/${11##*/}" "$input_directory"
 }
 
 preflight_capability_initialization() {
-    local binding_template=$1 binding_config=$2 capability_directory=$3
-    local input_template=$4 input_example=$5 input_directory=$6
+    local key=$1 binding_template=$2 binding_config=$3 capability_directory=$4
+    local input_template=$5 input_example=$6 input_directory=$7
     require_source_file "$binding_template"
     require_source_file "$input_template"
     preflight_directory "$capability_directory" \
-        'deployment capability config path' owner-write
+        "deployment capability $key config path" owner-write
     preflight_directory "$input_directory" \
-        'deployment capability input path' owner-write
-    preflight_destination_file "$binding_config" 'capability binding config' owner
+        "deployment capability $key input path" owner-write
+    preflight_destination_file "$binding_config" \
+        "capability $key binding config" owner
     preflight_destination_file "$input_example" \
-        'deployment capability input example' owner-write
+        "deployment capability $key input example" owner-write
 }
 
 publish_capability_initialization() {
-    local binding_template=$1 binding_config=$2 capability_directory=$3
-    local input_template=$4 input_example=$5 input_directory=$6
+    local key=$1 binding_template=$2 binding_config=$3 capability_directory=$4
+    local input_template=$5 input_example=$6 input_directory=$7
     ensure_directory "$capability_directory" 0755 \
-        'deployment capability config path' owner-write
+        "deployment capability $key config path" owner-write
     ensure_directory "$input_directory" 0700 \
-        'deployment capability input path' owner-write
+        "deployment capability $key input path" owner-write
     publish_config_if_absent "$binding_template" "$binding_config"
-    normalize_file_control "$binding_config" 'capability binding config'
+    normalize_file_control "$binding_config" "capability $key binding config"
     refresh_capability_input_example "$input_template" "$input_example"
 }
 
 describe_capability_initialization() {
-    local _binding_template=$1 binding_config=$2 _capability_directory=$3
-    local _input_template=$4 _input_example=$5 input_directory=$6
-    printf '  Edit: %s\n  Add capability input: %s/*.toml\n' \
+    local key=$1 _binding_template=$2 binding_config=$3
+    local _capability_directory=$4 _input_template=$5 _input_example=$6
+    local input_directory=$7
+    printf '  Capability %s:\n    Edit: %s\n    Add input: %s/*.toml\n' "$key" \
         "${binding_config#"$repo_root/"}" "${input_directory#"$repo_root/"}"
 }
 

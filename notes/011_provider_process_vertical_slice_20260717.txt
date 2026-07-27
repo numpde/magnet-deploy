@@ -98,7 +98,7 @@ The production deployment now consists of:
   provider package and its dependency-light typed E01 input;
 - `~/repos/magnet-deploy/compose/provider.yml`, which joins that image to one
   selected runner through the private UDS volume; and
-- `make provider/test/runtime RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64`, which
+- `make provider/test/runtime TARGET=cpu-x86_64`, which
   drives the production images through an internal-only TLS peer and one real
   checkpoint-backed Job without live credentials or external network access;
   and `provider/test/resilience`, which holds that peer's interpreter at HTTP
@@ -270,8 +270,8 @@ Operator sequence and effect state
 2. From a clean committed checkout, build one selected runner image. The
    independently derived provider and runner input IDs allow either image to be
    reused after unrelated commits.
-3. Run `provider/deployment/up` with explicit `DEPLOYMENT`, `RUNNER`, and
-   `TARGET` values.
+3. Run `provider/deployment/up` with explicit `DEPLOYMENT` and `TARGET` values;
+   the selected provider product supplies its runner.
 4. Use `provider/deployment/status` with `DEPLOYMENT` to observe both containers and, while the
    provider is running, its live lifecycle record.
 5. Use `provider/deployment/down` with `DEPLOYMENT` to remove the provider and runner containers. It

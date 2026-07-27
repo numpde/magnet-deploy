@@ -313,8 +313,7 @@ run_deployment_config() {
         IMAGE_PLATFORM=linux/amd64 \
         DEPLOYMENT_INPUT=test \
         DEPLOYMENT_INPUT_ORIGIN='command line' \
-        RUNNER_INPUT=test_runner \
-        RUNNER_INPUT_ORIGIN='command line' \
+        RUNNER_INPUT_ORIGIN=undefined \
         TARGET_INPUT=cpu \
         TARGET_INPUT_ORIGIN='command line' \
         GPU_DEVICE_INPUT_ORIGIN=undefined \
@@ -352,11 +351,11 @@ mapfile -t config_commands < "$docker_log"
     fail 'deployment config did not atomically project its exact committed inputs'
 git -C "$fixture" restore -- unrelated.txt
 
-run_deployment_config RUNNER_INPUT=other_runner
+run_deployment_config \
+    RUNNER_INPUT_ORIGIN='command line' RUNNER_INPUT=other_runner
 [[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
-    "$(<"$config_stderr")" == \
-        *'provider product capability test requires RUNNER=test_runner'* ]] ||
-    fail 'deployment config accepted a runner outside the selected product'
+    "$(<"$config_stderr")" == *"RUNNER is not an input to repository operation 'config'"* ]] ||
+    fail 'deployment config accepted a product-owned runner selector'
 
 run_deployment_config \
     TARGET_INPUT=cuda \

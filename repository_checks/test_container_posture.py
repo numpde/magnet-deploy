@@ -268,9 +268,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         base_environment = os.environ.copy() | {
             "DEPLOYMENT_INPUT": "test-deployment",
             "DEPLOYMENT_INPUT_ORIGIN": "command line",
-            "RUNNER_INPUT": "valid_runner",
             "TARGET_INPUT": "valid_target",
-            "RUNNER_INPUT_ORIGIN": "command line",
             "TARGET_INPUT_ORIGIN": "command line",
         }
         for name in (

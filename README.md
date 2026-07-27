@@ -84,13 +84,11 @@ public CA:
 ```sh
 make provider/deployment/config/localhost \
   DEPLOYMENT=localhost \
-  RUNNER=e_01_jvae_nmrexp \
   TARGET=cpu-x86_64 \
   LOCALHOST_CA_CERTIFICATE="$HOME/repos/traefik-nmr-api/state/dev-local/tls/ca.crt"
 
 make provider/deployment/up/localhost \
   DEPLOYMENT=localhost \
-  RUNNER=e_01_jvae_nmrexp \
   TARGET=cpu-x86_64 \
   LOCALHOST_CA_CERTIFICATE="$HOME/repos/traefik-nmr-api/state/dev-local/tls/ca.crt"
 ```
@@ -118,12 +116,10 @@ make provider/secrets/prepare DEPLOYMENT=prod
 
 make provider/deployment/config \
   DEPLOYMENT=prod \
-  RUNNER=e_01_jvae_nmrexp \
   TARGET=cpu-x86_64
 
 make provider/deployment/up \
   DEPLOYMENT=prod \
-  RUNNER=e_01_jvae_nmrexp \
   TARGET=cpu-x86_64
 ```
 

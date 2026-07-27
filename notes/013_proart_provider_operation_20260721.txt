@@ -151,7 +151,6 @@ Start the named provider and runner with the ordinary public-HTTPS target:
 ```sh
 make provider/deployment/up \
   DEPLOYMENT=nmr-dapp32-com \
-  RUNNER=e_01_jvae_nmrexp \
   TARGET=cuda13-x86_64 \
   GPU_DEVICE=GPU-75078110-7bdd-beaa-2195-2ba33a555cd7
 ```
