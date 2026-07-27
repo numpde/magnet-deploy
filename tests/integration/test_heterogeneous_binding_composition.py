@@ -167,6 +167,7 @@ def _spool_lane(config: _SpoolInput) -> CapabilityLaneSpec:
 
 
 PRODUCT = ProviderProduct(
+    product_id="heterogeneous_fixture",
     capabilities=(_UNIX_DEFINITION, _SPOOL_DEFINITION),
     decode_config=_decode_product,
 )

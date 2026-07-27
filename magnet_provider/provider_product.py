@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Protocol
 
 from magnet_provider.capability_definition import CapabilityDefinition
 from magnet_provider.capability_lane import CapabilityLaneSpec
 from magnet_provider.provider_policy import ProviderSharedPolicy
+
+
+_PRODUCT_ID = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
+_MAX_PRODUCT_ID_CHARACTERS = 128
 
 
 class ProviderConfigDecoder(Protocol):
@@ -39,6 +44,7 @@ class ProviderExecutionPlan:
 
 @dataclass(frozen=True, slots=True)
 class ProviderProduct:
+    product_id: str
     capabilities: tuple[CapabilityDefinition, ...]
     decode_config: ProviderConfigDecoder
 
@@ -49,6 +55,7 @@ class ProviderProduct:
 def _validate_product(product: ProviderProduct) -> None:
     if type(product) is not ProviderProduct:
         raise TypeError("product must be an exact ProviderProduct")
+    _validate_product_id(product.product_id)
     if type(product.capabilities) is not tuple or not product.capabilities:
         raise TypeError("capabilities must be a non-empty exact tuple")
     if any(type(item) is not CapabilityDefinition for item in product.capabilities):
@@ -56,6 +63,15 @@ def _validate_product(product: ProviderProduct) -> None:
     if not callable(product.decode_config):
         raise TypeError("decode_config must be callable")
     _require_unique_product_facts(product)
+
+
+def _validate_product_id(value: object) -> None:
+    if (
+        type(value) is not str
+        or len(value) > _MAX_PRODUCT_ID_CHARACTERS
+        or _PRODUCT_ID.fullmatch(value) is None
+    ):
+        raise ValueError("product_id must be a bounded lower-snake identifier")
 
 
 def _require_unique_product_facts(product: ProviderProduct) -> None:

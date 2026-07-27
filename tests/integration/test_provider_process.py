@@ -5094,6 +5094,7 @@ def _product(
     if definition is None:
         definition = _fixture_definition()
     return ProviderProduct(
+        product_id="fixture",
         capabilities=(definition,),
         decode_config=Mock(),
     )
@@ -5112,6 +5113,7 @@ def _multi_capability_product() -> ProviderProduct:
         terminal_state_slot="terminal-intent.fixture-two.v1.json",
     )
     return ProviderProduct(
+        product_id="multi_fixture",
         capabilities=(first, second),
         decode_config=Mock(),
     )

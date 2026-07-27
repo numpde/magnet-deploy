@@ -68,7 +68,11 @@ def _shared_policy() -> ProviderSharedPolicy:
 def _two_capability_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
     first = _capability()
     second = _capability(key="other", analysis_kind_ref="other_analysis")
-    product = ProviderProduct((first, second), _DECODER)
+    product = ProviderProduct(
+        product_id="fixture",
+        capabilities=(first, second),
+        decode_config=_DECODER,
+    )
     plan = ProviderExecutionPlan(_shared_policy(), (_lane(first), _lane(second)))
     return product, plan
 
@@ -76,15 +80,31 @@ def _two_capability_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
 class ProviderProductTests(unittest.TestCase):
     def test_retains_one_closed_capability_tuple(self) -> None:
         capabilities = (_capability(),)
-        product = ProviderProduct(capabilities=capabilities, decode_config=_DECODER)
+        product = ProviderProduct(
+            product_id="fixture",
+            capabilities=capabilities,
+            decode_config=_DECODER,
+        )
 
+        self.assertEqual(product.product_id, "fixture")
         self.assertIs(product.capabilities, capabilities)
         self.assertIs(product.decode_config, _DECODER)
+
+    def test_rejects_invalid_product_ids(self) -> None:
+        invalid = (object(), "", "Upper", "two__parts", "trailing_", "a" * 129)
+        for product_id in invalid:
+            with self.subTest(product_id=product_id), self.assertRaises(ValueError):
+                ProviderProduct(  # type: ignore[arg-type]
+                    product_id=product_id,
+                    capabilities=(_capability(),),
+                    decode_config=_DECODER,
+                )
 
     def test_rejects_empty_or_non_tuple_capabilities(self) -> None:
         for capabilities in ((), [_capability()]):
             with self.subTest(capabilities=capabilities), self.assertRaises(TypeError):
                 ProviderProduct(  # type: ignore[arg-type]
+                    product_id="fixture",
                     capabilities=capabilities,
                     decode_config=_DECODER,
                 )
@@ -92,6 +112,7 @@ class ProviderProductTests(unittest.TestCase):
     def test_rejects_non_definition_members(self) -> None:
         with self.assertRaisesRegex(TypeError, "CapabilityDefinition"):
             ProviderProduct(  # type: ignore[arg-type]
+                product_id="fixture",
                 capabilities=(object(),),
                 decode_config=_DECODER,
             )
@@ -106,7 +127,9 @@ class ProviderProductTests(unittest.TestCase):
                 ValueError, reason
             ):
                 ProviderProduct(
-                    capabilities=(first, second), decode_config=_DECODER
+                    product_id="fixture",
+                    capabilities=(first, second),
+                    decode_config=_DECODER,
                 )
 
     def test_rejects_duplicate_terminal_state_slots(self) -> None:
@@ -117,11 +140,16 @@ class ProviderProductTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(ValueError, "terminal state slots"):
-            ProviderProduct(capabilities=(first, second), decode_config=_DECODER)
+            ProviderProduct(
+                product_id="fixture",
+                capabilities=(first, second),
+                decode_config=_DECODER,
+            )
 
     def test_rejects_non_callable_decoder(self) -> None:
         with self.assertRaisesRegex(TypeError, "decode_config"):
             ProviderProduct(
+                product_id="fixture",
                 capabilities=(_capability(),),
                 decode_config=object(),  # type: ignore[arg-type]
             )
@@ -131,7 +159,11 @@ class ProviderProductTests(unittest.TestCase):
             pass
 
         with self.assertRaisesRegex(TypeError, "exact ProviderProduct"):
-            ProductSubclass(capabilities=(_capability(),), decode_config=_DECODER)
+            ProductSubclass(
+                product_id="fixture",
+                capabilities=(_capability(),),
+                decode_config=_DECODER,
+            )
 
     def test_execution_plan_retains_exact_configured_lanes(self) -> None:
         shared = _shared_policy()
@@ -172,7 +204,11 @@ class ProviderProductTests(unittest.TestCase):
                 )
 
     def test_product_plan_rejects_wrong_carrier(self) -> None:
-        product = ProviderProduct((_capability(),), _DECODER)
+        product = ProviderProduct(
+            product_id="fixture",
+            capabilities=(_capability(),),
+            decode_config=_DECODER,
+        )
 
         with self.assertRaisesRegex(TypeError, "exact ProviderExecutionPlan"):
             require_product_execution_plan(product, object())  # type: ignore[arg-type]
