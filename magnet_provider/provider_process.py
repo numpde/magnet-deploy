@@ -763,6 +763,47 @@ def _capability_lane_operations(
     )
 
 
+async def _finalize_provider(
+    server_http: httpx.AsyncClient,
+    provider_client: ProviderHttpClient | None,
+    resources: tuple[_CapabilityLaneResources, ...],
+    loop: asyncio.AbstractEventLoop,
+    installed_signal_handlers: tuple[signal.Signals, ...],
+    failures: set[_CleanupFailureKey],
+) -> None:
+    """Close process-owned resources in their established dependency order."""
+
+    await _close_server_and_capabilities(
+        server_http,
+        tuple(item.binding.runtime_owner for item in resources),
+        failures=failures,
+    )
+    if provider_client is not None:
+        await _attempt_cleanup(
+            provider_client.join_response_cleanup(),
+            failures=failures,
+            operation="provider_response_cleanup_join",
+        )
+    if resources:
+        _close_terminal_intent_stores(
+            tuple((item.identity, item.terminal_intents) for item in resources),
+            failures=failures,
+        )
+    _remove_signal_handlers(loop, installed_signal_handlers, failures)
+
+
+def _remove_signal_handlers(
+    loop: asyncio.AbstractEventLoop,
+    handlers: tuple[signal.Signals, ...],
+    failures: set[_CleanupFailureKey],
+) -> None:
+    for handled_signal in reversed(handlers):
+        try:
+            loop.remove_signal_handler(handled_signal)
+        except Exception:
+            _report_cleanup_failure(failures, operation="signal_handler_remove")
+
+
 async def _run_lane_collection(
     pace: _Pace,
     *,
@@ -874,35 +915,16 @@ async def _run_provider(
         except _ProcessOperationFailed:
             exit_code = 1
     finally:
-        await _close_server_and_capabilities(
-            server_http,
-            tuple(item.binding.runtime_owner for item in resources),
-            failures=cleanup_failures,
-        )
-        if provider_client is not None:
-            await _attempt_cleanup(
-                provider_client.join_response_cleanup(),
-                failures=cleanup_failures,
-                operation="provider_response_cleanup_join",
-            )
-        if resources:
-            _close_terminal_intent_stores(
-                tuple(
-                    (item.identity, item.terminal_intents)
-                    for item in resources
-                ),
-                failures=cleanup_failures,
-            )
         # Repeated signals remain idempotent stop requests throughout cleanup;
         # Docker's outer stop fence, not a second signal, owns hard preemption.
-        for handled_signal in reversed(installed_signal_handlers):
-            try:
-                loop.remove_signal_handler(handled_signal)
-            except Exception:
-                _report_cleanup_failure(
-                    cleanup_failures,
-                    operation="signal_handler_remove",
-                )
+        await _finalize_provider(
+            server_http,
+            provider_client,
+            tuple(resources),
+            loop,
+            tuple(installed_signal_handlers),
+            cleanup_failures,
+        )
     if cleanup_failures:
         return 1
     return exit_code
