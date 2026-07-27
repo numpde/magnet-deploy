@@ -29,6 +29,8 @@ for script in \
     cp -- "$source_root/scripts/$script" "$fixture/scripts/$script"
     chmod 0755 "$fixture/scripts/$script"
 done
+cp -- "$source_root/scripts/toml-to-bash.py" \
+    "$fixture/scripts/toml-to-bash.py"
 cp -- "$source_root/repository_checks/fixtures/fake-docker.sh" \
     "$test_tools/docker"
 chmod 0755 "$test_tools/docker"
@@ -68,8 +70,10 @@ write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
 write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
 write_fixture compose/provider-localhost.yml $'services: {}\n'
-write_fixture products/default/provider-deployment.bash \
-    $'declare_provider_capability test test_runner runner-e01 runner-session-e01 models/e_01_jvae_nmrexp/provider/provider.compose.yml models/e_01_jvae_nmrexp/provider/provider-check.compose.yml capabilities/e01.toml models/e_01_jvae_nmrexp/provider/e01.toml.example E01_BINDING_CONFIG_PATH openai-chat-completions.d secrets/openai-chat-completions.d/10-remote.toml.example INTERPRETER_CONFIG_PATH\n'
+write_fixture products/default/provider-deployment.toml \
+    $'capability_manifests = ["models/e_01_jvae_nmrexp/provider/deployment.toml"]\n'
+write_fixture models/e_01_jvae_nmrexp/provider/deployment.toml \
+    $'capability_key = "e01"\nrunner_ref = "test_runner"\nrunner_service = "runner-e01"\nrunner_volume = "runner-session-e01"\nbinding_config_environment = "E01_BINDING_CONFIG_PATH"\nsecret_input_path = "openai-chat-completions.d"\nsecret_example_template = "secrets/openai-chat-completions.d/10-remote.toml.example"\nsecret_input_environment = "INTERPRETER_CONFIG_PATH"\n'
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
 write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \

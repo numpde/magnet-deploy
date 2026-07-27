@@ -64,11 +64,12 @@ scripts/*
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
+!scripts/toml-to-bash.py
 !products/
 products/*
 !products/default/
 products/default/*
-!products/default/provider-deployment.bash
+!products/default/provider-deployment.toml
 !models/
 models/*
 !models/*/
@@ -76,6 +77,7 @@ models/*/*
 !models/*/runner/
 models/*/runner/*
 !models/*/provider/
+!models/*/provider/deployment.toml
 !models/*/provider/magnet_provider_bindings/
 !models/*/provider/magnet_provider_bindings/*/
 !models/*/provider/magnet_provider_bindings/*/*.py

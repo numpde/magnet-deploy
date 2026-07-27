@@ -145,8 +145,12 @@ readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
-readonly provider_product_deployment="$repo_root/products/default/provider-deployment.bash"
-provider_product_declaration=
+readonly provider_product_deployment="$repo_root/products/default/provider-deployment.toml"
+readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
+declare -a product_capability_manifests=()
+declare -a product_capability_keys=()
+declare -A product_capability_fact_cache=()
+declare -A product_capability_keys_seen=()
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
@@ -168,53 +172,118 @@ product_secret_example_template=
 product_secret_input_environment=
 
 retain_product_topology() {
-    product_runner_service=$1
-    product_session_volume=$2
-    product_compose="$repo_root/$3"
-    product_check_compose="$repo_root/$4"
+    local manifest=$1
+    read_capability_fact product_runner_service "$manifest" runner_service
+    read_capability_fact product_session_volume "$manifest" runner_volume
+    # Each model owns the provider and proof contributions beside its manifest.
+    product_compose="${manifest%/*}/provider.compose.yml"
+    product_check_compose="${manifest%/*}/provider-check.compose.yml"
 }
 
 retain_product_inputs() {
-    product_binding_config_path=$1
-    product_binding_config_template="$repo_root/$2"
-    product_binding_config_environment=$3
-    product_secret_input_path=$4
-    product_secret_example_template="$repo_root/$5"
-    product_secret_input_environment=$6
+    local key=$1 manifest=$2 secret_template
+    # The capability key fixes its deployed document and reviewed template name.
+    product_binding_config_path="capabilities/$key.toml"
+    product_binding_config_template="${manifest%/*}/$key.toml.example"
+    read_capability_fact \
+        product_binding_config_environment "$manifest" \
+        binding_config_environment
+    read_capability_path_component \
+        product_secret_input_path "$manifest" secret_input_path
+    read_capability_fact secret_template "$manifest" secret_example_template
+    product_secret_example_template="$repo_root/$secret_template"
+    read_capability_fact \
+        product_secret_input_environment "$manifest" secret_input_environment
 }
 
 retain_single_product_capability() {
     [[ -z "$product_compose" ]] ||
         fail 'deployment currently supports exactly one product capability'
-    product_runner_ref=$2
-    retain_product_topology "$3" "$4" "$5" "$6"
-    retain_product_inputs "$7" "$8" "$9" "${10}" "${11}" "${12}"
+    local key=$1 manifest=$2
+    read_capability_fact product_runner_ref "$manifest" runner_ref
+    retain_product_topology "$manifest"
+    retain_product_inputs "$key" "$manifest"
+}
+
+read_toml_string() {
+    local -n toml_output=$1
+    local source=$2 status=0
+    shift 2
+    require_source_file "$source"
+    toml_output="$(python3 -B -P "$toml_to_bash" string "$source" "$@")" || status=$?
+    (( status == 0 )) || return "$status"
+}
+
+read_toml_strings() {
+    local -n toml_output=$1
+    local source=$2 rendered status=0
+    shift 2
+    require_source_file "$source"
+    rendered="$(python3 -B -P "$toml_to_bash" strings "$source" "$@")" || status=$?
+    (( status == 0 )) || return "$status"
+    toml_output=()
+    [[ -z "$rendered" ]] || mapfile -t toml_output <<< "$rendered"
+}
+
+read_capability_fact() {
+    local -n fact_output=$1
+    local manifest=$2 name=$3 fact_value index="$2"$'\t'"$3"
+    # Preflight and publication must use the same reviewed declaration value.
+    if [[ -n "${product_capability_fact_cache[$index]+cached}" ]]; then
+        fact_output=${product_capability_fact_cache[$index]}
+        return 0
+    fi
+    read_toml_string fact_value "$manifest" "$name" || return
+    [[ -n "$fact_value" ]] ||
+        fail "provider capability manifest has an empty $name: $manifest"
+    product_capability_fact_cache[$index]=$fact_value
+    fact_output=$fact_value
+}
+
+read_capability_path_component() {
+    local -n component_output=$1
+    local manifest=$2 name=$3 component
+    read_capability_fact component "$manifest" "$name" || return
+    [[ "$component" != . && "$component" != .. && "$component" != */* ]] ||
+        fail "provider capability $name must be one path component: $manifest"
+    component_output=$component
 }
 
 visit_provider_capabilities() {
-    local callback=$1
+    local callback=$1 index
     shift
-    local -a callback_arguments=("$@")
-    # Bash's dynamic scope lets the sourced declaration call only this
-    # consumer for the duration of the visit.
-    declare_provider_capability() {
-        [[ $# -eq 12 ]] || fail 'provider capability declaration is incomplete'
-        "$callback" "${callback_arguments[@]}" "$@"
-    }
-    source /dev/stdin <<< "$provider_product_declaration"
-    unset -f declare_provider_capability
+    for index in "${!product_capability_manifests[@]}"; do
+        "$callback" "${product_capability_keys[$index]}" \
+            "${product_capability_manifests[$index]}" "$@"
+    done
+}
+
+retain_product_capability_manifest() {
+    local manifest="$repo_root/$1" key
+    read_capability_path_component key "$manifest" capability_key
+    [[ -z "${product_capability_keys_seen[$key]+declared}" ]] ||
+        fail "provider product repeats capability key: $key"
+    product_capability_keys_seen[$key]=1
+    product_capability_keys+=("$key")
+    product_capability_manifests+=("$manifest")
 }
 
 load_provider_product_declaration() {
+    local -a manifests=()
     require_source_file "$provider_product_deployment"
-    provider_product_declaration="$(<"$provider_product_deployment")"
-    [[ -n "$provider_product_declaration" ]] ||
+    require_source_file "$toml_to_bash"
+    read_toml_strings manifests \
+        "$provider_product_deployment" capability_manifests || return
+    ((${#manifests[@]} > 0)) ||
         fail 'provider product declaration is empty'
+    local manifest
+    for manifest in "${manifests[@]}"; do
+        retain_product_capability_manifest "$manifest"
+    done
 }
 
 load_provider_product_deployment() {
     load_provider_product_declaration
-    # The product declaration calls only the visitor supplied by its consumer.
     visit_provider_capabilities retain_single_product_capability
     [[ -n "$product_compose" ]] ||
         fail 'provider product declares no deployable capability'
@@ -2335,13 +2404,17 @@ normalize_file_control() {
 }
 
 with_capability_initialization_paths() {
-    local callback=$1 config_directory=$2 secret_directory=$3
-    shift 3
-    local binding_config="$config_directory/$7"
-    local input_directory="$secret_directory/${10}"
-    "$callback" "$1" "$repo_root/$8" "$binding_config" \
-        "${binding_config%/*}" "$repo_root/${11}" \
-        "$input_directory/${11##*/}" "$input_directory"
+    local key=$1 manifest=$2 callback=$3
+    local config_directory=$4 secret_directory=$5
+    local secret_path secret_template
+    read_capability_path_component secret_path "$manifest" secret_input_path
+    read_capability_fact secret_template "$manifest" secret_example_template
+    local binding_config="$config_directory/capabilities/$key.toml"
+    local input_directory="$secret_directory/$secret_path"
+    "$callback" "$key" "${manifest%/*}/$key.toml.example" \
+        "$binding_config" "${binding_config%/*}" \
+        "$repo_root/$secret_template" \
+        "$input_directory/${secret_template##*/}" "$input_directory"
 }
 
 preflight_capability_initialization() {

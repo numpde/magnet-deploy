@@ -1,0 +1,9 @@
+capability_key = "e01"
+runner_ref = "e_01_jvae_nmrexp"
+runner_service = "runner-e01"
+runner_volume = "runner-session-e01"
+
+binding_config_environment = "E01_BINDING_CONFIG_PATH"
+secret_input_path = "openai-chat-completions.d"
+secret_example_template = "secrets/openai-chat-completions.d/10-remote.toml.example"
+secret_input_environment = "INTERPRETER_CONFIG_PATH"

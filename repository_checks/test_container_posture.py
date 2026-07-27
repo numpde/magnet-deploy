@@ -445,16 +445,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             for name in ("operator-input.sh", "provider-deployment.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
             _copy_default_product_deployment(root)
-            product = root / "products/default/provider-deployment.bash"
+            product = root / "products/default/provider-deployment.toml"
             product.write_text(
-                product.read_text()
-                + "\ndeclare_provider_capability other other_runner "
-                "runner-other runner-session-other "
-                "models/other/provider/provider.compose.yml "
-                "models/other/provider/provider-check.compose.yml "
-                "capabilities/other.toml models/other/provider/other.toml.example "
-                "OTHER_CONFIG_PATH other-input.d "
-                "secrets/other-input.d/20-local.toml.example OTHER_INPUT_PATH\n"
+                product.read_text().replace(
+                    "]\n",
+                    '  "models/other/provider/deployment.toml",\n]\n',
+                ),
+                encoding="ascii",
             )
             config = root / "config"
             config.mkdir()
@@ -462,12 +459,28 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 "provider config\n", encoding="ascii"
             )
             e01_template = root / "models/e_01_jvae_nmrexp/provider"
-            e01_template.mkdir(parents=True)
+            e01_template.mkdir(parents=True, exist_ok=True)
             (e01_template / "e01.toml.example").write_text(
                 "E01 config\n", encoding="ascii"
             )
             other_template = root / "models/other/provider"
             other_template.mkdir(parents=True)
+            marker_name = f"PWNED_{Path(temporary_directory).name}"
+            other_input_name = (
+                f"other $(touch {marker_name}) `echo` 'quoted' *"
+            )
+            (other_template / "deployment.toml").write_text(
+                'capability_key = "other"\n'
+                'runner_ref = "other_runner"\n'
+                'runner_service = "runner-other"\n'
+                'runner_volume = "runner-session-other"\n'
+                'binding_config_environment = "OTHER_CONFIG_PATH"\n'
+                f'secret_input_path = "{other_input_name}"\n'
+                f'secret_example_template = '
+                f'"secrets/{other_input_name}/20-local.toml.example"\n'
+                'secret_input_environment = "OTHER_INPUT_PATH"\n',
+                encoding="ascii",
+            )
             (other_template / "other.toml.example").write_text(
                 "other config\n", encoding="ascii"
             )
@@ -476,7 +489,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             (endpoint / "10-remote.toml.example").write_text(
                 "endpoint config\n", encoding="ascii"
             )
-            other_input = root / "secrets/other-input.d"
+            other_input = root / "secrets" / other_input_name
             other_input.mkdir()
             (other_input / "20-local.toml.example").write_text(
                 "other input\n", encoding="ascii"
@@ -515,7 +528,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             installed_other_example = (
                 root
-                / "secrets/deployments/local-a/other-input.d"
+                / "secrets/deployments/local-a"
+                / other_input_name
                 / "20-local.toml.example"
             )
 
@@ -536,6 +550,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
             self.assertEqual(other_config.read_text(), "other config\n")
             self.assertEqual(installed_other_example.read_text(), "other input\n")
+            self.assertFalse((Path.cwd() / marker_name).exists())
 
             provider_config.write_text("operator config\n", encoding="ascii")
             provider_config.chmod(0o664)
@@ -1416,7 +1431,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn('readonly provider_compose="$repo_root/compose/provider.yml"', runtime)
         self.assertIn(
             'provider_product_deployment="$repo_root/products/default/'
-            'provider-deployment.bash"',
+            'provider-deployment.toml"',
             runtime,
         )
         self.assertIn(
@@ -1782,12 +1797,15 @@ def _policy_lines(path: Path) -> list[str]:
 
 
 def _copy_default_product_deployment(root: Path) -> None:
-    destination = root / "products/default/provider-deployment.bash"
-    destination.parent.mkdir(parents=True)
-    shutil.copy2(
-        REVIEWED_ROOT / "products/default/provider-deployment.bash",
-        destination,
+    sources = (
+        "products/default/provider-deployment.toml",
+        "models/e_01_jvae_nmrexp/provider/deployment.toml",
+        "scripts/toml-to-bash.py",
     )
+    for relative in sources:
+        destination = root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REVIEWED_ROOT / relative, destination)
 
 
 def _policy_lines_from_text(value: str) -> list[str]:
