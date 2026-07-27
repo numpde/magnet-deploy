@@ -3018,6 +3018,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             **_cleanup_facts(second, "terminal_intent_store"),
         )
 
+    async def test_activation_failure_stops_and_joins_live_sibling(self) -> None:
+        probe = _MultiLaneActivationFailureProbe()
+        with self.assertRaises(RuntimeError) as raised:
+            await probe.run()
+        self.assertIs(raised.exception, probe.failure)
+        probe.assert_evidence(self)
+
     async def test_preflight_prepares_every_registration_in_order(self) -> None:
         product = _multi_capability_product()
         lanes = tuple(
@@ -5265,6 +5272,154 @@ class _MultiLaneAssemblyProbe:
             "terminal-intent.fixture.v1.json",
             "terminal-intent.fixture-two.v1.json",
         ]
+
+
+class _MultiLaneActivationFailureProbe:
+    def __init__(self) -> None:
+        base = _multi_capability_product()
+        self.definitions = tuple(
+            item.definition for item in base.registrations
+        )
+        self.failure = RuntimeError("private capability activation failure")
+        self.live_serving = asyncio.Event()
+        self.live_joined = asyncio.Event()
+        self.release_live = asyncio.Event()
+        self.lifecycle_events: list[str] = []
+        self.runtimes = tuple(self._runtime(item) for item in self.definitions)
+        registrations = self._registrations()
+        self.product = ProviderProduct("multi_fixture", registrations, Mock())
+        self.plan = _multi_capability_plan(self.product)
+        self.stores = tuple(
+            _NamedTerminalIntents(
+                f"{item.identity.key}_store", self.lifecycle_events
+            )
+            for item in self.definitions
+        )
+
+    def _runtime(self, definition: CapabilityDefinition) -> Mock:
+        identity = definition.identity
+        runtime = Mock()
+        runtime.processor = _TrackingProcessor(
+            identity.analysis_kind_ref, ready=True
+        )
+        runtime.runner_ref = identity.runner_ref
+        runtime.runner_contract_id = identity.runner_contract_id
+        runtime.interrupt = AsyncMock()
+        runtime.aclose = AsyncMock(
+            side_effect=lambda: self.lifecycle_events.append(
+                f"{identity.key}_runtime_close"
+            )
+        )
+        return runtime
+
+    def _registrations(self) -> tuple[CapabilityRegistration, ...]:
+        return tuple(self._registration(index) for index in range(2))
+
+    def _registration(self, index: int) -> CapabilityRegistration:
+        definition = self.definitions[index]
+        runtime = self.runtimes[index]
+
+        def prepare(contract: AnalysisContract) -> PreparedCapabilityBinding:
+            preparation = self._fail_activation if index else lambda _runtime: None
+            return _prepared_binding(
+                definition.identity, contract, runtime, preparation
+            )
+
+        return CapabilityRegistration(definition, prepare)
+
+    def _fail_activation(self, _runtime: object) -> None:
+        raise self.failure
+
+    async def recover(self, *, spec: CapabilityLaneSpec, **_arguments: object):
+        if spec.registration.definition is self.definitions[1]:
+            await self.live_serving.wait()
+        return None
+
+    async def serve(self, *, lane: object, **_arguments: object) -> int:
+        identity = lane.capability.identity  # type: ignore[union-attr]
+        if identity is not self.definitions[0].identity:
+            raise AssertionError("failed runtime must not enter service")
+        self.live_serving.set()
+        try:
+            await self.release_live.wait()
+        finally:
+            self.lifecycle_events.append("live_joined")
+            self.live_joined.set()
+        return 0
+
+    def authority(self, identity: CapabilityIdentity, *_arguments: object):
+        definition = next(
+            item for item in self.definitions if item.identity is identity
+        )
+        return _fixture_authority(definition)
+
+    async def run(self) -> int:
+        loop = asyncio.get_running_loop()
+        with (
+            self._patches(),
+            patch.object(loop, "add_signal_handler"),
+            patch.object(loop, "remove_signal_handler"),
+        ):
+            return await asyncio.wait_for(
+                _run_provider(
+                    self.product,
+                    Path("/unused"),
+                    maximum_shutdown_drain_seconds=330,
+                ),
+                1,
+            )
+
+    def _patches(self):
+        return patch.multiple(
+            "magnet_provider.provider_process",
+            **self._boundary_replacements(),
+            **self._lane_replacements(),
+        )
+
+    def _boundary_replacements(self) -> dict[str, object]:
+        return {
+            "_load_startup_inputs": Mock(
+                return_value=(self.plan, _signing_credential())
+            ),
+            "_load_analysis_contract": Mock(side_effect=_analysis_contract_for),
+            "_construct_run_authority": Mock(side_effect=self.authority),
+            "_open_server_http_client": Mock(
+                return_value=_TrackedCloseOwner("server")
+            ),
+            "_construct_provider_client": Mock(
+                return_value=_TrackedProviderClient([])
+            ),
+            "FileTerminalIntentStore": Mock(side_effect=self.stores),
+        }
+
+    def _lane_replacements(self) -> dict[str, object]:
+        return {
+            "_serve_terminal_recovery": AsyncMock(side_effect=self.recover),
+            "_serve": AsyncMock(side_effect=self.serve),
+            "_publish_status": Mock(),
+        }
+
+    def assert_evidence(self, test: unittest.TestCase) -> None:
+        test.assertTrue(self.live_joined.is_set())
+        for runtime in self.runtimes:
+            runtime.aclose.assert_awaited_once_with()
+        joined = self.lifecycle_events.index("live_joined")
+        runtime_closes = tuple(
+            self.lifecycle_events.index(f"{item.identity.key}_runtime_close")
+            for item in self.definitions
+        )
+        test.assertLess(joined, min(runtime_closes))
+        for item in self.definitions:
+            test.assertEqual(
+                self.lifecycle_events.count(
+                    f"{item.identity.key}_store_close"
+                ),
+                1,
+            )
+        test.assertEqual(
+            self.lifecycle_events[-2:],
+            ["fixture_two_store_close", "fixture_store_close"],
+        )
 
 
 async def _run_multi_lane_provider(
