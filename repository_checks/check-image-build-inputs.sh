@@ -70,10 +70,11 @@ write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
 write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
 write_fixture compose/provider-localhost.yml $'services: {}\n'
-write_fixture products/default/provider-deployment.toml \
-    $'capability_manifests = ["models/e_01_jvae_nmrexp/provider/deployment.toml"]\n'
-write_fixture models/e_01_jvae_nmrexp/provider/deployment.toml \
-    $'capability_key = "e01"\nrunner_ref = "test_runner"\nrunner_service = "runner-e01"\nrunner_volume = "runner-session-e01"\nbinding_config_environment = "E01_BINDING_CONFIG_PATH"\nsecret_input_path = "openai-chat-completions.d"\nsecret_example_template = "secrets/openai-chat-completions.d/10-remote.toml.example"\nsecret_input_environment = "INTERPRETER_CONFIG_PATH"\n'
+mkdir -p "$fixture/products/default" "$fixture/models/e_01_jvae_nmrexp/provider"
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
+    "$fixture/products/default/provider-deployment.toml"
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment.toml" \
+    "$fixture/models/e_01_jvae_nmrexp/provider/deployment.toml"
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
 write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \

@@ -453,6 +453,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 ),
                 encoding="ascii",
             )
+            product_text = product.read_text(encoding="ascii")
             config = root / "config"
             config.mkdir()
             (config / "provider.toml.example").write_text(
@@ -471,6 +472,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             other_manifest = other_template / "deployment.toml"
             other_manifest_text = (
+                'schema_id = "magnet.provider.deployment.capability.v1"\n'
                 'capability_key = "other"\n'
                 'runner_ref = "other_runner"\n'
                 'runner_service = "runner-other"\n'
@@ -533,6 +535,21 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 / other_input_name
                 / "20-local.toml.example"
             )
+
+            product.write_text(
+                product_text.replace("product.v1", "product.unknown"),
+                encoding="ascii",
+            )
+            rejected = initialize()
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertFalse(provider_config.exists())
+            product.write_text(product_text, encoding="ascii")
+
+            other_manifest.write_text(other_manifest_text + "unused = 1\n")
+            rejected = initialize()
+            self.assertEqual(rejected.returncode, 2, rejected.stderr)
+            self.assertFalse(provider_config.exists())
+            other_manifest.write_text(other_manifest_text, encoding="ascii")
 
             other_config.mkdir(parents=True)
             rejected = initialize()

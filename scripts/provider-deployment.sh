@@ -147,6 +147,12 @@ readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_product_deployment="$repo_root/products/default/provider-deployment.toml"
 readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
+readonly product_deployment_schema_id=magnet.provider.deployment.product.v1
+readonly capability_deployment_schema_id=magnet.provider.deployment.capability.v1
+readonly -a capability_deployment_fields=(
+    binding_config_environment capability_key runner_ref runner_service runner_volume
+    secret_example_template secret_input_environment secret_input_path
+)
 declare -a product_capability_manifests=()
 declare -A product_capability_fact_cache=()
 declare -A product_capability_keys_seen=()
@@ -224,6 +230,13 @@ read_toml_strings() {
     [[ -z "$rendered" ]] || mapfile -t toml_output <<< "$rendered"
 }
 
+require_closed_toml() {
+    local source=$1 schema_id=$2
+    shift 2
+    require_source_file "$source"
+    python3 -B -P "$toml_to_bash" closed "$source" "$schema_id" "$@"
+}
+
 read_capability_fact() {
     local -n fact_output=$1
     local manifest=$2 name=$3 fact_value index="$2"$'\t'"$3"
@@ -259,6 +272,12 @@ visit_provider_capabilities() {
 
 retain_product_capability_manifest() {
     local manifest="$repo_root/$1" key
+    require_closed_toml "$manifest" "$capability_deployment_schema_id" \
+        "${capability_deployment_fields[@]}"
+    local field ignored
+    for field in "${capability_deployment_fields[@]}"; do
+        read_capability_fact ignored "$manifest" "$field"
+    done
     read_capability_path_component key "$manifest" capability_key
     [[ -z "${product_capability_keys_seen[$key]+declared}" ]] ||
         fail "provider product repeats capability key: $key"
@@ -270,6 +289,8 @@ load_provider_product_declaration() {
     local -a manifests=()
     require_source_file "$provider_product_deployment"
     require_source_file "$toml_to_bash"
+    require_closed_toml "$provider_product_deployment" \
+        "$product_deployment_schema_id" capability_manifests
     read_toml_strings manifests \
         "$provider_product_deployment" capability_manifests || return
     ((${#manifests[@]} > 0)) ||

@@ -5,14 +5,27 @@ import sys
 import tomllib
 
 
-def _select(path: Path, keys: list[str]) -> object:
+def _document(path: Path) -> dict[str, object]:
     with path.open("rb") as stream:
-        selected: object = tomllib.load(stream)
+        return tomllib.load(stream)
+
+
+def _select(path: Path, keys: list[str]) -> object:
+    selected: object = _document(path)
     for key in keys:
         if not isinstance(selected, dict):
             raise TypeError("the selected parent is not a table")
         selected = selected[key]
     return selected
+
+
+def _require_closed(path: Path, schema_id: str, fields: list[str]) -> None:
+    document = _document(path)
+    expected = {"schema_id", *fields}
+    if set(document) != expected:
+        raise ValueError("the document fields do not match its closed contract")
+    if document["schema_id"] != schema_id:
+        raise ValueError("the document has an unexpected schema_id")
 
 
 def _strings(mode: str, selected: object) -> tuple[str, ...]:
@@ -34,15 +47,23 @@ def _render(values: tuple[str, ...]) -> None:
         print(*values, sep="\n")
 
 
+def _run(mode: str, path: str, arguments: list[str]) -> None:
+    if mode == "closed":
+        schema_id, *fields = arguments
+        _require_closed(Path(path), schema_id, fields)
+    else:
+        _render(_strings(mode, _select(Path(path), arguments)))
+
+
 def main() -> int:
     if len(sys.argv) < 4:
-        print("Usage: toml-to-bash.py MODE FILE KEY [KEY ...]", file=sys.stderr)
+        print("Usage: toml-to-bash.py MODE FILE ARG [ARG ...]", file=sys.stderr)
         return 2
-    mode, path, *keys = sys.argv[1:]
+    mode, path, *arguments = sys.argv[1:]
     try:
-        _render(_strings(mode, _select(Path(path), keys)))
+        _run(mode, path, arguments)
     except (OSError, KeyError, TypeError, ValueError) as error:
-        location = "/".join(keys) if keys else "<missing>"
+        location = "/".join(arguments) if arguments else "<missing>"
         print(f"Cannot read TOML value {path}:{location}: {error}", file=sys.stderr)
         return 2
     return 0
