@@ -106,6 +106,7 @@ from magnet_provider.provider_policy import (
     require_shutdown_drain_limit,
 )
 from magnet_provider.provider_product import (
+    MAXIMUM_PROVIDER_CONFIG_BYTES,
     ProviderExecutionPlan,
     ProviderProduct,
     require_product_execution_plan,
@@ -171,7 +172,6 @@ _HoldOutcome: TypeAlias = (
     | StartConflict
     | ReconciliationEvidence
 )
-_CONFIG_MAX_BYTES = 64 * 1024
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
 _CA_CERTIFICATE_MAX_BYTES = 64 * 1024
 _SIGNING_CREDENTIAL_PATH = Path(
@@ -2221,7 +2221,7 @@ def _load_config(
 ) -> ProviderExecutionPlan:
     """Read the configured file and delegate its document contract."""
 
-    raw = _read_regular_file(path, maximum_bytes=_CONFIG_MAX_BYTES)
+    raw = _read_regular_file(path, maximum_bytes=MAXIMUM_PROVIDER_CONFIG_BYTES)
     plan = product.decode_config(
         raw,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
