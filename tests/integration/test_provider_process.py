@@ -2978,20 +2978,30 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
 
-    async def test_runtime_rejects_multi_capability_before_startup_effects(self) -> None:
+    async def test_runtime_opens_every_store_before_starting_lanes(self) -> None:
         product = _multi_capability_product()
-        with patch("magnet_provider.provider_process._load_startup_inputs") as load:
-            with self.assertRaisesRegex(
-                _StartupValidationError, "provider_product"
-            ):
-                await _run_provider(
-                    product,
-                    Path("/unused"),
-                    maximum_shutdown_drain_seconds=330,
-                )
-        load.assert_not_called()
-        for registration in product.registrations:
-            registration.definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
+        probe = _MultiLaneAssemblyProbe(product)
+        result = await _run_multi_lane_provider(
+            product,
+            probe.plan,
+            probe.open_store,
+            probe.make_operation,
+            probe.run_lanes,
+        )
+        self.assertEqual(result, 0)
+        probe.assert_evidence(self)
+
+    async def test_nth_store_failure_closes_earlier_stores_before_lane_start(
+        self,
+    ) -> None:
+        product = _multi_capability_product()
+        error, failure, make_operation, run_lanes, events = (
+            await _second_store_failure_evidence(product)
+        )
+        self.assertIs(error, failure)
+        make_operation.assert_not_called()
+        run_lanes.assert_not_awaited()
+        self.assertEqual(events, ["terminal_close"])
 
     async def test_preflight_prepares_every_registration_in_order(self) -> None:
         product = _multi_capability_product()
@@ -5143,6 +5153,126 @@ def _startup_patches(
     )
 
 
+def _multi_lane_runtime_patches(
+    plan: ProviderExecutionPlan,
+    open_store: object,
+    make_operation: object,
+    run_lanes: object,
+):
+    return patch.multiple(
+        "magnet_provider.provider_process",
+        _load_startup_inputs=Mock(
+            return_value=(plan, _signing_credential())
+        ),
+        _open_server_http_client=Mock(return_value=_TrackedCloseOwner("server")),
+        _construct_provider_client=Mock(
+            return_value=_TrackedProviderClient([])
+        ),
+        FileTerminalIntentStore=open_store,
+        _capability_lane_operation=make_operation,
+        _run_lane_collection=run_lanes,
+        _publish_status=Mock(),
+    )
+
+
+class _MultiLaneAssemblyProbe:
+    def __init__(self, product: ProviderProduct) -> None:
+        self.product = product
+        self.plan = _multi_capability_plan(product)
+        self.close_events: list[str] = []
+        self.stores = (
+            _NamedTerminalIntents("first", self.close_events),
+            _NamedTerminalIntents("second", self.close_events),
+        )
+        self._remaining_stores = iter(self.stores)
+        self.opened_paths: list[str] = []
+        self.bound_resources: list[object] = []
+        self.operations = (sentinel.first_lane, sentinel.second_lane)
+        self.submitted_operations: object | None = None
+        self.lane_start_open_counts: list[int] = []
+
+    def open_store(self, path: Path, **_arguments: object) -> object:
+        self.opened_paths.append(path.name)
+        return next(self._remaining_stores)
+
+    def make_operation(self, resources: object, *_arguments: object) -> object:
+        operation = self.operations[len(self.bound_resources)]
+        self.bound_resources.append(resources)
+        return operation
+
+    async def run_lanes(
+        self, _pace: object, *, operations: object, **_arguments: object
+    ) -> int:
+        self.lane_start_open_counts.append(len(self.opened_paths))
+        self.submitted_operations = operations
+        return 0
+
+    def assert_evidence(self, test: unittest.TestCase) -> None:
+        test.assertEqual(self.opened_paths, self._expected_paths())
+        test.assertEqual(self.lane_start_open_counts, [2])
+        test.assertEqual(
+            [
+                item.terminal_intents  # type: ignore[union-attr]
+                for item in self.bound_resources
+            ],
+            list(self.stores),
+        )
+        keys = tuple(
+            item.definition.identity.key for item in self.product.registrations
+        )
+        test.assertEqual(
+            self.submitted_operations, tuple(zip(keys, self.operations))
+        )
+        test.assertEqual(self.close_events, ["second_close", "first_close"])
+
+    @staticmethod
+    def _expected_paths() -> list[str]:
+        return [
+            "terminal-intent.fixture.v1.json",
+            "terminal-intent.fixture-two.v1.json",
+        ]
+
+
+async def _run_multi_lane_provider(
+    product: ProviderProduct,
+    plan: ProviderExecutionPlan,
+    open_store: object,
+    make_operation: object,
+    run_lanes: object,
+) -> int:
+    loop = asyncio.get_running_loop()
+    with (
+        _multi_lane_runtime_patches(
+            plan, open_store, make_operation, run_lanes
+        ),
+        patch.object(loop, "add_signal_handler"),
+        patch.object(loop, "remove_signal_handler"),
+    ):
+        return await _run_provider(
+            product, Path("/unused"), maximum_shutdown_drain_seconds=330
+        )
+
+
+async def _second_store_failure_evidence(
+    product: ProviderProduct,
+) -> tuple[RuntimeError, RuntimeError, Mock, AsyncMock, list[str]]:
+    events: list[str] = []
+    failure = RuntimeError("private second store failure")
+    open_store = Mock(
+        side_effect=(_NoTerminalIntents(events), failure)
+    )
+    make_operation = Mock()
+    run_lanes = AsyncMock()
+    try:
+        await _run_multi_lane_provider(
+            product, _multi_capability_plan(product), open_store,
+            make_operation, run_lanes
+        )
+    except RuntimeError as error:
+        return error, failure, make_operation, run_lanes, events
+    raise AssertionError("second terminal store unexpectedly opened")
+
+
 def _fixture_definition() -> CapabilityDefinition:
     return CapabilityDefinition(
         identity=_FIXTURE_IDENTITY,
@@ -5286,6 +5416,20 @@ def _multi_capability_product() -> ProviderProduct:
             CapabilityRegistration(second, Mock()),
         ),
         decode_document=Mock(),
+    )
+
+
+def _multi_capability_plan(
+    product: ProviderProduct,
+) -> ProviderExecutionPlan:
+    return ProviderExecutionPlan(
+        product.product_id,
+        "fixture.config.v1",
+        _shared_policy(drain_timeout=330),
+        tuple(
+            CapabilityLaneSpec(registration, _lane_policy())
+            for registration in product.registrations
+        ),
     )
 
 
@@ -5459,6 +5603,16 @@ class _NoTerminalIntents:
     def close(self) -> None:
         if self._events is not None:
             self._events.append("terminal_close")
+
+
+class _NamedTerminalIntents(_NoTerminalIntents):
+    def __init__(self, name: str, events: list[str]) -> None:
+        super().__init__()
+        self._name = name
+        self._close_events = events
+
+    def close(self) -> None:
+        self._close_events.append(f"{self._name}_close")
 
 
 class _LoadedTerminalIntentStore(_NoTerminalIntents):

@@ -594,18 +594,6 @@ def _require_product(product: ProviderProduct) -> ProviderProduct:
     return product
 
 
-def _require_single_capability(
-    product: ProviderProduct,
-) -> CapabilityDefinition:
-    product = _require_product(product)
-    if len(product.registrations) != 1:
-        raise _StartupValidationError(
-            "provider_product",
-            "this runtime requires exactly one capability",
-        )
-    return product.registrations[0].definition
-
-
 def _terminal_intent_path(spec: CapabilityLaneSpec) -> Path:
     return (
         _TERMINAL_INTENT_DIRECTORY
@@ -665,6 +653,10 @@ class _CapabilityLaneResources:
 
     binding: _CapabilityRuntimeBinding
     terminal_intents: FileTerminalIntentStore
+
+    @property
+    def identity(self) -> CapabilityIdentity:
+        return self.binding.spec.registration.definition.identity
 
 
 async def _run_capability_lane(
@@ -732,6 +724,23 @@ def _capability_lane_operation(
     )
 
 
+def _capability_lane_operations(
+    resources: tuple[_CapabilityLaneResources, ...],
+    provider_client: ProviderHttpClient,
+    status_board: CapabilityStatusBoard,
+    forced_shutdown: asyncio.Event,
+) -> tuple[tuple[str, _ProcessOperation[int]], ...]:
+    return tuple(
+        (
+            item.identity.key,
+            _capability_lane_operation(
+                item, provider_client, status_board, forced_shutdown
+            ),
+        )
+        for item in resources
+    )
+
+
 async def _run_lane_collection(
     pace: _Pace,
     *,
@@ -766,20 +775,19 @@ async def _run_provider(
 ) -> int:
     """Recover retained API work before loading new-analysis authority."""
 
-    _require_single_capability(product)
+    _require_product(product)
     plan, credential = _load_startup_inputs(
         product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    spec, = plan.lanes
     # Prove every local Server A fact before opening the connection pool, so a
     # configuration failure has no live transport that must be unwound.
     server_tls_trust = _load_server_tls_trust(plan.shared)
     provider_http_profile = _prepare_provider_http_profile(plan.shared, credential)
     server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
-    resources: _CapabilityLaneResources | None = None
+    resources: list[_CapabilityLaneResources] = []
     stop_event = asyncio.Event()
     status_board = _ProviderStatusBoard(
         _STATUS_PATH,
@@ -801,26 +809,26 @@ async def _run_provider(
             provider_http_profile,
             server_http=server_http,
         )
-        resources = _CapabilityLaneResources(
-            _CapabilityRuntimeBinding(spec, credential),
-            _open_lane_terminal_intent_store(
-                spec,
-                provider_client,
-                provider_ref=credential.provider_ref,
-            ),
-        )
-        run_lane = _capability_lane_operation(
-            resources,
-            provider_client,
-            status_board,
-            forced_shutdown,
+        for spec in plan.lanes:
+            resources.append(
+                _CapabilityLaneResources(
+                    _CapabilityRuntimeBinding(spec, credential),
+                    _open_lane_terminal_intent_store(
+                        spec,
+                        provider_client,
+                        provider_ref=credential.provider_ref,
+                    ),
+                )
+            )
+        operations = _capability_lane_operations(
+            tuple(resources), provider_client, status_board, forced_shutdown
         )
 
         async def force_close() -> None:
             forced_shutdown.set()
             await _close_server_and_capabilities(
                 server_http,
-                (resources.binding.runtime_owner,),
+                tuple(item.binding.runtime_owner for item in resources),
                 failures=cleanup_failures,
                 interrupt_runtime=True,
             )
@@ -829,7 +837,7 @@ async def _run_provider(
             exit_code = await _run_with_shutdown_drain(
                 partial(
                     _run_lane_collection,
-                    operations=((spec.registration.definition.identity.key, run_lane),),
+                    operations=operations,
                     stop_event=stop_event,
                 ),
                 pace=_paced_wait,
@@ -846,11 +854,7 @@ async def _run_provider(
     finally:
         await _close_server_and_capabilities(
             server_http,
-            (
-                None
-                if resources is None
-                else resources.binding.runtime_owner,
-            ),
+            tuple(item.binding.runtime_owner for item in resources),
             failures=cleanup_failures,
         )
         if provider_client is not None:
@@ -859,13 +863,11 @@ async def _run_provider(
                 failures=cleanup_failures,
                 operation="provider_response_cleanup_join",
             )
-        if resources is not None:
+        if resources:
             _close_terminal_intent_stores(
-                (
-                    (
-                        spec.registration.definition.identity,
-                        resources.terminal_intents,
-                    ),
+                tuple(
+                    (item.identity, item.terminal_intents)
+                    for item in resources
                 ),
                 failures=cleanup_failures,
             )
