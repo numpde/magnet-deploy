@@ -15,7 +15,7 @@ from magnet_provider.job_feed import (
     traverse_job_feed,
 )
 from magnet_provider.job_input import AdmittedFeedInputFacts
-from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
@@ -55,10 +55,12 @@ class JobFeedHttpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         ) as http_client:
             provider = ProviderHttpClient(
                 http_client=http_client,
-                origin="https://nmr.example",
-                credential_ref="credential:provider:nmr-core",
-                private_key=Ed25519PrivateKey.generate(),
-                http_io_timeout_seconds=1,
+                profile=ProviderHttpProfile(
+                    origin="https://nmr.example",
+                    credential_ref="credential:provider:nmr-core",
+                    private_key=Ed25519PrivateKey.generate(),
+                    http_io_timeout_seconds=1,
+                ),
                 clock=lambda: 1_700_000_000,
                 nonce_source=lambda: b"0123456789abcdef",
             )

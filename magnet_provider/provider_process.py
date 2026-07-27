@@ -98,7 +98,7 @@ from magnet_provider.local_input import (
     LocalInputSnapshotError,
     read_bounded_regular_file,
 )
-from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider.startup_documents import (
@@ -653,7 +653,11 @@ async def _run_provider(
         binding_config=config.capability,
         credential=credential,
     )
-    server_http = _open_server_http_client(config.shared)
+    # Prove every local Server A fact before opening the connection pool, so a
+    # configuration failure has no live transport that must be unwound.
+    server_tls_trust = _load_server_tls_trust(config.shared)
+    provider_http_profile = _prepare_provider_http_profile(config.shared, credential)
+    server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
     terminal_intents: FileTerminalIntentStore | None = None
     stop_event = asyncio.Event()
@@ -674,8 +678,7 @@ async def _run_provider(
             loop.add_signal_handler(handled_signal, stop_event.set)
             installed_signal_handlers.append(handled_signal)
         provider_client = _construct_provider_client(
-            config.shared,
-            credential,
+            provider_http_profile,
             server_http=server_http,
         )
         terminal_intents = _open_lane_terminal_intent_store(
@@ -815,21 +818,11 @@ async def _validate_startup(
         config.capability,
         credential,
     )
-    server_http = _open_server_http_client(config.shared)
-    cleanup_failures: set[_CleanupFailureKey] = set()
-    try:
-        _construct_provider_client(
-            config.shared,
-            credential,
-            server_http=server_http,
-        )
-    finally:
-        await _attempt_cleanup(
-            server_http.aclose(),
-            failures=cleanup_failures,
-            operation="server_http_close",
-        )
-    return 1 if cleanup_failures else 0
+    # Preflight proves the same local trust and signing facts as runtime, but
+    # deliberately leaves connection-pool ownership to runtime activation.
+    _load_server_tls_trust(config.shared)
+    _prepare_provider_http_profile(config.shared, credential)
+    return 0
 
 
 def _load_startup_inputs(
@@ -925,29 +918,41 @@ def _construct_run_authority(
         raise _StartupValidationError("run_authority", str(error)) from None
 
 
-def _construct_provider_client(
+def _prepare_provider_http_profile(
     config: ProviderSharedPolicy,
     credential: ProviderSigningCredential,
-    *,
-    server_http: httpx.AsyncClient,
-) -> ProviderHttpClient:
-    """Construct the sole signed Server A channel without making a request."""
+) -> ProviderHttpProfile:
+    """Validate signed Server A channel facts without acquiring a transport."""
 
     try:
-        return ProviderHttpClient(
-            http_client=server_http,
+        return ProviderHttpProfile(
             origin=config.server_a_origin,
             credential_ref=credential.credential_ref,
             private_key=credential.private_key,
             http_io_timeout_seconds=config.server_a_http_io_timeout_seconds,
-            clock=lambda: int(time.time()),
         )
     except (TypeError, ValueError) as error:
         raise _StartupValidationError("provider_client", str(error)) from None
 
 
-def _open_server_http_client(config: ProviderSharedPolicy) -> httpx.AsyncClient:
-    """Keep private Server A trust independent from interpreter endpoint trust."""
+def _construct_provider_client(
+    profile: ProviderHttpProfile,
+    *,
+    server_http: httpx.AsyncClient,
+) -> ProviderHttpClient:
+    """Construct the sole signed Server A channel without making a request."""
+
+    return ProviderHttpClient(
+        http_client=server_http,
+        profile=profile,
+        clock=lambda: int(time.time()),
+    )
+
+
+def _load_server_tls_trust(
+    config: ProviderSharedPolicy,
+) -> bool | ssl.SSLContext:
+    """Validate private Server A trust without opening a live HTTP transport."""
 
     verify: bool | ssl.SSLContext = True
     ca_path = config.server_a_tls_ca_certificate_path
@@ -963,7 +968,19 @@ def _open_server_http_client(config: ProviderSharedPolicy) -> httpx.AsyncClient:
                 "server_a_tls_trust",
                 "Server A TLS CA certificate is unreadable or invalid",
             ) from None
-    return httpx.AsyncClient(timeout=None, trust_env=False, verify=verify)
+    return verify
+
+
+def _open_server_http_client(
+    verify: bool | ssl.SSLContext,
+) -> httpx.AsyncClient:
+    """Open the sole Server A transport with its independently prepared trust."""
+
+    return httpx.AsyncClient(
+        timeout=None,
+        trust_env=False,
+        verify=verify,
+    )
 
 
 async def _serve(

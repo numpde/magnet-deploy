@@ -114,11 +114,12 @@ from magnet_provider.provider_process import (
     _construct_run_authority,
     _event,
     _load_config,
+    _load_server_tls_trust,
     _load_signing_credential,
     _open_lane_terminal_intent_store,
-    _open_server_http_client,
     _prepare_capability_binding,
     _prepare_lane_binding,
+    _prepare_provider_http_profile,
     main,
     _publish_status,
     _read_regular_file,
@@ -589,7 +590,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ) as construct_runtime, patch(
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
                 "bind_openai_chat_endpoints"
-            ) as bind_endpoints:
+            ) as bind_endpoints, patch(
+                "magnet_provider.provider_process.httpx.AsyncClient"
+            ) as construct_http, patch(
+                "magnet_provider.provider_process.ProviderHttpClient"
+            ) as construct_provider:
                 exit_code = await _validate_startup(
                     _product(E01_CAPABILITY),
                     config_path,
@@ -599,88 +604,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 0)
         construct_runtime.assert_not_called()
         bind_endpoints.assert_not_called()
-
-    async def test_validation_preserves_stage_when_cleanup_also_fails(self) -> None:
-        primary = _StartupValidationError(
-            "provider_client",
-            "provider client configuration is invalid",
-        )
-        server = _TrackedCloseOwner("server", fail=True)
-        with patch.multiple(
-            "magnet_provider.provider_process",
-            _load_startup_inputs=Mock(
-                return_value=(
-                    _process_config(drain_timeout=330),
-                    _signing_credential(),
-                )
-            ),
-            _prepare_lane_binding=Mock(return_value=(object(), object())),
-            _open_server_http_client=Mock(return_value=server),
-            _construct_provider_client=Mock(side_effect=primary),
-        ), patch(
-            "magnet_provider.provider_process.httpx.AsyncClient"
-        ) as construct_http, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
-            with self.assertRaises(_StartupValidationError) as raised:
-                await _validate_startup(
-                    _product(),
-                    Path("/unused"),
-                    maximum_shutdown_drain_seconds=330,
-                )
-
-        self.assertIs(raised.exception, primary)
-        self.assertTrue(server.closed)
         construct_http.assert_not_called()
-        event.assert_called_once_with(
-            "cleanup_failed",
-            operation="server_http_close",
-        )
-
-    async def test_validation_cleanup_failure_is_nonzero(self) -> None:
-        server = _TrackedCloseOwner("server", fail=True)
-        construct_runtime = Mock()
-        prepare_runtime = Mock()
-        prepared = _prepared_binding(
-            _FIXTURE_IDENTITY,
-            _analysis_contract_for(_fixture_definition()),
-            object(),
-            prepare_runtime,
-            construct_runtime=construct_runtime,
-        )
-        prepare_lane = Mock(return_value=(prepared, object()))
-        with patch.multiple(
-            "magnet_provider.provider_process",
-            _load_startup_inputs=Mock(
-                return_value=(
-                    _process_config(drain_timeout=330),
-                    _signing_credential(),
-                )
-            ),
-            _prepare_lane_binding=prepare_lane,
-            _open_server_http_client=Mock(return_value=server),
-            _construct_provider_client=Mock(return_value=_ProviderIdentity()),
-        ), patch(
-            "magnet_provider.provider_process.httpx.AsyncClient"
-        ) as construct_http, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
-            exit_code = await _validate_startup(
-                _product(),
-                Path("/unused"),
-                maximum_shutdown_drain_seconds=330,
-            )
-
-        self.assertEqual(exit_code, 1)
-        self.assertTrue(server.closed)
-        prepare_lane.assert_called_once()
-        construct_runtime.assert_not_called()
-        prepare_runtime.assert_not_called()
-        construct_http.assert_not_called()
-        event.assert_called_once_with(
-            "cleanup_failed",
-            operation="server_http_close",
-        )
+        construct_provider.assert_not_called()
 
     def test_escaped_process_failure_uses_content_free_event(self) -> None:
         arguments = [
@@ -845,9 +770,19 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with self.assertRaises(_StartupValidationError) as raised:
-            _open_server_http_client(config)
+            _load_server_tls_trust(config)
 
         self.assertEqual(raised.exception.stage, "server_a_tls_trust")
+
+    def test_server_a_profile_fails_at_its_startup_boundary(self) -> None:
+        config = replace(
+            _process_config(drain_timeout=330).shared,
+            server_a_origin="http://api.example.test",
+        )
+        with self.assertRaises(_StartupValidationError) as raised:
+            _prepare_provider_http_profile(config, _signing_credential())
+
+        self.assertEqual(raised.exception.stage, "provider_client")
 
     def test_enforces_the_deployment_drain_maximum(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

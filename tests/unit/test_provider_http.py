@@ -37,7 +37,7 @@ from magnet_provider.job_feed import (
     JobFeedPage,
     JobFeedUnavailable,
 )
-from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 
 
 _ORIGIN = "https://NMR.EXAMPLE:8443"
@@ -387,6 +387,30 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(method=method_name):
                     with self.assertRaisesRegex(TypeError, f"^{message}$"):
                         await getattr(client, method_name)(command)
+
+
+class ProviderHttpProfileTests(unittest.TestCase):
+    def test_rejects_invalid_signed_channel_identity(self) -> None:
+        invalid_fields = (
+            ("origin", "http://nmr.example"),
+            ("credential_ref", "bad"),
+        )
+        for field, value in invalid_fields:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                _profile(**{field: value})
+
+    def test_rejects_wrong_private_key(self) -> None:
+        with self.assertRaisesRegex(TypeError, "private_key must be an Ed25519"):
+            _profile(private_key=object())
+
+    def test_rejects_timeout_outside_signature_lifetime(self) -> None:
+        with self.assertRaisesRegex(ValueError, "below the 300-second"):
+            _profile(http_io_timeout_seconds=300)
+
+    def test_redacts_private_key_from_repr(self) -> None:
+        rendered = repr(_profile())
+        self.assertNotIn("private_key", rendered)
+        self.assertNotIn(repr(_PRIVATE_KEY), rendered)
 
 
 class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
@@ -902,22 +926,6 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertEqual(transport.request_count, 2)
 
-    async def test_rejects_wrong_private_key_at_composition(self) -> None:
-        async with httpx.AsyncClient(trust_env=False) as http_client:
-            with self.assertRaisesRegex(
-                TypeError,
-                "private_key must be an Ed25519 private key",
-            ):
-                ProviderHttpClient(
-                    http_client=http_client,
-                    origin=_ORIGIN,
-                    credential_ref=_CREDENTIAL_REF,
-                    private_key=object(),  # type: ignore[arg-type]
-                    http_io_timeout_seconds=1,
-                    clock=lambda: _CLOCK,
-                )
-
-
 class _BytesStream(httpx.AsyncByteStream):
     def __init__(self, chunks: tuple[bytes, ...]) -> None:
         self._chunks = chunks
@@ -1110,12 +1118,24 @@ def _client(
 ) -> ProviderHttpClient:
     return ProviderHttpClient(
         http_client=http_client,
-        origin=_ORIGIN,
-        credential_ref=_CREDENTIAL_REF,
-        private_key=_PRIVATE_KEY,
-        http_io_timeout_seconds=http_io_timeout_seconds,
+        profile=_profile(http_io_timeout_seconds=http_io_timeout_seconds),
         clock=lambda: _CLOCK,
         nonce_source=nonce_source,
+    )
+
+
+def _profile(
+    *,
+    origin: object = _ORIGIN,
+    credential_ref: object = _CREDENTIAL_REF,
+    private_key: object = _PRIVATE_KEY,
+    http_io_timeout_seconds: object = 1,
+) -> ProviderHttpProfile:
+    return ProviderHttpProfile(
+        origin=origin,  # type: ignore[arg-type]
+        credential_ref=credential_ref,  # type: ignore[arg-type]
+        private_key=private_key,  # type: ignore[arg-type]
+        http_io_timeout_seconds=http_io_timeout_seconds,  # type: ignore[arg-type]
     )
 
 

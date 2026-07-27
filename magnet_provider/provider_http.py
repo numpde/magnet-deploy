@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from base64 import urlsafe_b64encode
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from ipaddress import IPv6Address, ip_address
 import logging
@@ -150,6 +150,27 @@ _INPUT_PROBLEM_STATUSES = frozenset({400, 413, 414, 431})
 _UNAVAILABLE_RESPONSE_STATUSES = frozenset({500, 502, 503, 504})
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderHttpProfile:
+    """Validate a signed Server A request profile without owning a transport."""
+
+    origin: str
+    credential_ref: str
+    private_key: Ed25519PrivateKey = field(repr=False)
+    http_io_timeout_seconds: float
+    authority: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        origin, authority = _canonical_https_origin(self.origin)
+        _require_credential_ref(self.credential_ref)
+        if not isinstance(self.private_key, Ed25519PrivateKey):
+            raise TypeError("private_key must be an Ed25519 private key")
+        timeout = _require_http_io_timeout(self.http_io_timeout_seconds)
+        object.__setattr__(self, "origin", origin)
+        object.__setattr__(self, "authority", authority)
+        object.__setattr__(self, "http_io_timeout_seconds", timeout)
+
+
 class ProviderHttpClient:
     """Implement provider API ports over one signed HTTPS profile.
 
@@ -166,36 +187,22 @@ class ProviderHttpClient:
         self,
         *,
         http_client: httpx.AsyncClient,
-        origin: str,
-        credential_ref: str,
-        private_key: Ed25519PrivateKey,
-        http_io_timeout_seconds: float,
+        profile: ProviderHttpProfile,
         clock: Callable[[], int],
         nonce_source: Callable[[], bytes] | None = None,
     ) -> None:
-        self._origin, self._authority = _canonical_https_origin(origin)
-        _require_credential_ref(credential_ref)
-        if not isinstance(private_key, Ed25519PrivateKey):
-            raise TypeError("private_key must be an Ed25519 private key")
+        if type(profile) is not ProviderHttpProfile:
+            raise TypeError("profile must be an exact ProviderHttpProfile")
         if not callable(clock):
             raise TypeError("clock must be callable")
         if nonce_source is not None and not callable(nonce_source):
             raise TypeError("nonce_source must be callable")
-        if (
-            not isinstance(http_io_timeout_seconds, (int, float))
-            or isinstance(http_io_timeout_seconds, bool)
-            or not math.isfinite(http_io_timeout_seconds)
-            or http_io_timeout_seconds <= 0
-            or http_io_timeout_seconds >= _SIGNATURE_LIFETIME_SECONDS
-        ):
-            raise ValueError(
-                "http_io_timeout_seconds must be positive and below the "
-                "300-second signature lifetime"
-            )
+        self._origin = profile.origin
+        self._authority = profile.authority
         self._http_client = http_client
-        self._credential_ref = credential_ref
-        self._private_key = private_key
-        self._http_io_timeout_seconds = float(http_io_timeout_seconds)
+        self._credential_ref = profile.credential_ref
+        self._private_key = profile.private_key
+        self._http_io_timeout_seconds = profile.http_io_timeout_seconds
         self._clock = clock
         self._response_cleanup_tasks: set[asyncio.Task[None]] = set()
         self._nonce_source = (
@@ -832,6 +839,21 @@ def _require_credential_ref(value: object) -> None:
         raise ValueError(
             "credential_ref must be a bounded credential reference"
         )
+
+
+def _require_http_io_timeout(value: object) -> float:
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not math.isfinite(value)
+        or value <= 0
+        or value >= _SIGNATURE_LIFETIME_SECONDS
+    ):
+        raise ValueError(
+            "http_io_timeout_seconds must be positive and below the "
+            "300-second signature lifetime"
+        )
+    return float(value)
 
 
 def _canonical_https_origin(value: object) -> tuple[str, str]:

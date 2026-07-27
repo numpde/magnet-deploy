@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 
 from magnet_provider.attempt_start import prepare_attempt_start
-from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 
 
 _CREATED = 1_700_000_000
@@ -73,10 +73,12 @@ async def verify(source_root: Path) -> None:
     ) as http_client:
         client = ProviderHttpClient(
             http_client=http_client,
-            origin="https://NMR.EXAMPLE:8443",
-            credential_ref=_CREDENTIAL_REF,
-            private_key=private_key,
-            http_io_timeout_seconds=30,
+            profile=ProviderHttpProfile(
+                origin="https://NMR.EXAMPLE:8443",
+                credential_ref=_CREDENTIAL_REF,
+                private_key=private_key,
+                http_io_timeout_seconds=30,
+            ),
             clock=lambda: _CREATED,
             nonce_source=lambda: b"0123456789abcdef",
         )
