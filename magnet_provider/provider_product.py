@@ -28,12 +28,14 @@ class ProviderConfigDecoder(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ProviderExecutionPlan:
-    """Carry decoded shared policy and product-ordered configured lanes."""
+    """Carry configured product identity, shared policy, and ordered lanes."""
 
+    product_id: str
     shared: ProviderSharedPolicy
     lanes: tuple[CapabilityLaneSpec, ...]
 
     def __post_init__(self) -> None:
+        _validate_product_id(self.product_id)
         if type(self.shared) is not ProviderSharedPolicy:
             raise TypeError("shared must be an exact ProviderSharedPolicy")
         if type(self.lanes) is not tuple or not self.lanes:
@@ -94,10 +96,12 @@ def require_product_execution_plan(
     product: ProviderProduct,
     plan: ProviderExecutionPlan,
 ) -> ProviderExecutionPlan:
-    """Reject positional or copied capability composition before effects."""
+    """Require configured identity and exact static capability composition."""
 
     if type(plan) is not ProviderExecutionPlan:
         raise TypeError("decoder must return an exact ProviderExecutionPlan")
+    if plan.product_id != product.product_id:
+        raise ValueError("execution plan does not match provider product identity")
     definitions = tuple(lane.definition for lane in plan.lanes)
     if len(definitions) != len(product.capabilities) or any(
         actual is not expected

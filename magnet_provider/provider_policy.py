@@ -63,6 +63,22 @@ class CapabilityLanePolicy:
         object.__setattr__(self, "analysis_unavailable_maximum_retry_interval_seconds", maximum)
 
 
+def require_shutdown_drain_limit(
+    shared: ProviderSharedPolicy,
+    maximum_shutdown_drain_seconds: float,
+) -> None:
+    """Keep persisted drain policy within the deployment-owned ceiling."""
+
+    maximum = _positive_seconds(
+        maximum_shutdown_drain_seconds,
+        "maximum_shutdown_drain_seconds",
+    )
+    if shared.shutdown_drain_timeout_seconds > maximum:
+        raise ValueError(
+            "provider configuration shutdown drain exceeds its deployment maximum"
+        )
+
+
 def _require_text(value: object, name: str) -> None:
     if type(value) is not str:
         raise TypeError(f"{name} must be an exact str")

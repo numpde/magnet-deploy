@@ -14,7 +14,7 @@ class DefaultProviderProductTests(unittest.TestCase):
         self.assertEqual(PRODUCT.product_id, "default")
         self.assertEqual(PRODUCT.capabilities, (E01_CAPABILITY,))
         self.assertIs(PRODUCT.capabilities[0], E01_CAPABILITY)
-        self.assertIs(PRODUCT.decode_config, decode_config_v1)
+        self.assertIs(getattr(PRODUCT.decode_config, "func"), decode_config_v1)
 
 
 if __name__ == "__main__":

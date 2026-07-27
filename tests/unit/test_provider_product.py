@@ -73,7 +73,11 @@ def _two_capability_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
         capabilities=(first, second),
         decode_config=_DECODER,
     )
-    plan = ProviderExecutionPlan(_shared_policy(), (_lane(first), _lane(second)))
+    plan = ProviderExecutionPlan(
+        product_id="fixture",
+        shared=_shared_policy(),
+        lanes=(_lane(first), _lane(second)),
+    )
     return product, plan
 
 
@@ -169,23 +173,44 @@ class ProviderProductTests(unittest.TestCase):
         shared = _shared_policy()
         lanes = (_lane(_capability()),)
 
-        plan = ProviderExecutionPlan(shared, lanes)
+        plan = ProviderExecutionPlan(
+            product_id="fixture",
+            shared=shared,
+            lanes=lanes,
+        )
 
+        self.assertEqual(plan.product_id, "fixture")
         self.assertIs(plan.shared, shared)
         self.assertIs(plan.lanes, lanes)
 
     def test_execution_plan_rejects_unowned_shapes(self) -> None:
+        with self.assertRaises(ValueError):
+            ProviderExecutionPlan(
+                "Upper", _shared_policy(), (_lane(_capability()),)
+            )
         with self.assertRaises(TypeError):
-            ProviderExecutionPlan(object(), (_lane(_capability()),))  # type: ignore[arg-type]
+            ProviderExecutionPlan(  # type: ignore[arg-type]
+                "fixture", object(), (_lane(_capability()),)
+            )
         with self.assertRaises(TypeError):
-            ProviderExecutionPlan(_shared_policy(), ())
+            ProviderExecutionPlan("fixture", _shared_policy(), ())
         with self.assertRaises(TypeError):
-            ProviderExecutionPlan(_shared_policy(), (object(),))  # type: ignore[arg-type]
+            ProviderExecutionPlan(  # type: ignore[arg-type]
+                "fixture", _shared_policy(), (object(),)
+            )
 
     def test_product_plan_accepts_exact_definition_order(self) -> None:
         product, plan = _two_capability_plan()
 
         self.assertIs(require_product_execution_plan(product, plan), plan)
+
+    def test_product_identity_distinguishes_equal_capability_sets(self) -> None:
+        first_product, plan = _two_capability_plan()
+        second_product = replace(first_product, product_id="other")
+
+        self.assertIs(require_product_execution_plan(first_product, plan), plan)
+        with self.assertRaisesRegex(ValueError, "product identity"):
+            require_product_execution_plan(second_product, plan)
 
     def test_product_plan_rejects_definition_drift(self) -> None:
         product, matching = _two_capability_plan()
@@ -200,7 +225,8 @@ class ProviderProductTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "product order"):
                 require_product_execution_plan(
-                    product, ProviderExecutionPlan(_shared_policy(), lanes)
+                    product,
+                    ProviderExecutionPlan("fixture", _shared_policy(), lanes),
                 )
 
     def test_product_plan_rejects_wrong_carrier(self) -> None:

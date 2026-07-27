@@ -7,6 +7,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch, sentinel
 
+from magnet_provider.provider_product import ProviderExecutionPlan
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01BindingConfig,
     E01_CAPABILITY,
@@ -43,6 +44,14 @@ def _non_table_runner() -> bytes:
         "[runner]\nstartup_timeout_seconds = 45\nrequest_timeout_seconds = 300\n",
         "",
     ).encode("utf-8")
+
+
+def _decode(raw: bytes, *, maximum_drain: float = 330) -> ProviderExecutionPlan:
+    return config_v1.decode_config_v1(
+        raw,
+        product_id="default",
+        maximum_shutdown_drain_seconds=maximum_drain,
+    )
 
 
 _DOCUMENT_ERRORS = (
@@ -138,7 +147,9 @@ class DefaultProviderConfigV1Tests(unittest.TestCase):
     def test_rejects_non_bytes_with_exact_evidence(self) -> None:
         with self.assertRaises(ValueError) as raised:
             config_v1.decode_config_v1(  # type: ignore[arg-type]
-                "not bytes", maximum_shutdown_drain_seconds=330
+                "not bytes",
+                product_id="default",
+                maximum_shutdown_drain_seconds=330,
             )
         self.assertEqual(str(raised.exception), "provider configuration must be bytes")
 
@@ -153,10 +164,7 @@ class DefaultProviderConfigV1Tests(unittest.TestCase):
 
     def test_enforces_the_deployment_drain_ceiling(self) -> None:
         with self.assertRaises(ValueError) as raised:
-            config_v1.decode_config_v1(
-                _EXAMPLE.encode("utf-8"),
-                maximum_shutdown_drain_seconds=329,
-            )
+            _decode(_EXAMPLE.encode("utf-8"), maximum_drain=329)
         self.assertEqual(
             str(raised.exception),
             "provider configuration shutdown drain exceeds its deployment maximum",
@@ -171,21 +179,16 @@ class DefaultProviderConfigV1Tests(unittest.TestCase):
                 stack.enter_context(
                     patch(target, side_effect=AssertionError("decoder effect"))
                 )
-            plan = config_v1.decode_config_v1(
-                _EXAMPLE.encode("utf-8"),
-                maximum_shutdown_drain_seconds=330,
-            )
+            plan = _decode(_EXAMPLE.encode("utf-8"))
         prepare.assert_not_called()
 
         lane, = plan.lanes
+        self.assertEqual(plan.product_id, "default")
         self.assertIs(lane.definition, E01_CAPABILITY)
 
     def test_decode_retains_exact_e01_policy(self) -> None:
         with patch.object(config_v1, "prepare_e01_binding") as prepare:
-            plan = config_v1.decode_config_v1(
-                _EXAMPLE.encode("utf-8"),
-                maximum_shutdown_drain_seconds=330,
-            )
+            plan = _decode(_EXAMPLE.encode("utf-8"))
         lane, = plan.lanes
         lane.prepare_binding(sentinel.contract)
         binding, contract = prepare.call_args.args
@@ -197,9 +200,7 @@ class DefaultProviderConfigV1Tests(unittest.TestCase):
             with self.subTest(expected=expected), self.assertRaises(
                 ValueError
             ) as raised:
-                config_v1.decode_config_v1(
-                    raw, maximum_shutdown_drain_seconds=330
-                )
+                _decode(raw)
             self.assertEqual(str(raised.exception), expected)
 
 

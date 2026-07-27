@@ -100,7 +100,11 @@ from magnet_provider.local_input import (
     read_bounded_regular_file,
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
-from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_policy import (
+    CapabilityLanePolicy,
+    ProviderSharedPolicy,
+    require_shutdown_drain_limit,
+)
 from magnet_provider.provider_product import (
     ProviderExecutionPlan,
     ProviderProduct,
@@ -2217,7 +2221,10 @@ def _load_config(
         raw,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
-    return require_product_execution_plan(product, plan)
+    plan = require_product_execution_plan(product, plan)
+    # Product decoders cannot grant more shutdown authority than deployment.
+    require_shutdown_drain_limit(plan.shared, maximum_shutdown_drain_seconds)
+    return plan
 
 
 def _load_signing_credential(path: Path) -> ProviderSigningCredential:

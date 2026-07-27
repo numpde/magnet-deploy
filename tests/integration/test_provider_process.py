@@ -834,7 +834,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("must-not-appear", str(raised.exception))
 
     def test_load_config_delegates_exact_bytes_to_the_product(self) -> None:
-        plan = _process_plan(drain_timeout=123.5)
+        plan = _process_plan(drain_timeout=123.5, product_id="default")
         decoder = Mock(return_value=plan)
         product = replace(PRODUCT, decode_config=decoder)
         with tempfile.TemporaryDirectory() as directory:
@@ -855,6 +855,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         copied = replace(E01_CAPABILITY)
         plan = _process_plan(
             drain_timeout=330,
+            product_id="default",
             spec=CapabilityLaneSpec(copied, _lane_policy(), prepare_binding),
         )
         product = replace(PRODUCT, decode_config=Mock(return_value=plan))
@@ -877,6 +878,37 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         )
         load_credential.assert_not_called()
         prepare_binding.assert_not_called()
+
+    def test_plan_product_drift_is_a_pre_effect_config_failure(self) -> None:
+        prepare_binding = Mock()
+        plan = _process_plan(
+            drain_timeout=330,
+            product_id="other",
+            spec=CapabilityLaneSpec(E01_CAPABILITY, _lane_policy(), prepare_binding),
+        )
+        product = replace(PRODUCT, decode_config=Mock(return_value=plan))
+
+        error = self._startup_config_error(product, b"ignored")
+
+        self.assertEqual(
+            error.detail,
+            "execution plan does not match provider product identity",
+        )
+        prepare_binding.assert_not_called()
+
+    def test_huge_v1_timeouts_remain_pre_effect_config_failures(self) -> None:
+        huge = "1" + "0" * 400
+        for field, name in _HUGE_TIMEOUT_FIELDS:
+            replacement = field.partition(" = ")[0] + f" = {huge}"
+            with self.subTest(field=field):
+                error = self._startup_config_error(
+                    PRODUCT,
+                    _CONFIG.replace(field, replacement).encode("utf-8"),
+                )
+                self.assertEqual(
+                    error.detail,
+                    f"provider configuration {name} is invalid",
+                )
 
     def test_loads_exact_config_and_optional_upper_window(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1052,6 +1084,49 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                                 path,
                                 maximum_shutdown_drain_seconds=12,
                             )
+
+    def test_product_decoder_cannot_bypass_the_deployment_drain_maximum(
+        self,
+    ) -> None:
+        plan = _process_plan(drain_timeout=13, product_id="default")
+        decoder = Mock(return_value=plan)
+        product = replace(PRODUCT, decode_config=decoder)
+
+        error = self._startup_config_error(
+            product,
+            b"ignored by fixture decoder",
+            maximum_drain=12,
+        )
+
+        self.assertIn("deployment maximum", error.detail)
+        decoder.assert_called_once_with(
+            b"ignored by fixture decoder",
+            maximum_shutdown_drain_seconds=12,
+        )
+
+    def _startup_config_error(
+        self,
+        product: ProviderProduct,
+        raw: bytes,
+        *,
+        maximum_drain: float = 330,
+    ) -> _StartupValidationError:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            path.write_bytes(raw)
+            with patch(
+                "magnet_provider.provider_process._load_signing_credential"
+            ) as load_credential, self.assertRaises(
+                _StartupValidationError
+            ) as raised:
+                _load_startup_inputs(
+                    product,
+                    path,
+                    maximum_shutdown_drain_seconds=maximum_drain,
+                )
+        load_credential.assert_not_called()
+        self.assertEqual(raised.exception.stage, "provider_config")
+        return raised.exception
 
     def test_rejects_runner_startup_above_the_reviewed_maximum(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -5435,11 +5510,13 @@ def _ready_status_board(
 def _process_plan(
     *,
     drain_timeout: float,
+    product_id: str = "fixture",
     spec: CapabilityLaneSpec | None = None,
 ) -> ProviderExecutionPlan:
     if spec is None:
         spec = CapabilityLaneSpec(E01_CAPABILITY, _lane_policy(), Mock())
     return ProviderExecutionPlan(
+        product_id=product_id,
         shared=_shared_policy(drain_timeout=drain_timeout),
         lanes=(spec,),
     )
@@ -5539,6 +5616,13 @@ maximum_retry_interval_seconds = 60
 [shutdown]
 drain_timeout_seconds = 330
 """
+_HUGE_TIMEOUT_FIELDS = (
+    ("startup_timeout_seconds = 45", "runner startup timeout"),
+    ("request_timeout_seconds = 300", "runner request timeout"),
+    ("request_timeout_seconds = 25", "interpreter request timeout"),
+    ("turn_timeout_seconds = 60", "interpreter turn timeout"),
+    ("interpretation_timeout_seconds = 240", "interpretation timeout"),
+)
 
 
 if __name__ == "__main__":

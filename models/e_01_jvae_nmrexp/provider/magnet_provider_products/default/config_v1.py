@@ -10,7 +10,11 @@ import tomllib
 
 from magnet_provider.capability_lane import CapabilityLaneSpec
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
-from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_policy import (
+    CapabilityLanePolicy,
+    ProviderSharedPolicy,
+    require_shutdown_drain_limit,
+)
 from magnet_provider.provider_product import ProviderExecutionPlan
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01BindingConfig,
@@ -87,6 +91,7 @@ class _E01PolicyFields:
 def decode_config_v1(
     raw: bytes,
     *,
+    product_id: str,
     maximum_shutdown_drain_seconds: float,
 ) -> ProviderExecutionPlan:
     """Return the exact configured E01 lane without acquiring resources."""
@@ -98,9 +103,10 @@ def decode_config_v1(
     e01_values = _e01_values(tables, startup)
     shared = _shared_policy(tables, ca_path)
     lane = _lane_policy(tables)
-    _require_deployment_drain(shared, maximum_shutdown_drain_seconds)
+    # V1 checks early to preserve which error wins when several fields are bad.
+    require_shutdown_drain_limit(shared, maximum_shutdown_drain_seconds)
     binding = _typed_e01_binding(e01_values)
-    return _execution_plan(shared, lane, binding)
+    return _execution_plan(product_id, shared, lane, binding)
 
 
 def _document(raw: bytes) -> dict[str, object]:
@@ -303,18 +309,8 @@ def _lane_policy(tables: dict[str, _ConfigTable]) -> CapabilityLanePolicy:
         raise ValueError(str(error)) from None
 
 
-def _require_deployment_drain(
-    shared: ProviderSharedPolicy,
-    maximum_shutdown_drain_seconds: float,
-) -> None:
-    # The command-line ceiling belongs to deployment, not persisted policy.
-    if shared.shutdown_drain_timeout_seconds > maximum_shutdown_drain_seconds:
-        raise ValueError(
-            "provider configuration shutdown drain exceeds its deployment maximum"
-        )
-
-
 def _execution_plan(
+    product_id: str,
     shared: ProviderSharedPolicy,
     lane: CapabilityLanePolicy,
     binding: E01BindingConfig,
@@ -324,7 +320,11 @@ def _execution_plan(
         policy=lane,
         prepare_binding=partial(prepare_e01_binding, binding),
     )
-    return ProviderExecutionPlan(shared=shared, lanes=(spec,))
+    return ProviderExecutionPlan(
+        product_id=product_id,
+        shared=shared,
+        lanes=(spec,),
+    )
 
 
 def _text(value: object, name: str) -> str:
@@ -340,6 +340,12 @@ def _optional_path(value: object, name: str) -> Path | None:
 
 
 def _timeout(value: object, name: str) -> float:
-    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+    if type(value) not in (int, float):
+        raise ValueError(f"provider configuration {name} is invalid")
+    try:
+        valid = math.isfinite(value) and value > 0
+    except OverflowError:
+        valid = False
+    if not valid:
         raise ValueError(f"provider configuration {name} is invalid")
     return float(value)

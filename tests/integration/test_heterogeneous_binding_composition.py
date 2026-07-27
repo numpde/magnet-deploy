@@ -110,6 +110,7 @@ _LANE_POLICY = CapabilityLanePolicy(
     analysis_unavailable_initial_retry_interval_seconds=5,
     analysis_unavailable_maximum_retry_interval_seconds=60,
 )
+_PRODUCT_ID = "heterogeneous_fixture"
 
 
 def _decode_product(
@@ -122,6 +123,7 @@ def _decode_product(
     unix_input = _unix_input(document["unix_session"])
     spool_input = _spool_input(document["spool"])
     return ProviderExecutionPlan(
+        product_id=_PRODUCT_ID,
         shared=_SHARED_POLICY,
         lanes=(
             _unix_lane(unix_input),
@@ -167,7 +169,7 @@ def _spool_lane(config: _SpoolInput) -> CapabilityLaneSpec:
 
 
 PRODUCT = ProviderProduct(
-    product_id="heterogeneous_fixture",
+    product_id=_PRODUCT_ID,
     capabilities=(_UNIX_DEFINITION, _SPOOL_DEFINITION),
     decode_config=_decode_product,
 )
