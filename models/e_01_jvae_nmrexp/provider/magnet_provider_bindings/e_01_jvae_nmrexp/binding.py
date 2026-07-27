@@ -46,7 +46,7 @@ _INTERPRETER_CONFIG_DIRECTORY = Path(
     "/run/secrets/magnet-provider/openai-chat-completions.d"
 )
 _RUNNER_SOCKET_PATH = "/run/magnet/runner.sock"
-_MAX_RUNNER_STARTUP_SECONDS = 45.0
+E01_MAX_RUNNER_STARTUP_SECONDS = 45.0
 _IDENTITY = CapabilityIdentity(
     key="e01",
     analysis_kind_ref=E01_ANALYSIS_KIND_REF,
@@ -161,7 +161,7 @@ def _positive_timeout(value: object, name: str) -> float:
 
 def _runner_startup_timeout(value: object) -> float:
     timeout = _positive_timeout(value, "runner startup timeout")
-    if timeout > _MAX_RUNNER_STARTUP_SECONDS:
+    if timeout > E01_MAX_RUNNER_STARTUP_SECONDS:
         raise ValueError("runner startup timeout exceeds the E01 maximum")
     return timeout
 

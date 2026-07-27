@@ -883,7 +883,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path = Path(directory) / "provider.toml"
             path.write_text(_CONFIG, encoding="utf-8")
             with patch(
-                "magnet_provider_products.default.prepare_e01_binding"
+                "magnet_provider_products.default.config_v1.prepare_e01_binding"
             ) as prepare_binding:
                 config = _load_config(
                     PRODUCT, path, maximum_shutdown_drain_seconds=330
@@ -941,7 +941,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path = Path(directory) / "provider.toml"
             path.write_text(invalid, encoding="utf-8")
             with patch(
-                "magnet_provider_products.default.prepare_e01_binding"
+                "magnet_provider_products.default.config_v1.prepare_e01_binding"
             ) as prepare_binding, self.assertRaisesRegex(
                 ValueError, "provider configuration E01 policy is invalid"
             ):

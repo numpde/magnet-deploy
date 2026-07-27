@@ -1,18 +1,9 @@
-"""Parse the provider process's persisted startup documents.
-
-The process root owns paths, file access, adapters, and lifetime. This module
-owns only the exact operator-document formats, so production startup and
-preflight share one interpretation without coupling parsing to model policy,
-polling, or shutdown.
-"""
+"""Parse the provider's private signing-credential document."""
 
 from __future__ import annotations
 
 from base64 import b64decode, b64encode
 from dataclasses import dataclass
-import math
-from pathlib import Path
-import tomllib
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -30,13 +21,9 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
-from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
 
 
-_MAX_RUNNER_STARTUP_SECONDS = 45
 PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES = 16 * 1024
-_CONFIG_SCHEMA_ID = "magnet.provider.process.config.v1"
-_ConfigTable = dict[str, object]
 _CREDENTIAL_SCHEMA_ID = "nmr.provider.private_signing_credential.v1"
 _CREDENTIAL_BINDINGS = frozenset(
     {
@@ -46,19 +33,6 @@ _CREDENTIAL_BINDINGS = frozenset(
         ("run", "provider:proart-a", "credential:run-proart-a-ed25519"),
     }
 )
-_CONFIG_TABLES = frozenset(
-    {
-        "server_a",
-        "attempt_observation",
-        "run_generation",
-        "feed",
-        "runner",
-        "interpreter",
-        "analysis_unavailable",
-        "shutdown",
-    }
-)
-_CONFIG_FIELDS = _CONFIG_TABLES | {"schema_id"}
 _CREDENTIAL_FIELDS = frozenset(
     {
         "schema_id",
@@ -73,169 +47,11 @@ _CREDENTIAL_FIELDS = frozenset(
 
 
 @dataclass(frozen=True, slots=True)
-class CapabilityProcessConfig:
-    # DESIGN-SMELL: This generic value still prescribes runner and OpenAI-style
-    # interpreter fields instead of accepting capability-owned configuration.
-    runner_startup_timeout_seconds: float
-    runner_request_timeout_seconds: float
-    interpreter_request_timeout_seconds: float
-    interpreter_turn_timeout_seconds: float
-    interpretation_timeout_seconds: float
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderProcessConfig:
-    """Internal grouping of the byte-compatible singleton v1 document."""
-
-    # DESIGN-SMELL: V1 still carries one anonymous capability configuration;
-    # the grouping does not yet bind a keyed external table to the product.
-    shared: ProviderSharedPolicy
-    lane: CapabilityLanePolicy
-    capability: CapabilityProcessConfig
-
-
-@dataclass(frozen=True, slots=True)
 class ProviderSigningCredential:
     profile: str
     provider_ref: str
     credential_ref: str
     private_key: Ed25519PrivateKey
-
-
-def parse_provider_process_config(
-    raw: bytes,
-    *,
-    maximum_shutdown_drain_seconds: float,
-) -> ProviderProcessConfig:
-    """Parse the closed operator policy without ambient defaults."""
-
-    if type(raw) is not bytes:
-        raise ValueError("provider configuration must be bytes")
-    try:
-        document = tomllib.loads(raw.decode("utf-8"))
-    except (UnicodeError, tomllib.TOMLDecodeError):
-        raise ValueError("provider configuration is not valid TOML") from None
-    if type(document) is not dict:
-        raise ValueError("provider configuration must be a table")
-    actual_fields = set(document)
-    missing_fields = _CONFIG_FIELDS - actual_fields
-    if missing_fields:
-        rendered = ", ".join(
-            name if name == "schema_id" else f"[{name}]"
-            for name in sorted(missing_fields)
-        )
-        noun = "entry" if len(missing_fields) == 1 else "entries"
-        raise ValueError(
-            f"provider configuration is missing required top-level {noun}: "
-            f"{rendered}"
-        )
-    unexpected_count = len(actual_fields - _CONFIG_FIELDS)
-    if unexpected_count:
-        noun = "entry" if unexpected_count == 1 else "entries"
-        raise ValueError(
-            f"provider configuration contains {unexpected_count} unexpected "
-            f"top-level {noun}"
-        )
-    if document["schema_id"] != _CONFIG_SCHEMA_ID:
-        raise ValueError("provider configuration schema_id is not supported")
-    server_a = _table(
-        document,
-        "server_a",
-        {"origin", "http_io_timeout_seconds"},
-        optional_fields=frozenset({"tls_ca_certificate_path"}),
-    )
-    attempt_observation = _table(
-        document,
-        "attempt_observation",
-        {"maximum_gap_seconds"},
-    )
-    generation = _table(
-        document,
-        "run_generation",
-        {"id", "not_before"},
-        optional_fields=frozenset({"not_after"}),
-    )
-    feed = _table(
-        document,
-        "feed",
-        {"page_size", "maximum_pages", "poll_interval_seconds"},
-    )
-    runner = _table(
-        document,
-        "runner",
-        {"startup_timeout_seconds", "request_timeout_seconds"},
-    )
-    interpreter = _table(
-        document,
-        "interpreter",
-        {
-            "request_timeout_seconds",
-            "turn_timeout_seconds",
-            "interpretation_timeout_seconds",
-        },
-    )
-    analysis_unavailable = _table(
-        document,
-        "analysis_unavailable",
-        {
-            "initial_retry_interval_seconds",
-            "maximum_retry_interval_seconds",
-        },
-    )
-    shutdown = _table(document, "shutdown", {"drain_timeout_seconds"})
-    runner_startup_timeout_seconds = _timeout(
-        runner["startup_timeout_seconds"],
-        "runner startup timeout",
-    )
-    if runner_startup_timeout_seconds > _MAX_RUNNER_STARTUP_SECONDS:
-        raise ValueError(
-            "provider configuration runner startup timeout exceeds its "
-            "provider maximum"
-        )
-    server_a_ca = _optional_path(
-        server_a.get("tls_ca_certificate_path"),
-        "server_a TLS CA certificate path",
-    )
-    runner_request_timeout = _timeout(
-        runner["request_timeout_seconds"], "runner request timeout"
-    )
-    interpreter_request_timeout = _timeout(
-        interpreter["request_timeout_seconds"], "interpreter request timeout"
-    )
-    interpreter_turn_timeout = _timeout(
-        interpreter["turn_timeout_seconds"], "interpreter turn timeout"
-    )
-    interpretation_timeout = _timeout(
-        interpreter["interpretation_timeout_seconds"], "interpretation timeout"
-    )
-    try:
-        shared_policy = _shared_policy(server_a, shutdown, server_a_ca)
-        lane_policy = _lane_policy(
-            generation, feed, attempt_observation, analysis_unavailable
-        )
-    except (TypeError, ValueError) as error:
-        raise ValueError(str(error)) from None
-    # The deployment supplies this ceiling; it is not intrinsic policy and
-    # therefore cannot be enforced by ProviderSharedPolicy itself.
-    if (
-        shared_policy.shutdown_drain_timeout_seconds
-        > maximum_shutdown_drain_seconds
-    ):
-        raise ValueError(
-            "provider configuration shutdown drain exceeds its deployment maximum"
-        )
-    capability_config = CapabilityProcessConfig(
-        runner_startup_timeout_seconds=runner_startup_timeout_seconds,
-        runner_request_timeout_seconds=runner_request_timeout,
-        interpreter_request_timeout_seconds=interpreter_request_timeout,
-        interpreter_turn_timeout_seconds=interpreter_turn_timeout,
-        interpretation_timeout_seconds=interpretation_timeout,
-    )
-    return ProviderProcessConfig(
-        shared=shared_policy,
-        lane=lane_policy,
-        capability=capability_config,
-    )
 
 
 def parse_provider_signing_credential(raw: bytes) -> ProviderSigningCredential:
@@ -297,84 +113,3 @@ def parse_provider_signing_credential(raw: bytes) -> ProviderSigningCredential:
         credential_ref=credential_ref,
         private_key=private_key,
     )
-
-
-def _shared_policy(
-    server_a: dict[str, object],
-    shutdown: dict[str, object],
-    ca_path: Path | None,
-) -> ProviderSharedPolicy:
-    # Raw values intentionally enter the validating value constructor here.
-    return ProviderSharedPolicy(  # type: ignore[arg-type]
-        server_a_origin=server_a["origin"],
-        server_a_http_io_timeout_seconds=server_a["http_io_timeout_seconds"],
-        server_a_tls_ca_certificate_path=ca_path,
-        shutdown_drain_timeout_seconds=shutdown["drain_timeout_seconds"],
-    )
-
-
-def _lane_policy(
-    generation: _ConfigTable, feed: _ConfigTable,
-    observation: _ConfigTable, retry: _ConfigTable,
-) -> CapabilityLanePolicy:
-    # The policy owns semantic validation; this decoder only projects fields.
-    return CapabilityLanePolicy(  # type: ignore[arg-type]
-        generation_id=generation["id"], not_before=generation["not_before"],
-        not_after=generation.get("not_after"),
-        feed_page_size=feed["page_size"], feed_maximum_pages=feed["maximum_pages"],
-        operational_poll_interval_seconds=feed["poll_interval_seconds"],
-        maximum_cancellation_observation_gap_seconds=observation["maximum_gap_seconds"],
-        analysis_unavailable_initial_retry_interval_seconds=retry["initial_retry_interval_seconds"],
-        analysis_unavailable_maximum_retry_interval_seconds=retry["maximum_retry_interval_seconds"],
-    )
-
-
-def _table(
-    document: dict[str, object],
-    name: str,
-    fields: set[str],
-    *,
-    optional_fields: frozenset[str] = frozenset(),
-) -> dict[str, object]:
-    value = document[name]
-    if type(value) is not dict:
-        raise ValueError(f"provider configuration [{name}] must be a table")
-    actual_fields = set(value)
-    missing_fields = fields - actual_fields
-    if missing_fields:
-        rendered = ", ".join(sorted(missing_fields))
-        noun = "field" if len(missing_fields) == 1 else "fields"
-        raise ValueError(
-            f"provider configuration [{name}] is missing required {noun}: "
-            f"{rendered}"
-        )
-    unexpected_count = len(actual_fields - fields - optional_fields)
-    if unexpected_count:
-        noun = "field" if unexpected_count == 1 else "fields"
-        raise ValueError(
-            f"provider configuration [{name}] contains {unexpected_count} "
-            f"unexpected {noun}"
-        )
-    return value
-
-
-def _text(value: object, name: str) -> str:
-    if type(value) is not str or not value or value != value.strip():
-        raise ValueError(f"provider configuration {name} is invalid")
-    return value
-
-
-def _optional_path(value: object, name: str) -> Path | None:
-    if value is None:
-        return None
-    return Path(_text(value, name))
-
-
-def _timeout(value: object, name: str) -> float:
-    if (
-        type(value) not in (int, float)
-        or not math.isfinite(value)
-        or value <= 0
-    ):
-        raise ValueError(f"provider configuration {name} is invalid")
-    return float(value)
