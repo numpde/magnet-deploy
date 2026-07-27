@@ -34,22 +34,33 @@ class E01DeploymentWiringTests(unittest.TestCase):
     def test_product_declaration_matches_runtime_capability_order(self) -> None:
         self.assertEqual(_declared_capabilities(), _runtime_capabilities())
 
-    def test_product_declaration_matches_its_compose_contributions(self) -> None:
+    def test_runner_service_matches_every_compose_contribution(self) -> None:
         service = _toml_string(E01_DEPLOYMENT, "runner_service")
-        volume = _toml_string(E01_DEPLOYMENT, "runner_volume")
-        provider_path = E01_DEPLOYMENT.parent / "provider.compose.yml"
-        check_path = E01_DEPLOYMENT.parent / "provider-check.compose.yml"
-        provider = provider_path.read_text(encoding="utf-8")
-        check = check_path.read_text(encoding="utf-8")
-        runner = _read("models/e_01_jvae_nmrexp/runner/serve.compose.yml")
-        runner_check = _read("models/e_01_jvae_nmrexp/runner/serve-check.compose.yml")
-        self.assertEqual(provider.splitlines().count(f"  {service}:"), 1)
-        self.assertEqual(check.splitlines().count(f"  {service}:"), 1)
-        self.assertEqual(provider.splitlines().count(f"  {volume}:"), 1)
-        self.assertEqual(provider.count(f"- {volume}:/run/magnet/"), 1)
-        for contribution in (runner, runner_check):
+        runner_directory = REVIEWED_ROOT / "models/e_01_jvae_nmrexp/runner"
+        paths = (
+            E01_DEPLOYMENT.parent / "provider.compose.yml",
+            E01_DEPLOYMENT.parent / "provider-check.compose.yml",
+            runner_directory / "serve.compose.yml",
+            runner_directory / "serve-check.compose.yml",
+            *sorted(runner_directory.glob("targets/*/serve.compose.yml")),
+        )
+        for path in paths:
+            contribution = _read_path(path)
             self.assertEqual(contribution.splitlines().count(f"  {service}:"), 1)
-            self.assertEqual(contribution.count(f"- {volume}:/run/magnet"), 1)
+
+    def test_runner_volume_matches_its_compose_contributions(self) -> None:
+        volume = _toml_string(E01_DEPLOYMENT, "runner_volume")
+        runner_directory = REVIEWED_ROOT / "models/e_01_jvae_nmrexp/runner"
+        provider = _read_path(E01_DEPLOYMENT.parent / "provider.compose.yml")
+        runner = _read_path(runner_directory / "serve.compose.yml")
+        runner_check = _read_path(runner_directory / "serve-check.compose.yml")
+        for contribution in (provider, runner):
+            self.assertEqual(contribution.splitlines().count(f"  {volume}:"), 1)
+        provider_mount = f"- {volume}:{E01_WIRING.provider_session_directory}"
+        runner_mount = f"- {volume}:{E01_WIRING.runner_session_directory}"
+        self.assertEqual(provider.count(provider_mount), 1)
+        for contribution in (runner, runner_check):
+            self.assertEqual(contribution.count(runner_mount), 1)
 
     def test_product_input_names_match_the_e01_contribution(self) -> None:
         contribution = (E01_DEPLOYMENT.parent / "provider.compose.yml").read_text(
@@ -75,7 +86,11 @@ class E01DeploymentWiringTests(unittest.TestCase):
 
 
 def _read(relative_path: str) -> str:
-    return (REVIEWED_ROOT / relative_path).read_text(encoding="utf-8")
+    return _read_path(REVIEWED_ROOT / relative_path)
+
+
+def _read_path(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
 
 
 def _toml_value(source: Path, *keys: str) -> object:
