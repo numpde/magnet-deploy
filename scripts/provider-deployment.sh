@@ -139,6 +139,7 @@ readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_product_deployment="$repo_root/products/default/provider-deployment.bash"
+provider_product_declaration=
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
@@ -177,7 +178,6 @@ retain_product_inputs() {
 }
 
 retain_single_product_capability() {
-    [[ $# -eq 12 ]] || fail 'provider capability declaration is incomplete'
     [[ -z "$product_compose" ]] ||
         fail 'deployment currently supports exactly one product capability'
     product_capability_key=$1
@@ -188,15 +188,27 @@ retain_single_product_capability() {
 
 visit_provider_capabilities() {
     local callback=$1
+    shift
+    local -a callback_arguments=("$@")
     # Bash's dynamic scope lets the sourced declaration call only this
     # consumer for the duration of the visit.
-    declare_provider_capability() { "$callback" "$@"; }
-    source "$provider_product_deployment"
+    declare_provider_capability() {
+        [[ $# -eq 12 ]] || fail 'provider capability declaration is incomplete'
+        "$callback" "${callback_arguments[@]}" "$@"
+    }
+    source /dev/stdin <<< "$provider_product_declaration"
     unset -f declare_provider_capability
 }
 
-load_provider_product_deployment() {
+load_provider_product_declaration() {
     require_source_file "$provider_product_deployment"
+    provider_product_declaration="$(<"$provider_product_deployment")"
+    [[ -n "$provider_product_declaration" ]] ||
+        fail 'provider product declaration is empty'
+}
+
+load_provider_product_deployment() {
+    load_provider_product_declaration
     # The product declaration calls only the visitor supplied by its consumer.
     visit_provider_capabilities retain_single_product_capability
     [[ -n "$product_compose" ]] ||
@@ -2321,6 +2333,49 @@ normalize_file_control() {
     require_controlled_entry "$path" "$description" owner-write
 }
 
+with_capability_initialization_paths() {
+    local callback=$1 config_directory=$2 secret_directory=$3
+    shift 3
+    local binding_config="$config_directory/$7"
+    local input_directory="$secret_directory/${10}"
+    "$callback" "$repo_root/$8" "$binding_config" \
+        "${binding_config%/*}" "$repo_root/${11}" \
+        "$input_directory/${11##*/}" "$input_directory"
+}
+
+preflight_capability_initialization() {
+    local binding_template=$1 binding_config=$2 capability_directory=$3
+    local input_template=$4 input_example=$5 input_directory=$6
+    require_source_file "$binding_template"
+    require_source_file "$input_template"
+    preflight_directory "$capability_directory" \
+        'deployment capability config path' owner-write
+    preflight_directory "$input_directory" \
+        'deployment capability input path' owner-write
+    preflight_destination_file "$binding_config" 'capability binding config' owner
+    preflight_destination_file "$input_example" \
+        'deployment capability input example' owner-write
+}
+
+publish_capability_initialization() {
+    local binding_template=$1 binding_config=$2 capability_directory=$3
+    local input_template=$4 input_example=$5 input_directory=$6
+    ensure_directory "$capability_directory" 0755 \
+        'deployment capability config path' owner-write
+    ensure_directory "$input_directory" 0700 \
+        'deployment capability input path' owner-write
+    publish_config_if_absent "$binding_template" "$binding_config"
+    normalize_file_control "$binding_config" 'capability binding config'
+    refresh_capability_input_example "$input_template" "$input_example"
+}
+
+describe_capability_initialization() {
+    local _binding_template=$1 binding_config=$2 _capability_directory=$3
+    local _input_template=$4 _input_example=$5 input_directory=$6
+    printf '  Edit: %s\n  Add capability input: %s/*.toml\n' \
+        "${binding_config#"$repo_root/"}" "${input_directory#"$repo_root/"}"
+}
+
 initialize_deployment() {
     local deployment
     resolve_operator_input deployment DEPLOYMENT \
@@ -2329,18 +2384,13 @@ initialize_deployment() {
 
     local config_template="$repo_root/config/provider.toml.example"
     require_source_file "$config_template"
-    require_source_file "$product_binding_config_template"
-    require_source_file "$product_secret_example_template"
+    require_source_file "$provider_product_deployment"
 
     local config_parent="$repo_root/config/deployments"
     local secret_parent="$repo_root/secrets/deployments"
     local config_directory="$config_parent/$deployment"
     local secret_directory="$secret_parent/$deployment"
     local provider_config="$config_directory/provider.toml"
-    local binding_config="$config_directory/$product_binding_config_path"
-    local capability_directory="${binding_config%/*}"
-    local input_directory="$secret_directory/$product_secret_input_path"
-    local input_example="$input_directory/${product_secret_example_template##*/}"
 
     # Detect every existing path and ownership conflict before the first write.
     preflight_directory "$repo_root/config" 'deployment config root' owner
@@ -2348,35 +2398,29 @@ initialize_deployment() {
     preflight_directory "$config_parent" 'deployment config parent' owner-write
     preflight_directory "$secret_parent" 'deployment secret parent' owner-write
     preflight_directory "$config_directory" 'deployment config path' owner-write
-    preflight_directory "$capability_directory" 'deployment capability config path' owner-write
     preflight_directory "$secret_directory" 'deployment secret path' owner-write
-    preflight_directory "$input_directory" 'deployment capability input path' owner-write
     preflight_destination_file "$provider_config" 'deployment config' owner
-    preflight_destination_file "$binding_config" 'capability binding config' owner
-    preflight_destination_file \
-        "$input_example" 'deployment capability input example' owner-write
+    visit_provider_capabilities with_capability_initialization_paths \
+        preflight_capability_initialization "$config_directory" "$secret_directory"
 
     initialization_started=1
     trap finish_initialization EXIT
     ensure_directory "$config_parent" 0700 'deployment config parent' owner-write
     ensure_directory "$secret_parent" 0700 'deployment secret parent' owner-write
     ensure_directory "$config_directory" 0755 'deployment config path' owner-write
-    ensure_directory "$capability_directory" 0755 'deployment capability config path' owner-write
     ensure_directory "$secret_directory" 0700 'deployment secret path' owner-write
-    ensure_directory "$input_directory" 0700 'deployment capability input path' owner-write
     publish_config_if_absent "$config_template" "$provider_config"
     normalize_file_control "$provider_config" 'deployment config'
-    publish_config_if_absent "$product_binding_config_template" "$binding_config"
-    normalize_file_control "$binding_config" 'capability binding config'
-    refresh_capability_input_example \
-        "$product_secret_example_template" "$input_example"
+    visit_provider_capabilities with_capability_initialization_paths \
+        publish_capability_initialization "$config_directory" "$secret_directory"
     initialization_started=0
     trap - EXIT
     printf '%s\n' \
         "Deployment initialized: $deployment" \
-        "  Edit: config/deployments/$deployment/provider.toml" \
-        "  Edit: config/deployments/$deployment/$product_binding_config_path" \
-        "  Add capability input: secrets/deployments/$deployment/$product_secret_input_path/*.toml" \
+        "  Edit: config/deployments/$deployment/provider.toml"
+    visit_provider_capabilities with_capability_initialization_paths \
+        describe_capability_initialization "$config_directory" "$secret_directory"
+    printf '%s\n' \
         "  Install API credential: make provider/credential/install DEPLOYMENT=$deployment" \
         "  Prepare access: make provider/secrets/prepare DEPLOYMENT=$deployment"
 }
@@ -2694,9 +2738,10 @@ list_deployments() {
 }
 
 case "$action" in
-    config|init|provider-check|provider-interpreter-outage-check|runner-logs|status|up)
+    config|provider-check|provider-interpreter-outage-check|runner-logs|status|up)
         load_provider_product_deployment
         ;;
+    init) load_provider_product_declaration ;;
 esac
 
 case "$action" in
