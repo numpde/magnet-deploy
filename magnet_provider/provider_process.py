@@ -47,6 +47,7 @@ from magnet_provider.attempt_outcome import (
 )
 from magnet_provider.capability_definition import (
     AnalysisContract,
+    CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
@@ -400,6 +401,23 @@ class _StartupValidationError(RuntimeError):
         super().__init__(f"{stage}: {detail}")
 
 
+class _CapabilityPreparationStartupError(_StartupValidationError):
+    """Retain safe binding evidence with the capability that owns it."""
+
+    def __init__(
+        self,
+        identity: CapabilityIdentity,
+        error: CapabilityPreparationError,
+    ) -> None:
+        if type(identity) is not CapabilityIdentity:
+            raise TypeError("identity must be an exact CapabilityIdentity")
+        if type(error) is not CapabilityPreparationError:
+            raise TypeError("error must be an exact CapabilityPreparationError")
+        self.identity = identity
+        self.preparation_stage = error.stage
+        super().__init__("capability_preparation", error.reason)
+
+
 def _report_cleanup_failure(
     failures: set[_CleanupFailureKey],
     *,
@@ -555,7 +573,13 @@ class _CapabilityRuntimeBinding:
     ) -> NamedCapabilityOwner:
         """Retain ownership before preparation can acquire partial resources."""
 
-        runtime = prepared.construct_runtime()
+        try:
+            runtime = prepared.construct_runtime()
+        except Exception:
+            _report_capability_activation_failure(
+                prepared.identity, "runtime_construction_failed"
+            )
+            raise
         owner = NamedCapabilityOwner(prepared.identity, "runtime", runtime)
         self.runtime_owner = owner
         _activate_prepared_runtime(prepared, runtime)
@@ -777,8 +801,14 @@ def _activate_prepared_runtime(
 ) -> None:
     try:
         prepared.prepare_runtime(runtime)
-    except (TypeError, ValueError) as error:
-        raise _StartupValidationError("capability_activation", str(error)) from None
+    except Exception:
+        # Preparation already validated operator-controlled meaning. A failure
+        # here is a runtime fault, not configuration evidence, and the caller's
+        # published owner remains responsible for closing partial resources.
+        _report_capability_activation_failure(
+            prepared.identity, "resource_preparation_failed"
+        )
+        raise
 
 
 def _prepare_capability_binding(
@@ -788,8 +818,11 @@ def _prepare_capability_binding(
 ) -> PreparedCapabilityBinding:
     try:
         prepared = definition.prepare_binding(config, contract)
-    except (TypeError, ValueError) as error:
-        raise _StartupValidationError("capability_preparation", str(error)) from None
+    except CapabilityPreparationError as error:
+        raise _CapabilityPreparationStartupError(
+            definition.identity,
+            error,
+        ) from None
     if type(prepared) is not PreparedCapabilityBinding:
         raise _StartupValidationError("analysis_capability", "invalid prepared binding")
     if prepared.identity is not definition.identity:
@@ -2194,6 +2227,20 @@ def _capability_event_facts(identity: CapabilityIdentity) -> dict[str, str]:
     }
 
 
+def _report_capability_activation_failure(
+    identity: CapabilityIdentity,
+    reason: str,
+) -> None:
+    _LOGGER.error(
+        "provider_event=capability_activation_failed "
+        "capability_key=%s analysis_kind_ref=%s "
+        "reason=%s",
+        identity.key,
+        identity.analysis_kind_ref,
+        reason,
+    )
+
+
 def _runner_event_facts(identity: CapabilityIdentity) -> dict[str, str]:
     return {
         **_capability_event_facts(identity),
@@ -2289,6 +2336,18 @@ def main(
                         maximum_shutdown_drain_seconds=maximum_drain,
                     )
                 )
+            except _CapabilityPreparationStartupError as error:
+                _LOGGER.error(
+                    "provider_event=%s startup_stage=%s capability_key=%s "
+                    "analysis_kind_ref=%s preparation_stage=%s reason=%s",
+                    failure_event,
+                    error.stage,
+                    error.identity.key,
+                    error.identity.analysis_kind_ref,
+                    error.preparation_stage,
+                    error.detail,
+                )
+                return 2
             except _StartupValidationError as error:
                 _LOGGER.error(
                     "provider_event=%s startup_stage=%s reason=%r",

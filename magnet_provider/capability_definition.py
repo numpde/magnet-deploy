@@ -22,6 +22,8 @@ _STATE_SLOT = re.compile(
     re.ASCII,
 )
 _MAX_STATE_SLOT_CHARACTERS = 128
+_PREPARATION_EVIDENCE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
+_MAX_PREPARATION_EVIDENCE_CHARACTERS = 64
 
 
 class FailurePolicyParser(Protocol):
@@ -38,6 +40,21 @@ class RuntimePreparer(Protocol):
         runtime: AnalysisRuntime,
         /,
     ) -> None: ...
+
+
+class CapabilityPreparationError(RuntimeError):
+    """Carry binding-owned safe codes across the generic startup boundary.
+
+    Raw parser, filesystem, endpoint, and secret-bearing exception text must
+    not cross this boundary; the generic process receives only reviewed codes.
+    """
+
+    def __init__(self, stage: str, reason: str) -> None:
+        _validate_preparation_evidence(stage, "stage")
+        _validate_preparation_evidence(reason, "reason")
+        self.stage = stage
+        self.reason = reason
+        super().__init__(f"{stage}: {reason}")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -140,3 +157,12 @@ def _validate_state_slot(value: object) -> None:
         or _STATE_SLOT.fullmatch(value) is None
     ):
         raise ValueError("terminal_state_slot must be a bounded .json filename")
+
+
+def _validate_preparation_evidence(value: object, name: str) -> None:
+    if (
+        type(value) is not str
+        or len(value) > _MAX_PREPARATION_EVIDENCE_CHARACTERS
+        or _PREPARATION_EVIDENCE.fullmatch(value) is None
+    ):
+        raise ValueError(f"preparation {name} must be a bounded lower-snake code")

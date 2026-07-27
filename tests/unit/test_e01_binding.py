@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.capability_definition import (
     AnalysisContract,
+    CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
@@ -151,18 +152,41 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
         self.assertEqual(policy.request_timeout_seconds, 30.0)
         self.assertEqual(policy.turn_timeout_seconds, 90.0)
 
-    def test_endpoint_preparation_failure_precedes_runtime_construction(self) -> None:
+    def test_untyped_preparation_failure_remains_fatal(self) -> None:
+        failure = ValueError("unexpected binding defect")
         with patch(
             f"{_BINDING_MODULE}._prepare_endpoint_binding",
-            side_effect=ValueError("invalid endpoint configuration"),
-        ), patch(f"{_BINDING_MODULE}.E01Runtime") as construct, self.assertRaisesRegex(
-            ValueError, "invalid endpoint configuration"
-        ):
-            E01_CAPABILITY.prepare_binding(
-                _runtime_config(), _analysis_contract()
-            )
+            side_effect=failure,
+        ), patch(f"{_BINDING_MODULE}.E01Runtime") as construct:
+            with self.assertRaises(ValueError) as raised:
+                E01_CAPABILITY.prepare_binding(_runtime_config(), _analysis_contract())
 
+        self.assertIs(raised.exception, failure)
         construct.assert_not_called()
+
+    def test_endpoint_call_policy_failure_is_bounded(self) -> None:
+        private = "/private/path?api_key=secret\nforged"
+        with patch(
+            f"{_BINDING_MODULE}.OpenAIChatCallPolicy",
+            side_effect=ValueError(private),
+        ), self.assertRaises(CapabilityPreparationError) as raised:
+            e01_binding._prepare_endpoint_binding(_runtime_config())
+
+        self.assertEqual(raised.exception.stage, "endpoint_call_policy")
+        self.assertEqual(raised.exception.reason, "invalid_configuration")
+        self.assertNotIn(private, str(raised.exception))
+
+    def test_endpoint_spec_failure_is_bounded(self) -> None:
+        private = "/private/path?api_key=secret\nforged"
+        with patch(
+            f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
+            side_effect=ValueError(private),
+        ), self.assertRaises(CapabilityPreparationError) as raised:
+            e01_binding._prepare_endpoint_binding(_runtime_config())
+
+        self.assertEqual(raised.exception.stage, "endpoint_specs")
+        self.assertEqual(raised.exception.reason, "invalid_configuration")
+        self.assertNotIn(private, str(raised.exception))
 
     def test_rejects_invalid_runtime_policy_before_endpoint_reads(self) -> None:
         invalid = (
@@ -172,11 +196,15 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
         )
         with patch(f"{_BINDING_MODULE}._prepare_endpoint_binding") as prepare:
             for field, value in invalid:
-                with self.subTest(field=field), self.assertRaises(ValueError):
+                with self.subTest(field=field), self.assertRaises(
+                    CapabilityPreparationError
+                ) as raised:
                     E01_CAPABILITY.prepare_binding(
                         replace(_runtime_config(), **{field: value}),
                         _analysis_contract(),
                     )
+                self.assertEqual(raised.exception.stage, "runtime_policy")
+                self.assertEqual(raised.exception.reason, "invalid_configuration")
 
         prepare.assert_not_called()
 

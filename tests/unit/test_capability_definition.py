@@ -8,6 +8,7 @@ from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.capability_definition import (
     AnalysisContract,
+    CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
@@ -87,6 +88,22 @@ class CapabilityDefinitionTests(unittest.TestCase):
 
         with self.assertRaisesRegex(TypeError, "exact CapabilityDefinition"):
             DefinitionSubclass(**_definition_values())  # type: ignore[arg-type]
+
+
+class CapabilityPreparationErrorTests(unittest.TestCase):
+    def test_retains_bounded_binding_owned_evidence(self) -> None:
+        error = CapabilityPreparationError("endpoint_specs", "invalid_configuration")
+
+        self.assertEqual(error.stage, "endpoint_specs")
+        self.assertEqual(error.reason, "invalid_configuration")
+
+    def test_rejects_unrenderable_evidence(self) -> None:
+        invalid = ("", "Upper", "two words", "line\nbreak", "a" * 65)
+        for value in invalid:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                CapabilityPreparationError(value, "invalid_configuration")
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                CapabilityPreparationError("endpoint_specs", value)
 
 
 class PreparedCapabilityBindingTests(unittest.TestCase):

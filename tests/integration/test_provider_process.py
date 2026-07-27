@@ -48,6 +48,7 @@ from magnet_provider.analysis_capability import (
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.capability_definition import (
     AnalysisContract,
+    CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
@@ -102,12 +103,14 @@ from magnet_provider.local_input import (
     LocalInputSnapshotError,
 )
 from magnet_provider.provider_process import (
+    _CapabilityPreparationStartupError,
     _CapabilityRuntimeBinding,
     _LaneExitedEarly,
     _ProviderStatusBoard,
     _ProcessOperationFailed,
     _StartupValidationError,
     _StatusPublishError,
+    _activate_prepared_runtime,
     _admit_serially,
     _close_server_and_capabilities,
     _configure_process_logging,
@@ -344,13 +347,15 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             maximum_shutdown_drain_seconds=123.5,
         )
 
-    def test_validate_startup_reports_stage_and_safe_reason(self) -> None:
+    def test_validate_startup_reports_bounded_capability_preparation(self) -> None:
         with patch(
             "magnet_provider.provider_process._validate_startup",
             new_callable=AsyncMock,
-            side_effect=_StartupValidationError(
-                "capability_preparation",
-                "interpreter configuration directory has no TOML files",
+            side_effect=_CapabilityPreparationStartupError(
+                _FIXTURE_IDENTITY,
+                CapabilityPreparationError(
+                    "endpoint_specs", "invalid_configuration"
+                ),
             ),
         ), patch(
             "magnet_provider.provider_process._configure_process_logging"
@@ -374,7 +379,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             [
                 "provider_event=startup_validation_failed "
                 "startup_stage=capability_preparation "
-                "reason='interpreter configuration directory has no TOML files'"
+                "capability_key=fixture "
+                "analysis_kind_ref=fixture_analysis "
+                "preparation_stage=endpoint_specs "
+                "reason=invalid_configuration"
             ],
         )
 
@@ -498,13 +506,17 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(_StartupValidationError, "contract drift"):
             _prepare_capability_binding(definition, _capability_config(), contract)
 
-    def test_capability_preparation_failure_uses_the_generic_stage(self) -> None:
+    def test_capability_preparation_failure_retains_safe_owner_evidence(self) -> None:
         definition = replace(
             _fixture_definition(),
-            prepare_binding=Mock(side_effect=ValueError("safe preparation failure")),
+            prepare_binding=Mock(
+                side_effect=CapabilityPreparationError(
+                    "endpoint_specs", "invalid_configuration"
+                )
+            ),
         )
 
-        with self.assertRaises(_StartupValidationError) as raised:
+        with self.assertRaises(_CapabilityPreparationStartupError) as raised:
             _prepare_capability_binding(
                 definition,
                 _capability_config(),
@@ -512,6 +524,38 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(raised.exception.stage, "capability_preparation")
+        self.assertIs(raised.exception.identity, definition.identity)
+        self.assertEqual(raised.exception.preparation_stage, "endpoint_specs")
+
+    def test_untyped_capability_preparation_failure_remains_fatal(self) -> None:
+        failure = ValueError("private unclassified binding defect")
+        definition = replace(
+            _fixture_definition(), prepare_binding=Mock(side_effect=failure)
+        )
+
+        with self.assertRaises(ValueError) as raised:
+            _prepare_capability_binding(
+                definition, _capability_config(), _analysis_contract_for(definition)
+            )
+
+        self.assertIs(raised.exception, failure)
+
+    def test_capability_activation_does_not_swallow_cancellation(self) -> None:
+        cancellation = asyncio.CancelledError()
+        prepare_runtime = Mock(side_effect=cancellation)
+        prepared = _prepared_binding(
+            _FIXTURE_IDENTITY,
+            _analysis_contract_for(_fixture_definition()),
+            object(),
+            prepare_runtime,
+        )
+        with patch(
+            "magnet_provider.provider_process._report_capability_activation_failure"
+        ) as report, self.assertRaises(asyncio.CancelledError) as raised:
+            _activate_prepared_runtime(prepared, object())  # type: ignore[arg-type]
+
+        self.assertIs(raised.exception, cancellation)
+        report.assert_not_called()
 
     def test_module_entrypoint_renders_startup_failure_to_the_operator(self) -> None:
         result = subprocess.run(
@@ -2535,17 +2579,46 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
 
+    async def test_construct_failure_claims_no_runtime_owner(self) -> None:
+        runtime = _ready_runtime()
+        failure = RuntimeError("private constructor defect")
+        definition = _definition_with_runtime(
+            runtime,
+            Mock(),
+            construct_runtime=Mock(side_effect=failure),
+        )
+        with self.assertLogs(
+            "magnet_provider.provider_process", level="ERROR"
+        ) as logs, self.assertRaises(RuntimeError) as raised:
+            await _run_with_definition(definition, AsyncMock(), [])
+
+        self.assertIs(raised.exception, failure)
+        self.assertIn("reason=runtime_construction_failed", logs.output[0])
+        runtime.aclose.assert_not_awaited()
+
     async def test_prepare_failure_closes_constructed_runtime(self) -> None:
         events: list[str] = []
         runtime = _mismatched_runtime()
-        prepare = Mock(side_effect=ValueError("safe preparation failure"))
+        private = ValueError("/private/path?api_key=secret\nforged")
+        prepare = Mock(side_effect=private)
         definition = _definition_with_runtime(runtime, prepare)
         serve = AsyncMock()
 
-        with self.assertRaises(_StartupValidationError) as raised:
+        with self.assertLogs(
+            "magnet_provider.provider_process", level="ERROR"
+        ) as logs, self.assertRaises(ValueError) as raised:
             await _run_with_definition(definition, serve, events)
 
-        self.assertEqual(raised.exception.stage, "capability_activation")
+        self.assertIs(raised.exception, private)
+        self.assertEqual(
+            logs.output,
+            [
+                "ERROR:magnet_provider.provider_process:"
+                "provider_event=capability_activation_failed "
+                "capability_key=fixture analysis_kind_ref=fixture_analysis "
+                "reason=resource_preparation_failed"
+            ],
+        )
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
         prepare.assert_called_once_with(runtime)
@@ -4744,6 +4817,8 @@ def _analysis_definition(
 def _definition_with_runtime(
     runtime: object,
     prepare_runtime: object,
+    *,
+    construct_runtime: object | None = None,
 ) -> CapabilityDefinition:
     def prepare_binding(
         _config: CapabilityProcessConfig,
@@ -4754,6 +4829,7 @@ def _definition_with_runtime(
             contract,
             runtime,
             prepare_runtime,
+            construct_runtime=construct_runtime,
         )
 
     return replace(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 from functools import partial
 import math
 from pathlib import Path
@@ -12,6 +13,7 @@ from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntime
 from magnet_provider.capability_definition import (
     AnalysisContract,
+    CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
@@ -51,6 +53,12 @@ _IDENTITY = CapabilityIdentity(
     runner_ref=RUNNER_REF,
     runner_contract_id=RUNNER_CONTRACT_ID,
 )
+
+
+class _PreparationStage(str, Enum):
+    RUNTIME_POLICY = "runtime_policy"
+    ENDPOINT_CALL_POLICY = "endpoint_call_policy"
+    ENDPOINT_SPECS = "endpoint_specs"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -119,11 +127,17 @@ def _prepare_binding(
 
 
 def _runtime_policy(config: CapabilityProcessConfig) -> _E01RuntimePolicy:
-    return _E01RuntimePolicy(
-        interpretation_timeout_seconds=config.interpretation_timeout_seconds,
-        runner_startup_timeout_seconds=config.runner_startup_timeout_seconds,
-        runner_request_timeout_seconds=config.runner_request_timeout_seconds,
-    )
+    try:
+        return _E01RuntimePolicy(
+            interpretation_timeout_seconds=config.interpretation_timeout_seconds,
+            runner_startup_timeout_seconds=config.runner_startup_timeout_seconds,
+            runner_request_timeout_seconds=config.runner_request_timeout_seconds,
+        )
+    except ValueError:
+        raise CapabilityPreparationError(
+            _PreparationStage.RUNTIME_POLICY.value,
+            "invalid_configuration",
+        ) from None
 
 
 def _positive_timeout(value: object, name: str) -> float:
@@ -146,12 +160,34 @@ def _runner_startup_timeout(value: object) -> float:
 def _prepare_endpoint_binding(
     config: CapabilityProcessConfig,
 ) -> tuple[tuple[OpenAIChatEndpointSpec, ...], OpenAIChatCallPolicy]:
-    policy = OpenAIChatCallPolicy(
-        request_timeout_seconds=config.interpreter_request_timeout_seconds,
-        turn_timeout_seconds=config.interpreter_turn_timeout_seconds,
-    )
-    specs = load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_DIRECTORY)
+    policy = _endpoint_call_policy(config)
+    specs = _endpoint_specs()
     return specs, policy
+
+
+def _endpoint_call_policy(config: CapabilityProcessConfig) -> OpenAIChatCallPolicy:
+    try:
+        return OpenAIChatCallPolicy(
+            request_timeout_seconds=config.interpreter_request_timeout_seconds,
+            turn_timeout_seconds=config.interpreter_turn_timeout_seconds,
+        )
+    except ValueError:
+        raise CapabilityPreparationError(
+            _PreparationStage.ENDPOINT_CALL_POLICY.value,
+            "invalid_configuration",
+        ) from None
+
+
+def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:
+    # Local parsing failures may contain paths or configured endpoint material.
+    # Export only the reviewed stage and reason codes to the generic process.
+    try:
+        return load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_DIRECTORY)
+    except ValueError:
+        raise CapabilityPreparationError(
+            _PreparationStage.ENDPOINT_SPECS.value,
+            "invalid_configuration",
+        ) from None
 
 
 E01_CAPABILITY = CapabilityDefinition(
