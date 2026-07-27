@@ -120,6 +120,7 @@ from magnet_provider.provider_process import (
     _activate_prepared_runtime,
     _admit_serially,
     _close_server_and_capabilities,
+    _close_terminal_intent_stores,
     _configure_process_logging,
     _construct_run_authority,
     _event,
@@ -3003,6 +3004,20 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         run_lanes.assert_not_awaited()
         self.assertEqual(events, ["terminal_close"])
 
+    def test_unexpected_store_close_failure_does_not_strand_earlier_store(
+        self,
+    ) -> None:
+        events, stores, second = _unexpected_store_close_fixture()
+        failures: set[tuple[str | None, str | None, str]] = set()
+        with patch("magnet_provider.provider_process._event") as event:
+            _close_terminal_intent_stores(stores, failures=failures)  # type: ignore[arg-type]
+        self.assertEqual(events, ["second_close", "first_close"])
+        event.assert_called_once_with(
+            "cleanup_failed",
+            operation="terminal_intent_store_close",
+            **_cleanup_facts(second, "terminal_intent_store"),
+        )
+
     async def test_preflight_prepares_every_registration_in_order(self) -> None:
         product = _multi_capability_product()
         lanes = tuple(
@@ -5433,6 +5448,23 @@ def _multi_capability_plan(
     )
 
 
+def _unexpected_store_close_fixture() -> tuple[
+    list[str],
+    tuple[tuple[CapabilityIdentity, _NoTerminalIntents], ...],
+    CapabilityIdentity,
+]:
+    events: list[str] = []
+    product = _multi_capability_product()
+    first, second = (
+        item.definition.identity for item in product.registrations
+    )
+    stores = (
+        (first, _NamedTerminalIntents("first", events)),
+        (second, _UnexpectedCloseTerminalIntents("second", events)),
+    )
+    return events, stores, second
+
+
 def _unopened_definition() -> CapabilityDefinition:
     return _fixture_definition()
 
@@ -5613,6 +5645,12 @@ class _NamedTerminalIntents(_NoTerminalIntents):
 
     def close(self) -> None:
         self._close_events.append(f"{self._name}_close")
+
+
+class _UnexpectedCloseTerminalIntents(_NamedTerminalIntents):
+    def close(self) -> None:
+        super().close()
+        raise RuntimeError("private terminal store close failure")
 
 
 class _LoadedTerminalIntentStore(_NoTerminalIntents):

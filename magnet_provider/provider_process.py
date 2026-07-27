@@ -502,11 +502,13 @@ def _close_terminal_intent_store(
         store.close()
     except TerminalIntentError as error:
         _report_terminal_store_close_failure(identity, error.reason, failures)
+    except Exception:
+        _report_terminal_store_close_failure(identity, None, failures)
 
 
 def _report_terminal_store_close_failure(
     identity: CapabilityIdentity,
-    reason: str,
+    reason: str | None,
     failures: set[_CleanupFailureKey],
 ) -> None:
     operation = "terminal_intent_store_close"
@@ -514,12 +516,10 @@ def _report_terminal_store_close_failure(
     if key in failures:
         return
     failures.add(key)
-    _event(
-        "cleanup_failed",
-        operation=operation,
-        reason=reason,
-        **_capability_cleanup_facts(identity, "terminal_intent_store"),
-    )
+    facts = _capability_cleanup_facts(identity, "terminal_intent_store")
+    if reason is not None:
+        facts["reason"] = reason
+    _event("cleanup_failed", operation=operation, **facts)
 
 
 async def _attempt_cleanup(
