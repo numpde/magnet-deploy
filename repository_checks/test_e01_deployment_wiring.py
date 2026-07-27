@@ -16,7 +16,7 @@ class E01DeploymentWiringTests(unittest.TestCase):
         self.assertEqual(contribution.count(expected), 1)
 
     def test_interpreter_secret_projection(self) -> None:
-        provider = _read("compose/provider.yml")
+        provider = _read("models/e_01_jvae_nmrexp/provider/provider.compose.yml")
         expected = str(E01_WIRING.interpreter_config_container_path)
         self.assertEqual(provider.count(expected), 1)
 
@@ -37,6 +37,8 @@ class E01DeploymentWiringTests(unittest.TestCase):
 
     def test_base_provider_has_no_e01_runner_endpoint(self) -> None:
         provider = _read("compose/provider.yml")
+        interpreter = str(E01_WIRING.interpreter_config_container_path)
+        self.assertNotIn(interpreter, provider)
         session_mount = f":{E01_WIRING.provider_session_directory}\n"
         self.assertNotIn(session_mount, provider)
         self.assertNotIn("runner-session", provider)

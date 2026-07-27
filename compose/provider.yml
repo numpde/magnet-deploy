@@ -39,10 +39,6 @@ services:
         source: "${PROVIDER_SIGNING_CREDENTIAL_PATH:?set PROVIDER_SIGNING_CREDENTIAL_PATH through make}"
         target: /run/secrets/magnet-provider/provider.signing.private.json
         read_only: true
-      - type: bind
-        source: "${INTERPRETER_CONFIG_PATH:?set INTERPRETER_CONFIG_PATH through make}"
-        target: /run/secrets/magnet-provider/openai-chat-completions.d
-        read_only: true
     healthcheck:
       test:
         - CMD
