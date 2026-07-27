@@ -498,23 +498,6 @@ async def _close_server_and_capabilities(
         await _attempt_runtime_cleanup(runtime_owner, cleanup, failures=failures)
 
 
-async def _close_validation_clients(
-    server_http: httpx.AsyncClient,
-    interpreter_http: httpx.AsyncClient | None,
-    *,
-    failures: set[_CleanupFailureKey],
-) -> None:
-    await _attempt_cleanup(
-        server_http.aclose(), failures=failures, operation="server_http_close"
-    )
-    if interpreter_http is not None:
-        await _attempt_cleanup(
-            interpreter_http.aclose(),
-            failures=failures,
-            operation="interpreter_http_close",
-        )
-
-
 def _require_product(product: ProviderProduct) -> ProviderProduct:
     if type(product) is not ProviderProduct:
         raise TypeError("product must be an exact ProviderProduct")
@@ -558,28 +541,20 @@ class _CapabilityRuntimeBinding:
     runtime_owner: NamedCapabilityOwner | None = field(init=False, default=None)
 
     def bind(self) -> BoundAnalysisCapability:
-        prepared = self._prepare()
-        authority = _construct_run_authority(
-            prepared.identity,
-            self.spec.policy,
+        prepared, authority = _prepare_lane_binding(
+            self.spec,
+            self.binding_config,
             self.credential,
-            prepared.analysis_contract,
         )
         owner = self._activate(prepared)
         return _bind_analysis_capability(authority, owner)
-
-    def _prepare(self) -> PreparedCapabilityBinding:
-        contract = _load_analysis_contract(self.spec.definition)
-        return _prepare_capability_binding(
-            self.spec.definition,
-            self.binding_config,
-            contract,
-        )
 
     def _activate(
         self,
         prepared: PreparedCapabilityBinding,
     ) -> NamedCapabilityOwner:
+        """Retain ownership before preparation can acquire partial resources."""
+
         runtime = prepared.construct_runtime()
         owner = NamedCapabilityOwner(prepared.identity, "runtime", runtime)
         self.runtime_owner = owner
@@ -827,7 +802,7 @@ async def _validate_startup(
     *,
     maximum_shutdown_drain_seconds: float,
 ) -> int:
-    """Validate mounted inputs without attaching the runner or using the network."""
+    """Validate mounted inputs without capability activation or network requests."""
 
     definition = _require_single_capability(product)
     config, credential = _load_startup_inputs(
@@ -835,9 +810,12 @@ async def _validate_startup(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     spec = CapabilityLaneSpec(definition, config.lane)
-    _load_analysis_authority(spec.definition, spec.policy, credential)
+    _prepare_lane_binding(
+        spec,
+        config.capability,
+        credential,
+    )
     server_http = _open_server_http_client(config.shared)
-    interpreter_http: httpx.AsyncClient | None = None
     cleanup_failures: set[_CleanupFailureKey] = set()
     try:
         _construct_provider_client(
@@ -845,17 +823,11 @@ async def _validate_startup(
             credential,
             server_http=server_http,
         )
-        interpreter_http = httpx.AsyncClient(timeout=None, trust_env=False)
-        _validate_capability_startup(
-            spec.definition,
-            config.capability,
-            interpreter_http=interpreter_http,
-        )
     finally:
-        await _close_validation_clients(
-            server_http,
-            interpreter_http,
+        await _attempt_cleanup(
+            server_http.aclose(),
             failures=cleanup_failures,
+            operation="server_http_close",
         )
     return 1 if cleanup_failures else 0
 
@@ -883,20 +855,20 @@ def _load_startup_inputs(
     return config, credential
 
 
-def _load_analysis_authority(
-    definition: CapabilityDefinition,
-    policy: CapabilityLanePolicy,
+def _prepare_lane_binding(
+    spec: CapabilityLaneSpec,
+    binding_config: CapabilityProcessConfig,
     credential: ProviderSigningCredential,
-) -> RunAuthority:
-    """Load new-analysis authority after retained recovery no longer needs it."""
+) -> tuple[PreparedCapabilityBinding, RunAuthority]:
+    """Validate one binding and authority without acquiring runtime resources."""
 
+    definition = spec.definition
     contract = _load_analysis_contract(definition)
-    return _construct_run_authority(
-        definition.identity,
-        policy,
-        credential,
-        contract,
+    prepared = _prepare_capability_binding(definition, binding_config, contract)
+    authority = _construct_run_authority(
+        prepared.identity, spec.policy, credential, prepared.analysis_contract
     )
+    return prepared, authority
 
 
 def _load_analysis_contract(
@@ -951,27 +923,6 @@ def _construct_run_authority(
         )
     except (TypeError, ValueError) as error:
         raise _StartupValidationError("run_authority", str(error)) from None
-
-
-def _validate_capability_startup(
-    definition: CapabilityDefinition,
-    config: CapabilityProcessConfig,
-    *,
-    interpreter_http: httpx.AsyncClient,
-) -> None:
-    """Validate endpoint files after terminal recovery no longer needs them."""
-
-    try:
-        definition.validate_startup(
-            config,
-            interpreter_http=interpreter_http,
-        )
-    except (TypeError, ValueError) as error:
-        # Endpoint parsing errors name fields but never render API keys.
-        raise _StartupValidationError(
-            "interpreter_endpoints",
-            str(error),
-        ) from None
 
 
 def _construct_provider_client(

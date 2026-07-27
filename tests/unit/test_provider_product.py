@@ -28,7 +28,6 @@ def _capability(
         failure_policy_path=Path(f"/{key}.policy.toml"),
         parse_failure_policy=Mock(),
         prepare_binding=Mock(),
-        validate_startup=Mock(),
         terminal_state_slot=f"terminal-intent.{key}.v1.json",
     )
 

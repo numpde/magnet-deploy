@@ -8,8 +8,6 @@ import math
 from pathlib import Path
 from typing import cast
 
-import httpx
-
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntime
 from magnet_provider.capability_definition import (
@@ -145,19 +143,6 @@ def _runner_startup_timeout(value: object) -> float:
     return timeout
 
 
-def _validate_startup(
-    config: CapabilityProcessConfig,
-    *,
-    interpreter_http: httpx.AsyncClient,
-) -> None:
-    endpoint_specs, call_policy = _prepare_endpoint_binding(config)
-    bind_openai_chat_endpoints(
-        endpoint_specs,
-        call_policy,
-        http_client=interpreter_http,
-    )
-
-
 def _prepare_endpoint_binding(
     config: CapabilityProcessConfig,
 ) -> tuple[tuple[OpenAIChatEndpointSpec, ...], OpenAIChatCallPolicy]:
@@ -176,6 +161,5 @@ E01_CAPABILITY = CapabilityDefinition(
     failure_policy_path=POLICY_PATH,
     parse_failure_policy=parse_e01_analysis_failure_policy,
     prepare_binding=_prepare_binding,
-    validate_startup=_validate_startup,
     terminal_state_slot="terminal-intent.v1.json",
 )

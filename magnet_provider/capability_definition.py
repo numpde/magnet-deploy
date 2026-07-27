@@ -7,8 +7,6 @@ from pathlib import Path
 import re
 from typing import Protocol
 
-import httpx
-
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntime
 from magnet_provider.attempt_outcome import (
@@ -85,16 +83,6 @@ class CapabilityBindingPreparer(Protocol):
     ) -> PreparedCapabilityBinding: ...
 
 
-class StartupValidator(Protocol):
-    def __call__(
-        self,
-        config: CapabilityProcessConfig,
-        /,
-        *,
-        interpreter_http: httpx.AsyncClient,
-    ) -> None: ...
-
-
 @dataclass(frozen=True, slots=True)
 class CapabilityDefinition:
     identity: CapabilityIdentity
@@ -103,7 +91,6 @@ class CapabilityDefinition:
     failure_policy_path: Path
     parse_failure_policy: FailurePolicyParser
     prepare_binding: CapabilityBindingPreparer
-    validate_startup: StartupValidator
     terminal_state_slot: str
 
     def __post_init__(self) -> None:
@@ -137,7 +124,7 @@ def _validate_failure_policy_source(definition: CapabilityDefinition) -> None:
 
 
 def _validate_runtime_hooks(definition: CapabilityDefinition) -> None:
-    _validate_hooks(definition, ("prepare_binding", "validate_startup"))
+    _validate_hooks(definition, ("prepare_binding",))
 
 
 def _validate_hooks(owner: object, names: tuple[str, ...]) -> None:

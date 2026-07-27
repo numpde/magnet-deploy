@@ -113,12 +113,12 @@ from magnet_provider.provider_process import (
     _configure_process_logging,
     _construct_run_authority,
     _event,
-    _load_analysis_authority,
     _load_config,
     _load_signing_credential,
     _open_lane_terminal_intent_store,
     _open_server_http_client,
     _prepare_capability_binding,
+    _prepare_lane_binding,
     main,
     _publish_status,
     _read_regular_file,
@@ -348,7 +348,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._validate_startup",
             new_callable=AsyncMock,
             side_effect=_StartupValidationError(
-                "interpreter_endpoints",
+                "capability_preparation",
                 "interpreter configuration directory has no TOML files",
             ),
         ), patch(
@@ -372,7 +372,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             [record.getMessage() for record in logs.records],
             [
                 "provider_event=startup_validation_failed "
-                "startup_stage=interpreter_endpoints "
+                "startup_stage=capability_preparation "
                 "reason='interpreter configuration directory has no TOML files'"
             ],
         )
@@ -386,9 +386,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 failure_policy_path=policy_path,
             )
             with self.assertRaises(_StartupValidationError) as raised:
-                _load_analysis_authority(
-                    definition,
-                    _lane_policy(),
+                _prepare_lane_binding(
+                    CapabilityLaneSpec(definition, _lane_policy()),
+                    _capability_config(),
                     _signing_credential(),
                 )
 
@@ -433,22 +433,23 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    def test_runtime_binding_prepares_from_contract_and_binding_config(self) -> None:
+    def test_lane_binding_prepares_contract_and_authority(self) -> None:
         binding_config = _capability_config()
         definition = _fixture_definition()
+        spec = CapabilityLaneSpec(definition, _lane_policy())
         contract = AnalysisContract(
             result_schema_id=definition.result_schema_id,
             maximum_result_bytes=definition.maximum_result_bytes,
             failure_policy=_FIXTURE_FAILURE_POLICY,
         )
         prepared = Mock(spec=PreparedCapabilityBinding)
+        prepared.identity = definition.identity
+        prepared.analysis_contract = contract
+        authority = object()
         load_contract = Mock(return_value=contract)
         prepare_binding = Mock(return_value=prepared)
-        binding = _CapabilityRuntimeBinding(
-            spec=CapabilityLaneSpec(definition, _lane_policy()),
-            binding_config=binding_config,
-            credential=_signing_credential(),
-        )
+        construct_authority = Mock(return_value=authority)
+        credential = _signing_credential()
 
         with patch(
             "magnet_provider.provider_process._load_analysis_contract",
@@ -456,12 +457,21 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._prepare_capability_binding",
             prepare_binding,
+        ), patch(
+            "magnet_provider.provider_process._construct_run_authority",
+            construct_authority,
         ):
-            result = binding._prepare()
+            result = _prepare_lane_binding(spec, binding_config, credential)
 
-        self.assertIs(result, prepared)
+        self.assertEqual(result, (prepared, authority))
         load_contract.assert_called_once_with(definition)
         prepare_binding.assert_called_once_with(definition, binding_config, contract)
+        construct_authority.assert_called_once_with(
+            prepared.identity,
+            spec.policy,
+            credential,
+            prepared.analysis_contract,
+        )
 
     def test_rejects_prepared_identity_drift(self) -> None:
         definition = _fixture_definition()
@@ -574,7 +584,12 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
                 "_INTERPRETER_CONFIG_DIRECTORY",
                 interpreter_directory,
-            ):
+            ), patch(
+                "magnet_provider_bindings.e_01_jvae_nmrexp.binding.E01Runtime"
+            ) as construct_runtime, patch(
+                "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
+                "bind_openai_chat_endpoints"
+            ) as bind_endpoints:
                 exit_code = await _validate_startup(
                     _product(E01_CAPABILITY),
                     config_path,
@@ -582,36 +597,31 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertEqual(exit_code, 0)
+        construct_runtime.assert_not_called()
+        bind_endpoints.assert_not_called()
 
     async def test_validation_preserves_stage_when_cleanup_also_fails(self) -> None:
         primary = _StartupValidationError(
-            "interpreter_endpoints",
-            "interpreter configuration directory has no TOML files",
+            "provider_client",
+            "provider client configuration is invalid",
         )
         server = _TrackedCloseOwner("server", fail=True)
-        interpreter = _TrackedCloseOwner("interpreter")
-        with patch(
-            "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(
-                _process_config(drain_timeout=330),
-                _signing_credential(),
+        with patch.multiple(
+            "magnet_provider.provider_process",
+            _load_startup_inputs=Mock(
+                return_value=(
+                    _process_config(drain_timeout=330),
+                    _signing_credential(),
+                )
             ),
+            _prepare_lane_binding=Mock(return_value=(object(), object())),
+            _open_server_http_client=Mock(return_value=server),
+            _construct_provider_client=Mock(side_effect=primary),
         ), patch(
-            "magnet_provider.provider_process._load_analysis_authority",
-            return_value=object(),
-        ), patch(
-            "magnet_provider.provider_process._open_server_http_client",
-            return_value=server,
-        ), patch(
-            "magnet_provider.provider_process.httpx.AsyncClient",
-            return_value=interpreter,
-        ), patch(
-            "magnet_provider.provider_process._construct_provider_client",
-            return_value=_ProviderIdentity(),
-        ), patch(
-            "magnet_provider.provider_process._validate_capability_startup",
-            side_effect=primary,
-        ), patch("magnet_provider.provider_process._event") as event:
+            "magnet_provider.provider_process.httpx.AsyncClient"
+        ) as construct_http, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
             with self.assertRaises(_StartupValidationError) as raised:
                 await _validate_startup(
                     _product(),
@@ -621,7 +631,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(raised.exception, primary)
         self.assertTrue(server.closed)
-        self.assertTrue(interpreter.closed)
+        construct_http.assert_not_called()
         event.assert_called_once_with(
             "cleanup_failed",
             operation="server_http_close",
@@ -629,41 +639,44 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_validation_cleanup_failure_is_nonzero(self) -> None:
         server = _TrackedCloseOwner("server", fail=True)
-        interpreter = _TrackedCloseOwner("interpreter")
-        definition = _validation_definition()
-        with patch(
-            "magnet_provider.provider_process._load_startup_inputs",
-            return_value=(
-                _process_config(drain_timeout=330),
-                _signing_credential(),
+        construct_runtime = Mock()
+        prepare_runtime = Mock()
+        prepared = _prepared_binding(
+            _FIXTURE_IDENTITY,
+            _analysis_contract_for(_fixture_definition()),
+            object(),
+            prepare_runtime,
+            construct_runtime=construct_runtime,
+        )
+        prepare_lane = Mock(return_value=(prepared, object()))
+        with patch.multiple(
+            "magnet_provider.provider_process",
+            _load_startup_inputs=Mock(
+                return_value=(
+                    _process_config(drain_timeout=330),
+                    _signing_credential(),
+                )
             ),
+            _prepare_lane_binding=prepare_lane,
+            _open_server_http_client=Mock(return_value=server),
+            _construct_provider_client=Mock(return_value=_ProviderIdentity()),
         ), patch(
-            "magnet_provider.provider_process._load_analysis_authority",
-            return_value=object(),
-        ), patch(
-            "magnet_provider.provider_process._open_server_http_client",
-            return_value=server,
-        ), patch(
-            "magnet_provider.provider_process.httpx.AsyncClient",
-            return_value=interpreter,
-        ), patch(
-            "magnet_provider.provider_process._construct_provider_client",
-            return_value=_ProviderIdentity(),
-        ), patch("magnet_provider.provider_process._event") as event:
+            "magnet_provider.provider_process.httpx.AsyncClient"
+        ) as construct_http, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
             exit_code = await _validate_startup(
-                _product(definition),
+                _product(),
                 Path("/unused"),
                 maximum_shutdown_drain_seconds=330,
             )
 
         self.assertEqual(exit_code, 1)
         self.assertTrue(server.closed)
-        self.assertTrue(interpreter.closed)
-        definition.validate_startup.assert_called_once_with(  # type: ignore[attr-defined]
-            _capability_config(),
-            interpreter_http=interpreter,
-        )
-        definition.prepare_binding.assert_not_called()  # type: ignore[attr-defined]
+        prepare_lane.assert_called_once()
+        construct_runtime.assert_not_called()
+        prepare_runtime.assert_not_called()
+        construct_http.assert_not_called()
         event.assert_called_once_with(
             "cleanup_failed",
             operation="server_http_close",
@@ -4758,7 +4771,6 @@ def _fixture_definition() -> CapabilityDefinition:
         failure_policy_path=Path("/fixture.failure-policy.toml"),
         parse_failure_policy=Mock(return_value=_FIXTURE_FAILURE_POLICY),
         prepare_binding=Mock(),
-        validate_startup=Mock(),
         terminal_state_slot="terminal-intent.fixture.v1.json",
     )
 
@@ -4871,15 +4883,6 @@ def _assert_product_hooks_unopened(product: ProviderProduct) -> None:
     for definition in product.capabilities:
         definition.prepare_binding.assert_not_called()  # type: ignore[attr-defined]
         definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
-        definition.validate_startup.assert_not_called()  # type: ignore[attr-defined]
-
-
-def _validation_definition() -> CapabilityDefinition:
-    return replace(
-        _fixture_definition(),
-        prepare_binding=Mock(),
-        validate_startup=Mock(),
-    )
 
 
 def _unopened_definition() -> CapabilityDefinition:

@@ -38,7 +38,6 @@ def _definition_values() -> dict[str, object]:
         "failure_policy_path": Path("/reviewed/failure-policy.toml"),
         "parse_failure_policy": _callable,
         "prepare_binding": _callable,
-        "validate_startup": _callable,
         "terminal_state_slot": "terminal-intent.fixture.v1.json",
     }
 
@@ -78,7 +77,6 @@ class CapabilityDefinitionTests(unittest.TestCase):
         for field in (
             "parse_failure_policy",
             "prepare_binding",
-            "validate_startup",
         ):
             with self.subTest(field=field), self.assertRaises(TypeError):
                 _definition(**{field: object()})
