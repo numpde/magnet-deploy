@@ -1,0 +1,8 @@
+# Add the E01 binding document selected by the default provider product.
+services:
+  provider:
+    volumes:
+      - type: bind
+        source: "${E01_BINDING_CONFIG_PATH:?set E01_BINDING_CONFIG_PATH through make}"
+        target: /run/config/magnet-provider/capabilities/e01.toml
+        read_only: true

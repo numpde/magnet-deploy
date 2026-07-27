@@ -108,39 +108,56 @@ def _initialize(output: Path) -> None:
         b'model = "scripted-e2e"\n',
         mode=0o600,
     )
+    _write_provider_config(provider)
+    capabilities = provider / "capabilities"
+    capabilities.mkdir(mode=0o700)
+    _write_e01_binding_config(capabilities)
+    _write_tls_material(peer=peer, provider=provider)
+
+
+def _write_provider_config(provider: Path) -> None:
     _write(
         provider / "provider.toml",
-        b'schema_id = "magnet.provider.process.config.v1"\n\n'
+        b'schema_id = "magnet.provider.process.config.v1-2"\n'
+        b'product_id = "default"\n\n'
         b"[server_a]\n"
         b'origin = "https://fixture:8443"\n'
         b"http_io_timeout_seconds = 30\n"
         b'tls_ca_certificate_path = '
         b'"/run/config/magnet-provider/server-a-ca.crt"\n\n'
-        b"[attempt_observation]\n"
-        b"maximum_gap_seconds = 45\n\n"
-        b"[run_generation]\n"
+        b"[shutdown]\n"
+        b"drain_timeout_seconds = 330\n\n"
+        b"[capabilities.e01]\n"
+        b"operational_poll_interval_seconds = 1\n\n"
+        b"[capabilities.e01.run_generation]\n"
         b'id = "provider-e2e"\n'
         b"not_before = 2026-07-17T00:00:00Z\n"
         b"not_after = 2026-07-18T00:00:00Z\n\n"
-        b"[feed]\n"
+        b"[capabilities.e01.feed]\n"
         b"page_size = 10\n"
-        b"maximum_pages = 2\n"
-        b"poll_interval_seconds = 1\n\n"
+        b"maximum_pages = 2\n\n"
+        b"[capabilities.e01.attempt_observation]\n"
+        b"maximum_gap_seconds = 45\n\n"
+        b"[capabilities.e01.analysis_unavailable]\n"
+        b"initial_retry_interval_seconds = 1\n"
+        b"maximum_retry_interval_seconds = 4\n",
+        mode=0o600,
+    )
+
+
+def _write_e01_binding_config(capabilities: Path) -> None:
+    _write(
+        capabilities / "e01.toml",
+        b'schema_id = "magnet.provider.binding.e01.config.v1"\n\n'
         b"[runner]\n"
         b"startup_timeout_seconds = 45\n"
         b"request_timeout_seconds = 300\n\n"
         b"[interpreter]\n"
         b"request_timeout_seconds = 10\n"
         b"turn_timeout_seconds = 30\n"
-        b"interpretation_timeout_seconds = 90\n\n"
-        b"[analysis_unavailable]\n"
-        b"initial_retry_interval_seconds = 1\n"
-        b"maximum_retry_interval_seconds = 4\n\n"
-        b"[shutdown]\n"
-        b"drain_timeout_seconds = 330\n",
+        b"interpretation_timeout_seconds = 90\n",
         mode=0o600,
     )
-    _write_tls_material(peer=peer, provider=provider)
 
 
 def _write_tls_material(*, peer: Path, provider: Path) -> None:

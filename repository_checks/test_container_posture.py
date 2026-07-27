@@ -1341,6 +1341,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('readonly provider_compose="$repo_root/compose/provider.yml"', runtime)
         self.assertIn(
+            'readonly provider_e01_compose="$repo_root/models/'
+            'e_01_jvae_nmrexp/provider/provider.compose.yml"',
+            runtime.replace("\\\n", ""),
+        )
+        self.assertIn(
             "readonly deployment_project_prefix=magnet-deploy-provider",
             runtime,
         )
@@ -1352,6 +1357,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             'up) run_deployment_up ;;',
         ):
             self.assertIn(required, runtime)
+        provider_proof = runtime.split("\nrun_provider_check() (\n", 1)[1].split(
+            "\n)\n\nrender_deployment_composition()", 1
+        )[0]
+        self.assertIn('-f "$provider_e01_compose"', provider_proof)
 
         renderer = runtime.split(
             "\nrender_deployment_composition() (\n", 1
@@ -1363,6 +1372,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             '-f "$provider_deployment_compose"',
         ):
             self.assertEqual(renderer.count(compose_input), 1)
+        self.assertNotIn("provider_e01_compose", renderer)
+        self.assertNotIn("E01_BINDING_CONFIG_PATH", renderer)
         self.assertEqual(
             renderer.count(
                 'compose_files+=(-f "$provider_localhost_compose")'

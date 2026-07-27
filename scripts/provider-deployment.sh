@@ -138,6 +138,7 @@ readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
+readonly provider_e01_compose="$repo_root/models/e_01_jvae_nmrexp/provider/provider.compose.yml"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
@@ -888,6 +889,7 @@ run_provider_check() (
     require_source_executable "$local_image_reference"
     require_source_file "$provider_compose"
     require_source_file "$provider_check_compose"
+    require_source_file "$provider_e01_compose"
 
     local runner target
     resolve_runner_inputs runner target 1 || exit $?
@@ -1119,6 +1121,7 @@ run_provider_check() (
     local provider_fixture="$fixture_directory/provider"
     local peer_fixture="$fixture_directory/peer"
     local interpreter_fixture="$provider_fixture/openai-chat-completions.d"
+    local capability_fixture="$provider_fixture/capabilities"
     local secret_access="$repo_root/scripts/provider-secret-access.sh"
     require_source_file "$secret_access"
     # shellcheck source=scripts/provider-secret-access.sh
@@ -1126,10 +1129,12 @@ run_provider_check() (
     command -v setfacl >/dev/null || fail \
         'Cannot begin provider proof: host command setfacl is required to grant the fixed provider UID access to ephemeral fixture material.'
     local -a fixture_directories=(
-        "$provider_fixture" "$interpreter_fixture" "$peer_fixture"
+        "$provider_fixture" "$capability_fixture"
+        "$interpreter_fixture" "$peer_fixture"
     )
     local -a fixture_files=(
         "$provider_fixture/provider.toml"
+        "$capability_fixture/e01.toml"
         "$provider_fixture/provider.signing.private.json"
         "$provider_fixture/server-a-ca.crt"
         "$interpreter_fixture/10-fixture.toml"
@@ -1166,6 +1171,7 @@ run_provider_check() (
     export PROVIDER_IMAGE_REF="$provider_image_id"
     export PROVIDER_CHECK_FIXTURE_IMAGE_REF="$fixture_image_id"
     export PROVIDER_CONFIG_PATH="$provider_fixture/provider.toml"
+    export E01_BINDING_CONFIG_PATH="$capability_fixture/e01.toml"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$provider_fixture/provider.signing.private.json"
     export INTERPRETER_CONFIG_PATH="$interpreter_fixture"
     export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture/server-a-ca.crt"
@@ -1185,7 +1191,8 @@ run_provider_check() (
         run_bounded 60s docker compose -p "$project" \
             --project-directory "$repo_root" \
             -f "$shared_compose" -f "$target_compose" \
-            -f "$provider_compose" -f "$provider_check_compose" config
+            -f "$provider_compose" -f "$provider_e01_compose" \
+            -f "$provider_check_compose" config
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: Docker Compose could not render the disposable topology. No provider or runner service was started.'
