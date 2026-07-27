@@ -138,9 +138,7 @@ readonly provider_compose="$repo_root/compose/provider.yml"
 readonly provider_deployment_compose="$repo_root/compose/provider-deployment.yml"
 readonly provider_localhost_compose="$repo_root/compose/provider-localhost.yml"
 readonly provider_check_compose="$repo_root/compose/provider-check.yml"
-readonly provider_e01_compose="$repo_root/models/e_01_jvae_nmrexp/provider/provider.compose.yml"
-readonly provider_e01_check_compose="$repo_root/models/e_01_jvae_nmrexp/provider/provider-check.compose.yml"
-readonly e01_runner_service=runner-e01
+readonly provider_product_deployment="$repo_root/products/default/provider-deployment.bash"
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
@@ -148,6 +146,30 @@ readonly provider_startup_wait_seconds=120
 readonly provider_maximum_shutdown_drain_seconds=330
 readonly provider_validation_operation=provider-startup-validation
 readonly provider_fixture_init_operation=provider-proof-fixture-init
+
+product_runner_service=
+product_session_volume=
+product_compose=
+product_check_compose=
+
+declare_provider_capability() {
+    [[ $# -eq 4 ]] || fail 'provider capability declaration is incomplete'
+    [[ -z "$product_compose" ]] ||
+        fail 'deployment currently supports exactly one product capability'
+    product_runner_service=$1
+    product_session_volume=$2
+    product_compose="$repo_root/$3"
+    product_check_compose="$repo_root/$4"
+}
+
+load_provider_product_deployment() {
+    require_source_file "$provider_product_deployment"
+    # The product declaration calls the narrow function above; it does not
+    # teach the generic deployment script any binding-specific vocabulary.
+    source "$provider_product_deployment"
+    [[ -n "$product_compose" ]] ||
+        fail 'provider product declares no deployable capability'
+}
 
 exit_external_failure() {
     local status=$1
@@ -919,8 +941,8 @@ run_provider_check() (
     require_source_executable "$local_image_reference"
     require_source_file "$provider_compose"
     require_source_file "$provider_check_compose"
-    require_source_file "$provider_e01_compose"
-    require_source_file "$provider_e01_check_compose"
+    require_source_file "$product_compose"
+    require_source_file "$product_check_compose"
 
     local runner target
     resolve_runner_inputs runner target 1 || exit $?
@@ -1223,9 +1245,9 @@ run_provider_check() (
         run_bounded 60s docker compose -p "$project" \
             --project-directory "$repo_root" \
             -f "$shared_compose" -f "$target_compose" \
-            -f "$provider_compose" -f "$provider_e01_compose" \
+            -f "$provider_compose" -f "$product_compose" \
             -f "$provider_check_compose" \
-            -f "$provider_e01_check_compose" config
+            -f "$product_check_compose" config
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: Docker Compose could not render the disposable topology. No provider or runner service was started.'
@@ -1261,7 +1283,7 @@ run_provider_check() (
     )"
     runner_container="$(
         run_provider_check_compose 60s ps -q --no-trunc --all \
-            "$e01_runner_service"
+            "$product_runner_service"
     )"
     local observed
     for observed in "$fixture_container" "$provider_container" "$runner_container"; do
@@ -1512,7 +1534,7 @@ render_deployment_composition() (
     require_source_file "$shared_compose"
     require_source_file "$target_compose"
     require_source_file "$provider_compose"
-    require_source_file "$provider_e01_compose"
+    require_source_file "$product_compose"
     require_source_file "$provider_deployment_compose"
     [[ -f "$provider_config" && ! -L "$provider_config" ]] || fail \
         "Cannot render the selected provider deployment: config is unavailable at $provider_config." \
@@ -1556,7 +1578,7 @@ render_deployment_composition() (
         -f "$shared_compose"
         -f "$target_compose"
         -f "$provider_compose"
-        -f "$provider_e01_compose"
+        -f "$product_compose"
         -f "$provider_deployment_compose"
     )
     if [[ -n "$localhost_ca_certificate" ]]; then
@@ -1681,7 +1703,7 @@ require_deployment_resource_ownership() {
                 (( provider_count <= 1 )) || fail \
                     'Cannot begin provider replacement: the project has multiple durable provider services. No existing provider was stopped.'
                 ;;
-            "$e01_runner_service")
+            "$product_runner_service")
                 ((runner_count += 1))
                 (( runner_count <= 1 )) || fail \
                     'Cannot begin provider replacement: the project has multiple durable runner services. No existing provider was stopped.'
@@ -1711,7 +1733,8 @@ require_deployment_resource_ownership() {
             observed_volume_deployment extra <<< "$row"
         case "$volume_name" in
             "${project}_provider-state") expected=provider-state ;;
-            "${project}_runner-session-e01") expected=runner-session-e01 ;;
+            "${project}_${product_session_volume}") \
+                expected=$product_session_volume ;;
             *) continue ;;
         esac
         [[ "$volume_project" == "$project" && \
@@ -2060,13 +2083,13 @@ run_deployment_up() (
     status=0
     run_captured_deployment_compose 2m "$project" "$composition_snapshot" \
         up -d --no-deps --no-build --pull never \
-        "$e01_runner_service" || status=$?
+        "$product_runner_service" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot continue provider replacement: the provider stop completed, but runner reconciliation did not.' \
         'The provider is stopped or absent; runner state may be partial.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
     require_running_service_image \
-        "$project" "$composition_snapshot" "$e01_runner_service" \
+        "$project" "$composition_snapshot" "$product_runner_service" \
         "$runner_image_id" \
         'The provider is stopped or absent; provider startup was not attempted.' \
         "$deployment"
@@ -2442,7 +2465,7 @@ run_deployment_status() {
                     fail "Cannot complete provider status: Docker returned an unsafe container record for $project."
             done
             [[ "$service_field" == service=provider || \
-                "$service_field" == "service=$e01_runner_service" ]] ||
+                "$service_field" == "service=$product_runner_service" ]] ||
                 fail "Cannot complete provider status: project $project contains an unknown service."
             container_rows+=("$row")
             if [[ "$oneoff_field" == oneoff=True ]]; then
@@ -2457,7 +2480,7 @@ run_deployment_status() {
                     [[ "$state_field" != state=running ]] ||
                         running_provider_id=${id_field#id=}
                     ;;
-                "service=$e01_runner_service")
+                "service=$product_runner_service")
                     ((runner_count += 1))
                     (( runner_count <= 1 )) ||
                         fail "Cannot complete provider status: project $project has multiple runner containers."
@@ -2625,6 +2648,12 @@ list_deployments() {
 }
 
 case "$action" in
+    config|provider-check|provider-interpreter-outage-check|runner-logs|status|up)
+        load_provider_product_deployment
+        ;;
+esac
+
+case "$action" in
     config) render_deployment_config ;;
     down) run_deployment_down ;;
     init) initialize_deployment ;;
@@ -2636,7 +2665,7 @@ case "$action" in
     provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
     runner-check) run_runner_check ;;
-    runner-logs) follow_deployment_logs runner "$e01_runner_service" ;;
+    runner-logs) follow_deployment_logs runner "$product_runner_service" ;;
     status) run_deployment_status ;;
     up) run_deployment_up ;;
 esac

@@ -541,6 +541,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             for name in ("operator-input.sh", "provider-deployment.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
+            _copy_default_product_deployment(root)
 
             deployment = "orphan-a"
             provider_id = "1" * 64
@@ -716,6 +717,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             for name in ("operator-input.sh", "provider-deployment.sh"):
                 shutil.copy2(REVIEWED_ROOT / "scripts" / name, scripts / name)
+            _copy_default_product_deployment(root)
 
             deployment = "orphan-a"
             project = f"magnet-deploy-provider-{deployment}"
@@ -1104,6 +1106,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "contracts",
             "magnet_provider",
             "models",
+            "products",
             "pyproject.toml",
             "repository_checks",
             "requirements.lock",
@@ -1367,9 +1370,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn('readonly provider_compose="$repo_root/compose/provider.yml"', runtime)
         self.assertIn(
-            'readonly provider_e01_compose="$repo_root/models/'
-            'e_01_jvae_nmrexp/provider/provider.compose.yml"',
-            runtime.replace("\\\n", ""),
+            'provider_product_deployment="$repo_root/products/default/'
+            'provider-deployment.bash"',
+            runtime,
         )
         self.assertIn(
             "readonly deployment_project_prefix=magnet-deploy-provider",
@@ -1386,8 +1389,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         provider_proof = runtime.split("\nrun_provider_check() (\n", 1)[1].split(
             "\n)\n\nrender_deployment_composition()", 1
         )[0]
-        self.assertIn('-f "$provider_e01_compose"', provider_proof)
-        self.assertIn('-f "$provider_e01_check_compose"', provider_proof)
+        self.assertIn('-f "$product_compose"', provider_proof)
+        self.assertIn('-f "$product_check_compose"', provider_proof)
         deployment_export = 'export PROVIDER_DEPLOYMENT="$project"'
         composition_render = 'rendered_composition="$(\n        run_bounded 60s docker compose'
         self.assertLess(
@@ -1402,7 +1405,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             '-f "$shared_compose"',
             '-f "$target_compose"',
             '-f "$provider_compose"',
-            '-f "$provider_e01_compose"',
+            '-f "$product_compose"',
             '-f "$provider_deployment_compose"',
         ):
             self.assertEqual(renderer.count(compose_input), 1)
@@ -1447,12 +1450,12 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(continued_up_body.count("require_running_service_image"), 2)
         self.assertRegex(
             continued_up_body,
-            r'up -d --no-deps --no-build --pull never\s+"\$e01_runner_service"',
+            r'up -d --no-deps --no-build --pull never\s+"\$product_runner_service"',
         )
         self.assertRegex(
             continued_up_body,
             r'require_running_service_image\s+"\$project"\s+'
-            r'"\$composition_snapshot"\s+"\$e01_runner_service"\s+'
+            r'"\$composition_snapshot"\s+"\$product_runner_service"\s+'
             r'"\$runner_image_id"',
         )
         self.assertNotIn("--remove-orphans", continued_up_body)
@@ -1730,6 +1733,15 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
 def _policy_lines(path: Path) -> list[str]:
     return _policy_lines_from_text(path.read_text(encoding="utf-8"))
+
+
+def _copy_default_product_deployment(root: Path) -> None:
+    destination = root / "products/default/provider-deployment.bash"
+    destination.parent.mkdir(parents=True)
+    shutil.copy2(
+        REVIEWED_ROOT / "products/default/provider-deployment.bash",
+        destination,
+    )
 
 
 def _policy_lines_from_text(value: str) -> list[str]:

@@ -68,6 +68,8 @@ write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
 write_fixture compose/provider.yml $'services:\n  provider: {}\n'
 write_fixture compose/provider-deployment.yml $'services: {}\n'
 write_fixture compose/provider-localhost.yml $'services: {}\n'
+write_fixture products/default/provider-deployment.bash \
+    $'declare_provider_capability runner-e01 runner-session-e01 models/e_01_jvae_nmrexp/provider/provider.compose.yml models/e_01_jvae_nmrexp/provider/provider-check.compose.yml\n'
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
 write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \

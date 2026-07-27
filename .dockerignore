@@ -64,6 +64,11 @@ scripts/*
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
+!products/
+products/*
+!products/default/
+products/default/*
+!products/default/provider-deployment.bash
 !models/
 models/*
 !models/*/

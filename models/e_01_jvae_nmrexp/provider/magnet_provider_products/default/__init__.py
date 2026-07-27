@@ -28,8 +28,6 @@ E01_WIRING = E01DeploymentWiring(
     provider_session_directory=Path("/run/magnet/capabilities/e01"),
     runner_session_directory=Path("/run/magnet"),
     runner_socket_name="runner.sock",
-    runner_service_name="runner-e01",
-    session_volume_name="runner-session-e01",
 )
 # Product composition fixes E01's local peers and inputs. Operator policy may
 # parameterize their behavior, but it cannot redirect the selected resources.
