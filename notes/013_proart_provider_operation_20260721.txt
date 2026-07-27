@@ -110,7 +110,7 @@ Edit `config/deployments/nmr-dapp32-com/provider.toml`:
 origin = "https://nmr.dapp32.com"
 http_io_timeout_seconds = 30
 
-[run_generation]
+[capabilities.e01.run_generation]
 id = "<approved-stable-generation>"
 not_before = <approved-UTC-timestamp>
 ```
@@ -118,6 +118,9 @@ not_before = <approved-UTC-timestamp>
 Omit `tls_ca_certificate_path`: this public endpoint uses the provider image's
 normal trust roots. Choose the generation deliberately and keep it stable over
 ordinary restarts; changing it creates a new provider attempt-key domain.
+
+Review E01 runner and interpreter deadlines independently in
+`config/deployments/nmr-dapp32-com/capabilities/e01.toml`.
 
 Install one operator-approved live OpenAI-compatible endpoint as a `*.toml`
 file under

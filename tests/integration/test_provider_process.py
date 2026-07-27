@@ -718,7 +718,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config_path = root / "provider.toml"
-            config_path.write_text(_CONFIG_V1_2, encoding="utf-8")
+            config_path.write_text(_CONFIG, encoding="utf-8")
             credential_path = root / "provider.signing.private.json"
             credential_path.write_bytes(_credential(Ed25519PrivateKey.generate()))
             interpreter_directory = root / "openai-chat-completions.d"
@@ -837,16 +837,15 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ["provider_event=process_failed"],
         )
 
-    def test_config_shape_errors_name_missing_authority_not_unknown_input(
-        self,
-    ) -> None:
+    def test_config_shape_errors_remain_bounded(self) -> None:
         without_observation_policy = _CONFIG.replace(
-            "[attempt_observation]\nmaximum_gap_seconds = 45\n\n",
+            "[capabilities.e01.attempt_observation]\n"
+            "maximum_gap_seconds = 45\n\n",
             "",
         )
         with_unknown_top_level = _CONFIG.replace(
-            'schema_id = "magnet.provider.process.config.v1"',
-            'schema_id = "magnet.provider.process.config.v1"\n'
+            'product_id = "default"',
+            'product_id = "default"\n'
             'private_operator_label = "must-not-appear"',
         )
 
@@ -855,7 +854,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path.write_text(without_observation_policy, encoding="utf-8")
             with self.assertRaisesRegex(
                 ValueError,
-                r"missing required top-level entry: \[attempt_observation\]",
+                "provider configuration capability has invalid fields",
             ):
                 _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
 
@@ -865,7 +864,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             str(raised.exception),
-            "provider configuration contains 1 unexpected top-level entry",
+            "provider configuration top level has invalid fields",
         )
         self.assertNotIn("private_operator_label", str(raised.exception))
         self.assertNotIn("must-not-appear", str(raised.exception))
@@ -883,9 +882,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIs(loaded, plan)
-        decoder.assert_called_once_with(
-            _CONFIG.encode("utf-8"), maximum_shutdown_drain_seconds=123.5
-        )
+        decoder.assert_called_once_with(_CONFIG.encode("utf-8"))
 
     def test_plan_drift_fails_before_signing_or_preparation(self) -> None:
         prepare_binding = Mock()
@@ -933,31 +930,13 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         )
         prepare_binding.assert_not_called()
 
-    def test_huge_v1_timeouts_remain_pre_effect_config_failures(self) -> None:
-        huge = "1" + "0" * 400
-        for field, name in _HUGE_TIMEOUT_FIELDS:
-            replacement = field.partition(" = ")[0] + f" = {huge}"
-            with self.subTest(field=field):
-                error = self._startup_config_error(
-                    PRODUCT,
-                    _CONFIG.replace(field, replacement).encode("utf-8"),
-                )
-                self.assertEqual(
-                    error.detail,
-                    f"provider configuration {name} is invalid",
-                )
-
     def test_loads_exact_config_and_optional_upper_window(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.toml"
             path.write_text(_CONFIG, encoding="utf-8")
-            with patch(
-                "magnet_provider_products.default.config_v1.prepare_e01_binding"
-            ) as prepare_binding:
-                config = _load_config(
-                    PRODUCT, path, maximum_shutdown_drain_seconds=330
-                )
-            prepare_binding.assert_not_called()
+            config = _load_config(
+                PRODUCT, path, maximum_shutdown_drain_seconds=330
+            )
             self.assertEqual(
                 config.shared,
                 _shared_policy(drain_timeout=330),
@@ -1001,38 +980,18 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 Path("/run/config/server-a-ca.crt"),
             )
 
-    def test_legacy_decoder_bounds_invalid_e01_policy(self) -> None:
-        invalid = _CONFIG.replace(
-            "turn_timeout_seconds = 60",
-            "turn_timeout_seconds = 25",
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "provider.toml"
-            path.write_text(invalid, encoding="utf-8")
-            with patch(
-                "magnet_provider_products.default.config_v1.prepare_e01_binding"
-            ) as prepare_binding, self.assertRaisesRegex(
-                ValueError, "provider configuration E01 policy is invalid"
-            ):
-                _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
-
-        prepare_binding.assert_not_called()
-
     def test_rejects_unknown_fields_boolean_numbers_and_symlinks(self) -> None:
         changes = (
             _CONFIG + "\nunknown = true\n",
             _CONFIG.replace("page_size = 50", "page_size = true"),
-            _CONFIG.replace("poll_interval_seconds = 5", "poll_interval_seconds = 0"),
+            _CONFIG.replace(
+                "operational_poll_interval_seconds = 5",
+                "operational_poll_interval_seconds = 0",
+            ),
             _CONFIG.replace(
                 'origin = "https://api.example.test"',
                 'origin = "https://api.example.test"\n'
                 'tls_ca_certificate_path = "relative-ca.crt"',
-            ),
-            _CONFIG.replace(
-                "request_timeout_seconds = 25\n"
-                "turn_timeout_seconds = 60\n"
-                "interpretation_timeout_seconds = 240",
-                "http_io_timeout_seconds = 60",
             ),
             _CONFIG.replace(
                 "maximum_retry_interval_seconds = 60",
@@ -1055,7 +1014,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
 
-    def test_local_reader_preserves_legacy_error_messages(self) -> None:
+    def test_local_reader_preserves_bounded_error_messages(self) -> None:
         cases = (
             (LocalInputFailureReason.TOO_LARGE, "provider local file is too large"),
             (LocalInputFailureReason.UNREADABLE, "provider local file is unreadable"),
@@ -1136,10 +1095,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIn("deployment maximum", error.detail)
-        decoder.assert_called_once_with(
-            b"ignored by fixture decoder",
-            maximum_shutdown_drain_seconds=12,
-        )
+        decoder.assert_called_once_with(b"ignored by fixture decoder")
 
     def _startup_config_error(
         self,
@@ -1164,22 +1120,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         load_credential.assert_not_called()
         self.assertEqual(raised.exception.stage, "provider_config")
         return raised.exception
-
-    def test_rejects_runner_startup_above_the_reviewed_maximum(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "provider.toml"
-            path.write_text(
-                _CONFIG.replace(
-                    "startup_timeout_seconds = 45",
-                    "startup_timeout_seconds = 46",
-                ),
-                encoding="utf-8",
-            )
-            with self.assertRaisesRegex(
-                ValueError,
-                "runner startup timeout exceeds its provider maximum",
-            ):
-                _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
 
     def test_signing_credential_proves_identity_key_type_and_pairing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -3221,9 +3161,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             )
 
         runtime.aclose = AsyncMock(side_effect=close_runtime)
-        plan = PRODUCT.decode_config(
-            _CONFIG.encode("utf-8"), maximum_shutdown_drain_seconds=330
-        )
+        plan = PRODUCT.decode_config(_CONFIG.encode("utf-8"))
 
         class FailingTerminalStore(_NoTerminalIntents):
             def close(self) -> None:
@@ -3251,6 +3189,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._load_analysis_contract",
             side_effect=load_contract,
+        ), patch(
+            "magnet_provider.capability_definition.read_bounded_regular_file",
+            return_value=_E01_BINDING_CONFIG.encode("utf-8"),
         ), patch(
             "magnet_provider.provider_process._construct_run_authority",
             return_value=authority,
@@ -5201,10 +5142,7 @@ def _analysis_contract_for(
 
 
 def _v1_2_spec() -> CapabilityLaneSpec:
-    spec, = PRODUCT.decode_config(
-        _CONFIG_V1_2.encode("utf-8"),
-        maximum_shutdown_drain_seconds=330,
-    ).lanes
+    spec, = PRODUCT.decode_config(_CONFIG.encode("utf-8")).lanes
     return spec
 
 
@@ -5645,41 +5583,6 @@ def _credential(
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1"
-
-[server_a]
-origin = "https://api.example.test"
-http_io_timeout_seconds = 30
-
-[attempt_observation]
-maximum_gap_seconds = 45
-
-[run_generation]
-id = "test-generation"
-not_before = 2026-07-17T00:00:00Z
-
-[feed]
-page_size = 50
-maximum_pages = 2
-poll_interval_seconds = 5
-
-[runner]
-startup_timeout_seconds = 45
-request_timeout_seconds = 300
-
-[interpreter]
-request_timeout_seconds = 25
-turn_timeout_seconds = 60
-interpretation_timeout_seconds = 240
-
-[analysis_unavailable]
-initial_retry_interval_seconds = 5
-maximum_retry_interval_seconds = 60
-
-[shutdown]
-drain_timeout_seconds = 330
-"""
-_CONFIG_V1_2 = """\
 schema_id = "magnet.provider.process.config.v1-2"
 product_id = "default"
 
@@ -5720,14 +5623,5 @@ request_timeout_seconds = 25
 turn_timeout_seconds = 60
 interpretation_timeout_seconds = 240
 """
-_HUGE_TIMEOUT_FIELDS = (
-    ("startup_timeout_seconds = 45", "runner startup timeout"),
-    ("request_timeout_seconds = 300", "runner request timeout"),
-    ("request_timeout_seconds = 25", "interpreter request timeout"),
-    ("turn_timeout_seconds = 60", "interpreter turn timeout"),
-    ("interpretation_timeout_seconds = 240", "interpretation timeout"),
-)
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -55,7 +55,7 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/capability_definition.py` owns the
   immutable declaration contract consumed by the process root.
 - `~/repos/magnet-deploy/magnet_provider/capability_lane.py` pairs one selected
-  definition with its parsed, resource-free capability process configuration;
+  definition with its generic lane policy and resource-free binding preparer;
   its live context retains the bound runtime and borrowed process ports without
   acquiring their cleanup authority.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
@@ -83,8 +83,10 @@ Current, implemented boundaries:
   runner boot attachment, serial use, replacement, and close.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_boot_owner.py` binds the E01
   ready handshake and typed generation call to that owner.
+- `~/repos/magnet-deploy/magnet_provider/process_config_v1_2.py` owns the exact
+  generic process-policy document contract.
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
-  persisted process-configuration and signing-credential document contracts.
+  persisted signing-credential document contract.
 - `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
   file loading, consumption of the product-selected definition, initial
   readiness, serial admission, status, signals, bounded drain, and parent
@@ -613,41 +615,38 @@ readiness after a trustworthy analysis outcome.
 Configuration and credential authority
 --------------------------------------
 
-The executable accepts one argument: the path to a strict provider TOML file.
-The tracked example appears only when the process first consumes it. Live
+The executable accepts one argument: the path to a strict provider process
+policy. The selected product separately names each binding document. Live
 configuration and secrets mount at fixed paths:
 
     /run/config/magnet-provider/provider.toml
+    /run/config/magnet-provider/capabilities/e01.toml
     /run/config/magnet-provider/server-a-ca.crt       localhost modifier only
     /run/secrets/magnet-provider/provider.signing.private.json
     /run/secrets/magnet-provider/openai-chat-completions.d/*.toml
     /run/magnet/runner.sock
     /run/magnet-provider/status
 
-The operator-supplied provider TOML owns runtime operator policy only:
+The operator-supplied provider TOML owns shared process and generic lane policy:
 
 - Server A origin, HTTP-I/O timeout, and an optional explicit TLS CA path;
 - run generation id and creation window;
 - feed page size, page budget, and polling pace;
-- runner startup and request deadlines;
-- `request_timeout_seconds` for one LLM HTTP attempt,
-  `turn_timeout_seconds` for that assistant turn including its bounded retry,
-  and
-  `interpretation_timeout_seconds` for the whole interpretation;
 - initial and maximum nominal retry intervals for `AnalysisUnavailable`; each
   actual wait applies the process root's normal jitter;
 - active-operation shutdown drain timeout.
+
+The independently versioned E01 binding document owns its runner startup and
+request deadlines plus the interpreter request, turn, and aggregate deadlines.
+Generic process parsing does not know those fields.
 
 The separately packaged E01 failure-policy TOML is code-owned product policy:
 it decides which classified E01 occurrences are submitted to the API and owns
 their fixed public messages. It is loaded once for each provider process.
 
-Parse the unchanged v1 bytes once into one frozen shared policy and one frozen
-capability policy. Shared policy owns Server A, feed, observation, and shutdown
-facts; capability policy owns generation, runner, interpreter, and analysis-
-unavailability facts. Required values have no ambient fallback or guessed
-default. The anonymous v1 capability fields are not yet a keyed product
-binding. E01 kind, prompts, result policy, UDS path, artifacts, device, and
+The process policy identifies the selected product and keys every generic lane
+policy by capability. Required values have no ambient fallback or guessed
+default. E01 kind, prompts, result policy, UDS path, artifacts, device, and
 protocol limits remain code or deployment facts at their existing owners.
 CPU/CUDA target and GPU UUID remain host deployment selectors. The process root
 combines the configured generation with the credential's provider ref and the
@@ -820,12 +819,15 @@ Add files only with these consumers:
 
     magnet_provider/provider_process.py       process root and private loop
     magnet_provider/provider_product.py       closed capability selection
+    magnet_provider/process_config_v1_2.py    generic process-policy schema
     magnet_provider_products/default/         production composition root
     magnet_provider/startup_documents.py      persisted startup documents
     magnet_provider/attempt_read.py           identity-bound Attempt snapshots
     magnet_provider/terminal_intent.py        one exact durable terminal command
     tests/integration/test_provider_process.py real root with controlled ports
     config/provider.toml.example              deployment initialization template
+    models/e_01_jvae_nmrexp/provider/e01.toml.example
+                                                E01 binding-policy template
     containers/provider/Dockerfile            provider process image
     compose/provider.yml                      provider service
     compose/provider-deployment.yml           named runtime ownership overlay

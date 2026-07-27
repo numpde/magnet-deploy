@@ -7,8 +7,12 @@ config/
   deployments/
     localhost/
       provider.toml
+      capabilities/
+        e01.toml
     prod/
       provider.toml
+      capabilities/
+        e01.toml
 
 secrets/
   openai-chat-completions.d/

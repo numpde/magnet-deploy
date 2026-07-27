@@ -115,10 +115,7 @@ _PRODUCT_ID = "heterogeneous_fixture"
 
 def _decode_product(
     raw: bytes,
-    *,
-    maximum_shutdown_drain_seconds: float,
 ) -> ProviderExecutionPlan:
-    del maximum_shutdown_drain_seconds
     document = tomllib.loads(raw.decode("utf-8"))
     unix_input = _unix_input(document["unix_session"])
     spool_input = _spool_input(document["spool"])
@@ -373,7 +370,7 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
 
 
 def _decoded_plan() -> ProviderExecutionPlan:
-    decoded = PRODUCT.decode_config(_CONFIG, maximum_shutdown_drain_seconds=330)
+    decoded = PRODUCT.decode_config(_CONFIG)
     return require_product_execution_plan(PRODUCT, decoded)
 
 

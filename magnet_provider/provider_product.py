@@ -18,7 +18,6 @@ _CONFIG_SCHEMA_ID = re.compile(
 )
 _MAX_PRODUCT_ID_CHARACTERS = 128
 _MAX_CONFIG_SCHEMA_ID_CHARACTERS = 128
-MAXIMUM_PROVIDER_CONFIG_BYTES = 64 * 1024
 
 
 class ProviderConfigDecoder(Protocol):
@@ -27,8 +26,6 @@ class ProviderConfigDecoder(Protocol):
     def __call__(
         self,
         raw: bytes,
-        *,
-        maximum_shutdown_drain_seconds: float,
     ) -> ProviderExecutionPlan: ...
 
 

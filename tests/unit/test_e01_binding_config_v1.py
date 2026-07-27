@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import unittest
 
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
@@ -9,18 +10,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
 )
 
 
-_VALID = b"""\
-schema_id = "magnet.provider.binding.e01.config.v1"
-
-[runner]
-startup_timeout_seconds = 45
-request_timeout_seconds = 300
-
-[interpreter]
-request_timeout_seconds = 25
-turn_timeout_seconds = 60
-interpretation_timeout_seconds = 240
-"""
+_VALID = Path(
+    "/reviewed-root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
+).read_bytes()
 
 
 class E01BindingConfigV1Tests(unittest.TestCase):
@@ -56,6 +48,24 @@ class E01BindingConfigV1Tests(unittest.TestCase):
             str(raised.exception),
             "E01 binding configuration policy is invalid",
         )
+
+    def test_rejects_giant_durations_at_the_binding_boundary(self) -> None:
+        giant = b"1" + b"0" * 400
+        fields = (
+            b"startup_timeout_seconds = 45",
+            b"request_timeout_seconds = 300",
+            b"request_timeout_seconds = 25",
+            b"turn_timeout_seconds = 60",
+            b"interpretation_timeout_seconds = 240",
+        )
+        for field in fields:
+            name = field.partition(b" = ")[0]
+            raw = _VALID.replace(field, name + b" = " + giant)
+            with self.subTest(field=field), self.assertRaisesRegex(
+                ValueError,
+                "E01 binding configuration policy is invalid",
+            ):
+                parse_e01_binding_config_v1(raw)
 
 
 if __name__ == "__main__":
