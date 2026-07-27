@@ -141,11 +141,13 @@ from magnet_provider.provider_process import (
 )
 from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import ProviderProduct
+from magnet_provider_products.default import PRODUCT
 from magnet_provider.startup_documents import (
     CapabilityProcessConfig,
     ProviderProcessConfig,
     ProviderSigningCredential,
     _CREDENTIAL_SCHEMA_ID,
+    parse_provider_process_config,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 from magnet_provider.terminal_intent import TerminalIntent, TerminalIntentUnavailable
@@ -696,11 +698,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 ValueError,
                 r"missing required top-level entry: \[attempt_observation\]",
             ):
-                _load_config(path, maximum_shutdown_drain_seconds=330)
+                _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
 
             path.write_text(with_unknown_top_level, encoding="utf-8")
             with self.assertRaises(ValueError) as raised:
-                _load_config(path, maximum_shutdown_drain_seconds=330)
+                _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
 
         self.assertEqual(
             str(raised.exception),
@@ -709,11 +711,29 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private_operator_label", str(raised.exception))
         self.assertNotIn("must-not-appear", str(raised.exception))
 
+    def test_load_config_delegates_exact_bytes_to_the_product(self) -> None:
+        decoder = Mock(return_value=sentinel.config)
+        product = replace(_product(), decode_config=decoder)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "provider.toml"
+            path.write_bytes(_CONFIG.encode("utf-8"))
+
+            loaded = _load_config(
+                product, path, maximum_shutdown_drain_seconds=123.5
+            )
+
+        self.assertIs(loaded, sentinel.config)
+        decoder.assert_called_once_with(
+            _CONFIG.encode("utf-8"), maximum_shutdown_drain_seconds=123.5
+        )
+
     def test_loads_exact_config_and_optional_upper_window(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.toml"
             path.write_text(_CONFIG, encoding="utf-8")
-            config = _load_config(path, maximum_shutdown_drain_seconds=330)
+            config = _load_config(
+                PRODUCT, path, maximum_shutdown_drain_seconds=330
+            )
             self.assertEqual(
                 config.shared,
                 _shared_policy(drain_timeout=330),
@@ -737,7 +757,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 _load_config(
-                    path, maximum_shutdown_drain_seconds=330
+                    PRODUCT, path, maximum_shutdown_drain_seconds=330
                 ).lane.not_after,
                 datetime(2026, 7, 18, tzinfo=UTC),
             )
@@ -752,6 +772,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(
                 _load_config(
+                    PRODUCT,
                     path,
                     maximum_shutdown_drain_seconds=330,
                 ).shared.server_a_tls_ca_certificate_path,
@@ -785,13 +806,15 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             for content in changes:
                 path.write_text(content, encoding="utf-8")
                 with self.assertRaises(ValueError):
-                    _load_config(path, maximum_shutdown_drain_seconds=330)
+                    _load_config(
+                        PRODUCT, path, maximum_shutdown_drain_seconds=330
+                    )
             target = root / "target.toml"
             target.write_text(_CONFIG, encoding="utf-8")
             path.unlink()
             path.symlink_to(target)
             with self.assertRaises(ValueError):
-                _load_config(path, maximum_shutdown_drain_seconds=330)
+                _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
 
     def test_local_reader_preserves_legacy_error_messages(self) -> None:
         cases = (
@@ -842,6 +865,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                     )
                     if accepted:
                         config = _load_config(
+                            PRODUCT,
                             path,
                             maximum_shutdown_drain_seconds=12,
                         )
@@ -854,6 +878,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                             "exceeds its deployment maximum",
                         ):
                             _load_config(
+                                PRODUCT,
                                 path,
                                 maximum_shutdown_drain_seconds=12,
                             )
@@ -872,7 +897,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 ValueError,
                 "runner startup timeout exceeds its provider maximum",
             ):
-                _load_config(path, maximum_shutdown_drain_seconds=330)
+                _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
 
     def test_signing_credential_proves_identity_key_type_and_pairing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -4872,7 +4897,10 @@ def _product(
 ) -> ProviderProduct:
     if definition is None:
         definition = _fixture_definition()
-    return ProviderProduct(capabilities=(definition,))
+    return ProviderProduct(
+        capabilities=(definition,),
+        decode_config=parse_provider_process_config,
+    )
 
 
 def _multi_capability_product() -> ProviderProduct:
@@ -4887,7 +4915,10 @@ def _multi_capability_product() -> ProviderProduct:
         ),
         terminal_state_slot="terminal-intent.fixture-two.v1.json",
     )
-    return ProviderProduct(capabilities=(first, second))
+    return ProviderProduct(
+        capabilities=(first, second),
+        decode_config=parse_provider_process_config,
+    )
 
 
 def _assert_product_hooks_unopened(product: ProviderProduct) -> None:

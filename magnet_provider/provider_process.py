@@ -107,7 +107,6 @@ from magnet_provider.startup_documents import (
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderProcessConfig,
     ProviderSigningCredential,
-    parse_provider_process_config,
     parse_provider_signing_credential,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
@@ -668,6 +667,7 @@ async def _run_provider(
 
     definition = _require_single_capability(product)
     config, credential = _load_startup_inputs(
+        product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
@@ -842,6 +842,7 @@ async def _validate_startup(
 
     definition = _require_single_capability(product)
     config, credential = _load_startup_inputs(
+        product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
@@ -859,6 +860,7 @@ async def _validate_startup(
 
 
 def _load_startup_inputs(
+    product: ProviderProduct,
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
@@ -867,6 +869,7 @@ def _load_startup_inputs(
 
     try:
         config = _load_config(
+            product,
             config_path,
             maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
         )
@@ -2159,6 +2162,7 @@ def _read_status(path: Path) -> str:
 
 
 def _load_config(
+    product: ProviderProduct,
     path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
@@ -2166,7 +2170,7 @@ def _load_config(
     """Read the configured file and delegate its document contract."""
 
     raw = _read_regular_file(path, maximum_bytes=_CONFIG_MAX_BYTES)
-    return parse_provider_process_config(
+    return product.decode_config(
         raw,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
