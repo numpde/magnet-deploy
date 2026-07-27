@@ -877,15 +877,18 @@ async def _validate_startup(
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     spec = CapabilityLaneSpec(definition, config.lane)
+    # Preflight proves the same local trust and signing facts as runtime, but
+    # deliberately leaves connection-pool ownership to runtime activation.
+    _load_server_tls_trust(config.shared)
+    _prepare_provider_http_profile(config.shared, credential)
+    # Shared prerequisites precede capability-owned reads in runtime too. This
+    # keeps competing-invalid-input precedence identical without moving model
+    # preparation ahead of retained-terminal recovery in the live path.
     _prepare_lane_binding(
         spec,
         config.capability,
         credential,
     )
-    # Preflight proves the same local trust and signing facts as runtime, but
-    # deliberately leaves connection-pool ownership to runtime activation.
-    _load_server_tls_trust(config.shared)
-    _prepare_provider_http_profile(config.shared, credential)
     return 0
 
 

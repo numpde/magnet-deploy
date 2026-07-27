@@ -736,6 +736,34 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         construct_http.assert_not_called()
         construct_provider.assert_not_called()
 
+    async def test_preflight_checks_shared_channel_before_capability(self) -> None:
+        events: list[str] = []
+        config = _process_config(drain_timeout=330)
+        credential = _signing_credential()
+
+        def record(name: str, result: object) -> Callable[..., object]:
+            return lambda *_args: events.append(name) or result
+
+        with patch(
+            "magnet_provider.provider_process._load_startup_inputs",
+            return_value=(config, credential),
+        ), patch(
+            "magnet_provider.provider_process._load_server_tls_trust",
+            side_effect=record("tls", True),
+        ), patch(
+            "magnet_provider.provider_process._prepare_provider_http_profile",
+            side_effect=record("profile", object()),
+        ), patch(
+            "magnet_provider.provider_process._prepare_lane_binding",
+            side_effect=record("capability", (object(), object())),
+        ):
+            result = await _validate_startup(
+                _product(), Path("/unused"), maximum_shutdown_drain_seconds=330
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(events, ["tls", "profile", "capability"])
+
     def test_escaped_process_failure_uses_content_free_event(self) -> None:
         arguments = [
             "run",
