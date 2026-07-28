@@ -153,14 +153,7 @@ readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_product_deployment="$repo_root/products/default/provider-deployment.toml"
 readonly provider_targets_example="${provider_product_deployment%/*}/deployment.toml.example"
 readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
-readonly product_deployment_schema_id=magnet.provider.deployment.product.v1
-readonly capability_deployment_schema_id=magnet.provider.deployment.capability.v1
 readonly deployment_targets_schema_id=magnet.provider.deployment.targets.v1
-readonly -a capability_deployment_fields=(
-    binding_config_environment capability_key gpu_device_environment runner_ref
-    runner_image_environment runner_service runner_volume secret_example_template
-    secret_input_environment secret_input_path
-)
 declare -a product_capability_manifests=()
 declare -A product_capability_fact_cache=()
 declare -A product_capability_keys_seen=()
@@ -310,12 +303,6 @@ product_declares_capability_fact() {
 
 retain_product_capability_manifest() {
     local manifest="$repo_root/$1" key
-    require_closed_toml "$manifest" "$capability_deployment_schema_id" \
-        "${capability_deployment_fields[@]}"
-    local field ignored
-    for field in "${capability_deployment_fields[@]}"; do
-        read_capability_fact ignored "$manifest" "$field"
-    done
     read_capability_path_component key "$manifest" capability_key
     [[ "$key" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && ${#key} -le 128 ]] ||
         fail "provider capability key must be bounded lower-snake: $manifest"
@@ -328,8 +315,6 @@ retain_product_capability_manifest() {
 load_provider_product_identity() {
     require_source_file "$provider_product_deployment"
     require_source_file "$toml_to_bash"
-    require_closed_toml "$provider_product_deployment" \
-        "$product_deployment_schema_id" product_id capability_manifests
     read_toml_string provider_product_id \
         "$provider_product_deployment" product_id || return
     [[ "$provider_product_id" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && \
@@ -449,8 +434,6 @@ read_runner_compose_environments() {
     local -n image_environment=$1 gpu_environment=$2
     local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml"
     require_source_file "$toml_to_bash"
-    require_closed_toml "$manifest" "$capability_deployment_schema_id" \
-        "${capability_deployment_fields[@]}"
     local declared_runner
     read_capability_fact declared_runner "$manifest" runner_ref
     [[ "$declared_runner" == "$runner" ]] ||

@@ -1,4 +1,3 @@
-schema_id = "magnet.provider.deployment.product.v1"
 product_id = "default"
 
 capability_manifests = [

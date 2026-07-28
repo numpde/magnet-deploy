@@ -1,5 +1,3 @@
-schema_id = "magnet.provider.deployment.capability.v1"
-
 capability_key = "other"
 runner_ref = "other_runner"
 runner_service = "runner-other"
