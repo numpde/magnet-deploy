@@ -87,8 +87,9 @@ write_fixture containers/provider/image-inputs.txt \
     $'containers/provider/Dockerfile\nprovider/\nshared/protocol.py\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
 write_fixture products/default/provider/image-inputs.txt \
-    $'products/default/provider/product.py\n'
+    $'products/default/provider/product.py\nproducts/default/provider/pyproject.toml\n'
 write_fixture products/default/provider/product.py $'PRODUCT=1\n'
+write_fixture products/default/provider/pyproject.toml $'[project]\nname="fixture-product"\n'
 write_fixture models/test_runner/runner/Dockerfile.runner $'FROM scratch\n'
 write_fixture models/test_runner/runner/check-inputs.sh \
     $'#!/usr/bin/env bash\nset -euo pipefail\nprintf \'%s\\n\' "$*" >> "${FAKE_RUNNER_CHECK_LOG:?}"\nif [[ -n ${FAKE_RUNNER_CHECK_MUTATE_PATH:-} ]]; then\n    printf \'\\n# runner-check drift\\n\' >> "$FAKE_RUNNER_CHECK_MUTATE_PATH"\nfi\nif [[ -n ${FAKE_RUNNER_CHECK_COMMIT_REPO:-} ]]; then\n    git -C "$FAKE_RUNNER_CHECK_COMMIT_REPO" commit --quiet --allow-empty -m \'concurrent clean revision\'\nfi\nexit "${FAKE_RUNNER_CHECK_STATUS:-0}"\n'
@@ -151,12 +152,15 @@ write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
     $'services:\n  provider: {}\n'
 write_fixture models/e_01_jvae_nmrexp/provider/binding.py $'BINDING=1\n'
 write_fixture models/e_01_jvae_nmrexp/provider/image-inputs.txt \
-    $'models/e_01_jvae_nmrexp/provider/binding.py\n'
+    $'models/e_01_jvae_nmrexp/provider/binding.py\nmodels/e_01_jvae_nmrexp/pyproject.toml\n'
+write_fixture models/e_01_jvae_nmrexp/pyproject.toml \
+    $'[project]\nname="fixture-binding"\n'
 write_fixture models/other/provider/provider.compose.yml \
     $'services:\n  provider: {}\n'
 write_fixture models/other/provider/binding.py $'OTHER_BINDING=1\n'
 write_fixture models/other/provider/image-inputs.txt \
-    $'models/other/provider/binding.py\n'
+    $'models/other/provider/binding.py\nmodels/other/pyproject.toml\n'
+write_fixture models/other/pyproject.toml $'[project]\nname="fixture-other"\n'
 write_fixture secrets/deployments/test/provider.signing.private.json \
     $'{"fixture": true}\n'
 write_fixture secrets/deployments/test/openai-chat-completions.d/.keep ''
@@ -196,8 +200,10 @@ assert_context_paths "$work/provider-initial" \
     containers/provider/Dockerfile \
     models/e_01_jvae_nmrexp/provider/binding.py \
     models/e_01_jvae_nmrexp/provider/deployment.toml \
+    models/e_01_jvae_nmrexp/pyproject.toml \
     products/default/provider-deployment.toml \
     products/default/provider/product.py \
+    products/default/provider/pyproject.toml \
     provider/process.py \
     shared/protocol.py
 cp "$work/actual-paths" "$work/provider-singleton-paths"
@@ -578,7 +584,8 @@ comm -23 "$work/provider-singleton-paths" "$work/provider-two-paths" \
     > "$work/provider-removed-paths"
 printf '%s\n' \
     models/other/provider/binding.py \
-    models/other/provider/deployment.toml > "$work/expected-paths"
+    models/other/provider/deployment.toml \
+    models/other/pyproject.toml > "$work/expected-paths"
 [[ ! -s "$work/provider-removed-paths" ]] && \
     diff -u "$work/expected-paths" "$work/provider-added-paths" ||
     fail 'provider context omitted a selected capability closure'
@@ -937,7 +944,7 @@ if input_id "$revision" provider >/dev/null 2>&1; then
     fail 'provider inputs accepted a selected capability without a manifest'
 fi
 write_fixture models/other/provider/image-inputs.txt \
-    $'models/other/provider/binding.py\n'
+    $'models/other/provider/binding.py\nmodels/other/pyproject.toml\n'
 revision=$(commit_fixture 'restore selected binding manifest')
 
 write_fixture shared/protocol.py $'PROTOCOL=2\n'

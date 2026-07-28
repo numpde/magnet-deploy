@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools==79.0.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magnet-provider-binding-e01"
+version = "0.1.0"
+description = "E01 analysis binding for Magnet provider"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx==0.28.1",
+    "magnet-provider-core==0.1.0",
+]
+
+[tool.setuptools.packages.find]
+where = [".", "provider"]
+include = [
+    "magnet.stairway.e_01_jvae_nmrexp.client_input",
+    "magnet_provider_bindings.e_01_jvae_nmrexp",
+]
+namespaces = true
+
+[tool.setuptools.package-data]
+"magnet_provider_bindings.e_01_jvae_nmrexp" = [
+    "prompts/*.md",
+    "analysis_failure_policy.toml",
+]

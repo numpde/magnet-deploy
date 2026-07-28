@@ -16,8 +16,11 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
 # and selected binding files. Docker therefore consumes the already-closed
 # source set instead of maintaining another package inventory here.
 COPY . /build
-RUN python -m pip install --no-cache-dir --no-index --no-deps \
-        --no-build-isolation . \
+RUN for project in models/* products/*/provider; do \
+        test -f "$project/pyproject.toml"; \
+    done \
+    && python -m pip install --no-cache-dir --no-index --no-deps \
+        --no-build-isolation . models/* products/*/provider \
     && python -m pip check \
     && rm -rf /build
 

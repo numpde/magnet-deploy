@@ -77,6 +77,7 @@ products/default/*
 !products/default/provider/magnet_provider_products/__init__.py
 !products/default/provider/magnet_provider_products/default/
 !products/default/provider/magnet_provider_products/default/*.py
+!products/default/provider/pyproject.toml
 !models/
 models/*
 !models/*/
@@ -92,6 +93,7 @@ models/*/runner/*
 !models/*/provider/magnet_provider_bindings/*/*.toml
 !models/*/provider/magnet_provider_bindings/*/prompts/
 !models/*/provider/magnet_provider_bindings/*/prompts/*.md
+!models/*/pyproject.toml
 !models/*/runner/pyproject.toml
 !models/*/runner/Dockerfile.runner
 !models/*/runner/*.py

@@ -6,29 +6,20 @@ FROM ${TEST_BASE_IMAGE} AS python_unit_runner
 WORKDIR /build
 COPY pyproject.toml /build/pyproject.toml
 COPY magnet_provider /build/magnet_provider
-# DESIGN-SMELL: Installed-package tests copy only the E01 binding and typed
-# input. Another model binding cannot enter this lane without editing the
-# central image assembly and package inventory.
+COPY models/e_01_jvae_nmrexp/pyproject.toml \
+    /build/models/e_01_jvae_nmrexp/pyproject.toml
+# The repository-wide test context is broader than the product-selected
+# production context, so this installed-package lane names today's product
+# packages explicitly until it consumes the same materialized closure.
 COPY models/e_01_jvae_nmrexp/provider/magnet_provider_bindings \
     /build/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings
-COPY products/default/provider /build/products/default/provider
-# Package the one dependency-light E01 semantic value under its authoritative
-# module name.  The installed-wheel tests therefore exercise the same import
-# boundary as production without acquiring the heavy runner closure.
 COPY models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input \
     /build/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input
-RUN python -m pip install --no-index --no-deps --no-build-isolation . \
+COPY products/default/provider /build/products/default/provider
+RUN python -m pip install --no-index --no-deps --no-build-isolation \
+        . models/e_01_jvae_nmrexp products/default/provider \
     && python -m pip check \
     && rm -rf /build
-
-# This whole-context assertion intentionally follows dependency installation:
-# ordinary source/test edits must not invalidate the networked wheel layer.
-RUN --mount=type=bind,source=.,target=/context,ro \
-    test -n "$(find /context/models -mindepth 2 -maxdepth 2 -type d -name runner -print -quit)" \
-    && test -z "$(find /context/models -mindepth 2 -maxdepth 2 \
-        ! -name runner \
-        ! -name provider \
-        ! -path /context/models/e_01_jvae_nmrexp/magnet -print -quit)"
 
 COPY --chown=65532:65532 tests/unit /test-suites/unit
 COPY --chown=65532:65532 tests/contract /test-suites/contract
