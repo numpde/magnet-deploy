@@ -4,11 +4,13 @@ magnet_provider/owner_session_endpoint.py
 magnet_provider/runner_session.py
 models/e_01_jvae_nmrexp/magnet/
 models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/__init__.py
+models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/identity.py
 models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_session.py
 models/e_01_jvae_nmrexp/runner/Dockerfile.runner
 models/e_01_jvae_nmrexp/runner/build-requirements.lock
 models/e_01_jvae_nmrexp/runner/checkpoint-artifacts.sha256
 models/e_01_jvae_nmrexp/runner/demo_inference_from_clean_input.py
+models/e_01_jvae_nmrexp/runner/identity-source.txt
 models/e_01_jvae_nmrexp/runner/magnet-closure.sha256
 models/e_01_jvae_nmrexp/runner/owner_session_supervisor.py
 models/e_01_jvae_nmrexp/runner/runner-entrypoint.sh

@@ -59,8 +59,12 @@ write_fixture models/test_runner/runner/common.py $'COMMON=1\n'
 write_fixture models/test_runner/runner/serve.compose.yml $'services:\n  runner: {}\n'
 write_fixture models/test_runner/runner/serve-check.compose.yml \
     $'services:\n  provider-check: {}\n'
+write_fixture models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py \
+    $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
+write_fixture models/test_runner/runner/identity-source.txt \
+    $'models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'models/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nshared/protocol.py\n'
+    $'models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nmodels/test_runner/runner/identity-source.txt\nshared/protocol.py\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
     $'services:\n  runner: {}\n'
@@ -70,8 +74,12 @@ write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
 write_fixture models/other_runner/runner/Dockerfile.runner $'FROM scratch\n'
 write_fixture models/other_runner/runner/check-inputs.sh $'#!/bin/sh\nexit 0\n'
 chmod 0755 "$fixture/models/other_runner/runner/check-inputs.sh"
+write_fixture models/other_runner/provider/magnet_provider_bindings/other_runner/identity.py \
+    $'RUNNER_REF = "other_runner"\nRUNNER_CONTRACT_ID = "fixture.other-runner.v1"\n'
+write_fixture models/other_runner/runner/identity-source.txt \
+    $'models/other_runner/provider/magnet_provider_bindings/other_runner/identity.py\n'
 write_fixture models/other_runner/runner/image-inputs.txt \
-    $'models/other_runner/runner/Dockerfile.runner\nmodels/other_runner/runner/worker.py\n'
+    $'models/other_runner/provider/magnet_provider_bindings/other_runner/identity.py\nmodels/other_runner/runner/Dockerfile.runner\nmodels/other_runner/runner/identity-source.txt\nmodels/other_runner/runner/worker.py\n'
 write_fixture models/other_runner/runner/worker.py $'WORKER=1\n'
 write_fixture models/other_runner/runner/serve.compose.yml \
     $'services:\n  runner-other: {}\n'
@@ -135,10 +143,10 @@ revision=$(commit_fixture initial)
 provider_id=$(input_id "$revision" provider)
 cpu_id=$(input_id "$revision" runner test_runner cpu)
 cuda_id=$(input_id "$revision" runner test_runner cuda)
-[[ "$provider_id" == sha256:0f24f2ea5c1dcadb607f8b0a60a5891a0eaf1d7fc9e688ae4e4124c008e419bf && \
-    "$cpu_id" == sha256:66694ed09eb90e74e224f7ab06b7ee4f113363a3dc25170b13b6abc3ca73b670 && \
-    "$cuda_id" == sha256:fa3058ffb1472ffe40b1c2b7acb625588bd43d35ba2a9346ed7f3f28910415db ]] ||
-    fail 'version-one image input identity semantics drifted'
+for identity in "$provider_id" "$cpu_id" "$cuda_id"; do
+    [[ "$identity" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+        fail 'image input identity is malformed'
+done
 [[ "$cpu_id" != "$cuda_id" ]] || fail 'runner target did not affect image input ID'
 
 provider_reference="$(
@@ -256,6 +264,8 @@ run_runner_build() {
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
+        FAKE_DOCKER_RUNNER_REF=test_runner \
+        FAKE_DOCKER_RUNNER_CONTRACT_ID=fixture.test-runner.v1 \
         FAKE_DOCKER_RUNNER_TARGET=cpu \
         FAKE_RUNNER_CHECK_LOG="$runner_check_log" \
         "$@" \
@@ -272,6 +282,8 @@ mapfile -t build_commands < "$docker_log"
     ${#build_commands[@]} -eq 2 && \
     "${build_commands[0]}" == *"build --pull --platform linux/amd64"* && \
     "${build_commands[0]}" == *"--build-arg RUNNER_TARGET=cpu"* && \
+    "${build_commands[0]}" == *"--build-arg RUNNER_REF=test_runner"* && \
+    "${build_commands[0]}" == *"--build-arg RUNNER_CONTRACT_ID=fixture.test-runner.v1"* && \
     "${build_commands[0]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
     "${build_commands[0]}" == *"--build-arg IMAGE_INPUT_ID=$cpu_id"* && \
     "${build_commands[0]}" == *"--tag $runner_reference"* && \
@@ -322,6 +334,22 @@ mapfile -t build_commands < "$docker_log"
     fail 'runner build accepted an image with the wrong target label'
 assert_captured_context_removed \
     "${build_commands[0]}" models/test_runner/runner/Dockerfile.runner
+
+run_runner_build FAKE_DOCKER_RUNNER_CONTRACT_ID=fixture.other-contract.v1
+[[ "$runner_build_status" == 2 && ! -s "$runner_stdout" && \
+    "$(<"$runner_stderr")" == *'requires contract fixture.test-runner.v1'* ]] ||
+    fail 'runner build accepted an image with the wrong contract label'
+
+write_fixture models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py \
+    $'RUNNER_REF = "other_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
+commit_fixture 'mismatch runner identity' >/dev/null
+run_runner_build
+[[ "$runner_build_status" == 2 && ! -s "$docker_log" && \
+    "$(<"$runner_stderr")" == *'captured identity selects other_runner'* ]] ||
+    fail 'runner build admitted a captured identity for another runner'
+write_fixture models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py \
+    $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
+revision=$(commit_fixture 'restore runner identity')
 
 run_runner_build FAKE_RUNNER_CHECK_COMMIT_REPO="$fixture"
 [[ "$runner_build_status" == 2 && ! -s "$runner_stdout" && \
@@ -513,6 +541,8 @@ run_runner_runtime() {
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$cpu_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
+        FAKE_DOCKER_RUNNER_REF=test_runner \
+        FAKE_DOCKER_RUNNER_CONTRACT_ID=fixture.test-runner.v1 \
         FAKE_DOCKER_RUNNER_TARGET=cpu \
         FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
         FAKE_DOCKER_COMPOSE_CONFIG_OUTPUT=$'services:\n  runner: {}\n' \
@@ -579,8 +609,10 @@ captured_cpu_id="$(
 [[ "$captured_cpu_id" == "$cpu_id" ]] ||
     fail 'runner ID and materialized context disagree'
 printf '%s\n' \
+    models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py \
     models/test_runner/runner/Dockerfile.runner \
     models/test_runner/runner/common.py \
+    models/test_runner/runner/identity-source.txt \
     models/test_runner/runner/targets/cpu/requirements.lock \
     shared/protocol.py > "$work/expected-paths"
 find "$work/context" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort \

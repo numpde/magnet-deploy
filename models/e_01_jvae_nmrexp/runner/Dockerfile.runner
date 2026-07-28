@@ -67,10 +67,17 @@ RUN test -z "$(find /opt/e01 -xdev ! -type d ! -type f -print -quit)" \
 
 ARG SOURCE_REVISION
 ARG IMAGE_INPUT_ID
+ARG RUNNER_REF
+ARG RUNNER_CONTRACT_ID
 RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
-    && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$'
+    && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' \
+    && printf '%s\n' "$RUNNER_REF" | grep -Eq '^[a-z0-9][a-z0-9_]{0,127}$' \
+    && test "${#RUNNER_CONTRACT_ID}" -le 128 \
+    && printf '%s\n' "$RUNNER_CONTRACT_ID" | grep -Eq '^[a-z][a-z0-9]*([._-][a-z0-9]+)*$'
 LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
 LABEL io.magnet.image.input-id="$IMAGE_INPUT_ID"
+LABEL io.magnet.runner.ref="$RUNNER_REF"
+LABEL io.magnet.runner.contract-id="$RUNNER_CONTRACT_ID"
 LABEL io.magnet.runner.target="$RUNNER_TARGET"
 
 ENV HOME=/tmp \

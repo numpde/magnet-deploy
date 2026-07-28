@@ -13,12 +13,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProce
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
     E01RunnerBootOwner,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
     RUNNER_CONTRACT_ID,
+    RUNNER_REF,
 )
-
-
-RUNNER_REF = "e_01_jvae_nmrexp"
 
 
 class BindInterpreterEndpoints(Protocol):

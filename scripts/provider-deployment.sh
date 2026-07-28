@@ -451,6 +451,49 @@ read_runner_compose_environments() {
     read_capability_fact gpu_environment "$manifest" gpu_device_environment
 }
 
+read_runner_identity() {
+    local -n identity_ref_output=$1 identity_contract_output=$2
+    local root=$3 runner=$4
+    local locator="$root/models/$runner/runner/identity-source.txt"
+    require_source_file "$locator"
+    local -a locator_lines=()
+    mapfile -t locator_lines < "$locator"
+    [[ ${#locator_lines[@]} -eq 1 && -n "${locator_lines[0]}" ]] ||
+        fail "runner identity source must be one nonempty line: $runner"
+    local relative_source=${locator_lines[0]} source
+    source="$(realpath -e -- "$root/$relative_source")" ||
+        fail "runner identity source is unavailable: $runner"
+    [[ "$source" == "$root"/* ]] ||
+        fail "runner identity source escapes its captured root: $runner"
+    require_source_file "$source"
+    local rendered status=0
+    rendered="$(python3 -B -P -c \
+        'import runpy, sys; values = runpy.run_path(sys.argv[1]); print(values["RUNNER_REF"]); print(values["RUNNER_CONTRACT_ID"])' \
+        "$source")" || status=$?
+    (( status == 0 )) || fail "runner identity could not be read: $runner"
+    local -a identity_parts=()
+    mapfile -t identity_parts <<< "$rendered"
+    [[ ${#identity_parts[@]} -eq 2 && -n "${identity_parts[0]}" && \
+        -n "${identity_parts[1]}" ]] ||
+        fail "runner identity is incomplete: $runner"
+    identity_ref_output=${identity_parts[0]}
+    identity_contract_output=${identity_parts[1]}
+    [[ "$identity_ref_output" =~ ^[a-z0-9][a-z0-9_]{0,127}$ ]] ||
+        fail "runner identity has an invalid runner ref: $runner"
+    [[ "$identity_contract_output" =~ ^[a-z][a-z0-9]*([._-][a-z0-9]+)*$ && \
+        ${#identity_contract_output} -le 128 ]] ||
+        fail "runner identity has an invalid contract id: $runner"
+}
+
+read_selected_runner_contract() {
+    local -n selected_contract_output=$1
+    local runner=$2 declared_runner contract
+    read_runner_identity declared_runner contract "$repo_root" "$runner"
+    [[ "$declared_runner" == "$runner" ]] ||
+        fail "runner identity selects $declared_runner instead of $runner"
+    selected_contract_output=$contract
+}
+
 resolve_product_runner_inputs() {
     RUNNER_INPUT_ORIGIN='command line' RUNNER_INPUT="$product_runner_ref" \
         resolve_runner_inputs "$1" "$2" 1
@@ -782,6 +825,7 @@ build_captured_image() {
         fail 'captured image build received a malformed Git revision'
 
     local deadline dockerfile rerun runner='' target=''
+    local runner_ref='' runner_contract=''
     local -a materialize_arguments=(
         "$component" "$revision" "$image_platform"
     )
@@ -804,7 +848,6 @@ build_captured_image() {
             dockerfile="models/$runner/runner/Dockerfile.runner"
             rerun="make runner/image/build RUNNER=$runner TARGET=$target"
             materialize_arguments+=("$runner" "$target")
-            component_build_arguments=(--build-arg "RUNNER_TARGET=$target")
             ;;
         *) fail "unknown captured image component: $component" ;;
     esac
@@ -828,6 +871,17 @@ build_captured_image() {
         "Cannot begin $component image build: committed $component inputs could not be captured. No Docker image build was started."
     [[ "$input_id" =~ ^sha256:[0-9a-f]{64}$ ]] || fail \
         "Cannot begin $component image build: input capture returned a malformed identity. No Docker image build was started."
+    if [[ "$component" == runner ]]; then
+        read_runner_identity runner_ref runner_contract \
+            "$image_build_context" "$runner"
+        [[ "$runner_ref" == "$runner" ]] ||
+            fail "Cannot begin runner image build: captured identity selects $runner_ref instead of $runner. No Docker image build was started."
+        component_build_arguments=(
+            --build-arg "RUNNER_REF=$runner_ref"
+            --build-arg "RUNNER_CONTRACT_ID=$runner_contract"
+            --build-arg "RUNNER_TARGET=$target"
+        )
+    fi
 
     local image_reference
     reference_arguments=("$component" "$input_id")
@@ -858,7 +912,7 @@ build_captured_image() {
     local image_id
     resolver_arguments=("$component" "$image_reference" "$input_id")
     if [[ "$component" == runner ]]; then
-        resolver_arguments+=("$target")
+        resolver_arguments+=("$runner_ref" "$runner_contract" "$target")
     fi
     status=0
     image_id="$(
@@ -1068,14 +1122,15 @@ run_runner_check() {
     (( status == 0 )) || exit_external_failure "$status" \
         "Cannot begin runner proof for RUNNER=$runner TARGET=$target: committed runner inputs could not be identified." \
         'No disposable runner service was started.'
-    local runner_image_ref exact_runner_image
+    local runner_contract runner_image_ref exact_runner_image
+    read_selected_runner_contract runner_contract "$runner"
     runner_image_ref="$(
         "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
     )"
     status=0
     exact_runner_image="$(
         "$image_identity_resolver" runner "$runner_image_ref" \
-            "$runner_input_id" "$target"
+            "$runner_input_id" "$runner" "$runner_contract" "$target"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -1326,9 +1381,9 @@ run_provider_check() (
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: committed runner inputs could not be identified. No disposable service was started.'
 
-    local provider_ref runner_ref provider_image_id runner_image_id
+    local provider_ref runner_image_ref provider_image_id runner_image_id
     provider_ref="$("$local_image_reference" provider "$provider_input_id")"
-    runner_ref="$(
+    runner_image_ref="$(
         "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
     )"
     status=0
@@ -1339,8 +1394,11 @@ run_provider_check() (
         'Cannot begin provider proof: the required provider image is not ready locally. No disposable service was started.' \
         'Build it with: make provider/image/build'
     status=0
+    local runner_contract
+    read_selected_runner_contract runner_contract "$runner"
     runner_image_id="$(
-        "$image_identity_resolver" runner "$runner_ref" "$runner_input_id" "$target"
+        "$image_identity_resolver" runner "$runner_image_ref" \
+            "$runner_input_id" "$runner" "$runner_contract" "$target"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: the required runner image is not ready locally. No disposable service was started.' \
@@ -2460,8 +2518,11 @@ run_deployment_up() (
         'Cannot begin provider replacement: the required provider image is not ready locally. No existing provider was stopped.' \
         'Build it with: make provider/image/build'
     status=0
+    local runner_contract
+    read_selected_runner_contract runner_contract "$runner"
     runner_image_id="$(
-        "$image_identity_resolver" runner "$runner_tag" "$runner_input_id" "$target"
+        "$image_identity_resolver" runner "$runner_tag" "$runner_input_id" \
+            "$runner" "$runner_contract" "$target"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"

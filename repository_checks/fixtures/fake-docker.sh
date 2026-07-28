@@ -20,10 +20,12 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
         printf '%s\n' "${FAKE_DOCKER_PROBE_IMAGE_ID:-sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
         exit 0
     fi
-    printf '%s|%s|%s|%s\n' \
+    printf '%s|%s|%s|%s|%s|%s\n' \
         "${FAKE_DOCKER_IMAGE_ID-sha256:0000000000000000000000000000000000000000000000000000000000000001}" \
         "${FAKE_DOCKER_IMAGE_INPUT_ID-sha256:0000000000000000000000000000000000000000000000000000000000000003}" \
         "${FAKE_DOCKER_IMAGE_REVISION-0000000000000000000000000000000000000002}" \
+        "${FAKE_DOCKER_RUNNER_REF-}" \
+        "${FAKE_DOCKER_RUNNER_CONTRACT_ID-}" \
         "${FAKE_DOCKER_RUNNER_TARGET-}"
     exit 0
 fi

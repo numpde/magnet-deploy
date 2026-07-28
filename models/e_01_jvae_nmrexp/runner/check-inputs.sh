@@ -13,6 +13,7 @@ readonly source_manifest="$runner_root/magnet-closure.sha256"
 readonly artifacts="$runner_root/checkpoint-artifacts.sha256"
 readonly build_lock="$runner_root/build-requirements.lock"
 readonly targets_root="$runner_root/targets"
+readonly identity_locator="$runner_root/identity-source.txt"
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -66,6 +67,7 @@ for path in \
     "$model_root/render_magnet_closure.sh" \
     "$build_lock" \
     "$runner_root/Dockerfile.runner" \
+    "$identity_locator" \
     "$runner_root/image-inputs.txt" \
     "$runner_root/runner-entrypoint.sh" \
     "$runner_root/serve-check-input.json" \
@@ -77,6 +79,17 @@ for path in \
     "$artifacts"; do
     require_file "$path"
 done
+
+mapfile -t identity_sources < "$identity_locator"
+[[ ${#identity_sources[@]} -eq 1 && -n "${identity_sources[0]}" ]] ||
+    fail "runner identity source must be one nonempty line: $identity_locator"
+identity_source=${identity_sources[0]}
+require_file "$model_root/../../$identity_source"
+grep -Fxq "models/${model_root##*/}/runner/identity-source.txt" \
+    "$runner_root/image-inputs.txt" ||
+    fail 'runner image inputs omit the identity locator'
+grep -Fxq "$identity_source" "$runner_root/image-inputs.txt" ||
+    fail 'runner image inputs omit the selected identity source'
 
 [[ -d "$targets_root" && ! -L "$targets_root" ]] ||
     fail "expected a non-symlink targets directory: $targets_root"
@@ -135,6 +148,12 @@ grep -q '^FROM ' "$dockerfile" || fail "runner image has no base: $dockerfile"
     fail "runner image bases must be digest-pinned: $dockerfile"
 [[ "$(grep -Fxc 'ARG RUNNER_TARGET' "$dockerfile")" == 1 ]] ||
     fail "runner image must declare one RUNNER_TARGET selector: $dockerfile"
+[[ "$(grep -Fxc 'ARG RUNNER_REF' "$dockerfile")" == 1 && \
+    "$(grep -Fxc 'ARG RUNNER_CONTRACT_ID' "$dockerfile")" == 1 ]] ||
+    fail "runner image must declare its runner and contract identities: $dockerfile"
+[[ "$(grep -Fxc 'LABEL io.magnet.runner.ref="$RUNNER_REF"' "$dockerfile")" == 1 && \
+    "$(grep -Fxc 'LABEL io.magnet.runner.contract-id="$RUNNER_CONTRACT_ID"' "$dockerfile")" == 1 ]] ||
+    fail "runner image must publish its runner and contract identities: $dockerfile"
 [[ "$(grep -Fxc 'LABEL io.magnet.runner.target="$RUNNER_TARGET"' "$dockerfile")" == 1 ]] ||
     fail "runner image must record its selected RUNNER_TARGET: $dockerfile"
 expected_lock_copy="COPY models/${model_root##*/}/runner/targets/\${RUNNER_TARGET}/requirements.lock /tmp/requirements.lock"

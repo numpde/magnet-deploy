@@ -247,11 +247,21 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "FAKE_DOCKER_IMAGE_ID": f"sha256:{'1' * 64}",
             "FAKE_DOCKER_IMAGE_INPUT_ID": input_id,
             "FAKE_DOCKER_IMAGE_REVISION": "2" * 40,
+            "FAKE_DOCKER_RUNNER_REF": "e_01_jvae_nmrexp",
+            "FAKE_DOCKER_RUNNER_CONTRACT_ID": "magnet.e01.runner.v1",
             "FAKE_DOCKER_RUNNER_TARGET": "cuda13-x86_64",
         }
 
         result = subprocess.run(
-            [str(resolver), "runner", reference, input_id, "cpu-x86_64"],
+            [
+                str(resolver),
+                "runner",
+                reference,
+                input_id,
+                "e_01_jvae_nmrexp",
+                "magnet.e01.runner.v1",
+                "cpu-x86_64",
+            ],
             env=environment,
             check=False,
             capture_output=True,
@@ -262,6 +272,17 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("requires target cpu-x86_64", result.stderr)
         self.assertIn("records cuda13-x86_64", result.stderr)
         self.assertEqual(result.stdout, "")
+
+        forged = subprocess.run(
+            [str(resolver), "runner", reference, input_id,
+             "e_01_jvae_nmrexp", "magnet.e01.runner.v1", "cpu-x86_64"],
+            env=environment | {"FAKE_DOCKER_RUNNER_TARGET": "cpu-x86_64|"},
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(forged.returncode, 2)
+        self.assertIn("malformed image metadata", forged.stderr)
 
     def test_localhost_trust_requires_the_explicit_operator_lane(self) -> None:
         script = REVIEWED_ROOT / "scripts/provider-deployment.sh"
@@ -1613,7 +1634,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
         renderer = runtime.split(
             "\nrender_deployment_composition() (\n", 1
-        )[1].split("\n)\n\nrender_deployment_config()", 1)[0]
+        )[1].split("\n)\n\nexport_capability_provider_inputs()", 1)[0]
         for compose_input in (
             '-f "$shared_compose"',
             '-f "$target_compose"',
@@ -1649,7 +1670,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         continued_up_body = re.sub(r"\\\n[ \t]*", " ", up_body)
         for required in (
             '"$image_identity_resolver" provider "$provider_tag" "$provider_input_id"',
-            '"$image_identity_resolver" runner "$runner_tag" "$runner_input_id" "$target"',
             "validate-startup /run/config/magnet-provider/provider.toml",
             "stop_provider_and_require_stable_stop",
             'up -d --wait --wait-timeout "$provider_startup_wait_seconds"',
@@ -1657,6 +1677,12 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             'provider "$provider_image_id"',
         ):
             self.assertIn(required, continued_up_body)
+        self.assertRegex(
+            continued_up_body,
+            r'"\$image_identity_resolver" runner "\$runner_tag" '
+            r'"\$runner_input_id"\s+"\$runner" "\$runner_contract" '
+            r'"\$target"',
+        )
         self.assertEqual(
             continued_up_body.count("require_deployment_resource_ownership"),
             2,

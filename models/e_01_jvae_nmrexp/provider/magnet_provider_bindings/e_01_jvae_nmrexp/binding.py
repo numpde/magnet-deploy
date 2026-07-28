@@ -39,12 +39,12 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
     RUNNER_CONTRACT_ID,
+    RUNNER_REF,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
     E01Runtime,
-    RUNNER_REF,
 )
 
 
