@@ -447,19 +447,15 @@ def _parse_config(raw: bytes) -> _ParsedEndpointConfig:
 
 def _prepare_endpoint_spec(config: _ParsedEndpointConfig) -> OpenAIChatEndpointSpec:
     try:
-        require_interpreter_endpoint_identity(
-            config.configuration_id,
-            config.model,
+        return OpenAIChatEndpointSpec(
+            configuration_id=cast(str, config.configuration_id),
+            url=config.url,
+            api_key=config.api_key,
+            model=cast(str, config.model),
+            reasoning_effort=config.reasoning_effort,
         )
     except TypeError:
         raise ValueError("invalid interpreter endpoint identity") from None
-    return OpenAIChatEndpointSpec(
-        configuration_id=cast(str, config.configuration_id),
-        url=config.url,
-        api_key=config.api_key,
-        model=cast(str, config.model),
-        reasoning_effort=config.reasoning_effort,
-    )
 
 
 def _parse_config_document(raw: bytes) -> dict[str, object]:
