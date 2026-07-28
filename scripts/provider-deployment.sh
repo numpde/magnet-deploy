@@ -1830,7 +1830,7 @@ run_e01_provider_check() (
             status=0
             observed_status="$(
                 run_bounded 5s docker exec "$provider_container" \
-                    python -P -m magnet_provider_products.default status \
+                    magnet-provider-product status \
                     2>/dev/null
             )" || status=$?
             if (( status == 130 || status == 143 )); then
@@ -3353,7 +3353,7 @@ run_deployment_status() {
     else
         lifecycle_record="$(
             run_bounded 30s docker exec "$running_provider_id" \
-                python -P -m magnet_provider_products.default status
+                magnet-provider-product status
         )" || lifecycle_status=$?
         if (( lifecycle_status == 130 || lifecycle_status == 143 )); then
             exit "$lifecycle_status"

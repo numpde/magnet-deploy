@@ -762,8 +762,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 if expected_count == 3:
                     self.assertEqual(
                         commands[2],
-                        f"exec {provider_id} python -P -m "
-                        "magnet_provider_products.default status",
+                        f"exec {provider_id} magnet-provider-product status",
                     )
 
             valid = status(
@@ -1520,6 +1519,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             dockerfile,
         )
         self.assertNotIn("requirements.lock /tmp", dockerfile)
+        self.assertIn('ENTRYPOINT ["magnet-provider-product"]', dockerfile)
+        self.assertNotIn("magnet_provider_products.default", dockerfile)
 
         compose = (
             REVIEWED_ROOT / "compose/provider.yml"
@@ -1529,6 +1530,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             / "models/e_01_jvae_nmrexp/provider/provider.compose.yml"
         ).read_text(encoding="utf-8")
         product_compose = compose + e01_compose
+        self.assertIn("- magnet-provider-product", compose)
+        self.assertNotIn("magnet_provider_products.default", compose)
         for required in (
             f'user: "{provider_uid}:{provider_uid}"',
             "read_only: true",

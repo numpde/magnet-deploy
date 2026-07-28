@@ -678,13 +678,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(raised.exception, cancellation)
         report.assert_not_called()
 
-    def test_module_entrypoint_renders_startup_failure_to_the_operator(self) -> None:
+    def test_product_command_renders_startup_failure_to_the_operator(self) -> None:
         result = subprocess.run(
             [
-                sys.executable,
-                "-P",
-                "-m",
-                "magnet_provider_products.default",
+                "magnet-provider-product",
                 "validate-startup",
                 "/private/missing-provider.toml",
                 "--maximum-shutdown-drain-seconds",
@@ -702,9 +699,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("provider local file is unreadable", result.stderr)
         self.assertNotIn("/private/missing-provider.toml", result.stderr)
 
-    def test_module_entrypoint_owns_its_usage_name(self) -> None:
+    def test_product_command_owns_its_usage_name(self) -> None:
         result = subprocess.run(
-            [sys.executable, "-P", "-m", "magnet_provider_products.default", "bad"],
+            ["magnet-provider-product", "bad"],
             check=False,
             capture_output=True,
             text=True,
@@ -712,7 +709,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
-        self.assertIn("python -m magnet_provider_products.default", result.stderr)
+        self.assertIn("magnet-provider-product", result.stderr)
 
     def test_healthcheck_rejects_a_non_product_before_status_io(self) -> None:
         with patch("magnet_provider.provider_process._read_status") as read_status:

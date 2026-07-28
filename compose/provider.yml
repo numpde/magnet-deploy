@@ -42,10 +42,7 @@ services:
     healthcheck:
       test:
         - CMD
-        - python
-        - -P
-        - -m
-        - magnet_provider_products.default
+        - magnet-provider-product
         - healthcheck
       interval: 5s
       timeout: 2s

@@ -29,8 +29,7 @@ ARG IMAGE_INPUT_ID
 ARG PROVIDER_CONTRACT_INVENTORY
 RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
     && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' \
-    && test "$(python -P -c \
-        'from magnet_provider.provider_product import provider_contract_inventory; from magnet_provider_products.default import PRODUCT; print(provider_contract_inventory(PRODUCT).decode("ascii"))')" = \
+    && test "$(magnet-provider-product contract-inventory)" = \
         "$PROVIDER_CONTRACT_INVENTORY"
 LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
 LABEL io.magnet.image.input-id="$IMAGE_INPUT_ID"
@@ -43,5 +42,5 @@ ENV HOME=/tmp \
 
 USER 65532:65532
 WORKDIR /tmp
-ENTRYPOINT ["python", "-P", "-m", "magnet_provider_products.default"]
+ENTRYPOINT ["magnet-provider-product"]
 # Production Compose supplies the deployment-owned shutdown-drain maximum.

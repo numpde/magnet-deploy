@@ -12,6 +12,9 @@ dependencies = [
     "magnet-provider-core==0.1.0",
 ]
 
+[project.scripts]
+magnet-provider-product = "magnet_provider_products.default.command:main"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["magnet_provider_products.default"]
