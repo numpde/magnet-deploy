@@ -214,31 +214,28 @@ retain_e01_proof_implementation() {
 
 read_toml_string() {
     local -n toml_output=$1
-    local source=$2 status=0
+    local source=$2
     shift 2
     require_source_file "$source"
-    toml_output="$(python3 -B -P "$toml_to_bash" string "$source" "$@")" || status=$?
-    (( status == 0 )) || return "$status"
+    toml_output="$(python3 -B -P "$toml_to_bash" string "$source" "$@")" || return
 }
 
 read_toml_strings() {
     local -n toml_output=$1
-    local source=$2 rendered status=0
+    local source=$2 rendered
     shift 2
     require_source_file "$source"
-    rendered="$(python3 -B -P "$toml_to_bash" strings "$source" "$@")" || status=$?
-    (( status == 0 )) || return "$status"
+    rendered="$(python3 -B -P "$toml_to_bash" strings "$source" "$@")" || return
     toml_output=()
     [[ -z "$rendered" ]] || mapfile -t toml_output <<< "$rendered"
 }
 
 read_toml_keys() {
     local -n toml_output=$1
-    local source=$2 rendered status=0
+    local source=$2 rendered
     shift 2
     require_source_file "$source"
-    rendered="$(python3 -B -P "$toml_to_bash" keys "$source" "$@")" || status=$?
-    (( status == 0 )) || return "$status"
+    rendered="$(python3 -B -P "$toml_to_bash" keys "$source" "$@")" || return
     toml_output=()
     [[ -z "$rendered" ]] || mapfile -t toml_output <<< "$rendered"
 }
