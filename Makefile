@@ -24,11 +24,11 @@ export TEST_BASE_IMAGE IMAGE_PLATFORM
 override RUNNER_INPUT := $(value RUNNER)
 override TARGET_INPUT := $(value TARGET)
 override DEPLOYMENT_INPUT := $(value DEPLOYMENT)
-override CAPABILITY_INPUT := $(value CAPABILITY)
+override IMPLEMENTATION_INPUT := $(value IMPLEMENTATION)
 override RUNNER_INPUT_ORIGIN := $(origin RUNNER)
 override TARGET_INPUT_ORIGIN := $(origin TARGET)
 override DEPLOYMENT_INPUT_ORIGIN := $(origin DEPLOYMENT)
-override CAPABILITY_INPUT_ORIGIN := $(origin CAPABILITY)
+override IMPLEMENTATION_INPUT_ORIGIN := $(origin IMPLEMENTATION)
 override PROFILE_INPUT := $(value PROFILE)
 override PROFILE_INPUT_ORIGIN := $(origin PROFILE)
 override PROVIDER_REF_INPUT := $(value PROVIDER_REF)
@@ -50,9 +50,9 @@ override NMR_API_V1_DIR_INPUT_ORIGIN := $(origin NMR_API_V1_DIR)
 override MAGNET_DIR_INPUT := $(value MAGNET_DIR)
 # GNU Make auto-exports command-line variables and expands recursive values in
 # the process. Never let raw operator inputs cross into a recipe environment.
-unexport DEPLOYMENT CAPABILITY PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR MAGNET_DIR
+unexport DEPLOYMENT IMPLEMENTATION PROFILE PROVIDER_REF CREDENTIAL_REF REPLACE RUNNER TARGET GPU_DEVICE LOCALHOST_CA_CERTIFICATE CONFIG_DIR REPEATS NMR_API_V1_DIR MAGNET_DIR
 export DEPLOYMENT_INPUT DEPLOYMENT_INPUT_ORIGIN
-export CAPABILITY_INPUT CAPABILITY_INPUT_ORIGIN
+export IMPLEMENTATION_INPUT IMPLEMENTATION_INPUT_ORIGIN
 export PROFILE_INPUT PROFILE_INPUT_ORIGIN PROVIDER_REF_INPUT PROVIDER_REF_INPUT_ORIGIN
 export CREDENTIAL_REF_INPUT CREDENTIAL_REF_INPUT_ORIGIN
 export REPLACE_INPUT REPLACE_INPUT_ORIGIN
@@ -121,7 +121,7 @@ help:
 		'                                Create one idempotent config/secret scaffold; does not install credentials.' \
 		'  make provider/deployment/list List initialized deployments.' \
 		'  First deployment: initialize, build provider, install credentials, edit config/endpoints and target map, build runners, then run up.' \
-		'  Select each capability target in config/deployments/<name>/deployment.toml.' \
+		'  Select each implementation target in config/deployments/<name>/deployment.toml.' \
 		'  make provider/image/build' \
 		'                                Build the provider from its exact committed image inputs.' \
 		'                                Its input ID permits reuse across unrelated commits; Git revision remains provenance.' \
@@ -152,7 +152,7 @@ help:
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
 		'  make provider/logs DEPLOYMENT=<name>' \
 		'                                Show the last 200 provider-process log lines, then follow live output.' \
-		'  make runner/logs DEPLOYMENT=<name> CAPABILITY=<key>' \
+		'  make runner/logs DEPLOYMENT=<name> IMPLEMENTATION=<ref>' \
 		'                                Show the last 200 model-runner log lines, then follow live output.' \
 		'                                Each command follows only that container; press Ctrl-C to stop.' \
 		'  make provider/test/runtime TARGET=<target>' \
@@ -379,9 +379,9 @@ check/runner-selector:
 	done; \
 	rm -f "$$tmp/expanded"; \
 	$(MAKE) --no-print-directory help \
-		'CAPABILITY=$$(shell touch '"$$tmp"'/expanded)' >/dev/null; \
+		'IMPLEMENTATION=$$(shell touch '"$$tmp"'/expanded)' >/dev/null; \
 	if [[ -e "$$tmp/expanded" ]]; then \
-		printf '%s\n' 'GNU Make evaluated CAPABILITY while rendering help' >&2; exit 2; \
+		printf '%s\n' 'GNU Make evaluated IMPLEMENTATION while rendering help' >&2; exit 2; \
 	fi
 
 test/unit:

@@ -1,8 +1,8 @@
 schema_id = "magnet.provider.deployment.targets.v1"
 product_id = "default"
 
-[capabilities.e01]
+[implementations.e01]
 target = "cpu-x86_64"
 
-[capabilities.other]
+[implementations.other]
 target = "cpu-x86_64"

@@ -78,8 +78,6 @@ def prepare_e01_binding(
     config: _E01BindingConfig,
     wiring: E01DeploymentWiring,
 ) -> PreparedAnalysisRuntime:
-    if wiring.capability_key != IDENTITY.implementation_ref:
-        raise ValueError("wiring implementation must match the E01 identity")
     return _prepared_binding(config, wiring, _endpoint_specs(wiring))
 
 

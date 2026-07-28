@@ -1,4 +1,4 @@
-capability_key = "e01"
+implementation_ref = "e01"
 runner_ref = "test_runner"
 runner_service = "runner-e01"
 runner_volume = "runner-session-e01"

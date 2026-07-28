@@ -25,7 +25,6 @@ _SECRET_DIRECTORY = Path("/run/secrets/magnet-provider")
 # still peer declarations. Give them one product-owned projection before changing
 # this topology or adding another implementation; do not restore textual drift tests.
 E01_WIRING = E01DeploymentWiring(
-    capability_key=E01_DEFINITION.identity.implementation_ref,
     binding_config_container_path=_CONFIG_DIRECTORY / "capabilities/e01.toml",
     interpreter_config_container_path=(
         _SECRET_DIRECTORY / "openai-chat-completions.d"

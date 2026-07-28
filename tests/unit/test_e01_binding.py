@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -26,7 +25,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.identity import IDENTITY
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
 _WIRING = E01DeploymentWiring(
-    capability_key=IDENTITY.implementation_ref,
     binding_config_container_path=Path("/fixture/e01.toml"),
     interpreter_config_container_path=Path("/fixture/endpoints"),
     provider_session_directory=Path("/fixture/provider-session"),
@@ -79,11 +77,6 @@ class E01BindingConfigTests(unittest.TestCase):
             )
 
 class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
-    def test_rejects_foreign_deployment_wiring(self) -> None:
-        foreign = replace(_WIRING, capability_key="other")
-        with self.assertRaises(ValueError):
-            prepare_e01_binding(_e01_config(), foreign)
-
     def test_exports_one_exact_static_definition(self) -> None:
         self.assertIs(E01_DEFINITION.identity, IDENTITY)
         self.assertEqual(

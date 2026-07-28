@@ -11,7 +11,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
 
 @dataclass(frozen=True, slots=True)
 class E01DeploymentWiring:
-    capability_key: str
     binding_config_container_path: Path
     interpreter_config_container_path: Path
     provider_session_directory: Path

@@ -49,7 +49,7 @@ printf '%s\n' 'PRODUCT=1' \
     > "$checkout/products/default/provider/product.py"
 printf '%s\n' 'products/default/provider/product.py' \
     > "$checkout/products/default/provider/image-inputs.txt"
-printf '%s\n' 'capability_key = "fixture"' \
+printf '%s\n' 'implementation_ref = "fixture"' \
     > "$checkout/models/fixture/provider/deployment.toml"
 printf '%s\n' 'BINDING=1' \
     > "$checkout/models/fixture/provider/binding.py"

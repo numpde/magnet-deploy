@@ -22,7 +22,7 @@ reject_command_line_input() {
 }
 
 [[ "$action" == runner-logs ]] ||
-    reject_command_line_input CAPABILITY "${CAPABILITY_INPUT_ORIGIN:-}"
+    reject_command_line_input IMPLEMENTATION "${IMPLEMENTATION_INPUT_ORIGIN:-}"
 
 reject_non_deployment_inputs() {
     reject_command_line_input RUNNER "${RUNNER_INPUT_ORIGIN:-}"
@@ -155,8 +155,8 @@ readonly provider_targets_example="${provider_product_deployment%/*}/deployment.
 readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
 readonly deployment_targets_schema_id=magnet.provider.deployment.targets.v1
 declare -a product_implementation_manifests=()
-declare -A product_capability_fact_cache=()
-declare -A product_capability_keys_seen=()
+declare -A product_implementation_fact_cache=()
+declare -A product_implementation_refs_seen=()
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
@@ -179,10 +179,10 @@ provider_product_id=
 
 retain_product_topology() {
     local manifest=$1
-    read_capability_fact product_runner_service "$manifest" runner_service
-    read_capability_fact \
+    read_implementation_fact product_runner_service "$manifest" runner_service
+    read_implementation_fact \
         product_runner_image_environment "$manifest" runner_image_environment
-    read_capability_fact \
+    read_implementation_fact \
         product_gpu_device_environment "$manifest" gpu_device_environment
     # Each model owns the provider and proof contributions beside its manifest.
     product_compose="${manifest%/*}/provider.compose.yml"
@@ -191,23 +191,23 @@ retain_product_topology() {
 
 retain_product_inputs() {
     local key=$1 manifest=$2
-    # The capability key fixes its deployed document and reviewed template name.
+    # The implementation ref fixes its deployed document and reviewed template name.
     product_binding_config_path="capabilities/$key.toml"
-    read_capability_fact \
+    read_implementation_fact \
         product_binding_config_environment "$manifest" \
         binding_config_environment
-    read_capability_path_component \
+    read_implementation_path_component \
         product_secret_input_path "$manifest" secret_input_path
-    read_capability_fact \
+    read_implementation_fact \
         product_secret_input_environment "$manifest" secret_input_environment
 }
 
-retain_e01_proof_capability() {
+retain_e01_proof_implementation() {
     [[ -z "$product_compose" ]] ||
         fail 'E01 provider proof requires an E01-only product'
     local key=$1 manifest=$2
-    [[ "$key" == e01 ]] || fail 'E01 provider proof requires capability e01'
-    read_capability_fact product_runner_ref "$manifest" runner_ref
+    [[ "$key" == e01 ]] || fail 'E01 provider proof requires implementation e01'
+    read_implementation_fact product_runner_ref "$manifest" runner_ref
     retain_product_topology "$manifest"
     retain_product_inputs "$key" "$manifest"
 }
@@ -250,65 +250,65 @@ require_closed_toml() {
     python3 -B -P "$toml_to_bash" closed "$source" "$schema_id" "$@"
 }
 
-read_capability_fact() {
+read_implementation_fact() {
     local -n fact_output=$1
     local manifest=$2 name=$3 fact_value index="$2"$'\t'"$3"
     # Preflight and publication must use the same reviewed declaration value.
-    if [[ -n "${product_capability_fact_cache[$index]+cached}" ]]; then
-        fact_output=${product_capability_fact_cache[$index]}
+    if [[ -n "${product_implementation_fact_cache[$index]+cached}" ]]; then
+        fact_output=${product_implementation_fact_cache[$index]}
         return 0
     fi
     read_toml_string fact_value "$manifest" "$name" || return
     [[ -n "$fact_value" ]] ||
-        fail "provider capability manifest has an empty $name: $manifest"
-    product_capability_fact_cache[$index]=$fact_value
+        fail "provider implementation manifest has an empty $name: $manifest"
+    product_implementation_fact_cache[$index]=$fact_value
     fact_output=$fact_value
 }
 
-read_capability_path_component() {
+read_implementation_path_component() {
     local -n component_output=$1
     local manifest=$2 name=$3 component
-    read_capability_fact component "$manifest" "$name" || return
+    read_implementation_fact component "$manifest" "$name" || return
     [[ "$component" != . && "$component" != .. && "$component" != */* ]] ||
-        fail "provider capability $name must be one path component: $manifest"
+        fail "provider implementation $name must be one path component: $manifest"
     component_output=$component
 }
 
-visit_provider_capabilities() {
+visit_provider_implementations() {
     local callback=$1 manifest key
     shift
     for manifest in "${product_implementation_manifests[@]}"; do
-        read_capability_fact key "$manifest" capability_key
+        read_implementation_fact key "$manifest" implementation_ref
         "$callback" "$key" "$manifest" "$@"
     done
 }
 
-visit_product_capabilities_checked() {
+visit_product_implementations_checked() {
     local callback=$1 manifest key
     shift
     for manifest in "${product_implementation_manifests[@]}"; do
-        read_capability_fact key "$manifest" capability_key || return
+        read_implementation_fact key "$manifest" implementation_ref || return
         "$callback" "$key" "$manifest" "$@" || return
     done
 }
 
-product_declares_capability_fact() {
+product_declares_implementation_fact() {
     local field=$1 expected=$2 manifest observed
     for manifest in "${product_implementation_manifests[@]}"; do
-        read_capability_fact observed "$manifest" "$field" || return
+        read_implementation_fact observed "$manifest" "$field" || return
         [[ "$observed" != "$expected" ]] || return 0
     done
     return 1
 }
 
-retain_product_capability_manifest() {
+retain_product_implementation_manifest() {
     local manifest="$repo_root/$1" key
-    read_capability_path_component key "$manifest" capability_key
+    read_implementation_path_component key "$manifest" implementation_ref
     [[ "$key" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && ${#key} -le 128 ]] ||
-        fail "provider capability key must be bounded lower-snake: $manifest"
-    [[ -z "${product_capability_keys_seen[$key]+declared}" ]] ||
-        fail "provider product repeats capability key: $key"
-    product_capability_keys_seen[$key]=1
+        fail "provider implementation ref must be bounded lower-snake: $manifest"
+    [[ -z "${product_implementation_refs_seen[$key]+declared}" ]] ||
+        fail "provider product repeats implementation ref: $key"
+    product_implementation_refs_seen[$key]=1
     product_implementation_manifests+=("$manifest")
 }
 
@@ -331,44 +331,44 @@ load_provider_product_declaration() {
         fail 'provider product declaration is empty'
     local manifest
     for manifest in "${manifests[@]}"; do
-        retain_product_capability_manifest "$manifest"
+        retain_product_implementation_manifest "$manifest"
     done
 }
 
-require_target_capability_keys() {
+require_target_implementation_refs() {
     local source=$1 key
     local -a configured=()
-    read_toml_keys configured "$source" capabilities || return
+    read_toml_keys configured "$source" implementations || return
     ((${#configured[@]} == ${#product_implementation_manifests[@]})) ||
-        fail 'deployment targets do not match the provider capabilities'
+        fail 'deployment targets do not match the provider implementations'
     for key in "${configured[@]}"; do
-        [[ -n "${product_capability_keys_seen[$key]+selected}" ]] ||
-            fail "deployment targets select an unknown capability: $key"
+        [[ -n "${product_implementation_refs_seen[$key]+selected}" ]] ||
+            fail "deployment targets select an unknown implementation: $key"
     done
 }
 
 require_deployment_targets() {
     local source=$1 selected_product
     require_closed_toml "$source" "$deployment_targets_schema_id" \
-        product_id capabilities
+        product_id implementations
     read_toml_string selected_product "$source" product_id || return
     [[ "$selected_product" == "$provider_product_id" ]] ||
         fail 'deployment targets select a different provider product'
-    require_target_capability_keys "$source"
+    require_target_implementation_refs "$source"
 }
 
 read_selected_gpu() {
     local -n selected_gpu=$1
     local source=$2 key=$3
     local -a fields=()
-    read_toml_keys fields "$source" capabilities "$key" || return
+    read_toml_keys fields "$source" implementations "$key" || return
     selected_gpu=
     local field
     for field in "${fields[@]}"; do
         case "$field" in
             target) ;;
             gpu_device) read_toml_string selected_gpu \
-                "$source" capabilities "$key" gpu_device || return ;;
+                "$source" implementations "$key" gpu_device || return ;;
             *) fail "deployment target for $key has unexpected field: $field" ;;
         esac
     done
@@ -376,34 +376,34 @@ read_selected_gpu() {
 
 load_e01_provider_proof() {
     load_provider_product_declaration
-    visit_provider_capabilities retain_e01_proof_capability
+    visit_provider_implementations retain_e01_proof_implementation
     [[ -n "$product_compose" ]] ||
-        fail 'provider product declares no deployable capability'
+        fail 'provider product declares no deployable implementation'
     [[ -n "$product_binding_config_path" ]] ||
-        fail 'provider product declares no capability inputs'
+        fail 'provider product declares no implementation inputs'
 }
 
 claim_render_namespace() {
     local -n claims=$1
     local kind=$2 value=$3 key=$4 index="$2:$3"
     [[ -z "${claims[$index]+claimed}" ]] ||
-        fail "provider capabilities ${claims[$index]} and $key share $kind: $value"
+        fail "provider implementations ${claims[$index]} and $key share $kind: $value"
     claims[$index]=$key
 }
 
-claim_capability_render_namespaces() {
+claim_implementation_render_namespaces() {
     local key=$1 manifest=$2 claims_name=$3 value field
-    read_capability_fact value "$manifest" runner_service || return
+    read_implementation_fact value "$manifest" runner_service || return
     claim_render_namespace "$claims_name" service "$value" "$key" || return
-    read_capability_fact value "$manifest" runner_volume || return
+    read_implementation_fact value "$manifest" runner_volume || return
     claim_render_namespace "$claims_name" volume "$value" "$key" || return
     for field in runner_image_environment gpu_device_environment \
         binding_config_environment secret_input_environment; do
-        read_capability_fact value "$manifest" "$field" || return
+        read_implementation_fact value "$manifest" "$field" || return
         claim_render_namespace \
             "$claims_name" environment "$value" "$key" || return
     done
-    read_capability_path_component value "$manifest" secret_input_path || return
+    read_implementation_path_component value "$manifest" secret_input_path || return
     claim_render_namespace \
         "$claims_name" 'secret input path' "$value" "$key"
 }
@@ -426,8 +426,8 @@ load_provider_product_rendering() {
     load_provider_product_declaration || return
     local -A namespaces=()
     seed_provider_render_namespaces namespaces || return
-    visit_product_capabilities_checked \
-        claim_capability_render_namespaces namespaces || return
+    visit_product_implementations_checked \
+        claim_implementation_render_namespaces namespaces || return
 }
 
 read_runner_compose_environments() {
@@ -435,11 +435,11 @@ read_runner_compose_environments() {
     local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml"
     require_source_file "$toml_to_bash"
     local declared_runner
-    read_capability_fact declared_runner "$manifest" runner_ref
+    read_implementation_fact declared_runner "$manifest" runner_ref
     [[ "$declared_runner" == "$runner" ]] ||
         fail "runner deployment declaration does not select $runner: $manifest"
-    read_capability_fact image_environment "$manifest" runner_image_environment
-    read_capability_fact gpu_environment "$manifest" gpu_device_environment
+    read_implementation_fact image_environment "$manifest" runner_image_environment
+    read_implementation_fact gpu_environment "$manifest" gpu_device_environment
 }
 
 read_runner_identity() {
@@ -488,7 +488,7 @@ read_selected_runner_contract() {
 append_provider_contract_record() {
     local key=$1 manifest=$2 records_name=$3 declared_runner runner_ref contract
     local -n output_records=$records_name
-    read_capability_fact declared_runner "$manifest" runner_ref || return
+    read_implementation_fact declared_runner "$manifest" runner_ref || return
     read_runner_identity runner_ref contract "$repo_root" "$declared_runner"
     [[ "$runner_ref" == "$declared_runner" ]] || fail \
         "provider product runner identity selects $runner_ref instead of $declared_runner"
@@ -501,7 +501,7 @@ render_provider_contract_inventory() {
     # This checkout projection selects the build argument. The Docker build
     # compares it with the installed PRODUCT before publishing the label.
     local -a records=()
-    visit_product_capabilities_checked append_provider_contract_record records
+    visit_product_implementations_checked append_provider_contract_record records
     local joined
     printf -v joined '%s,' "${records[@]}"
     printf '{"capabilities":[%s],"product_id":"%s"}' \
@@ -526,19 +526,19 @@ resolve_product_runner_inputs() {
         resolve_runner_inputs "$1" "$2" 1
 }
 
-visit_selected_capabilities() {
+visit_selected_implementations() {
     local callback=$1 source=$2 manifest key target gpu
     shift 2
     # Product membership fixes traversal order; TOML table order does not.
     for manifest in "${product_implementation_manifests[@]}"; do
-        read_capability_fact key "$manifest" capability_key || return
-        read_capability_target target gpu "$source" "$key" || return
+        read_implementation_fact key "$manifest" implementation_ref || return
+        read_implementation_target target gpu "$source" "$key" || return
         "$callback" "$key" "$manifest" "$target" "$gpu" "$@" || return
     done
 }
 
-export_product_capability_inputs() {
-    [[ $# -eq 2 ]] || fail 'provider capability input export is incomplete'
+export_product_implementation_inputs() {
+    [[ $# -eq 2 ]] || fail 'provider implementation input export is incomplete'
     export "$product_binding_config_environment=$1"
     export "$product_secret_input_environment=$2"
 }
@@ -550,11 +550,11 @@ export_runner_compose_inputs() {
     [[ -z "$gpu" ]] || export "$gpu_environment=$gpu"
 }
 
-read_capability_target() {
+read_implementation_target() {
     local -n target_output=$1 gpu_output=$2
     local source=$3 key=$4
     read_toml_string \
-        target_output "$source" capabilities "$key" target || return
+        target_output "$source" implementations "$key" target || return
     read_selected_gpu gpu_output "$source" "$key" || return
     [[ "$target_output" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
         fail "deployment target for $key is malformed"
@@ -571,35 +571,35 @@ resolve_preview_runner_image() {
     )" || return
 }
 
-retain_capability_selection() {
+retain_implementation_selection() {
     local key=$1 manifest=$2 target=$3 configured=$4
     local targets_name=$5 gpus_name=$6
     local -n target_output=$targets_name gpu_output=$gpus_name
     local runner gpu_environment
-    read_capability_fact runner "$manifest" runner_ref || return
-    read_capability_fact \
+    read_implementation_fact runner "$manifest" runner_ref || return
+    read_implementation_fact \
         gpu_environment "$manifest" gpu_device_environment || return
     target_output[$key]=$target
     gpu_output[$key]="$(select_configured_runner_gpu_device \
         "$runner" "$target" "$gpu_environment" "$configured")" || return
 }
 
-visit_capability_selections() {
+visit_implementation_selections() {
     local callback=$1 targets_name=$2 gpus_name=$3 manifest key
     local -n targets=$targets_name gpus=$gpus_name
     shift 3
     for manifest in "${product_implementation_manifests[@]}"; do
-        read_capability_fact key "$manifest" capability_key || return
+        read_implementation_fact key "$manifest" implementation_ref || return
         "$callback" "$key" "$manifest" \
             "${targets[$key]}" "${gpus[$key]}" "$@" || return
     done
 }
 
-resolve_capability_runner_image() {
+resolve_implementation_runner_image() {
     local key=$1 manifest=$2 target=$3 _gpu=$4 revision=$5 platform=$6
     local output_name=$7 runner input_id tag runner_contract image status=0
     local -n output=$output_name
-    read_capability_fact runner "$manifest" runner_ref || return
+    read_implementation_fact runner "$manifest" runner_ref || return
     input_id="$("$image_build_inputs" id runner \
         "$revision" "$platform" "$runner" "$target")" || return
     tag="$("$local_image_reference" runner \
@@ -1678,7 +1678,7 @@ run_e01_provider_check() (
     local provider_fixture="$fixture_directory/provider"
     local peer_fixture="$fixture_directory/peer"
     local binding_fixture="$provider_fixture/$product_binding_config_path"
-    local capability_fixture="${binding_fixture%/*}"
+    local implementation_fixture="${binding_fixture%/*}"
     local interpreter_fixture="$provider_fixture/$product_secret_input_path"
     local secret_access="$repo_root/scripts/provider-secret-access.sh"
     require_source_file "$secret_access"
@@ -1687,7 +1687,7 @@ run_e01_provider_check() (
     command -v setfacl >/dev/null || fail \
         'Cannot begin provider proof: host command setfacl is required to grant the fixed provider UID access to ephemeral fixture material.'
     local -a fixture_directories=(
-        "$provider_fixture" "$capability_fixture"
+        "$provider_fixture" "$implementation_fixture"
         "$interpreter_fixture" "$peer_fixture"
     )
     local -a fixture_files=(
@@ -1731,7 +1731,7 @@ run_e01_provider_check() (
     export PROVIDER_CHECK_FIXTURE_IMAGE_REF="$fixture_image_id"
     export PROVIDER_CONFIG_PATH="$provider_fixture/provider.toml"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$provider_fixture/provider.signing.private.json"
-    export_product_capability_inputs "$binding_fixture" "$interpreter_fixture"
+    export_product_implementation_inputs "$binding_fixture" "$interpreter_fixture"
     export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture/server-a-ca.crt"
     export PROVIDER_CHECK_PEER_DIRECTORY="$peer_fixture"
     export PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER="$interpreter_outage_container_path"
@@ -2062,11 +2062,11 @@ export_frozen_provider_inputs() {
 append_frozen_product_compose_files() {
     local targets_name=$1 images_name=$2 gpus_name=$3 bundle=$4 files_name=$5
     local -n files=$files_name
-    visit_capability_selections append_frozen_capability_runner \
+    visit_implementation_selections append_frozen_implementation_runner \
         "$targets_name" "$gpus_name" "$images_name" "$files_name" || return
     require_source_file "$provider_compose" || return
     files+=(-f "$provider_compose")
-    visit_product_capabilities_checked append_frozen_capability_provider \
+    visit_product_implementations_checked append_frozen_implementation_provider \
         "$bundle" "$files_name" || return
     require_source_file "$provider_deployment_compose" || return
     files+=(-f "$provider_deployment_compose")
@@ -2087,10 +2087,10 @@ render_deployment_composition() (
     render_selected_compose_files "$deployment" compose_files
 )
 
-freeze_capability_input_bundle() {
+freeze_implementation_input_bundle() {
     local key=$1 manifest=$2 live_config=$3 secret_root=$4 stage=$5
     local secret_component
-    read_capability_path_component \
+    read_implementation_path_component \
         secret_component "$manifest" secret_input_path || return
     freeze_provider_input_file \
         "$live_config/capabilities/$key.toml" \
@@ -2126,7 +2126,7 @@ stage_deployment_input_bundle() {
     freeze_provider_input_file \
         "$live_config/deployment.toml" \
         "$stage_output/config/deployment.toml" || return
-    visit_product_capabilities_checked freeze_capability_input_bundle \
+    visit_product_implementations_checked freeze_implementation_input_bundle \
         "$live_config" "$secret_root" "$stage_output" || return
     freeze_provider_input_file \
         "$secret_root/provider.signing.private.json" \
@@ -2173,28 +2173,28 @@ prune_superseded_input_bundles() (
     done
 )
 
-export_capability_provider_inputs() {
+export_implementation_provider_inputs() {
     local key=$1 manifest=$2 deployment=$3 secret_component
     local binding_environment secret_environment
     local binding="$repo_root/config/deployments/$deployment/capabilities/$key.toml"
-    read_capability_path_component \
+    read_implementation_path_component \
         secret_component "$manifest" secret_input_path || return
     local secret="$repo_root/secrets/deployments/$deployment/$secret_component"
     require_source_file "$binding" || return
     require_source_directory "$secret" || return
-    read_capability_fact \
+    read_implementation_fact \
         binding_environment "$manifest" binding_config_environment || return
-    read_capability_fact \
+    read_implementation_fact \
         secret_environment "$manifest" secret_input_environment || return
     export "$binding_environment=$binding" "$secret_environment=$secret"
 }
 
-export_capability_runner_inputs() {
+export_implementation_runner_inputs() {
     local manifest=$1 runner=$2 target=$3 revision=$4 platform=$5 gpu=$6
     local image image_environment gpu_environment
-    read_capability_fact \
+    read_implementation_fact \
         image_environment "$manifest" runner_image_environment || return
-    read_capability_fact \
+    read_implementation_fact \
         gpu_environment "$manifest" gpu_device_environment || return
     resolve_preview_runner_image image "$runner" "$target" \
         "$revision" "$platform" || return
@@ -2204,20 +2204,20 @@ export_capability_runner_inputs() {
         "$gpu_environment" "$gpu" || return
 }
 
-append_capability_runner() {
+append_implementation_runner() {
     local _key=$1 manifest=$2 target=$3 gpu=$4 revision=$5 platform=$6
     local files_name=$7 runner
-    read_capability_fact runner "$manifest" runner_ref || return
-    export_capability_runner_inputs \
+    read_implementation_fact runner "$manifest" runner_ref || return
+    export_implementation_runner_inputs \
         "$manifest" "$runner" "$target" "$revision" "$platform" "$gpu" || return
     append_runner_compose_files "$files_name" "$runner" "$target" || return
 }
 
-append_capability_provider() {
+append_implementation_provider() {
     local key=$1 manifest=$2 deployment=$3 files_name=$4
     local -n compose_output=$files_name
     local contribution="${manifest%/*}/provider.compose.yml"
-    export_capability_provider_inputs \
+    export_implementation_provider_inputs \
         "$key" "$manifest" "$deployment" || return
     require_source_file "$contribution" || return
     compose_output+=(-f "$contribution")
@@ -2254,11 +2254,11 @@ render_selected_compose_files() {
 append_product_compose_files() {
     local targets=$1 revision=$2 platform=$3 deployment=$4 files_name=$5
     local -n files=$files_name
-    visit_selected_capabilities append_capability_runner \
+    visit_selected_implementations append_implementation_runner \
         "$targets" "$revision" "$platform" "$files_name" || return
     require_source_file "$provider_compose" || return
     files+=(-f "$provider_compose")
-    visit_product_capabilities_checked append_capability_provider \
+    visit_product_implementations_checked append_implementation_provider \
         "$deployment" "$files_name" || return
     require_source_file "$provider_deployment_compose" || return
     files+=(-f "$provider_deployment_compose")
@@ -2273,30 +2273,30 @@ append_localhost_compose() {
     files+=(-f "$provider_localhost_compose")
 }
 
-append_frozen_capability_runner() {
+append_frozen_implementation_runner() {
     local key=$1 manifest=$2 target=$3 gpu=$4
     local images_name=$5 files_name=$6
     local -n images=$images_name
     local runner image_environment gpu_environment
-    read_capability_fact runner "$manifest" runner_ref || return
-    read_capability_fact \
+    read_implementation_fact runner "$manifest" runner_ref || return
+    read_implementation_fact \
         image_environment "$manifest" runner_image_environment || return
-    read_capability_fact \
+    read_implementation_fact \
         gpu_environment "$manifest" gpu_device_environment || return
     export_runner_compose_inputs "$image_environment" "${images[$key]}" \
         "$gpu_environment" "$gpu" || return
     append_runner_compose_files "$files_name" "$runner" "$target"
 }
 
-append_frozen_capability_provider() {
+append_frozen_implementation_provider() {
     local key=$1 manifest=$2 bundle=$3 files_name=$4 secret_component
     local binding_environment secret_environment
     local -n files=$files_name
-    read_capability_path_component \
+    read_implementation_path_component \
         secret_component "$manifest" secret_input_path || return
-    read_capability_fact binding_environment \
+    read_implementation_fact binding_environment \
         "$manifest" binding_config_environment || return
-    read_capability_fact secret_environment \
+    read_implementation_fact secret_environment \
         "$manifest" secret_input_environment || return
     export "$binding_environment=$bundle/config/capabilities/$key.toml" || return
     export "$secret_environment=$bundle/secrets/$secret_component" || return
@@ -2353,7 +2353,7 @@ publish_deployment_preview() {
         exit "$status"
     fi
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot render provider deployment config: selected capability inputs or Docker Compose could not be resolved. No runtime state was changed and no preview was published.'
+        'Cannot render provider deployment config: selected implementation inputs or Docker Compose could not be resolved. No runtime state was changed and no preview was published.'
     printf '%s\n' "$rendered_config"
 }
 
@@ -2408,7 +2408,7 @@ require_deployment_resource_ownership() {
             ((provider_count += 1))
             (( provider_count <= 1 )) || fail \
                 'Cannot begin provider replacement: the project has multiple durable provider services. No existing provider was stopped.'
-        elif product_declares_capability_fact runner_service "$service"; then
+        elif product_declares_implementation_fact runner_service "$service"; then
             ((runner_counts[$service] += 1))
             (( runner_counts[$service] <= 1 )) || fail \
                 "Cannot begin provider replacement: the project has multiple durable $service services. No existing provider was stopped."
@@ -2439,7 +2439,7 @@ require_deployment_resource_ownership() {
         if [[ "$volume_name" == "${project}_provider-state" ]]; then
             expected=provider-state
         elif [[ "$volume_name" == "${project}_${logical}" ]] && \
-            product_declares_capability_fact runner_volume "$logical"; then
+            product_declares_implementation_fact runner_volume "$logical"; then
             expected=$logical
         else
             continue
@@ -2595,18 +2595,18 @@ stop_provider_and_require_stable_stop() {
     fi
 }
 
-append_capability_runner_service() {
+append_implementation_runner_service() {
     local _key=$1 manifest=$2 _target=$3 _gpu=$4 services_name=$5 service
     local -n service_output=$services_name
-    read_capability_fact service "$manifest" runner_service || return
+    read_implementation_fact service "$manifest" runner_service || return
     service_output+=("$service")
 }
 
-verify_capability_runner_image() {
+verify_implementation_runner_image() {
     local key=$1 manifest=$2 _target=$3 _gpu=$4
     local project=$5 composition=$6 images_name=$7 deployment=$8 service
     local -n images=$images_name
-    read_capability_fact service "$manifest" runner_service || return
+    read_implementation_fact service "$manifest" runner_service || return
     require_running_service_image \
         "$project" "$composition" "$service" "${images[$key]}" \
         'The provider is stopped or absent; provider startup was not attempted.' \
@@ -2617,7 +2617,7 @@ reconcile_selected_runners() {
     local targets_name=$1 gpus_name=$2 project=$3 composition=$4
     local images_name=$5 deployment=$6
     local -a services=()
-    visit_capability_selections append_capability_runner_service \
+    visit_implementation_selections append_implementation_runner_service \
         "$targets_name" "$gpus_name" services || return
     local status=0
     run_captured_deployment_compose 2m "$project" "$composition" \
@@ -2626,7 +2626,7 @@ reconcile_selected_runners() {
         'Cannot continue provider replacement: the provider stopped, but runner reconciliation did not complete.' \
         'The provider is stopped or absent; runner state may be partial.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-    visit_capability_selections verify_capability_runner_image \
+    visit_implementation_selections verify_implementation_runner_image \
         "$targets_name" "$gpus_name" \
         "$project" "$composition" "$images_name" "$deployment"
 }
@@ -2749,7 +2749,7 @@ run_deployment_up() (
     local targets="$bundle_stage/config/deployment.toml"
     require_deployment_targets "$targets"
     status=0
-    visit_selected_capabilities retain_capability_selection \
+    visit_selected_implementations retain_implementation_selection \
         "$targets" selected_targets selected_gpus || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -2757,7 +2757,7 @@ run_deployment_up() (
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: Docker Compose could not inspect the selected runner inputs. No existing provider was stopped.'
     status=0
-    visit_capability_selections resolve_capability_runner_image \
+    visit_implementation_selections resolve_implementation_runner_image \
         selected_targets selected_gpus \
         "$revision" "$image_platform" runner_images || status=$?
     if (( status == 130 || status == 143 )); then
@@ -2939,11 +2939,11 @@ publish_config_if_absent() {
     clear_initialization_stage
 }
 
-refresh_capability_input_example() {
+refresh_implementation_input_example() {
     local source=$1 destination=$2
     if [[ -e "$destination" || -L "$destination" ]]; then
         [[ -f "$destination" && ! -L "$destination" ]] ||
-            fail "deployment capability input example is not a regular file: $destination"
+            fail "deployment implementation input example is not a regular file: $destination"
         local comparison_status=0
         cmp -s -- "$source" "$destination" || comparison_status=$?
         if (( comparison_status == 130 || comparison_status == 143 )); then
@@ -2951,19 +2951,19 @@ refresh_capability_input_example() {
         fi
         (( comparison_status != 0 )) || return 0
         (( comparison_status == 1 )) ||
-            fail "cannot compare deployment capability input example: $destination"
+            fail "cannot compare deployment implementation input example: $destination"
     fi
 
     create_initialization_stage \
         "${destination%/*}/.${destination##*/}.tmp.XXXXXX" \
-        "cannot create a staged deployment capability input beside: $destination"
+        "cannot create a staged deployment implementation input beside: $destination"
     if ! run_initialization_effect \
         install -m 0600 -- "$source" "$initialization_stage"; then
-        fail "cannot stage deployment capability input example: $destination"
+        fail "cannot stage deployment implementation input example: $destination"
     fi
     if ! run_initialization_effect \
         mv -fT -- "$initialization_stage" "$destination"; then
-        fail "cannot refresh deployment capability input example: $destination"
+        fail "cannot refresh deployment implementation input example: $destination"
     fi
     initialization_stage=''
 }
@@ -3020,13 +3020,13 @@ normalize_file_control() {
     require_controlled_entry "$path" "$description" owner-write
 }
 
-with_capability_initialization_paths() {
+with_implementation_initialization_paths() {
     local key=$1 manifest=$2 callback=$3
     local config_directory=$4 secret_directory=$5
     shift 5
     local secret_path secret_template
-    read_capability_path_component secret_path "$manifest" secret_input_path
-    read_capability_fact secret_template "$manifest" secret_example_template
+    read_implementation_path_component secret_path "$manifest" secret_input_path
+    read_implementation_fact secret_template "$manifest" secret_example_template
     local binding_config="$config_directory/capabilities/$key.toml"
     local input_directory="$secret_directory/$secret_path"
     "$callback" "$key" "${manifest%/*}/$key.toml.example" \
@@ -3035,49 +3035,49 @@ with_capability_initialization_paths() {
         "$input_directory/${secret_template##*/}" "$input_directory" "$@"
 }
 
-preflight_capability_initialization() {
-    local key=$1 binding_template=$2 binding_config=$3 capability_directory=$4
+preflight_implementation_initialization() {
+    local key=$1 binding_template=$2 binding_config=$3 implementation_directory=$4
     local input_template=$5 input_example=$6 input_directory=$7
     local -n destinations=$8
     require_source_file "$binding_template"
     require_source_file "$input_template"
-    claim_capability_destination \
+    claim_implementation_destination \
         destinations "$input_example" "$key" 'input example'
-    preflight_directory "$capability_directory" \
-        "deployment capability $key config path" owner-write
+    preflight_directory "$implementation_directory" \
+        "deployment implementation $key config path" owner-write
     preflight_directory "$input_directory" \
-        "deployment capability $key input path" owner-write
+        "deployment implementation $key input path" owner-write
     preflight_destination_file "$binding_config" \
-        "capability $key binding config" owner
+        "implementation $key binding config" owner
     preflight_destination_file "$input_example" \
-        "deployment capability $key input example" owner-write
+        "deployment implementation $key input example" owner-write
 }
 
-claim_capability_destination() {
+claim_implementation_destination() {
     local -n claims=$1
     local destination=$2 key=$3 description=$4
     [[ -z "${claims[$destination]+claimed}" ]] || fail \
-        "provider capabilities ${claims[$destination]} and $key share one $description: $destination"
+        "provider implementations ${claims[$destination]} and $key share one $description: $destination"
     claims[$destination]=$key
 }
 
-publish_capability_initialization() {
-    local key=$1 binding_template=$2 binding_config=$3 capability_directory=$4
+publish_implementation_initialization() {
+    local key=$1 binding_template=$2 binding_config=$3 implementation_directory=$4
     local input_template=$5 input_example=$6 input_directory=$7
-    ensure_directory "$capability_directory" 0755 \
-        "deployment capability $key config path" owner-write
+    ensure_directory "$implementation_directory" 0755 \
+        "deployment implementation $key config path" owner-write
     ensure_directory "$input_directory" 0700 \
-        "deployment capability $key input path" owner-write
+        "deployment implementation $key input path" owner-write
     publish_config_if_absent "$binding_template" "$binding_config"
-    normalize_file_control "$binding_config" "capability $key binding config"
-    refresh_capability_input_example "$input_template" "$input_example"
+    normalize_file_control "$binding_config" "implementation $key binding config"
+    refresh_implementation_input_example "$input_template" "$input_example"
 }
 
-describe_capability_initialization() {
+describe_implementation_initialization() {
     local key=$1 _binding_template=$2 binding_config=$3
-    local _capability_directory=$4 _input_template=$5 _input_example=$6
+    local _implementation_directory=$4 _input_template=$5 _input_example=$6
     local input_directory=$7
-    printf '  Capability %s:\n    Edit: %s\n    Add input: %s/*.toml\n' "$key" \
+    printf '  Implementation %s:\n    Edit: %s\n    Add input: %s/*.toml\n' "$key" \
         "${binding_config#"$repo_root/"}" "${input_directory#"$repo_root/"}"
 }
 
@@ -3097,7 +3097,7 @@ initialize_deployment() {
     local secret_directory="$secret_parent/$deployment"
     local provider_config="$config_directory/provider.toml"
     local deployment_targets="$config_directory/deployment.toml"
-    local -A capability_input_destinations=()
+    local -A implementation_input_destinations=()
 
     require_source_file "$provider_targets_example"
     require_deployment_targets "$provider_targets_example"
@@ -3112,9 +3112,9 @@ initialize_deployment() {
     preflight_destination_file "$provider_config" 'deployment config' owner
     preflight_destination_file "$deployment_targets" \
         'deployment target selection' owner
-    visit_provider_capabilities with_capability_initialization_paths \
-        preflight_capability_initialization "$config_directory" "$secret_directory" \
-        capability_input_destinations
+    visit_provider_implementations with_implementation_initialization_paths \
+        preflight_implementation_initialization "$config_directory" "$secret_directory" \
+        implementation_input_destinations
 
     initialization_started=1
     trap finish_initialization EXIT
@@ -3126,16 +3126,16 @@ initialize_deployment() {
     normalize_file_control "$provider_config" 'deployment config'
     publish_config_if_absent "$provider_targets_example" "$deployment_targets"
     normalize_file_control "$deployment_targets" 'deployment target selection'
-    visit_provider_capabilities with_capability_initialization_paths \
-        publish_capability_initialization "$config_directory" "$secret_directory"
+    visit_provider_implementations with_implementation_initialization_paths \
+        publish_implementation_initialization "$config_directory" "$secret_directory"
     initialization_started=0
     trap - EXIT
     printf '%s\n' \
         "Deployment initialized: $deployment" \
         "  Edit: config/deployments/$deployment/provider.toml" \
         "  Select targets: config/deployments/$deployment/deployment.toml"
-    visit_provider_capabilities with_capability_initialization_paths \
-        describe_capability_initialization "$config_directory" "$secret_directory"
+    visit_provider_implementations with_implementation_initialization_paths \
+        describe_implementation_initialization "$config_directory" "$secret_directory"
     printf '%s\n' \
         "  Install API credential: make provider/credential/install DEPLOYMENT=$deployment"
 }
@@ -3229,7 +3229,7 @@ run_deployment_down() {
 retain_status_runner() {
     local _key=$1 manifest=$2 counts_name=$3 service
     local -n counts=$counts_name
-    read_capability_fact service "$manifest" runner_service || return
+    read_implementation_fact service "$manifest" runner_service || return
     [[ "$service" != provider && -z "${counts[$service]+declared}" ]] ||
         fail "provider product repeats status service: $service"
     counts[$service]=0
@@ -3240,7 +3240,7 @@ run_deployment_status() {
     resolve_observed_deployment deployment
     local project="$deployment_project_prefix-$deployment"
     local -A runner_counts=()
-    visit_product_capabilities_checked \
+    visit_product_implementations_checked \
         retain_status_runner runner_counts || return
     local container_snapshot container_status=0
     container_snapshot="$(
@@ -3356,7 +3356,7 @@ run_deployment_status() {
 }
 
 suggest_log_candidates() {
-    local role=$1 service=$2 capability=${3:-} snapshot status=0
+    local role=$1 service=$2 implementation=${3:-} snapshot status=0
     snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
             --filter "label=com.docker.compose.service=$service" \
@@ -3398,8 +3398,8 @@ suggest_log_candidates() {
         printf '  DEPLOYMENT=%s state=%s container=%s\n' \
             "$candidate_deployment" "$state" "${container_id:0:12}" >&2
         if [[ "$role" == runner ]]; then
-            printf '    make runner/logs DEPLOYMENT=%s CAPABILITY=%s\n' \
-                "$candidate_deployment" "$capability" >&2
+            printf '    make runner/logs DEPLOYMENT=%s IMPLEMENTATION=%s\n' \
+                "$candidate_deployment" "$implementation" >&2
         else
             printf '    make provider/logs DEPLOYMENT=%s\n' \
                 "$candidate_deployment" >&2
@@ -3408,7 +3408,7 @@ suggest_log_candidates() {
 }
 
 follow_deployment_logs() {
-    local role=$1 service=$2 capability=${3:-} deployment
+    local role=$1 service=$2 implementation=${3:-} deployment
     [[ "$role" == provider || "$role" == runner ]] ||
         fail "unknown provider deployment log role: $role"
     resolve_observed_deployment deployment
@@ -3435,7 +3435,7 @@ follow_deployment_logs() {
             printf 'Cannot show %s logs: project %s does not identify exactly one %s container.\n' \
                 "$role" "$project" "$role" >&2
         fi
-        suggest_log_candidates "$role" "$service" "$capability"
+        suggest_log_candidates "$role" "$service" "$implementation"
         return 2
     fi
 
@@ -3458,36 +3458,36 @@ follow_deployment_logs() {
     exec docker logs --follow --timestamps --tail 200 "$container_id"
 }
 
-append_capability_choice() {
+append_implementation_choice() {
     local key=$1 _manifest=$2 choices_name=$3
     local -n choice_output=$choices_name
     choice_output+=("$key")
 }
 
-runner_service_for_capability() {
+runner_service_for_implementation() {
     local -n service_output=$1
     local selected=$2 manifest key matched_service
     for manifest in "${product_implementation_manifests[@]}"; do
-        read_capability_fact key "$manifest" capability_key || return
+        read_implementation_fact key "$manifest" implementation_ref || return
         [[ "$key" != "$selected" ]] || {
-            read_capability_fact \
+            read_implementation_fact \
                 matched_service "$manifest" runner_service || return
             service_output=$matched_service
             return 0
         }
     done
-    fail 'CAPABILITY must select one declared provider capability'
+    fail 'IMPLEMENTATION must select one declared provider implementation'
 }
 
 follow_runner_logs() {
     local -a choices=()
-    visit_product_capabilities_checked append_capability_choice choices || return
-    local capability service
-    resolve_operator_input capability CAPABILITY \
-        "${CAPABILITY_INPUT_ORIGIN:-}" "${CAPABILITY_INPUT:-}" \
+    visit_product_implementations_checked append_implementation_choice choices || return
+    local implementation service
+    resolve_operator_input implementation IMPLEMENTATION \
+        "${IMPLEMENTATION_INPUT_ORIGIN:-}" "${IMPLEMENTATION_INPUT:-}" \
         "${choices[@]}" || return
-    runner_service_for_capability service "$capability" || return
-    follow_deployment_logs runner "$service" "$capability"
+    runner_service_for_implementation service "$implementation" || return
+    follow_deployment_logs runner "$service" "$implementation"
 }
 
 list_deployments() {

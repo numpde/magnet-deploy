@@ -1,6 +1,6 @@
 schema_id = "magnet.provider.deployment.targets.v1"
 product_id = "default"
 
-[capabilities.e01]
+[implementations.e01]
 target = "cuda"
 gpu_device = "GPU-11111111-2222-3333-4444-555555555555"

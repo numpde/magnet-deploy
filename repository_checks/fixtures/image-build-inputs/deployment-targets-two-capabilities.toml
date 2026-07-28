@@ -2,9 +2,9 @@ schema_id = "magnet.provider.deployment.targets.v1"
 product_id = "default"
 
 # Table order is deliberately opposite to product order.
-[capabilities.other]
+[implementations.other]
 target = "edge"
 gpu_device = "GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
-[capabilities.e01]
+[implementations.e01]
 target = "cpu"

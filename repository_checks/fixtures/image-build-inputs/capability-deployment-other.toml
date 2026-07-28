@@ -1,4 +1,4 @@
-capability_key = "other"
+implementation_ref = "other"
 runner_ref = "other_runner"
 runner_service = "runner-other"
 runner_volume = "runner-session-other"
