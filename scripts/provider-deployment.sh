@@ -307,6 +307,15 @@ visit_product_capabilities_checked() {
     done
 }
 
+product_declares_capability_fact() {
+    local field=$1 expected=$2 manifest observed
+    for manifest in "${product_capability_manifests[@]}"; do
+        read_capability_fact observed "$manifest" "$field" || return
+        [[ "$observed" != "$expected" ]] || return 0
+    done
+    return 1
+}
+
 retain_product_capability_manifest() {
     local manifest="$repo_root/$1" key
     require_closed_toml "$manifest" "$capability_deployment_schema_id" \
@@ -2378,7 +2387,8 @@ require_deployment_resource_ownership() {
         "Cannot begin provider replacement: Docker could not inspect targeted services in project $project. No existing provider was stopped."
 
     local row service oneoff container_id checkout observed_deployment extra
-    local provider_count=0 runner_count=0
+    local provider_count=0
+    local -A runner_counts=()
     while IFS= read -r row; do
         [[ -n "$row" ]] || continue
         IFS=$'\t' read -r service oneoff container_id checkout \
@@ -2390,21 +2400,19 @@ require_deployment_resource_ownership() {
             -z "${extra:-}" ]] || fail \
                 "Cannot begin provider replacement: project $project contains a one-off, malformed, or foreign container outside the owned durable topology." \
                 'No existing provider was stopped.'
-        case "$service" in
-            provider)
-                ((provider_count += 1))
-                (( provider_count <= 1 )) || fail \
-                    'Cannot begin provider replacement: the project has multiple durable provider services. No existing provider was stopped.'
-                ;;
-            "$product_runner_service")
-                ((runner_count += 1))
-                (( runner_count <= 1 )) || fail \
-                    'Cannot begin provider replacement: the project has multiple durable runner services. No existing provider was stopped.'
-                ;;
-            *) fail \
+        if [[ "$service" == provider ]]; then
+            ((provider_count += 1))
+            (( provider_count <= 1 )) || fail \
+                'Cannot begin provider replacement: the project has multiple durable provider services. No existing provider was stopped.'
+        elif product_declares_capability_fact runner_service "$service"; then
+            ((runner_counts[$service] += 1))
+            (( runner_counts[$service] <= 1 )) || fail \
+                "Cannot begin provider replacement: the project has multiple durable $service services. No existing provider was stopped."
+        else
+            fail \
                 "Cannot begin provider replacement: project $project contains an unknown durable service." \
-                'No existing provider was stopped.' ;;
-        esac
+                'No existing provider was stopped.'
+        fi
     done <<< "$snapshot"
 
     status=0
@@ -2424,12 +2432,14 @@ require_deployment_resource_ownership() {
         [[ -n "$row" ]] || continue
         IFS=$'\t' read -r volume_name volume_project logical \
             observed_volume_deployment extra <<< "$row"
-        case "$volume_name" in
-            "${project}_provider-state") expected=provider-state ;;
-            "${project}_${product_session_volume}") \
-                expected=$product_session_volume ;;
-            *) continue ;;
-        esac
+        if [[ "$volume_name" == "${project}_provider-state" ]]; then
+            expected=provider-state
+        elif [[ "$volume_name" == "${project}_${logical}" ]] && \
+            product_declares_capability_fact runner_volume "$logical"; then
+            expected=$logical
+        else
+            continue
+        fi
         [[ "$volume_project" == "$project" && \
             "$logical" == "$expected" && \
             "$observed_volume_deployment" == "$deployment" && \
