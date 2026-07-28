@@ -89,7 +89,6 @@ from magnet_provider.controller import (
     TerminalReconciliationReason,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
-    E01_ANALYSIS_KIND_REF,
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
 )
@@ -97,8 +96,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_CAPABILITY,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
     RUNNER_CONTRACT_ID as E01_RUNNER_CONTRACT_ID,
+    RUNNER_REF as E01_RUNNER_REF,
 )
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
@@ -178,8 +178,8 @@ _TestPace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
 _TestLaneOperation = Callable[[_TestPace], Awaitable[int]]
 _ADMISSION_IDENTITY = E01_CAPABILITY.identity
 _ADMISSION_CAPABILITY_FACTS = {
-    "capability_key": "e01",
-    "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
+    "capability_key": _ADMISSION_IDENTITY.key,
+    "analysis_kind_ref": _ADMISSION_IDENTITY.analysis_kind_ref,
 }
 _FIXTURE_FAILURE_POLICY = AnalysisFailurePolicy(
     rules=(AnalysisFailureRule("fixture_failure", None),)
@@ -1573,7 +1573,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         stop = asyncio.Event()
 
         class StopDuringReadiness:
-            analysis_kind_ref = E01_ANALYSIS_KIND_REF
+            analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
 
             async def ensure_ready(self) -> bool:
                 stop.set()
@@ -1641,7 +1641,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         test_case = self
 
         class TerminalRecoveryProcessor:
-            analysis_kind_ref = E01_ANALYSIS_KIND_REF
+            analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
 
             def __init__(self) -> None:
                 self.readiness_checks = 0
@@ -1934,7 +1934,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                                 "execution_attempt:sha256:" + "0" * 64
                             ),
                             job_ref="job:first",
-                            analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+                            analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
                             provider_ref="provider:nmr-core",
                             state="in_progress",
                             started_at=datetime(2026, 7, 17, tzinfo=UTC),
@@ -2136,7 +2136,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 if expected_status == "held:reconciliation":
                     expected_log += (
                         " capability_key=e01 analysis_kind_ref="
-                        f"{E01_ANALYSIS_KIND_REF}"
+                        f"{_ADMISSION_IDENTITY.analysis_kind_ref}"
                     )
                 self.assertEqual(logs.records[0].getMessage(), expected_log)
                 self.assertNotIn("runner_ref=", logs.records[0].getMessage())
@@ -2194,7 +2194,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         statuses: list[str] = []
         pace = AsyncMock(return_value=False)
         processor = AsyncMock()
-        processor.analysis_kind_ref = E01_ANALYSIS_KIND_REF
+        processor.analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
         processor.ensure_ready.return_value = True
 
         async def run_one_with_redelivery(
@@ -3027,7 +3027,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         processor = _ReadyProcessor()
         runtime = Mock()
         runtime.processor = processor
-        runtime.runner_ref = "e_01_jvae_nmrexp"
+        runtime.runner_ref = E01_RUNNER_REF
         runtime.runner_contract_id = E01_RUNNER_CONTRACT_ID
 
         def prepare_runtime(**arguments: object) -> None:
@@ -4646,7 +4646,7 @@ class _FeedClient:
 
 
 class _CloseOwner:
-    runner_ref = "e_01_jvae_nmrexp"
+    runner_ref = E01_RUNNER_REF
     runner_contract_id = E01_RUNNER_CONTRACT_ID
 
     def __init__(
@@ -4669,7 +4669,7 @@ class _CloseOwner:
 
 
 class _TrackedCloseOwner:
-    runner_ref = "e_01_jvae_nmrexp"
+    runner_ref = E01_RUNNER_REF
     runner_contract_id = E01_RUNNER_CONTRACT_ID
 
     def __init__(
@@ -4770,7 +4770,7 @@ class _CloseFailingTransport(httpx.AsyncBaseTransport):
 
 
 class _ReadyProcessor:
-    analysis_kind_ref = E01_ANALYSIS_KIND_REF
+    analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
 
     def __init__(self, readiness: tuple[bool, ...] = (True,)) -> None:
         self._readiness = iter(readiness)
@@ -5694,7 +5694,7 @@ def _fixture_authority(definition: CapabilityDefinition) -> RunAuthority:
 def _generation() -> RunGenerationIdentity:
     return RunGenerationIdentity(
         provider_ref="provider:nmr-core",
-        analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+        analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
         generation_id="test-generation",
         scope=CreatedAtWindow(datetime(2026, 7, 17, tzinfo=UTC)),
     )
@@ -5719,7 +5719,7 @@ def _selection(job_ref: str) -> SelectedJob:
             input_fingerprint="sha256:" + "a" * 64,
             input_byte_length=10,
         ),
-        analysis_kind_ref=E01_ANALYSIS_KIND_REF,
+        analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
         created_at=datetime(2026, 7, 17, 1, tzinfo=UTC),
     )
 

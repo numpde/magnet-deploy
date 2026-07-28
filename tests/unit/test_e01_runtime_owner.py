@@ -6,11 +6,11 @@ import unittest
 from unittest.mock import Mock, patch, sentinel
 
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
-from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
-    E01Runtime,
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
     RUNNER_CONTRACT_ID,
     RUNNER_REF,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import E01Runtime
 
 
 class _EndpointOwner:

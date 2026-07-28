@@ -44,8 +44,8 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
-    E01_ANALYSIS_KIND_REF,
     RESULT_SCHEMA_ID,
 )
 from magnet_provider.job_feed import JOBS_LIST_RESPONSE_SCHEMA_ID
@@ -368,7 +368,7 @@ class _ServerAHandler(_BaseHandler):
             raise ValueError("invalid_feed_query_shape")
         query = dict(fields)
         if (
-            query.get("analysis_kind_ref") != E01_ANALYSIS_KIND_REF
+            query.get("analysis_kind_ref") != ANALYSIS_KIND_REF
             or query.get("limit") != "10"
             or query.get("has_provider_execution_attempt") not in {"true", "false"}
         ):
@@ -387,11 +387,11 @@ class _ServerAHandler(_BaseHandler):
             state.provider_attempt_key is not None
         ) is has_provider_execution_attempt
         return {
-            "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
+            "analysis_kind_ref": ANALYSIS_KIND_REF,
             "has_provider_execution_attempt": has_provider_execution_attempt,
             "jobs": [
                 {
-                    "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
+                    "analysis_kind_ref": ANALYSIS_KIND_REF,
                     "created_at": "2026-07-17T01:00:00Z",
                     "input_byte_length": len(state.input),
                     "input_fingerprint": state.input_fingerprint,
@@ -443,7 +443,7 @@ class _ServerAHandler(_BaseHandler):
         self.server.state.provider_attempt_key = prepared.provider_attempt_key
         self._send_json(
             {
-                "analysis_kind_ref": E01_ANALYSIS_KIND_REF,
+                "analysis_kind_ref": ANALYSIS_KIND_REF,
                 "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
                 "job_ref": _JOB_REF,
                 "provider_ref": _PROVIDER_REF,

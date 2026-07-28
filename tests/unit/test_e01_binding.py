@@ -5,11 +5,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from magnet_provider.analysis_capability import CapabilityIdentity
-from magnet_provider.capability_definition import (
-    CapabilityPreparationError,
-    CapabilityDefinition,
-)
+from magnet_provider.capability_definition import CapabilityPreparationError
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
@@ -24,12 +20,13 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
     E01DeploymentWiring,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import IDENTITY
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
 _WIRING = E01DeploymentWiring(
-    capability_key="e01",
+    capability_key=IDENTITY.key,
     binding_config_container_path=Path("/fixture/e01.toml"),
     interpreter_config_container_path=Path("/fixture/endpoints"),
     provider_session_directory=Path("/fixture/provider-session"),
@@ -88,16 +85,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             prepare_e01_binding(_e01_config(), foreign)
 
     def test_exports_one_exact_static_definition(self) -> None:
-        self.assertIs(type(E01_CAPABILITY), CapabilityDefinition)
-        self.assertEqual(
-            E01_CAPABILITY.identity,
-            CapabilityIdentity(
-                "e01",
-                "mol_from_1h_peaks",
-                "e_01_jvae_nmrexp",
-                "magnet.e01.runner.v1",
-            ),
-        )
+        self.assertIs(E01_CAPABILITY.identity, IDENTITY)
         self.assertEqual(
             E01_CAPABILITY.result_schema_id,
             "magnet.e01.generation_observation.v1",

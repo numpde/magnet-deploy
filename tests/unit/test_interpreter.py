@@ -26,8 +26,8 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     AnalysisUnavailable,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
-    E01_ANALYSIS_KIND_REF,
     E01AnalysisProcessor,
     E01InterpretationCapability,
     RESULT_SCHEMA_ID,
@@ -333,7 +333,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             progress=progress,
         )
 
-        self.assertEqual(processor.analysis_kind_ref, E01_ANALYSIS_KIND_REF)
+        self.assertEqual(processor.analysis_kind_ref, ANALYSIS_KIND_REF)
         self.assertEqual(outcome.kind, "provider_input_rejected")
         self.assertEqual(call.prompts, [])
         self.assertEqual(generator.calls, [])

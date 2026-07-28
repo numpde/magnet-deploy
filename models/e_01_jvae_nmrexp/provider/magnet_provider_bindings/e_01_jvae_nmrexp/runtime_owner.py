@@ -13,7 +13,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProce
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
     E01RunnerBootOwner,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
     RUNNER_CONTRACT_ID,
     RUNNER_REF,
 )

@@ -33,6 +33,7 @@ from magnet_provider.controller import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.e_01_jvae_nmrexp.provider_input import (
     ProviderInputError,
     admit_provider_input,
@@ -52,7 +53,6 @@ from magnet_provider.runner_session import (
 )
 
 
-E01_ANALYSIS_KIND_REF = "mol_from_1h_peaks"
 RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
 # No smaller E01 product ceiling has been approved. This seam can narrow when
 # product acceptance policy is decided; until then it admits the API field cap.
@@ -149,7 +149,7 @@ class E01AnalysisProcessor:
 
     @property
     def analysis_kind_ref(self) -> str:
-        return E01_ANALYSIS_KIND_REF
+        return ANALYSIS_KIND_REF
 
     async def ensure_ready(self) -> bool:
         try:

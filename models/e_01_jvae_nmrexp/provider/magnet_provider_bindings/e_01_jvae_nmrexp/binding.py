@@ -6,7 +6,6 @@ from enum import Enum
 from functools import partial
 from typing import cast
 
-from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntime
 from magnet_provider.capability_definition import (
     CapabilityPreparationError,
@@ -33,25 +32,13 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH,
     parse_e01_analysis_failure_policy,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import IDENTITY
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
-    E01_ANALYSIS_KIND_REF,
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
-    RUNNER_CONTRACT_ID,
-    RUNNER_REF,
-)
 from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
     E01Runtime,
-)
-
-
-_IDENTITY = CapabilityIdentity(
-    key="e01",
-    analysis_kind_ref=E01_ANALYSIS_KIND_REF,
-    runner_ref=RUNNER_REF,
-    runner_contract_id=RUNNER_CONTRACT_ID,
 )
 
 
@@ -91,7 +78,7 @@ def prepare_e01_binding(
     config: _E01BindingConfig,
     wiring: E01DeploymentWiring,
 ) -> PreparedCapabilityBinding:
-    if wiring.capability_key != _IDENTITY.key:
+    if wiring.capability_key != IDENTITY.key:
         raise ValueError("wiring capability must match the E01 identity")
     return _prepared_binding(config, wiring, _endpoint_specs(wiring))
 
@@ -164,7 +151,7 @@ def _parse_failure_policy(raw: bytes) -> AnalysisFailurePolicy:
 
 
 E01_CAPABILITY = CapabilityDefinition(
-    identity=_IDENTITY,
+    identity=IDENTITY,
     result_schema_id=RESULT_SCHEMA_ID,
     maximum_result_bytes=MAX_RESULT_BYTES,
     failure_policy_path=POLICY_PATH,
