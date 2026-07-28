@@ -43,18 +43,18 @@ toml_lines() {
 
 select_package_intents() {
     local adapter=$1 product=$2 selection manifest
-    selection="$(toml_lines "$adapter" "$product" capability_manifests)" || return
-    mapfile -t capability_manifests <<< "$selection"
+    selection="$(toml_lines "$adapter" "$product" implementation_manifests)" || return
+    mapfile -t implementation_manifests <<< "$selection"
     package_intents=(pyproject.toml)
-    for manifest in "${capability_manifests[@]}"; do
+    for manifest in "${implementation_manifests[@]}"; do
         [[ "$manifest" =~ ^models/[a-z0-9][a-z0-9_]*/provider/deployment\.toml$ ]] ||
-            fail "unsupported provider capability declaration: $manifest"
+            fail "unsupported provider implementation declaration: $manifest"
         package_intents+=("${manifest%/provider/deployment.toml}/pyproject.toml")
     done
     package_intents+=(products/default/provider/pyproject.toml)
 }
 
-declare -a capability_manifests=() package_intents=()
+declare -a implementation_manifests=() package_intents=()
 require_repo_file "$toml_adapter"
 require_repo_file "$product_declaration"
 
@@ -62,7 +62,7 @@ validate_checkout_inputs() {
     local path
     require_repo_file "$toml_adapter"
     require_repo_file "$product_declaration"
-    for path in "${capability_manifests[@]}" "${package_intents[@]}"; do
+    for path in "${implementation_manifests[@]}" "${package_intents[@]}"; do
         require_repo_file "$repo_root/$path"
     done
     for path in "$lock" "$compose_file" "$dockerfile" "$dockerignore"; do

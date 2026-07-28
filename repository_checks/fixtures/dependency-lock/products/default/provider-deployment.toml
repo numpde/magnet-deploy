@@ -1,3 +1,3 @@
-capability_manifests = [
+implementation_manifests = [
   "models/e_01_jvae_nmrexp/provider/deployment.toml",
 ]

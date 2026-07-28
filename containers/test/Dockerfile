@@ -12,8 +12,8 @@ COPY products/default/provider /build/products/default/provider
 COPY models /build/models
 # Product membership selects the binding projects installed beside the core.
 RUN python -B -P scripts/toml-to-bash.py strings \
-        products/default/provider-deployment.toml capability_manifests \
-        > .provider-capability-manifests \
+        products/default/provider-deployment.toml implementation_manifests \
+        > .provider-implementation-manifests \
     && set -- . \
     && while IFS= read -r manifest; do \
         project="${manifest%/provider/deployment.toml}"; \
@@ -22,7 +22,7 @@ RUN python -B -P scripts/toml-to-bash.py strings \
         case "$model" in *[!a-z0-9_]*) exit 2 ;; esac; \
         test -f "$project/pyproject.toml"; \
         set -- "$@" "$project"; \
-    done < .provider-capability-manifests \
+    done < .provider-implementation-manifests \
     && python -m pip install --no-index --no-deps --no-build-isolation \
         "$@" products/default/provider \
     && python -m pip check \

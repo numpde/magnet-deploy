@@ -154,7 +154,7 @@ readonly provider_product_deployment="$repo_root/products/default/provider-deplo
 readonly provider_targets_example="${provider_product_deployment%/*}/deployment.toml.example"
 readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
 readonly deployment_targets_schema_id=magnet.provider.deployment.targets.v1
-declare -a product_capability_manifests=()
+declare -a product_implementation_manifests=()
 declare -A product_capability_fact_cache=()
 declare -A product_capability_keys_seen=()
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
@@ -277,7 +277,7 @@ read_capability_path_component() {
 visit_provider_capabilities() {
     local callback=$1 manifest key
     shift
-    for manifest in "${product_capability_manifests[@]}"; do
+    for manifest in "${product_implementation_manifests[@]}"; do
         read_capability_fact key "$manifest" capability_key
         "$callback" "$key" "$manifest" "$@"
     done
@@ -286,7 +286,7 @@ visit_provider_capabilities() {
 visit_product_capabilities_checked() {
     local callback=$1 manifest key
     shift
-    for manifest in "${product_capability_manifests[@]}"; do
+    for manifest in "${product_implementation_manifests[@]}"; do
         read_capability_fact key "$manifest" capability_key || return
         "$callback" "$key" "$manifest" "$@" || return
     done
@@ -294,7 +294,7 @@ visit_product_capabilities_checked() {
 
 product_declares_capability_fact() {
     local field=$1 expected=$2 manifest observed
-    for manifest in "${product_capability_manifests[@]}"; do
+    for manifest in "${product_implementation_manifests[@]}"; do
         read_capability_fact observed "$manifest" "$field" || return
         [[ "$observed" != "$expected" ]] || return 0
     done
@@ -309,7 +309,7 @@ retain_product_capability_manifest() {
     [[ -z "${product_capability_keys_seen[$key]+declared}" ]] ||
         fail "provider product repeats capability key: $key"
     product_capability_keys_seen[$key]=1
-    product_capability_manifests+=("$manifest")
+    product_implementation_manifests+=("$manifest")
 }
 
 load_provider_product_identity() {
@@ -326,7 +326,7 @@ load_provider_product_declaration() {
     local -a manifests=()
     load_provider_product_identity
     read_toml_strings manifests \
-        "$provider_product_deployment" capability_manifests || return
+        "$provider_product_deployment" implementation_manifests || return
     ((${#manifests[@]} > 0)) ||
         fail 'provider product declaration is empty'
     local manifest
@@ -339,7 +339,7 @@ require_target_capability_keys() {
     local source=$1 key
     local -a configured=()
     read_toml_keys configured "$source" capabilities || return
-    ((${#configured[@]} == ${#product_capability_manifests[@]})) ||
+    ((${#configured[@]} == ${#product_implementation_manifests[@]})) ||
         fail 'deployment targets do not match the provider capabilities'
     for key in "${configured[@]}"; do
         [[ -n "${product_capability_keys_seen[$key]+selected}" ]] ||
@@ -530,7 +530,7 @@ visit_selected_capabilities() {
     local callback=$1 source=$2 manifest key target gpu
     shift 2
     # Product membership fixes traversal order; TOML table order does not.
-    for manifest in "${product_capability_manifests[@]}"; do
+    for manifest in "${product_implementation_manifests[@]}"; do
         read_capability_fact key "$manifest" capability_key || return
         read_capability_target target gpu "$source" "$key" || return
         "$callback" "$key" "$manifest" "$target" "$gpu" "$@" || return
@@ -588,7 +588,7 @@ visit_capability_selections() {
     local callback=$1 targets_name=$2 gpus_name=$3 manifest key
     local -n targets=$targets_name gpus=$gpus_name
     shift 3
-    for manifest in "${product_capability_manifests[@]}"; do
+    for manifest in "${product_implementation_manifests[@]}"; do
         read_capability_fact key "$manifest" capability_key || return
         "$callback" "$key" "$manifest" \
             "${targets[$key]}" "${gpus[$key]}" "$@" || return
@@ -3467,7 +3467,7 @@ append_capability_choice() {
 runner_service_for_capability() {
     local -n service_output=$1
     local selected=$2 manifest key matched_service
-    for manifest in "${product_capability_manifests[@]}"; do
+    for manifest in "${product_implementation_manifests[@]}"; do
         read_capability_fact key "$manifest" capability_key || return
         [[ "$key" != "$selected" ]] || {
             read_capability_fact \

@@ -43,7 +43,7 @@ mkdir -p \
 printf '%s\n' 'magnet_provider/' > "$checkout/containers/provider/image-inputs.txt"
 printf '%s\n' '# fixture image input' > "$checkout/magnet_provider/placeholder.py"
 printf '%s\n' \
-    'capability_manifests = ["models/fixture/provider/deployment.toml"]' \
+    'implementation_manifests = ["models/fixture/provider/deployment.toml"]' \
     > "$checkout/products/default/provider-deployment.toml"
 printf '%s\n' 'PRODUCT=1' \
     > "$checkout/products/default/provider/product.py"
