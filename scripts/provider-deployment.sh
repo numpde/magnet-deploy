@@ -2158,9 +2158,28 @@ remove_deployment_input_tree() {
     [[ "$path" == "$bundle_root"/.staging.* || \
         "$path" == "$bundle_root"/generation-* ]] ||
         fail "refusing to remove an unrecognized provider input path: $path"
+    if [[ -L "$path" ]]; then
+        rm -f -- "$path"
+        return
+    fi
+    [[ -d "$path" ]] ||
+        fail "refusing to remove a non-directory provider input path: $path"
     chmod -R u+w -- "$path" || return
     rm -rf -- "$path"
 }
+
+prune_superseded_input_bundles() (
+    local secret_root=$1 current=$2 bundle_root="$1/bundles"
+    shopt -s nullglob
+    local path candidates=(
+        "$bundle_root"/.staging.*
+        "$bundle_root"/generation-*
+    )
+    for path in "${candidates[@]}"; do
+        [[ "$path" == "$current" ]] && continue
+        remove_deployment_input_tree "$secret_root" "$path" || return
+    done
+)
 
 export_capability_provider_inputs() {
     local key=$1 manifest=$2 deployment=$3 secret_component
@@ -2797,6 +2816,12 @@ run_deployment_up() (
         "$project" "$composition_snapshot" provider "$provider_image_id" \
         'Provider startup reported healthy readiness and the exact runner was verified; the deployment may already be serving jobs.' \
         "$deployment"
+    status=0
+    prune_superseded_input_bundles \
+        "$secret_directory" "$bundle_directory" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Provider replacement reached healthy readiness, but superseded input generations could not be removed.' \
+        'The new provider is serving from its retained input generation.'
 )
 
 initialization_started=0

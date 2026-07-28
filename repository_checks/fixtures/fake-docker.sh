@@ -40,6 +40,23 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     exit 0
 fi
 
+if [ "${1:-}" = inspect ] &&
+    [ "${FAKE_DOCKER_PROVIDER_CONTAINER_ID+set}" = set ]; then
+    inspected_container=
+    for argument in "$@"; do
+        inspected_container=$argument
+    done
+    if [ "$inspected_container" = "${FAKE_DOCKER_RUNNER_CONTAINER_ID:-}" ]; then
+        printf '%s\n' "${FAKE_DOCKER_RUNNER_CONTAINER_IMAGE:-}"
+    elif [ "$inspected_container" = "$FAKE_DOCKER_PROVIDER_CONTAINER_ID" ]; then
+        printf '%s\n' "${FAKE_DOCKER_PROVIDER_CONTAINER_IMAGE:-}"
+    else
+        printf '%s\n' "unexpected fake container identity: $inspected_container" >&2
+        exit 97
+    fi
+    exit "${FAKE_DOCKER_INSPECT_STATUS:-0}"
+fi
+
 if [ "${1:-}" = build ]; then
     if [ -n "${FAKE_MUTATE_PATH:-}" ]; then
         printf '\n# concurrent drift\n' >> "$FAKE_MUTATE_PATH"
@@ -91,6 +108,18 @@ if [ "${1:-}" = compose ]; then
     case " $* " in
         *" ps -q runner "*)
             printf '%s\n' "${FAKE_DOCKER_RUNNER_CONTAINER_ID:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
+            exit "${FAKE_DOCKER_COMPOSE_PS_STATUS:-0}"
+            ;;
+        *" ps -q --no-trunc --status running "*)
+            service=
+            for argument in "$@"; do
+                service=$argument
+            done
+            if [ "$service" = provider ]; then
+                printf '%s\n' "${FAKE_DOCKER_PROVIDER_CONTAINER_ID:-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
+            else
+                printf '%s\n' "${FAKE_DOCKER_RUNNER_CONTAINER_ID:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
+            fi
             exit "${FAKE_DOCKER_COMPOSE_PS_STATUS:-0}"
             ;;
         *" config --variables "*)

@@ -578,19 +578,28 @@ chmod 0755 "$fixture/scripts/resolve-image-identity.sh"
 commit_fixture 'install deployment-up image fixture' >/dev/null
 readonly up_stdout="$work/deployment-up.stdout"
 readonly up_stderr="$work/deployment-up.stderr"
-: > "$docker_log"
-run_named_deployment_action up "$up_stdout" "$up_stderr" \
-    XDG_RUNTIME_DIR="$work/runtime" PROVIDER_LOCALHOST=1 \
-    LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' \
-    LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt" \
-    FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
-    FAKE_RUNNER_IMAGE_ID="$runner_image_id" \
-    FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
-    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
-    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
+readonly runner_container_id="$(printf 'a%.0s' {1..64})"
+readonly provider_container_id="$(printf 'b%.0s' {1..64})"
+run_deployment_up() {
+    : > "$docker_log"
+    run_named_deployment_action up "$up_stdout" "$up_stderr" \
+        XDG_RUNTIME_DIR="$work/runtime" PROVIDER_LOCALHOST=1 \
+        LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' \
+        LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt" \
+        FAKE_PROVIDER_IMAGE_ID="$provider_image_id" FAKE_RUNNER_IMAGE_ID="$runner_image_id" \
+        FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
+        FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
+        FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
+        FAKE_DOCKER_RUNNER_CONTAINER_ID="$runner_container_id" \
+        FAKE_DOCKER_PROVIDER_CONTAINER_ID="$provider_container_id" \
+        FAKE_DOCKER_RUNNER_CONTAINER_IMAGE="$runner_image_id" \
+        FAKE_DOCKER_PROVIDER_CONTAINER_IMAGE="$provider_image_id" "$@"
+    up_status=$deployment_action_status
+}
+
+run_deployment_up \
     FAKE_DOCKER_COMPOSE_RUN_STATUS=7 \
     FAKE_DOCKER_COMPOSE_RUN_MUTATE_PATH="$fixture/config/deployments/test/provider.toml"
-up_status=$deployment_action_status
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \
         -mindepth 1 -maxdepth 1 -type d -name 'generation-*'
@@ -632,6 +641,25 @@ assert_file_contains "$up_stderr" 'input bundle retained' \
     'provider validation failure did not report retained inputs'
 [[ -z "$(find "$input_bundle" -perm /u+w -print -quit)" ]] ||
     fail 'published provider inputs remain owner-writable'
+
+readonly stale_stage="$fixture/secrets/deployments/test/bundles/.staging.stale"
+readonly external_sentinel="$work/external-input-sentinel"
+printf 'unchanged\n' > "$external_sentinel"
+chmod 0400 "$external_sentinel"
+ln -s "$external_sentinel" "$stale_stage"
+run_deployment_up
+mapfile -t input_bundles < <(
+    find "$fixture/secrets/deployments/test/bundles" \
+        -mindepth 1 -maxdepth 1 -type d -name 'generation-*'
+)
+[[ "$up_status" == 0 && ! -s "$up_stderr" ]] ||
+    fail "provider replacement did not reach healthy readiness: $(<"$up_stderr")"
+[[ ${#input_bundles[@]} -eq 1 && ! -e "$input_bundle" && \
+    ! -e "$stale_stage" && "$(stat -Lc '%a' "$external_sentinel")" == 400 && \
+    "$(<"$external_sentinel")" == unchanged ]] ||
+    fail 'healthy provider replacement retained superseded input generations'
+assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
+    'provider readiness did not identify its retained input generation'
 cp -- "$source_root/scripts/resolve-image-identity.sh" \
     "$fixture/scripts/resolve-image-identity.sh"
 chmod 0755 "$fixture/scripts/resolve-image-identity.sh"
