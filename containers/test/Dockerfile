@@ -9,7 +9,9 @@ COPY magnet_provider /build/magnet_provider
 # DESIGN-SMELL: Installed-package tests copy only the E01 binding and typed
 # input. Another model binding cannot enter this lane without editing the
 # central image assembly and package inventory.
-COPY models/e_01_jvae_nmrexp/provider /build/models/e_01_jvae_nmrexp/provider
+COPY models/e_01_jvae_nmrexp/provider/magnet_provider_bindings \
+    /build/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings
+COPY products/default/provider /build/products/default/provider
 # Package the one dependency-light E01 semantic value under its authoritative
 # module name.  The installed-wheel tests therefore exercise the same import
 # boundary as production without acquiring the heavy runner closure.

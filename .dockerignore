@@ -71,6 +71,11 @@ products/*
 products/default/*
 !products/default/provider-deployment.toml
 !products/default/deployment.toml.example
+!products/default/provider/
+!products/default/provider/magnet_provider_products/
+!products/default/provider/magnet_provider_products/__init__.py
+!products/default/provider/magnet_provider_products/default/
+!products/default/provider/magnet_provider_products/default/*.py
 !models/
 models/*
 !models/*/
@@ -85,10 +90,6 @@ models/*/runner/*
 !models/*/provider/magnet_provider_bindings/*/*.toml
 !models/*/provider/magnet_provider_bindings/*/prompts/
 !models/*/provider/magnet_provider_bindings/*/prompts/*.md
-!models/*/provider/magnet_provider_products/
-!models/*/provider/magnet_provider_products/__init__.py
-!models/*/provider/magnet_provider_products/*/
-!models/*/provider/magnet_provider_products/*/*.py
 !models/*/runner/pyproject.toml
 !models/*/runner/Dockerfile.runner
 !models/*/runner/*.py

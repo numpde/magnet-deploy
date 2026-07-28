@@ -60,7 +60,7 @@ Current, implemented boundaries:
   acquiring their cleanup authority.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
   capability tuple selected for one provider product.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_products/default/__init__.py`
+- `~/repos/magnet-deploy/products/default/provider/magnet_provider_products/default/__init__.py`
   is the production composition root and selects the E01 definition.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
   single-slot record, crash-safe replacement, process-lifetime exclusion, and

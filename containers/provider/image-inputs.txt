@@ -2,6 +2,6 @@ containers/provider/Dockerfile
 magnet_provider/
 models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input/
 models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/
-models/e_01_jvae_nmrexp/provider/magnet_provider_products/
+products/default/provider/magnet_provider_products/
 pyproject.toml
 requirements.lock
