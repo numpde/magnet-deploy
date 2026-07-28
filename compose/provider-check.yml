@@ -37,24 +37,6 @@ services:
         source: "${PROVIDER_CHECK_PEER_DIRECTORY:?set PROVIDER_CHECK_PEER_DIRECTORY through make}"
         target: /fixture
         read_only: true
-    entrypoint:
-      - python
-      - -P
-      - /test-suites/e2e/provider_process_fixture.py
-    command:
-      - serve
-      - /fixture
-      - "${PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER:?set PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER through make}"
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -P
-        - /test-suites/e2e/provider_process_fixture.py
-        - healthcheck
-      interval: 1s
-      timeout: 3s
-      retries: 10
     logging:
       driver: json-file
       options:

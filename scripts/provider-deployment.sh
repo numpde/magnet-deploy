@@ -1444,6 +1444,7 @@ run_e01_provider_check() (
     [[ "$scenario" == nominal || "$scenario" == interpreter-outage ]] ||
         fail "unknown provider proof scenario: $scenario"
     local -r interpreter_outage_observation_seconds=120
+    local -r proof_fixture=/reviewed-root/models/e_01_jvae_nmrexp/provider/proof/provider_process_fixture.py
 
     local image_platform=${IMAGE_PLATFORM:-}
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
@@ -1678,7 +1679,7 @@ run_e01_provider_check() (
         --user "$operator_uid:$operator_gid" \
         --volume "$fixture_directory:/out" \
         --entrypoint python "$fixture_image_id" \
-        -P /test-suites/e2e/provider_process_fixture.py init /out || status=$?
+        -P "$proof_fixture" init /out || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: the reviewed fixture-init container did not initialize private peer material.'
     status=0

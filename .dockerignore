@@ -87,6 +87,10 @@ models/*/runner/*
 !models/*/provider/
 !models/*/provider/deployment.toml
 !models/*/provider/image-inputs.txt
+!models/*/provider/proof/
+!models/*/provider/proof/*.py
+!models/*/provider/proof/fixtures/
+!models/*/provider/proof/fixtures/*.txt
 !models/*/provider/magnet_provider_bindings/
 !models/*/provider/magnet_provider_bindings/*/
 !models/*/provider/magnet_provider_bindings/*/*.py

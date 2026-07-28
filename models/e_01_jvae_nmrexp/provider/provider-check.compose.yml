@@ -3,3 +3,23 @@ services:
     # Production restarts after provider loss. The bounded proof observes the
     # first supervisor's terminal result instead.
     restart: "no"
+
+  fixture:
+    entrypoint:
+      - python
+      - -P
+      - /reviewed-root/models/e_01_jvae_nmrexp/provider/proof/provider_process_fixture.py
+    command:
+      - serve
+      - /fixture
+      - "${PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER:?set PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER through make}"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -P
+        - /reviewed-root/models/e_01_jvae_nmrexp/provider/proof/provider_process_fixture.py
+        - healthcheck
+      interval: 1s
+      timeout: 3s
+      retries: 10

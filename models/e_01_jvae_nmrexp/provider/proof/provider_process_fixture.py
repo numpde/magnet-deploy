@@ -1,4 +1,4 @@
-"""Own the external peers and ephemeral trust for the provider composition proof.
+"""Own the E01 peers and ephemeral trust for its provider composition proof.
 
 The fixture reuses production request constructors and response identifiers;
 it does not add a test-only port to the provider process or persist generated
@@ -58,7 +58,10 @@ from magnet_provider.job_input import (
 _JOB_REF = "job:provider-e2e"
 _PROVIDER_REF = "provider:fw-a"
 _EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
-_SOURCE_PATH = Path("/test-suites/e2e/fixtures/mestrec_peak_table.txt")
+_SOURCE_PATH = Path(
+    "/reviewed-root/models/e_01_jvae_nmrexp/provider/proof/fixtures/"
+    "mestrec_peak_table.txt"
+)
 _SEMANTIC_INPUT_PATH = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/runner/serve-check-input.json"
 )
