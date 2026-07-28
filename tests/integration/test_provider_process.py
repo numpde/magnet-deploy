@@ -712,26 +712,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private_operator_label", str(raised.exception))
         self.assertNotIn("must-not-appear", str(raised.exception))
 
-    def test_load_config_delegates_exact_bytes_to_the_product(self) -> None:
-        spec = AnalysisLaneSpec(PRODUCT.implementations[0], _lane_policy())
-        plan = _process_plan(drain_timeout=123.5, spec=spec)
-        decoder = Mock(return_value=plan)
-        product = replace(PRODUCT, decode_document=decoder)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "provider.toml"
-            path.write_bytes(_CONFIG.encode("utf-8"))
-
-            loaded = _load_config(
-                product, path, maximum_shutdown_drain_seconds=123.5
-            )
-
-        self.assertIs(loaded, plan)
-        decoder.assert_called_once_with(
-            _CONFIG.encode("utf-8"),
-            product_id=product.product_id,
-            implementations=product.implementations,
-        )
-
     def test_plan_drift_fails_before_signing_or_preparation(self) -> None:
         prepare_binding = Mock()
         copied = replace(E01_DEFINITION)

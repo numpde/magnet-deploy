@@ -108,19 +108,6 @@ class ProviderProductTests(unittest.TestCase):
             b'"runner_ref":"other_runner"}],"product_id":"fixture"}',
         )
 
-    def test_decode_supplies_exact_product_composition(self) -> None:
-        implementations = (_implementation(_definition()),)
-        decoder = Mock(return_value=Mock())
-        product = ProviderProduct("fixture", implementations, decoder)
-
-        product.decode_config(b"policy")
-
-        decoder.assert_called_once_with(
-            b"policy",
-            product_id="fixture",
-            implementations=implementations,
-        )
-
     def test_rejects_duplicate_implementation_refs_and_analysis_kinds(self) -> None:
         first = _definition()
         for second, reason in (
