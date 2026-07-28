@@ -8,6 +8,19 @@ if [ -n "${FAKE_DOCKER_LOG:-}" ]; then
     printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 fi
 
+lookup_fake_fact() {
+    key=$1
+    while IFS='=' read -r name value; do
+        [ "$name" != "$key" ] || {
+            printf '%s\n' "$value"
+            return 0
+        }
+    done <<EOF
+$2
+EOF
+    return 1
+}
+
 if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     if [ "${FAKE_DOCKER_IMAGE_INSPECT_STATUS:-0}" -ne 0 ]; then
         exit "$FAKE_DOCKER_IMAGE_INSPECT_STATUS"
@@ -40,17 +53,13 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     exit 0
 fi
 
-if [ "${1:-}" = inspect ] &&
-    [ "${FAKE_DOCKER_PROVIDER_CONTAINER_ID+set}" = set ]; then
+if [ "${1:-}" = inspect ] && [ "${FAKE_DOCKER_CONTAINER_IMAGES+set}" = set ]; then
     inspected_container=
     for argument in "$@"; do
         inspected_container=$argument
     done
-    if [ "$inspected_container" = "${FAKE_DOCKER_RUNNER_CONTAINER_ID:-}" ]; then
-        printf '%s\n' "${FAKE_DOCKER_RUNNER_CONTAINER_IMAGE:-}"
-    elif [ "$inspected_container" = "$FAKE_DOCKER_PROVIDER_CONTAINER_ID" ]; then
-        printf '%s\n' "${FAKE_DOCKER_PROVIDER_CONTAINER_IMAGE:-}"
-    else
+    if ! lookup_fake_fact \
+        "$inspected_container" "$FAKE_DOCKER_CONTAINER_IMAGES"; then
         printf '%s\n' "unexpected fake container identity: $inspected_container" >&2
         exit 97
     fi
@@ -115,11 +124,7 @@ if [ "${1:-}" = compose ]; then
             for argument in "$@"; do
                 service=$argument
             done
-            if [ "$service" = provider ]; then
-                printf '%s\n' "${FAKE_DOCKER_PROVIDER_CONTAINER_ID:-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
-            else
-                printf '%s\n' "${FAKE_DOCKER_RUNNER_CONTAINER_ID:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
-            fi
+            lookup_fake_fact "$service" "${FAKE_DOCKER_RUNNING_CONTAINERS:-}" || exit 97
             exit "${FAKE_DOCKER_COMPOSE_PS_STATUS:-0}"
             ;;
         *" config --variables "*)

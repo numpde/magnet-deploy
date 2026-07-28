@@ -64,6 +64,10 @@ assert_file_excludes() {
     ! grep -Fq -- "$2" "$1" || fail "$3"
 }
 
+first_file_line() {
+    grep -nF -m1 -- "$2" "$1" | cut -d: -f1
+}
+
 write_fixture containers/provider/Dockerfile $'FROM scratch\n'
 write_fixture containers/provider/image-inputs.txt \
     $'containers/provider/Dockerfile\nprovider/\nshared/protocol.py\n'
@@ -509,10 +513,14 @@ run_deployment_config FAKE_DOCKER_COMPOSE_VARIABLES_STATUS=7
     "$(<"$config_stderr")" == *'no preview was published'* ]] ||
     fail 'runner-input inspection failure lost deployment-preview context'
 
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment-two-capabilities.toml" \
-    "$fixture/products/default/provider-deployment.toml"
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets-two-capabilities.toml" \
-    "$fixture/config/deployments/test/deployment.toml"
+select_two_capability_deployment() {
+    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment-two-capabilities.toml" \
+        "$fixture/products/default/provider-deployment.toml"
+    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets-two-capabilities.toml" \
+        "$fixture/config/deployments/test/deployment.toml"
+}
+
+select_two_capability_deployment
 two_capability_revision=$(commit_fixture 'select two fixture capabilities')
 two_e01_id=$(input_id "$two_capability_revision" runner test_runner cpu)
 two_e01_reference="$(
@@ -563,6 +571,8 @@ assert_preview_collision \
     runner_image_environment E01_RUNNER_IMAGE_REF environment
 assert_preview_collision \
     runner_image_environment PROVIDER_IMAGE_REF environment
+assert_preview_collision \
+    secret_input_path openai-chat-completions.d 'secret input path'
 
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
     "$fixture/products/default/provider-deployment.toml"
@@ -580,20 +590,24 @@ readonly up_stdout="$work/deployment-up.stdout"
 readonly up_stderr="$work/deployment-up.stderr"
 readonly runner_container_id="$(printf 'a%.0s' {1..64})"
 readonly provider_container_id="$(printf 'b%.0s' {1..64})"
+readonly singleton_runner_images="test_runner=$runner_image_id"
+readonly singleton_running_containers=$'runner-e01='"$runner_container_id"$'\nprovider='"$provider_container_id"
+readonly singleton_container_images="$runner_container_id=$runner_image_id
+$provider_container_id=$provider_image_id"
 run_deployment_up() {
     : > "$docker_log"
     run_named_deployment_action up "$up_stdout" "$up_stderr" \
         XDG_RUNTIME_DIR="$work/runtime" PROVIDER_LOCALHOST=1 \
         LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' \
         LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt" \
-        FAKE_PROVIDER_IMAGE_ID="$provider_image_id" FAKE_RUNNER_IMAGE_ID="$runner_image_id" \
+        FAKE_DOCKER_LOG="$docker_log" \
+        FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
+        FAKE_RUNNER_IMAGE_IDS="$singleton_runner_images" \
         FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
         FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
         FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
-        FAKE_DOCKER_RUNNER_CONTAINER_ID="$runner_container_id" \
-        FAKE_DOCKER_PROVIDER_CONTAINER_ID="$provider_container_id" \
-        FAKE_DOCKER_RUNNER_CONTAINER_IMAGE="$runner_image_id" \
-        FAKE_DOCKER_PROVIDER_CONTAINER_IMAGE="$provider_image_id" "$@"
+        FAKE_DOCKER_RUNNING_CONTAINERS="$singleton_running_containers" \
+        FAKE_DOCKER_CONTAINER_IMAGES="$singleton_container_images" "$@"
     up_status=$deployment_action_status
 }
 
@@ -660,6 +674,65 @@ mapfile -t input_bundles < <(
     fail 'healthy provider replacement retained superseded input generations'
 assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
+
+select_two_capability_deployment
+commit_fixture 'exercise two-capability replacement' >/dev/null
+other_runner_image_id="sha256:$(printf '3%.0s' {1..64})"
+other_container_id="$(printf 'c%.0s' {1..64})"
+two_runner_images="test_runner=$runner_image_id
+other_runner=$other_runner_image_id"
+two_running_containers="runner-e01=$runner_container_id
+runner-other=$other_container_id
+provider=$provider_container_id"
+two_container_images="$runner_container_id=$runner_image_id
+$other_container_id=$other_runner_image_id
+$provider_container_id=$provider_image_id"
+two_provider_inventory='{"capabilities":[{"capability_key":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"capability_key":"other","runner_contract_id":"fixture.other-runner.v1","runner_ref":"other_runner"}],"product_id":"default"}'
+run_deployment_up \
+    FAKE_RUNNER_IMAGE_IDS="$two_runner_images" \
+    FAKE_DOCKER_RUNNING_CONTAINERS="$two_running_containers" \
+    FAKE_DOCKER_CONTAINER_IMAGES="$two_container_images" \
+    FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$two_provider_inventory" \
+    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_capability_variables" \
+    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_capability_echo_names" \
+    FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH="$fixture/config/deployments/test/deployment.toml"
+mapfile -t input_bundles < <(
+    find "$fixture/secrets/deployments/test/bundles" \
+        -mindepth 1 -maxdepth 1 -type d -name 'generation-*'
+)
+[[ "$up_status" == 0 && ! -s "$up_stderr" && \
+    "$(<"$up_stdout")" == *'runners=2'* && ${#input_bundles[@]} -eq 1 && \
+    -f "${input_bundles[0]}/config/deployment.toml" && \
+    -f "${input_bundles[0]}/config/capabilities/other.toml" && \
+    -f "${input_bundles[0]}/secrets/batch-credentials.d/.keep" ]] ||
+    fail "two-capability replacement did not retain its complete product inputs: $(<"$up_stderr")"
+assert_file_contains "$docker_log" \
+    'up -d --no-deps --no-build --pull never runner-e01 runner-other' \
+    "provider replacement did not reconcile runners in product order: $(<"$docker_log")"
+assert_file_contains "${input_bundles[0]}/compose.yml" \
+    "$e01_runner_image_env=$runner_image_id" \
+    'frozen composition omitted the exact E01 runner image'
+assert_file_contains "${input_bundles[0]}/compose.yml" \
+    "$other_runner_image_env=$other_runner_image_id" \
+    'frozen composition omitted the exact other runner image'
+e01_ps_line=$(first_file_line "$docker_log" \
+    'ps -q --no-trunc --status running runner-e01')
+e01_inspect_line=$(first_file_line "$docker_log" \
+    "inspect --format {{.Image}} $runner_container_id")
+other_ps_line=$(first_file_line "$docker_log" \
+    'ps -q --no-trunc --status running runner-other')
+other_inspect_line=$(first_file_line "$docker_log" \
+    "inspect --format {{.Image}} $other_container_id")
+provider_up_line=$(first_file_line "$docker_log" \
+    'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never --force-recreate provider')
+(( e01_ps_line < e01_inspect_line && \
+    e01_inspect_line < other_ps_line && \
+    other_ps_line < other_inspect_line && \
+    other_inspect_line < provider_up_line )) ||
+    fail 'provider replacement did not verify every runner before provider startup'
+assert_file_excludes "${input_bundles[0]}/config/deployment.toml" \
+    'concurrent composition drift' \
+    'frozen target selection changed with the live deployment document'
 cp -- "$source_root/scripts/resolve-image-identity.sh" \
     "$fixture/scripts/resolve-image-identity.sh"
 chmod 0755 "$fixture/scripts/resolve-image-identity.sh"

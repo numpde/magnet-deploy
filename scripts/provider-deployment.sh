@@ -186,8 +186,6 @@ product_secret_input_path=
 product_secret_example_template=
 product_secret_input_environment=
 provider_product_id=
-selected_product_target=
-selected_product_gpu_device=
 
 retain_product_topology() {
     local manifest=$1
@@ -426,6 +424,9 @@ claim_capability_render_namespaces() {
         claim_render_namespace \
             "$claims_name" environment "$value" "$key" || return
     done
+    read_capability_path_component value "$manifest" secret_input_path || return
+    claim_render_namespace \
+        "$claims_name" 'secret input path' "$value" "$key"
 }
 
 seed_provider_render_namespaces() {
@@ -548,22 +549,6 @@ resolve_product_runner_inputs() {
         resolve_runner_inputs "$1" "$2" 1
 }
 
-resolve_deployment_runner_inputs() {
-    local -n selected_runner=$1 selected_target=$2
-    [[ -n "$selected_product_target" ]] ||
-        fail 'deployment target selection has not been loaded'
-    selected_runner=$product_runner_ref
-    selected_target=$selected_product_target
-}
-
-retain_product_selection() {
-    local _key=$1 _manifest=$2 target=$3 gpu_device=$4
-    [[ -z "$selected_product_target" ]] ||
-        fail 'deployment currently supports exactly one selected capability'
-    selected_product_target=$target
-    selected_product_gpu_device=$gpu_device
-}
-
 visit_selected_capabilities() {
     local callback=$1 source=$2 manifest key target gpu
     shift 2
@@ -573,13 +558,6 @@ visit_selected_capabilities() {
         read_capability_target target gpu "$source" "$key" || return
         "$callback" "$key" "$manifest" "$target" "$gpu" "$@" || return
     done
-}
-
-select_deployment_capabilities() {
-    local source="$repo_root/config/deployments/$1/deployment.toml"
-    require_source_file "$source"
-    require_deployment_targets "$source"
-    visit_selected_capabilities retain_product_selection "$source"
 }
 
 export_product_capability_inputs() {
@@ -614,6 +592,46 @@ resolve_preview_runner_image() {
     image_output="$(
         "$local_image_reference" runner "$input_id" "$runner" "$target"
     )" || return
+}
+
+retain_capability_selection() {
+    local key=$1 manifest=$2 target=$3 configured=$4
+    local targets_name=$5 gpus_name=$6
+    local -n target_output=$targets_name gpu_output=$gpus_name
+    local runner gpu_environment
+    read_capability_fact runner "$manifest" runner_ref || return
+    read_capability_fact \
+        gpu_environment "$manifest" gpu_device_environment || return
+    target_output[$key]=$target
+    gpu_output[$key]="$(select_configured_runner_gpu_device \
+        "$runner" "$target" "$gpu_environment" "$configured")" || return
+}
+
+visit_capability_selections() {
+    local callback=$1 targets_name=$2 gpus_name=$3 manifest key
+    local -n targets=$targets_name gpus=$gpus_name
+    shift 3
+    for manifest in "${product_capability_manifests[@]}"; do
+        read_capability_fact key "$manifest" capability_key || return
+        "$callback" "$key" "$manifest" \
+            "${targets[$key]}" "${gpus[$key]}" "$@" || return
+    done
+}
+
+resolve_capability_runner_image() {
+    local key=$1 manifest=$2 target=$3 _gpu=$4 revision=$5 platform=$6
+    local output_name=$7 runner input_id tag runner_contract image status=0
+    local -n output=$output_name
+    read_capability_fact runner "$manifest" runner_ref || return
+    input_id="$("$image_build_inputs" id runner \
+        "$revision" "$platform" "$runner" "$target")" || return
+    tag="$("$local_image_reference" runner \
+        "$input_id" "$runner" "$target")" || return
+    read_selected_runner_contract runner_contract "$runner" || return
+    image="$("$image_identity_resolver" runner "$tag" "$input_id" \
+        "$runner" "$runner_contract" "$target")" || status=$?
+    (( status == 0 )) || return "$status"
+    output[$key]=$image
 }
 
 append_runner_compose_files() {
@@ -2052,68 +2070,43 @@ select_configured_runner_gpu_device() {
     printf '%s\n' "$selected_device"
 }
 
-# Replacement remains singleton until its image and cleanup ledgers are
-# capability-keyed. Preview composition must not weaken its exact-image inputs.
-render_deployment_composition() (
-    [[ $# -eq 9 ]] || fail \
-        'selected deployment renderer received incomplete inputs'
-    local deployment=$1 runner=$2 target=$3
-    local provider_image_ref=$4 runner_image_ref=$5
-    local localhost_ca_certificate=$6 image_platform=$7 gpu_device=$8
-    local input_bundle=$9
-    local runner_root="$repo_root/models/$runner/runner"
-    local shared_compose="$runner_root/serve.compose.yml"
-    local target_compose="$runner_root/targets/$target/serve.compose.yml"
-    local provider_config="$input_bundle/config/provider.toml"
-    local binding_config="$input_bundle/config/$product_binding_config_path"
-    local signing_credential="$input_bundle/secrets/provider.signing.private.json"
-    local capability_input="$input_bundle/secrets/$product_secret_input_path"
-    require_source_file "$shared_compose"
-    require_source_file "$target_compose"
-    require_source_file "$provider_compose"
-    require_source_file "$product_compose"
-    require_source_file "$provider_deployment_compose"
-    if [[ -n "$localhost_ca_certificate" ]]; then
-        require_source_file "$provider_localhost_compose"
-    fi
-    export IMAGE_PLATFORM="$image_platform"
-    export_runner_compose_inputs "$product_runner_image_environment" \
-        "$runner_image_ref" "$product_gpu_device_environment" "$gpu_device"
-
-    export PROVIDER_IMAGE_REF="$provider_image_ref"
-    export PROVIDER_CONFIG_PATH="$provider_config"
-    export PROVIDER_SIGNING_CREDENTIAL_PATH="$signing_credential"
-    export_product_capability_inputs "$binding_config" "$capability_input"
+export_frozen_provider_inputs() {
+    local deployment=$1 provider_image=$2 platform=$3 bundle=$4
+    export IMAGE_PLATFORM="$platform" PROVIDER_IMAGE_REF="$provider_image"
+    export PROVIDER_CONFIG_PATH="$bundle/config/provider.toml"
+    export PROVIDER_SIGNING_CREDENTIAL_PATH="$bundle/secrets/provider.signing.private.json"
     export PROVIDER_DEPLOYMENT="$deployment"
     export PROVIDER_STOP_GRACE_SECONDS="$provider_stop_grace_seconds"
     export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
     export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
-    if [[ -n "$localhost_ca_certificate" ]]; then
-        export LOCALHOST_CA_CERTIFICATE_PATH="$input_bundle/config/server-a-ca.crt"
-    fi
-    local -a compose_files=(
-        -f "$shared_compose"
-        -f "$target_compose"
-        -f "$provider_compose"
-        -f "$product_compose"
-        -f "$provider_deployment_compose"
-    )
-    if [[ -n "$localhost_ca_certificate" ]]; then
-        compose_files+=(-f "$provider_localhost_compose")
-    fi
+}
 
-    local rendered_composition
-    local status=0
-    rendered_composition="$(
-        run_bounded 60s docker compose \
-            -p "$deployment_project_prefix-$deployment" \
-            --project-directory "$repo_root" \
-            "${compose_files[@]}" config
-    )" || status=$?
-    (( status == 0 )) || return "$status"
-    [[ -n "$rendered_composition" ]] || fail \
-        'Cannot render the selected provider deployment: Docker Compose returned an empty composition. No runtime state was changed.'
-    printf '%s\n' "$rendered_composition"
+append_frozen_product_compose_files() {
+    local targets_name=$1 images_name=$2 gpus_name=$3 bundle=$4 files_name=$5
+    local -n files=$files_name
+    visit_capability_selections append_frozen_capability_runner \
+        "$targets_name" "$gpus_name" "$images_name" "$files_name" || return
+    require_source_file "$provider_compose" || return
+    files+=(-f "$provider_compose")
+    visit_product_capabilities_checked append_frozen_capability_provider \
+        "$bundle" "$files_name" || return
+    require_source_file "$provider_deployment_compose" || return
+    files+=(-f "$provider_deployment_compose")
+}
+
+render_deployment_composition() (
+    [[ $# -eq 8 ]] || fail \
+        'selected deployment renderer received incomplete inputs'
+    local deployment=$1 provider_image=$2 localhost_ca=$3 platform=$4 bundle=$5
+    local targets_name=$6 images_name=$7 gpus_name=$8
+    local -a compose_files=()
+    export_frozen_provider_inputs \
+        "$deployment" "$provider_image" "$platform" "$bundle" || return
+    append_frozen_product_compose_files \
+        "$targets_name" "$images_name" "$gpus_name" "$bundle" compose_files || return
+    [[ -z "$localhost_ca" ]] || append_localhost_compose \
+        compose_files "$bundle/config/server-a-ca.crt" || return
+    render_selected_compose_files "$deployment" compose_files
 )
 
 freeze_capability_input_bundle() {
@@ -2152,6 +2145,9 @@ stage_deployment_input_bundle() {
         "$stage_output/config/capabilities" "$stage_output/secrets" || return
     freeze_provider_input_file \
         "$live_config/provider.toml" "$stage_output/config/provider.toml" || return
+    freeze_provider_input_file \
+        "$live_config/deployment.toml" \
+        "$stage_output/config/deployment.toml" || return
     visit_product_capabilities_checked freeze_capability_input_bundle \
         "$live_config" "$secret_root" "$stage_output" || return
     freeze_provider_input_file \
@@ -2297,6 +2293,36 @@ append_localhost_compose() {
     require_source_file "$provider_localhost_compose" || return
     export LOCALHOST_CA_CERTIFICATE_PATH="$certificate" || return
     files+=(-f "$provider_localhost_compose")
+}
+
+append_frozen_capability_runner() {
+    local key=$1 manifest=$2 target=$3 gpu=$4
+    local images_name=$5 files_name=$6
+    local -n images=$images_name
+    local runner image_environment gpu_environment
+    read_capability_fact runner "$manifest" runner_ref || return
+    read_capability_fact \
+        image_environment "$manifest" runner_image_environment || return
+    read_capability_fact \
+        gpu_environment "$manifest" gpu_device_environment || return
+    export_runner_compose_inputs "$image_environment" "${images[$key]}" \
+        "$gpu_environment" "$gpu" || return
+    append_runner_compose_files "$files_name" "$runner" "$target"
+}
+
+append_frozen_capability_provider() {
+    local key=$1 manifest=$2 bundle=$3 files_name=$4 secret_component
+    local binding_environment secret_environment
+    local -n files=$files_name
+    read_capability_path_component \
+        secret_component "$manifest" secret_input_path || return
+    read_capability_fact binding_environment \
+        "$manifest" binding_config_environment || return
+    read_capability_fact secret_environment \
+        "$manifest" secret_input_environment || return
+    export "$binding_environment=$bundle/config/capabilities/$key.toml" || return
+    export "$secret_environment=$bundle/secrets/$secret_component" || return
+    files+=(-f "${manifest%/*}/provider.compose.yml")
 }
 
 render_deployment_preview() (
@@ -2591,6 +2617,42 @@ stop_provider_and_require_stable_stop() {
     fi
 }
 
+append_capability_runner_service() {
+    local _key=$1 manifest=$2 _target=$3 _gpu=$4 services_name=$5 service
+    local -n service_output=$services_name
+    read_capability_fact service "$manifest" runner_service || return
+    service_output+=("$service")
+}
+
+verify_capability_runner_image() {
+    local key=$1 manifest=$2 _target=$3 _gpu=$4
+    local project=$5 composition=$6 images_name=$7 deployment=$8 service
+    local -n images=$images_name
+    read_capability_fact service "$manifest" runner_service || return
+    require_running_service_image \
+        "$project" "$composition" "$service" "${images[$key]}" \
+        'The provider is stopped or absent; provider startup was not attempted.' \
+        "$deployment"
+}
+
+reconcile_selected_runners() {
+    local targets_name=$1 gpus_name=$2 project=$3 composition=$4
+    local images_name=$5 deployment=$6
+    local -a services=()
+    visit_capability_selections append_capability_runner_service \
+        "$targets_name" "$gpus_name" services || return
+    local status=0
+    run_captured_deployment_compose 2m "$project" "$composition" \
+        up -d --no-deps --no-build --pull never "${services[@]}" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot continue provider replacement: the provider stopped, but runner reconciliation did not complete.' \
+        'The provider is stopped or absent; runner state may be partial.' \
+        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
+    visit_capability_selections verify_capability_runner_image \
+        "$targets_name" "$gpus_name" \
+        "$project" "$composition" "$images_name" "$deployment"
+}
+
 run_deployment_up() (
     local image_platform=${IMAGE_PLATFORM:-}
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
@@ -2599,23 +2661,12 @@ run_deployment_up() (
     require_source_executable "$image_identity_resolver"
     require_source_executable "$local_image_reference"
 
-    local deployment runner target
+    local deployment
     resolve_initialized_deployment deployment || exit $?
-    select_deployment_capabilities "$deployment"
-    resolve_deployment_runner_inputs runner target || exit $?
     local localhost_ca_certificate
     localhost_ca_certificate="$(resolve_localhost_ca_certificate)"
-    local gpu_device status=0
-    gpu_device="$(
-        select_configured_runner_gpu_device \
-            "$runner" "$target" "$product_gpu_device_environment" \
-            "$selected_product_gpu_device"
-    )" || status=$?
-    if (( status == 130 || status == 143 )); then
-        exit "$status"
-    fi
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider replacement: Docker Compose could not inspect the selected runner inputs. No existing provider was stopped.'
+    local -A selected_targets=() selected_gpus=() runner_images=()
+    local status=0
 
     local project="$deployment_project_prefix-$deployment"
     acquire_runtime_lock "$project" \
@@ -2642,26 +2693,15 @@ run_deployment_up() (
     local revision
     capture_clean_checkout_revision revision deployment-up
 
-    local provider_input_id runner_input_id
+    local provider_input_id
     status=0
     provider_input_id="$(
         "$image_build_inputs" id provider "$revision" "$image_platform"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: committed provider inputs could not be identified. No existing provider was stopped.'
-    status=0
-    runner_input_id="$(
-        "$image_build_inputs" id runner "$revision" "$image_platform" \
-            "$runner" "$target"
-    )" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider replacement: committed runner inputs could not be identified. No existing provider was stopped.'
-
-    local provider_tag runner_tag provider_image_id runner_image_id
+    local provider_tag provider_image_id
     provider_tag="$("$local_image_reference" provider "$provider_input_id")"
-    runner_tag="$(
-        "$local_image_reference" runner "$runner_input_id" "$runner" "$target"
-    )"
     status=0
     provider_image_id="$(
         "$image_identity_resolver" provider "$provider_tag" "$provider_input_id"
@@ -2676,20 +2716,6 @@ run_deployment_up() (
     provider_contract_inventory="$(render_provider_contract_inventory)"
     require_provider_contract_inventory \
         "$provider_image_id" "$provider_contract_inventory"
-    status=0
-    local runner_contract
-    read_selected_runner_contract runner_contract "$runner"
-    runner_image_id="$(
-        "$image_identity_resolver" runner "$runner_tag" "$runner_input_id" \
-            "$runner" "$runner_contract" "$target"
-    )" || status=$?
-    if (( status == 130 || status == 143 )); then
-        exit "$status"
-    fi
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider replacement: the required runner image is not ready locally. No existing provider was stopped.' \
-        "Build it with: make runner/image/build RUNNER=$runner TARGET=$target"
-
     local bundle_stage='' bundle_directory='' composition_snapshot=''
     local bundle_may_be_referenced=0
     cleanup_deployment_up() {
@@ -2720,8 +2746,8 @@ run_deployment_up() (
             (( operation_status != 0 )) || operation_status=$cleanup_status
         fi
         if (( operation_status == 0 )); then
-            printf 'Provider deployment ready: DEPLOYMENT=%s provider=%s runner=%s inputs=%s\n' \
-                "$deployment" "$provider_image_id" "$runner_image_id" \
+            printf 'Provider deployment ready: DEPLOYMENT=%s provider=%s runners=%s inputs=%s\n' \
+                "$deployment" "$provider_image_id" "${#runner_images[@]}" \
                 "$bundle_directory" || \
                 operation_status=$?
         elif (( bundle_may_be_referenced )); then
@@ -2742,14 +2768,32 @@ run_deployment_up() (
     fi
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: the selected provider inputs could not be frozen. No existing provider was stopped.'
+    local targets="$bundle_stage/config/deployment.toml"
+    require_deployment_targets "$targets"
+    status=0
+    visit_selected_capabilities retain_capability_selection \
+        "$targets" selected_targets selected_gpus || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: Docker Compose could not inspect the selected runner inputs. No existing provider was stopped.'
+    status=0
+    visit_capability_selections resolve_capability_runner_image \
+        selected_targets selected_gpus \
+        "$revision" "$image_platform" runner_images || status=$?
+    if (( status == 130 || status == 143 )); then
+        exit "$status"
+    fi
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: one or more required runner images are not ready locally. No existing provider was stopped.'
     local rendered_composition
     status=0
     rendered_composition="$(
         render_deployment_composition \
-            "$deployment" "$runner" "$target" \
-            "$provider_image_id" "$runner_image_id" \
-            "$localhost_ca_certificate" "$image_platform" "$gpu_device" \
-            "$bundle_directory"
+            "$deployment" "$provider_image_id" "$localhost_ca_certificate" \
+            "$image_platform" "$bundle_directory" \
+            selected_targets runner_images selected_gpus
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -2808,32 +2852,22 @@ run_deployment_up() (
     stop_provider_and_require_stable_stop \
         "$deployment" "$project" "$composition_snapshot"
 
-    status=0
-    run_captured_deployment_compose 2m "$project" "$composition_snapshot" \
-        up -d --no-deps --no-build --pull never \
-        "$product_runner_service" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot continue provider replacement: the provider stop completed, but runner reconciliation did not.' \
-        'The provider is stopped or absent; runner state may be partial.' \
-        "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-    require_running_service_image \
-        "$project" "$composition_snapshot" "$product_runner_service" \
-        "$runner_image_id" \
-        'The provider is stopped or absent; provider startup was not attempted.' \
-        "$deployment"
+    reconcile_selected_runners \
+        selected_targets selected_gpus "$project" "$composition_snapshot" \
+        runner_images "$deployment"
 
     status=0
     run_captured_deployment_compose 3m "$project" "$composition_snapshot" \
         up -d --wait --wait-timeout "$provider_startup_wait_seconds" \
         --no-deps --no-build --pull never --force-recreate provider || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot complete provider replacement: the exact runner was verified, but healthy provider readiness was not confirmed.' \
+        'Cannot complete provider replacement: exact runners were verified, but healthy provider readiness was not confirmed.' \
         'Provider startup may be partial; its current state is uncertain.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment" \
         "Follow logs with: make provider/logs DEPLOYMENT=$deployment"
     require_running_service_image \
         "$project" "$composition_snapshot" provider "$provider_image_id" \
-        'Provider startup reported healthy readiness and the exact runner was verified; the deployment may already be serving jobs.' \
+        'Provider startup reported healthy readiness and exact runners were verified; the deployment may already be serving jobs.' \
         "$deployment"
     status=0
     prune_superseded_input_bundles \
@@ -3496,9 +3530,10 @@ case "$action" in
     provider-build) load_provider_product_declaration ;;
     status) load_provider_product_declaration ;;
     runner-logs) load_provider_product_declaration ;;
-    provider-check|provider-interpreter-outage-check|up)
+    provider-check|provider-interpreter-outage-check)
         load_provider_product_deployment
         ;;
+    up) load_provider_product_rendering ;;
     init) load_provider_product_declaration ;;
 esac
 
