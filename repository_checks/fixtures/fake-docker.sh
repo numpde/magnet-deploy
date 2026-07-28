@@ -177,6 +177,9 @@ if [ "${1:-}" = compose ]; then
                 esac
             done
             [ -n "$output_root" ] || exit 8
+            if [ -n "${FAKE_REQUIREMENTS_CAPTURE:-}" ]; then
+                cp "$DEPENDENCY_LOCK_REQUIREMENTS" "$FAKE_REQUIREMENTS_CAPTURE"
+            fi
             if [ -n "${FAKE_MUTATE_PATH:-}" ]; then
                 printf '\n# concurrent drift\n' >> "$FAKE_MUTATE_PATH"
             fi

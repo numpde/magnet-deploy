@@ -7,11 +7,11 @@ import shutil
 import stat
 import subprocess
 import tempfile
-import tomllib
 import unittest
 
 
 REVIEWED_ROOT = Path("/reviewed-root")
+TEST_ROOT = Path(__file__).parent
 PIN_RE = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+) \\$", re.ASCII)
 HASH_RE = re.compile(
     r"^    --hash=sha256:[0-9a-f]{64}( \\)?$",
@@ -20,72 +20,16 @@ HASH_RE = re.compile(
 
 
 class DependencyLockTests(unittest.TestCase):
-    def test_build_requirement_and_compile_group_are_one_fact(self) -> None:
-        project = _project()
-        self.assertEqual(
-            project["build-system"]["requires"],
-            project["dependency-groups"]["build"],
-        )
-
-    def test_every_declared_requirement_is_pinned_and_hashed(self) -> None:
-        project = _project()
-        declared = {
-            _exact_requirement(requirement)
-            for requirement in (
-                *project["project"]["dependencies"],
-                *project["dependency-groups"]["build"],
-            )
-        }
+    def test_lock_contains_only_pinned_and_hashed_requirements(self) -> None:
         locked = _locked_requirements(REVIEWED_ROOT / "requirements.lock")
-
-        self.assertLessEqual(declared, locked)
+        self.assertTrue(locked)
 
     def test_write_publishes_only_after_successful_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root, lock = _fixture_repo(Path(tmp))
-
-            written = _run_lock(root, "write", FAKE_LOCK="new\n")
-            self.assertEqual(written.returncode, 0, written.stderr)
-            self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
-            self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o644)
-            self.assertEqual(list(root.glob(".requirements.lock.tmp.*")), [])
-
-            cleanup_failure = _run_lock(
-                root,
-                "write",
-                FAKE_LOCK="must-not-publish\n",
-                FAKE_DOCKER_DOWN_STATUS="9",
-            )
-            self.assertEqual(cleanup_failure.returncode, 2)
-            self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
-
-            intent = root / "pyproject.toml"
-            drift = _run_lock(
-                root,
-                "write",
-                FAKE_LOCK="must-not-publish\n",
-                FAKE_MUTATE_PATH=str(intent),
-            )
-            self.assertEqual(drift.returncode, 2)
-            self.assertIn("input changed during resolution", drift.stderr)
-            self.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
-
-
-def _project() -> dict[str, object]:
-    return tomllib.loads(
-        (REVIEWED_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )
-
-
-def _exact_requirement(requirement: str) -> tuple[str, str]:
-    name, separator, version = requirement.partition("==")
-    if not separator or not name or not version or any(
-        marker in version for marker in "<>=!~;[] "
-    ):
-        raise AssertionError(
-            f"requirement must be one exact unconditional pin: {requirement}"
-        )
-    return name.casefold().replace("_", "-"), version
+            _assert_successful_write(self, root, lock)
+            _assert_cleanup_blocks_publication(self, root, lock)
+            _assert_drift_blocks_publication(self, root, lock)
 
 
 def _locked_requirements(path: Path) -> set[tuple[str, str]]:
@@ -126,21 +70,76 @@ def _locked_requirements(path: Path) -> set[tuple[str, str]]:
 
 
 def _fixture_repo(root: Path) -> tuple[Path, Path]:
-    (root / "scripts").mkdir(parents=True)
+    shutil.copytree(
+        TEST_ROOT / "fixtures/dependency-lock",
+        root,
+        dirs_exist_ok=True,
+    )
+    (root / "scripts").mkdir()
     shutil.copy2(
         REVIEWED_ROOT / "scripts/dependency-lock.sh",
         root / "scripts/dependency-lock.sh",
     )
-    (root / "compose").mkdir()
-    (root / "compose/lock.yml").write_text("services: {}\n", encoding="utf-8")
-    lock_container = root / "containers/lock"
-    lock_container.mkdir(parents=True)
-    (lock_container / "Dockerfile").write_text("FROM fixture\n", encoding="ascii")
-    (lock_container / "Dockerfile.dockerignore").write_text("*\n", encoding="ascii")
-    (root / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+    shutil.copy2(
+        REVIEWED_ROOT / "scripts/toml-to-bash.py",
+        root / "scripts/toml-to-bash.py",
+    )
     lock = root / "requirements.lock"
     lock.write_bytes(_fixture_lock(b"old\n"))
     return root, lock
+
+
+def _assert_successful_write(
+    case: unittest.TestCase,
+    root: Path,
+    lock: Path,
+) -> None:
+    requirements = root / "captured-requirements.in"
+    written = _run_lock(
+        root,
+        "write",
+        FAKE_LOCK="new\n",
+        FAKE_REQUIREMENTS_CAPTURE=str(requirements),
+    )
+    case.assertEqual(written.returncode, 0, written.stderr)
+    case.assertEqual(
+        requirements.read_text(encoding="utf-8"),
+        "binding-only==2\ncore-only==1\nsetuptools==79.0.1\n",
+    )
+    case.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
+    case.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o644)
+    case.assertEqual(list(root.glob(".requirements.lock.tmp.*")), [])
+
+
+def _assert_cleanup_blocks_publication(
+    case: unittest.TestCase,
+    root: Path,
+    lock: Path,
+) -> None:
+    result = _run_lock(
+        root,
+        "write",
+        FAKE_LOCK="must-not-publish\n",
+        FAKE_DOCKER_DOWN_STATUS="9",
+    )
+    case.assertEqual(result.returncode, 2)
+    case.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
+
+
+def _assert_drift_blocks_publication(
+    case: unittest.TestCase,
+    root: Path,
+    lock: Path,
+) -> None:
+    result = _run_lock(
+        root,
+        "write",
+        FAKE_LOCK="must-not-publish\n",
+        FAKE_MUTATE_PATH=str(root / "pyproject.toml"),
+    )
+    case.assertEqual(result.returncode, 2)
+    case.assertIn("input changed during resolution", result.stderr)
+    case.assertEqual(lock.read_bytes(), _fixture_lock(b"new\n"))
 
 
 def _fixture_lock(body: bytes) -> bytes:

@@ -13,11 +13,6 @@ dependencies = [
     "httpx==0.28.1",
 ]
 
-[dependency-groups]
-# PEP 517 consumes build-system.requires; the lock compiler consumes this group.
-# A repository check keeps the two spellings identical.
-build = ["setuptools==79.0.1"]
-
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["magnet_provider"]

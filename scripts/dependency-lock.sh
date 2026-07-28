@@ -14,7 +14,8 @@ readonly action="$1"
     fail 'refusing dependency lock resolution as root'
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
-readonly intent="$repo_root/pyproject.toml"
+readonly toml_adapter="$repo_root/scripts/toml-to-bash.py"
+readonly product_declaration="$repo_root/products/default/provider-deployment.toml"
 readonly lock="$repo_root/requirements.lock"
 readonly compose_file="$repo_root/compose/lock.yml"
 readonly dockerfile="$repo_root/containers/lock/Dockerfile"
@@ -34,9 +35,37 @@ require_repo_file() {
         fail "dependency lock input escapes the repository: $path"
 }
 
+toml_lines() {
+    local adapter=$1
+    shift
+    python3 -B -P "$adapter" strings "$@"
+}
+
+select_package_intents() {
+    local adapter=$1 product=$2 selection manifest
+    selection="$(toml_lines "$adapter" "$product" capability_manifests)" || return
+    mapfile -t capability_manifests <<< "$selection"
+    package_intents=(pyproject.toml)
+    for manifest in "${capability_manifests[@]}"; do
+        [[ "$manifest" =~ ^models/[a-z0-9][a-z0-9_]*/provider/deployment\.toml$ ]] ||
+            fail "unsupported provider capability declaration: $manifest"
+        package_intents+=("${manifest%/provider/deployment.toml}/pyproject.toml")
+    done
+    package_intents+=(products/default/provider/pyproject.toml)
+}
+
+declare -a capability_manifests=() package_intents=()
+require_repo_file "$toml_adapter"
+require_repo_file "$product_declaration"
+
 validate_checkout_inputs() {
     local path
-    for path in "$intent" "$lock" "$compose_file" "$dockerfile" "$dockerignore"; do
+    require_repo_file "$toml_adapter"
+    require_repo_file "$product_declaration"
+    for path in "${capability_manifests[@]}" "${package_intents[@]}"; do
+        require_repo_file "$repo_root/$path"
+    done
+    for path in "$lock" "$compose_file" "$dockerfile" "$dockerignore"; do
         require_repo_file "$path"
     done
     [[ -s "$lock" ]] || fail "dependency lock is empty: $lock"
@@ -55,23 +84,132 @@ flock -x -w "$lock_wait_seconds" 9 ||
 validate_checkout_inputs
 
 tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
 stage=''
 compose_started=0
 readonly snapshot_root="$tmp/snapshots"
 readonly output_root="$tmp/output"
 mkdir -m 0700 -- "$snapshot_root" "$output_root"
-readonly intent_snapshot="$snapshot_root/pyproject.toml"
+readonly repository_snapshot="$snapshot_root/repository"
 readonly lock_snapshot="$snapshot_root/requirements.lock"
+readonly requirements_snapshot="$snapshot_root/requirements.in"
 readonly rendered="$output_root/requirements.lock"
 readonly compose_snapshot="$snapshot_root/lock.yml"
 readonly dockerfile_snapshot="$snapshot_root/Dockerfile"
 readonly dockerignore_snapshot="$snapshot_root/Dockerfile.dockerignore"
-cp -- "$intent" "$intent_snapshot"
-cp -- "$lock" "$lock_snapshot"
-cp -- "$lock" "$rendered"
-cp -- "$compose_file" "$compose_snapshot"
-cp -- "$dockerfile" "$dockerfile_snapshot"
-cp -- "$dockerignore" "$dockerignore_snapshot"
+mkdir -m 0700 -- "$repository_snapshot"
+transaction_inputs=(scripts/toml-to-bash.py products/default/provider-deployment.toml)
+for path in "${transaction_inputs[@]}"; do
+    mkdir -p -- "$repository_snapshot/$(dirname -- "$path")"
+    cp -- "$repo_root/$path" "$repository_snapshot/$path"
+done
+readonly snapshot_adapter="$repository_snapshot/scripts/toml-to-bash.py"
+readonly snapshot_product="$repository_snapshot/products/default/provider-deployment.toml"
+select_package_intents "$snapshot_adapter" "$snapshot_product"
+validate_checkout_inputs
+transaction_inputs+=("${package_intents[@]}")
+
+snapshot_transaction_inputs() {
+    local path
+    for path in "${package_intents[@]}"; do
+        mkdir -p -- "$repository_snapshot/$(dirname -- "$path")"
+        cp -- "$repo_root/$path" "$repository_snapshot/$path"
+    done
+    cp -- "$lock" "$lock_snapshot"
+    cp -- "$lock" "$rendered"
+    cp -- "$compose_file" "$compose_snapshot"
+    cp -- "$dockerfile" "$dockerfile_snapshot"
+    cp -- "$dockerignore" "$dockerignore_snapshot"
+}
+
+snapshot_transaction_inputs
+
+revalidate_checkout() {
+    local path
+    validate_checkout_inputs
+    for path in "${transaction_inputs[@]}"; do
+        cmp -s -- "$repository_snapshot/$path" "$repo_root/$path" ||
+            fail "dependency lock input changed during resolution: $repo_root/$path"
+    done
+    cmp -s -- "$lock_snapshot" "$lock" ||
+        fail "dependency lock input changed during resolution: $lock"
+    cmp -s -- "$compose_snapshot" "$compose_file" ||
+        fail "dependency lock input changed during resolution: $compose_file"
+    cmp -s -- "$dockerfile_snapshot" "$dockerfile" ||
+        fail "dependency lock input changed during resolution: $dockerfile"
+    cmp -s -- "$dockerignore_snapshot" "$dockerignore" ||
+        fail "dependency lock input changed during resolution: $dockerignore"
+}
+
+revalidate_checkout
+
+toml_string() {
+    python3 -B -P "$snapshot_adapter" string "$@"
+}
+
+normalize_distribution_name() {
+    local name=${1,,}
+    name=${name//[_.]/-}
+    while [[ "$name" == *--* ]]; do name=${name//--/-}; done
+    printf '%s\n' "$name"
+}
+
+collect_project_identities() {
+    local path name version
+    for path in "${package_intents[@]}"; do
+        name="$(toml_string "$repository_snapshot/$path" project name)" || return
+        version="$(toml_string "$repository_snapshot/$path" project version)" || return
+        local_requirements+=("$(normalize_distribution_name "$name")==$version")
+    done
+}
+
+is_selected_local_requirement() {
+    local requirement=$1 selected name normalized
+    name="$(normalize_distribution_name "${1%%==*}")"
+    normalized="$name==${requirement#*==}"
+    for selected in "${local_requirements[@]}"; do
+        [[ "${selected%%==*}" != "$name" ]] || {
+            [[ "$normalized" == "$selected" ]] ||
+                fail "selected package dependency does not match $selected"
+            return 0
+        }
+    done
+    return 1
+}
+
+require_exact_pin() {
+    local requirement=$1 name=${1%%==*} version=${1#*==}
+    [[ "$requirement" == "$name==$version" &&
+        "$name" =~ ^[A-Za-z0-9_.-]+$ &&
+        "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._+!-]*$ ]] ||
+        fail "package dependency is not one exact unconditional pin: $2"
+}
+
+emit_project_requirements() {
+    local path=$1 group=$2 field=$3 requirement intent_lines
+    intent_lines="$(toml_lines "$snapshot_adapter" "$repository_snapshot/$path" "$group" "$field")" || return
+    if [[ -n "$intent_lines" ]]; then
+        while IFS= read -r requirement; do
+            require_exact_pin "$requirement" "$path"
+            is_selected_local_requirement "$requirement" || printf '%s\n' "$requirement"
+        done <<< "$intent_lines"
+    fi
+}
+
+render_requirements_intent() {
+    local path
+    # Product-local wheels are installed together, so only external package
+    # requirements belong in their shared third-party lock.
+    for path in "${package_intents[@]}"; do
+        emit_project_requirements "$path" project dependencies
+        emit_project_requirements "$path" build-system requires
+    done | LC_ALL=C sort -u > "$requirements_snapshot"
+    [[ -s "$requirements_snapshot" ]] || fail 'selected provider packages have no external requirements'
+}
+
+declare -a local_requirements=()
+collect_project_identities
+render_requirements_intent
 
 read -r repo_digest _ < <(printf '%s' "$repo_root" | sha256sum)
 readonly project="magnet-deploy-${repo_digest:0:12}-dependency-lock"
@@ -82,7 +220,7 @@ dependency_compose() {
     env \
         LOCK_UID="$(id -u)" \
         LOCK_GID="$(id -g)" \
-        DEPENDENCY_LOCK_INTENT="$intent_snapshot" \
+        DEPENDENCY_LOCK_REQUIREMENTS="$requirements_snapshot" \
         timeout --foreground --kill-after=30s "$deadline" \
         docker compose -p "$project" -f "$compose_file" "$@"
 }
@@ -124,20 +262,6 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-
-revalidate_checkout() {
-    validate_checkout_inputs
-    cmp -s -- "$intent_snapshot" "$intent" ||
-        fail "dependency lock input changed during resolution: $intent"
-    cmp -s -- "$lock_snapshot" "$lock" ||
-        fail "dependency lock input changed during resolution: $lock"
-    cmp -s -- "$compose_snapshot" "$compose_file" ||
-        fail "dependency lock input changed during resolution: $compose_file"
-    cmp -s -- "$dockerfile_snapshot" "$dockerfile" ||
-        fail "dependency lock input changed during resolution: $dockerfile"
-    cmp -s -- "$dockerignore_snapshot" "$dockerignore" ||
-        fail "dependency lock input changed during resolution: $dockerignore"
-}
 
 dependency_compose "$config_timeout" config --quiet
 compose_started=1

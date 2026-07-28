@@ -1605,7 +1605,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "read_only: true",
             "- ALL",
             "- no-new-privileges:true",
-            "${DEPENDENCY_LOCK_INTENT:?set DEPENDENCY_LOCK_INTENT}:/work/pyproject.toml:ro",
+            "${DEPENDENCY_LOCK_REQUIREMENTS:?set DEPENDENCY_LOCK_REQUIREMENTS}:/work/requirements.in:ro",
             "--generate-hashes",
             "x86_64-manylinux_2_17",
             "--only-binary",

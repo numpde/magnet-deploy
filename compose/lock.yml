@@ -19,13 +19,11 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
     volumes:
-      - "${DEPENDENCY_LOCK_INTENT:?set DEPENDENCY_LOCK_INTENT}:/work/pyproject.toml:ro"
+      - "${DEPENDENCY_LOCK_REQUIREMENTS:?set DEPENDENCY_LOCK_REQUIREMENTS}:/work/requirements.in:ro"
     command:
       - pip
       - compile
-      - /work/pyproject.toml
-      - --group
-      - /work/pyproject.toml:build
+      - /work/requirements.in
       - --generate-hashes
       - --no-annotate
       - --custom-compile-command
