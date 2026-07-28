@@ -112,7 +112,7 @@ def prepare_e01_binding_document(
 ) -> PreparedAnalysisRuntime:
     try:
         config = parse_e01_binding_config_v1(raw)
-    except ValueError:
+    except (TypeError, ValueError):
         raise AnalysisImplementationPreparationError(
             "binding_config",
             "invalid_configuration",

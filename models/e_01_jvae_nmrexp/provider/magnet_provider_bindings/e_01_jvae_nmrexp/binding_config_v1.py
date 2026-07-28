@@ -29,10 +29,7 @@ _INTERPRETER_FIELDS = frozenset(
 def parse_e01_binding_config_v1(raw: bytes, /) -> E01BindingConfig:
     document = _document(raw)
     runner, interpreter = _policy_tables(document)
-    try:
-        return _binding_config(runner, interpreter)
-    except (TypeError, ValueError):
-        raise ValueError("E01 binding configuration policy is invalid") from None
+    return _binding_config(runner, interpreter)
 
 
 def _document(raw: bytes) -> dict[str, object]:

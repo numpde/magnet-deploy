@@ -180,8 +180,6 @@ def _open_regular_source(descriptor: int) -> BinaryIO:
         source = os.fdopen(descriptor, "rb")
         descriptor = -1
         return source
-    except LocalInputSnapshotError:
-        raise
     except OSError:
         raise LocalInputSnapshotError(LocalInputFailureReason.UNREADABLE) from None
     finally:

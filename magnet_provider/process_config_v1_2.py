@@ -89,21 +89,18 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         raise ValueError("provider configuration Server A TLS path is invalid")
     if type(ca_path) is str and (not ca_path or ca_path != ca_path.strip()):
         raise ValueError("provider configuration Server A TLS path is invalid")
-    try:
-        return ProviderSharedPolicy(
-            server_a_origin=server["origin"],  # type: ignore[arg-type]
-            server_a_http_io_timeout_seconds=(  # type: ignore[arg-type]
-                server["http_io_timeout_seconds"]
-            ),
-            server_a_tls_ca_certificate_path=(
-                None if ca_path is None else Path(ca_path)
-            ),
-            shutdown_drain_timeout_seconds=(  # type: ignore[arg-type]
-                shutdown["drain_timeout_seconds"]
-            ),
-        )
-    except (TypeError, ValueError) as error:
-        raise ValueError(str(error)) from None
+    return ProviderSharedPolicy(
+        server_a_origin=server["origin"],  # type: ignore[arg-type]
+        server_a_http_io_timeout_seconds=(  # type: ignore[arg-type]
+            server["http_io_timeout_seconds"]
+        ),
+        server_a_tls_ca_certificate_path=(
+            None if ca_path is None else Path(ca_path)
+        ),
+        shutdown_drain_timeout_seconds=(  # type: ignore[arg-type]
+            shutdown["drain_timeout_seconds"]
+        ),
+    )
 
 
 def _lane_policy(value: object) -> AnalysisLanePolicy:
@@ -149,28 +146,25 @@ def _construct_lane_policy(
 ) -> AnalysisLanePolicy:
     # Keep the generic lane schema visible here; binding-owned policy never
     # enters this projection.
-    try:
-        return AnalysisLanePolicy(
-            generation_id=generation["id"],  # type: ignore[arg-type]
-            not_before=generation["not_before"],  # type: ignore[arg-type]
-            not_after=generation.get("not_after"),  # type: ignore[arg-type]
-            feed_page_size=feed["page_size"],  # type: ignore[arg-type]
-            feed_maximum_pages=feed["maximum_pages"],  # type: ignore[arg-type]
-            operational_poll_interval_seconds=(  # type: ignore[arg-type]
-                value["operational_poll_interval_seconds"]
-            ),
-            maximum_cancellation_observation_gap_seconds=(  # type: ignore[arg-type]
-                observation["maximum_gap_seconds"]
-            ),
-            analysis_unavailable_initial_retry_interval_seconds=(
-                retry["initial_retry_interval_seconds"]
-            ),  # type: ignore[arg-type]
-            analysis_unavailable_maximum_retry_interval_seconds=(
-                retry["maximum_retry_interval_seconds"]
-            ),  # type: ignore[arg-type]
-        )
-    except (TypeError, ValueError) as error:
-        raise ValueError(str(error)) from None
+    return AnalysisLanePolicy(
+        generation_id=generation["id"],  # type: ignore[arg-type]
+        not_before=generation["not_before"],  # type: ignore[arg-type]
+        not_after=generation.get("not_after"),  # type: ignore[arg-type]
+        feed_page_size=feed["page_size"],  # type: ignore[arg-type]
+        feed_maximum_pages=feed["maximum_pages"],  # type: ignore[arg-type]
+        operational_poll_interval_seconds=(  # type: ignore[arg-type]
+            value["operational_poll_interval_seconds"]
+        ),
+        maximum_cancellation_observation_gap_seconds=(  # type: ignore[arg-type]
+            observation["maximum_gap_seconds"]
+        ),
+        analysis_unavailable_initial_retry_interval_seconds=(
+            retry["initial_retry_interval_seconds"]
+        ),  # type: ignore[arg-type]
+        analysis_unavailable_maximum_retry_interval_seconds=(
+            retry["maximum_retry_interval_seconds"]
+        ),  # type: ignore[arg-type]
+    )
 
 
 def _table(document: _Table, name: str) -> _Table:

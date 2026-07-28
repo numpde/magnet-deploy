@@ -886,7 +886,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path = root / "provider.toml"
             for content in changes:
                 path.write_text(content, encoding="utf-8")
-                with self.assertRaises(ValueError):
+                with self.assertRaises((TypeError, ValueError)):
                     _load_config(
                         PRODUCT, path, maximum_shutdown_drain_seconds=330
                     )
