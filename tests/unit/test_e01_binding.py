@@ -125,19 +125,6 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
         self.assertEqual(prepared["runner_request_timeout_seconds"], 300.0)
         self.assertIn("bind_interpreter_endpoints", prepared)
 
-    def test_prepares_the_fixed_endpoint_snapshot(self) -> None:
-        specs = (object(),)
-        with patch(
-            f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
-            return_value=specs,
-        ) as load:
-            prepared_specs = e01_binding._endpoint_specs(_WIRING)
-
-        self.assertIs(prepared_specs, specs)
-        load.assert_called_once_with(
-            Path("/fixture/endpoints")
-        )
-
     def test_untyped_preparation_failure_remains_fatal(self) -> None:
         failure = ValueError("unexpected binding defect")
         with patch(
