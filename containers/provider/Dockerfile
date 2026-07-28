@@ -12,18 +12,10 @@ COPY requirements.lock /build/
 RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
         --requirement requirements.lock
 
-COPY pyproject.toml /build/
-COPY magnet_provider /build/magnet_provider
-# DESIGN-SMELL: The repository-global provider image hard-codes E01 source
-# inputs. A second provider product or a multi-kind product must edit this
-# central image rather than supplying its model binding at build composition.
-COPY models/e_01_jvae_nmrexp/provider/magnet_provider_bindings \
-    /build/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings
-COPY products/default/provider /build/products/default/provider
-# The provider needs only the dependency-light typed E01 input. Model code and
-# artifacts remain exclusively in the runner image and trust boundary.
-COPY models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input \
-    /build/models/e_01_jvae_nmrexp/magnet/stairway/e_01_jvae_nmrexp/client_input
+# The Git-backed materializer supplies only generic core, selected product,
+# and selected binding files. Docker therefore consumes the already-closed
+# source set instead of maintaining another package inventory here.
+COPY . /build
 RUN python -m pip install --no-cache-dir --no-index --no-deps \
         --no-build-isolation . \
     && python -m pip check \

@@ -1,0 +1,1 @@
+products/default/provider/magnet_provider_products/

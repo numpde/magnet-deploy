@@ -68,10 +68,27 @@ first_file_line() {
     grep -nF -m1 -- "$2" "$1" | cut -d: -f1
 }
 
+list_context_paths() {
+    local context=$1 output=$2
+    find "$context" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort \
+        > "$output"
+}
+
+assert_context_paths() {
+    local context=$1 message=$2
+    shift 2
+    printf '%s\n' "$@" > "$work/expected-paths"
+    list_context_paths "$context" "$work/actual-paths"
+    diff -u "$work/expected-paths" "$work/actual-paths" || fail "$message"
+}
+
 write_fixture containers/provider/Dockerfile $'FROM scratch\n'
 write_fixture containers/provider/image-inputs.txt \
     $'containers/provider/Dockerfile\nprovider/\nshared/protocol.py\n'
 write_fixture provider/process.py $'PROVIDER=1\n'
+write_fixture products/default/provider/image-inputs.txt \
+    $'products/default/provider/product.py\n'
+write_fixture products/default/provider/product.py $'PRODUCT=1\n'
 write_fixture models/test_runner/runner/Dockerfile.runner $'FROM scratch\n'
 write_fixture models/test_runner/runner/check-inputs.sh \
     $'#!/usr/bin/env bash\nset -euo pipefail\nprintf \'%s\\n\' "$*" >> "${FAKE_RUNNER_CHECK_LOG:?}"\nif [[ -n ${FAKE_RUNNER_CHECK_MUTATE_PATH:-} ]]; then\n    printf \'\\n# runner-check drift\\n\' >> "$FAKE_RUNNER_CHECK_MUTATE_PATH"\nfi\nif [[ -n ${FAKE_RUNNER_CHECK_COMMIT_REPO:-} ]]; then\n    git -C "$FAKE_RUNNER_CHECK_COMMIT_REPO" commit --quiet --allow-empty -m \'concurrent clean revision\'\nfi\nexit "${FAKE_RUNNER_CHECK_STATUS:-0}"\n'
@@ -132,8 +149,14 @@ cp -- "$source_root/repository_checks/fixtures/image-build-inputs/binding-config
     "$fixture/config/deployments/test/capabilities/other.toml"
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
     $'services:\n  provider: {}\n'
+write_fixture models/e_01_jvae_nmrexp/provider/binding.py $'BINDING=1\n'
+write_fixture models/e_01_jvae_nmrexp/provider/image-inputs.txt \
+    $'models/e_01_jvae_nmrexp/provider/binding.py\n'
 write_fixture models/other/provider/provider.compose.yml \
     $'services:\n  provider: {}\n'
+write_fixture models/other/provider/binding.py $'OTHER_BINDING=1\n'
+write_fixture models/other/provider/image-inputs.txt \
+    $'models/other/provider/binding.py\n'
 write_fixture secrets/deployments/test/provider.signing.private.json \
     $'{"fixture": true}\n'
 write_fixture secrets/deployments/test/openai-chat-completions.d/.keep ''
@@ -165,6 +188,25 @@ revision=$(commit_fixture initial)
 provider_id=$(input_id "$revision" provider)
 cpu_id=$(input_id "$revision" runner test_runner cpu)
 cuda_id=$(input_id "$revision" runner test_runner cuda)
+mkdir "$work/provider-initial"
+"$fixture/scripts/image-build-inputs.sh" materialize provider "$revision" \
+    linux/amd64 "$work/provider-initial" >/dev/null
+assert_context_paths "$work/provider-initial" \
+    'provider context did not contain exactly its selected product closure' \
+    containers/provider/Dockerfile \
+    models/e_01_jvae_nmrexp/provider/binding.py \
+    models/e_01_jvae_nmrexp/provider/deployment.toml \
+    products/default/provider-deployment.toml \
+    products/default/provider/product.py \
+    provider/process.py \
+    shared/protocol.py
+cp "$work/actual-paths" "$work/provider-singleton-paths"
+write_fixture models/other/provider/binding.py $'OTHER_BINDING=2\n'
+revision=$(commit_fixture 'change unselected provider binding')
+[[ "$(input_id "$revision" provider)" == "$provider_id" ]] ||
+    fail 'an unselected capability altered provider inputs'
+write_fixture models/other/provider/binding.py $'OTHER_BINDING=1\n'
+revision=$(commit_fixture 'restore unselected provider binding')
 provider_contract_inventory='{"capabilities":[{"capability_key":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"}],"product_id":"default"}'
 for identity in "$provider_id" "$cpu_id" "$cuda_id"; do
     [[ "$identity" =~ ^sha256:[0-9a-f]{64}$ ]] ||
@@ -522,6 +564,24 @@ select_two_capability_deployment() {
 
 select_two_capability_deployment
 two_capability_revision=$(commit_fixture 'select two fixture capabilities')
+two_provider_id=$(input_id "$two_capability_revision" provider)
+mkdir "$work/provider-two-capabilities"
+"$fixture/scripts/image-build-inputs.sh" materialize provider \
+    "$two_capability_revision" linux/amd64 \
+    "$work/provider-two-capabilities" >/dev/null
+[[ "$two_provider_id" != "$provider_id" ]] ||
+    fail 'selecting another capability did not alter provider inputs'
+list_context_paths "$work/provider-two-capabilities" "$work/provider-two-paths"
+comm -13 "$work/provider-singleton-paths" "$work/provider-two-paths" \
+    > "$work/provider-added-paths"
+comm -23 "$work/provider-singleton-paths" "$work/provider-two-paths" \
+    > "$work/provider-removed-paths"
+printf '%s\n' \
+    models/other/provider/binding.py \
+    models/other/provider/deployment.toml > "$work/expected-paths"
+[[ ! -s "$work/provider-removed-paths" ]] && \
+    diff -u "$work/expected-paths" "$work/provider-added-paths" ||
+    fail 'provider context omitted a selected capability closure'
 two_e01_id=$(input_id "$two_capability_revision" runner test_runner cpu)
 two_e01_reference="$(
     "$fixture/scripts/local-image-reference.sh" \
@@ -856,9 +916,29 @@ git -C "$fixture" restore -- \
 
 write_fixture unrelated.txt $'two\n'
 revision=$(commit_fixture unrelated)
-[[ "$(input_id "$revision" provider)" == "$provider_id" && \
-    "$(input_id "$revision" runner test_runner cpu)" == "$cpu_id" ]] ||
-    fail 'unrelated revision change altered a component input ID'
+provider_after_unrelated=$(input_id "$revision" provider)
+cpu_after_unrelated=$(input_id "$revision" runner test_runner cpu)
+[[ "$provider_after_unrelated" == "$two_provider_id" && \
+    "$cpu_after_unrelated" == "$cpu_id" ]] || fail \
+    'unrelated revision change altered a component input ID'
+
+write_fixture models/e_01_jvae_nmrexp/provider/binding.py $'BINDING=2\n'
+revision=$(commit_fixture selected-binding)
+[[ "$(input_id "$revision" provider)" != "$two_provider_id" ]] ||
+    fail 'a selected binding change did not alter provider inputs'
+write_fixture models/e_01_jvae_nmrexp/provider/binding.py $'BINDING=1\n'
+revision=$(commit_fixture restore-binding)
+[[ "$(input_id "$revision" provider)" == "$two_provider_id" ]] ||
+    fail 'restoring a selected binding did not restore provider inputs'
+
+rm "$fixture/models/other/provider/image-inputs.txt"
+revision=$(commit_fixture 'remove selected binding manifest')
+if input_id "$revision" provider >/dev/null 2>&1; then
+    fail 'provider inputs accepted a selected capability without a manifest'
+fi
+write_fixture models/other/provider/image-inputs.txt \
+    $'models/other/provider/binding.py\n'
+revision=$(commit_fixture 'restore selected binding manifest')
 
 write_fixture shared/protocol.py $'PROTOCOL=2\n'
 revision=$(commit_fixture shared)

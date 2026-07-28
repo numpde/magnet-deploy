@@ -25,9 +25,10 @@ readonly platform=$4
     fail 'image input platform contains unsupported characters'
 
 readonly repo_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
-manifest=''
 component=''
 destination=''
+declare -a manifests=()
+declare -a direct_input_paths=()
 case "$role" in
     provider)
         if [[ "$action" == id ]]; then
@@ -36,7 +37,6 @@ case "$role" in
             [[ $# -eq 5 ]] || fail 'provider image input materialization requires one destination'
             destination=$5
         fi
-        manifest=containers/provider/image-inputs.txt
         component=provider
         ;;
     runner)
@@ -52,14 +52,14 @@ case "$role" in
             fail 'runner must start with a lowercase letter or digit and contain only lowercase letters, digits, and underscores'
         [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
             fail 'target must start with a lowercase letter or digit and contain only lowercase letters, digits, underscores, and hyphens'
-        manifest="models/$runner/runner/image-inputs.txt"
+        manifests=("models/$runner/runner/image-inputs.txt")
         component="runner/$runner/$target"
         ;;
     *)
         fail 'image input role must be provider or runner'
         ;;
 esac
-readonly manifest component destination
+readonly component destination
 
 GIT_LITERAL_PATHSPECS=1 GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$repo_root" cat-file -e "$revision^{commit}" 2>/dev/null ||
@@ -86,38 +86,77 @@ cleanup_work() {
     exit "$primary_status"
 }
 trap cleanup_work EXIT
-manifest_entry="$(
-    GIT_LITERAL_PATHSPECS=1 GIT_NO_REPLACE_OBJECTS=1 \
-        git -C "$repo_root" ls-tree --full-tree "$revision" -- "$manifest"
-)"
-[[ "$manifest_entry" == *$'\t'* && "$manifest_entry" != *$'\n'* ]] ||
-    fail "image input manifest is not one committed Git file at $revision: $manifest"
-manifest_metadata=${manifest_entry%%$'\t'*}
-manifest_path=${manifest_entry#*$'\t'}
-read -r manifest_mode manifest_kind manifest_oid manifest_extra <<< "$manifest_metadata"
-[[ -z "${manifest_extra:-}" && "$manifest_path" == "$manifest" && \
-    "$manifest_mode" == 100644 && "$manifest_kind" == blob && \
-    "$manifest_oid" =~ ^[0-9a-f]{40}$ ]] ||
-    fail "image input manifest must be one non-executable regular Git file: $manifest"
-GIT_NO_REPLACE_OBJECTS=1 git -C "$repo_root" cat-file blob "$manifest_oid" \
-    > "$work/manifest"
+
+committed_regular_blob_oid() {
+    local path=$1 entry metadata returned mode kind oid extra
+    entry="$(GIT_LITERAL_PATHSPECS=1 GIT_NO_REPLACE_OBJECTS=1 \
+        git -C "$repo_root" ls-tree --full-tree "$revision" -- "$path")"
+    [[ "$entry" == *$'\t'* && "$entry" != *$'\n'* ]] ||
+        fail "image input declaration is not one committed Git file at $revision: $path"
+    metadata=${entry%%$'\t'*}
+    returned=${entry#*$'\t'}
+    read -r mode kind oid extra <<< "$metadata"
+    [[ -z "${extra:-}" && "$returned" == "$path" && "$mode" == 100644 && \
+        "$kind" == blob && "$oid" =~ ^[0-9a-f]{40}$ ]] ||
+        fail "image input declaration must be one non-executable regular Git file: $path"
+    printf '%s\n' "$oid"
+}
+
+capture_committed_regular_file() {
+    local path=$1 output=$2 oid
+    oid="$(committed_regular_blob_oid "$path")" || return
+    GIT_NO_REPLACE_OBJECTS=1 git -C "$repo_root" cat-file blob "$oid" > "$output"
+}
+
+select_provider_input_manifests() {
+    local product=products/default/provider-deployment.toml member
+    capture_committed_regular_file "$product" "$work/provider-product.toml" || return
+    python3 -B -P "$repo_root/scripts/toml-to-bash.py" strings \
+        "$work/provider-product.toml" capability_manifests \
+        > "$work/capability-manifests" || return
+    manifests=(containers/provider/image-inputs.txt "${product%/*}/provider/image-inputs.txt")
+    direct_input_paths=("$product")
+    while IFS= read -r member || [[ -n "$member" ]]; do
+        [[ "$member" == */provider/deployment.toml ]] ||
+            fail "provider product contains an unsupported capability declaration: $member"
+        manifests+=("${member%/deployment.toml}/image-inputs.txt")
+        direct_input_paths+=("$member")
+    done < "$work/capability-manifests"
+}
+
+[[ "$role" != provider ]] || select_provider_input_manifests
+mkdir "$work/manifests"
+: > "$work/combined-manifest"
+for index in "${!manifests[@]}"; do
+    manifest=${manifests[$index]}
+    captured="$work/manifests/$index"
+    capture_committed_regular_file "$manifest" "$captured" || exit $?
+    [[ -s "$captured" ]] || fail "image input manifest is empty: $manifest"
+    sort -c -u "$captured" 2>/dev/null ||
+        fail "image input manifest paths must be bytewise sorted and unique: $manifest"
+    cat "$captured" >> "$work/combined-manifest"
+done
+((${#direct_input_paths[@]} == 0)) ||
+    printf '%s\n' "${direct_input_paths[@]}" >> "$work/combined-manifest"
+sort "$work/combined-manifest" > "$work/manifest"
+readonly manifest_description="${manifests[*]}"
 
 declare -a input_paths=()
 declare -a declared_trees=()
 previous=''
 while IFS= read -r declared || [[ -n "$declared" ]]; do
     [[ -n "$declared" && "$declared" != *[$'\r\n\t']* ]] ||
-        fail "image input manifest contains an empty or unsafe path: $manifest"
+        fail "image input manifest contains an empty or unsafe path: $manifest_description"
     [[ -z "$previous" || "$previous" < "$declared" ]] ||
-        fail "image input manifest paths must be bytewise sorted and unique: $manifest"
+        fail "image input manifests overlap: $manifest_description"
     previous=$declared
     [[ "$declared" != /* ]] ||
-        fail "image input manifest contains an absolute path: $manifest"
+        fail "image input manifest contains an absolute path: $manifest_description"
     declared_path=${declared%/}
     IFS=/ read -ra components <<< "$declared_path"
     for path_component in "${components[@]}"; do
         [[ -n "$path_component" && "$path_component" != . && "$path_component" != .. ]] ||
-            fail "image input manifest contains an escaping path: $manifest"
+            fail "image input manifest contains an escaping path: $manifest_description"
     done
     for tree in "${declared_trees[@]}"; do
         [[ "$declared_path" != "$tree"/* ]] ||
@@ -162,7 +201,7 @@ while IFS= read -r declared || [[ -n "$declared" ]]; do
     fi
     input_paths+=("$declared")
 done < "$work/manifest"
-((${#input_paths[@]} > 0)) || fail "image input manifest is empty: $manifest"
+((${#input_paths[@]} > 0)) || fail "image input manifests are empty: $manifest_description"
 if [[ "$role" == runner ]]; then
     # Target declarations have one image-specific leaf. Keeping it out of the
     # common manifest prevents one target lock from invalidating its siblings.

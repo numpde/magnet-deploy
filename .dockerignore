@@ -72,6 +72,7 @@ products/default/*
 !products/default/provider-deployment.toml
 !products/default/deployment.toml.example
 !products/default/provider/
+!products/default/provider/image-inputs.txt
 !products/default/provider/magnet_provider_products/
 !products/default/provider/magnet_provider_products/__init__.py
 !products/default/provider/magnet_provider_products/default/
@@ -84,6 +85,7 @@ models/*/*
 models/*/runner/*
 !models/*/provider/
 !models/*/provider/deployment.toml
+!models/*/provider/image-inputs.txt
 !models/*/provider/magnet_provider_bindings/
 !models/*/provider/magnet_provider_bindings/*/
 !models/*/provider/magnet_provider_bindings/*/*.py
