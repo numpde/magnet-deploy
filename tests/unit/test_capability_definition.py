@@ -8,22 +8,15 @@ from unittest.mock import Mock, patch
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.capability_definition import (
-    AnalysisContract,
     CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
     prepare_document_capability_binding,
 )
-from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRule
 from magnet_provider.local_input import (
     LocalDocumentSpec,
     LocalInputFailureReason,
     LocalInputSnapshotError,
-)
-
-
-_FAILURE_POLICY = AnalysisFailurePolicy(
-    (AnalysisFailureRule("fixture_failure", None),)
 )
 
 
@@ -108,11 +101,6 @@ class CapabilityPreparationErrorTests(unittest.TestCase):
                 CapabilityPreparationError("endpoint_specs", value)
 
     def test_document_preparer_separates_mechanical_read_from_meaning(self) -> None:
-        contract = AnalysisContract(
-            result_schema_id="fixture.result.v1",
-            maximum_result_bytes=1024,
-            failure_policy=_FAILURE_POLICY,
-        )
         prepared = Mock(spec=PreparedCapabilityBinding)
         prepare = Mock(return_value=prepared)
         document = LocalDocumentSpec(Path("/config/binding.toml"), 64)
@@ -120,11 +108,11 @@ class CapabilityPreparationErrorTests(unittest.TestCase):
             "magnet_provider.capability_definition.read_bounded_regular_file",
             return_value=b"binding bytes",
         ) as read:
-            result = prepare_document_capability_binding(document, prepare, contract)
+            result = prepare_document_capability_binding(document, prepare)
 
         self.assertIs(result, prepared)
         read.assert_called_once_with(document.path, maximum_bytes=64)
-        prepare.assert_called_once_with(b"binding bytes", contract)
+        prepare.assert_called_once_with(b"binding bytes")
 
     def test_document_preparer_exports_only_closed_mechanical_reason(self) -> None:
         document = LocalDocumentSpec(Path("/config/binding.toml"), 64)
@@ -132,74 +120,10 @@ class CapabilityPreparationErrorTests(unittest.TestCase):
             "magnet_provider.capability_definition.read_bounded_regular_file",
             side_effect=LocalInputSnapshotError(LocalInputFailureReason.TOO_LARGE),
         ), self.assertRaises(CapabilityPreparationError) as raised:
-            prepare_document_capability_binding(document, Mock(), Mock())
+            prepare_document_capability_binding(document, Mock())
 
         self.assertEqual(raised.exception.stage, "binding_document")
         self.assertEqual(raised.exception.reason, "too_large")
-
-
-class PreparedCapabilityBindingTests(unittest.TestCase):
-    def test_retains_one_exact_contract_and_resource_plan(self) -> None:
-        contract = AnalysisContract(
-            result_schema_id="fixture.result.v1",
-            maximum_result_bytes=1024,
-            failure_policy=_FAILURE_POLICY,
-        )
-        prepared = PreparedCapabilityBinding(
-            identity=CapabilityIdentity(
-                "fixture",
-                "fixture_analysis",
-                "fixture_runner",
-                "fixture.runner.v1",
-            ),
-            analysis_contract=contract,
-            construct_runtime=_callable,
-            prepare_runtime=_callable,
-        )
-
-        self.assertIs(prepared.analysis_contract, contract)
-        with self.assertRaises(FrozenInstanceError):
-            prepared.analysis_contract = contract  # type: ignore[misc]
-
-    def test_rejects_invalid_contract_members(self) -> None:
-        with self.assertRaises((TypeError, ValueError)):
-            AnalysisContract(
-                result_schema_id="",
-                maximum_result_bytes=1024,
-                failure_policy=_FAILURE_POLICY,
-            )
-        with self.assertRaises(TypeError):
-            AnalysisContract(  # type: ignore[arg-type]
-                result_schema_id="fixture.result.v1",
-                maximum_result_bytes=1024,
-                failure_policy=object(),
-            )
-
-    def test_rejects_invalid_prepared_members(self) -> None:
-        identity = CapabilityIdentity(
-            "fixture", "fixture_analysis", "fixture_runner", "fixture.runner.v1"
-        )
-        contract = AnalysisContract(
-            result_schema_id="fixture.result.v1",
-            maximum_result_bytes=1024,
-            failure_policy=_FAILURE_POLICY,
-        )
-        for changes in (
-            {"identity": object()},
-            {"analysis_contract": object()},
-            {"construct_runtime": object()},
-            {"prepare_runtime": object()},
-        ):
-            values = {
-                "identity": identity,
-                "analysis_contract": contract,
-                "construct_runtime": _callable,
-                "prepare_runtime": _callable,
-                **changes,
-            }
-            with self.subTest(changes=changes), self.assertRaises(TypeError):
-                PreparedCapabilityBinding(**values)  # type: ignore[arg-type]
-
 
 if __name__ == "__main__":
     unittest.main()

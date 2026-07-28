@@ -7,12 +7,10 @@ from unittest.mock import Mock, patch
 
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.capability_definition import (
-    AnalysisContract,
     CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
-from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRule
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
@@ -39,16 +37,6 @@ _WIRING = E01DeploymentWiring(
     runner_session_directory=Path("/fixture/runner-session"),
     runner_socket_name="runner.sock",
 )
-
-
-def _analysis_contract() -> AnalysisContract:
-    return AnalysisContract(
-        result_schema_id="magnet.e01.generation_observation.v1",
-        maximum_result_bytes=786_432,
-        failure_policy=AnalysisFailurePolicy(
-            (AnalysisFailureRule("fixture_failure", None),)
-        ),
-    )
 
 
 def _e01_config() -> E01BindingConfig:
@@ -111,15 +99,14 @@ class E01BindingConfigTests(unittest.TestCase):
 
 class E01CapabilityDefinitionTests(unittest.TestCase):
     def test_rejects_foreign_deployment_wiring(self) -> None:
-        contract = _analysis_contract()
         invalid = object()
         with self.assertRaises(TypeError):
             prepare_e01_binding(
-                _e01_config(), contract, invalid  # type: ignore[arg-type]
+                _e01_config(), invalid  # type: ignore[arg-type]
             )
         foreign = replace(_WIRING, capability_key="other")
         with self.assertRaises(ValueError):
-            prepare_e01_binding(_e01_config(), contract, foreign)
+            prepare_e01_binding(_e01_config(), foreign)
 
     def test_exports_one_exact_static_definition(self) -> None:
         self.assertIs(type(E01_CAPABILITY), CapabilityDefinition)
@@ -155,9 +142,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
                 f"{_BINDING_MODULE}._endpoint_specs",
                 return_value=(object(),),
             ):
-                prepared = prepare_e01_binding(
-                    _e01_config(), _analysis_contract(), _WIRING
-                )
+                prepared = prepare_e01_binding(_e01_config(), _WIRING)
             build.assert_not_called()
             constructed = prepared.construct_runtime()
 
@@ -170,9 +155,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=(object(),),
         ):
-            prepared = prepare_e01_binding(
-                _e01_config(), _analysis_contract(), _WIRING
-            )
+            prepared = prepare_e01_binding(_e01_config(), _WIRING)
         with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient") as http, patch(
             f"{_RUNTIME_MODULE}.E01RunnerBootOwner"
         ) as runner, patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor") as processor:
@@ -190,9 +173,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=specs,
         ):
-            prepared_binding = prepare_e01_binding(
-                config, _analysis_contract(), _WIRING
-            )
+            prepared_binding = prepare_e01_binding(config, _WIRING)
             prepared_binding.prepare_runtime(runtime)
 
         prepared = runtime.prepare.call_args.kwargs
@@ -226,7 +207,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
         ), patch(f"{_BINDING_MODULE}.E01Runtime") as construct:
             with self.assertRaises(ValueError) as raised:
                 prepare_e01_binding(
-                    _e01_config(), _analysis_contract(), _WIRING
+                    _e01_config(), _WIRING
                 )
 
         self.assertIs(raised.exception, failure)
@@ -258,9 +239,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             autospec=True,
             return_value=endpoints,
         ) as bind:
-            prepared_binding = prepare_e01_binding(
-                config, _analysis_contract(), _WIRING
-            )
+            prepared_binding = prepare_e01_binding(config, _WIRING)
             prepared_binding.prepare_runtime(runtime)
             callback = runtime.prepare.call_args.kwargs["bind_interpreter_endpoints"]
             self.assertIs(callback(http_client=interpreter_http), endpoints)

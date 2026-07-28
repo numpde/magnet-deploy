@@ -6,11 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch, sentinel
 
-from magnet_provider.capability_definition import (
-    AnalysisContract,
-    CapabilityPreparationError,
-)
-from magnet_provider.controller import AnalysisFailurePolicy, AnalysisFailureRule
+from magnet_provider.capability_definition import CapabilityPreparationError
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_CAPABILITY
 from magnet_provider_products.default import DEFAULT_REGISTRATION, PRODUCT
@@ -20,16 +16,6 @@ _POLICY = Path("/reviewed-root/config/provider.toml.example").read_bytes()
 _E01_CONFIG = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
 ).read_bytes()
-
-
-def _contract() -> AnalysisContract:
-    return AnalysisContract(
-        result_schema_id=E01_CAPABILITY.result_schema_id,
-        maximum_result_bytes=E01_CAPABILITY.maximum_result_bytes,
-        failure_policy=AnalysisFailurePolicy(
-            (AnalysisFailureRule("fixture_failure", None),)
-        ),
-    )
 
 
 class DefaultProviderConfigTests(unittest.TestCase):
@@ -59,15 +45,12 @@ class DefaultProviderConfigTests(unittest.TestCase):
             e01_binding, "_endpoint_specs", return_value=(sentinel.endpoint,)
         ):
             lane, = PRODUCT.decode_config(_POLICY).lanes
-            contract = _contract()
-            prepared = lane.registration.prepare_binding(contract)
+            lane.registration.prepare_binding()
 
         read.assert_called_once_with(
             Path("/run/config/magnet-provider/capabilities/e01.toml"),
             maximum_bytes=8192,
         )
-        self.assertIs(prepared.identity, E01_CAPABILITY.identity)
-        self.assertIs(prepared.analysis_contract, contract)
 
     def test_lane_redacts_invalid_e01_document(self) -> None:
         private = b'private_path = "/secret/config.toml"'
@@ -77,7 +60,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
         ):
             lane, = PRODUCT.decode_config(_POLICY).lanes
             with self.assertRaises(CapabilityPreparationError) as raised:
-                lane.registration.prepare_binding(_contract())
+                lane.registration.prepare_binding()
 
         self.assertEqual(raised.exception.stage, "binding_config")
         self.assertEqual(raised.exception.reason, "invalid_configuration")

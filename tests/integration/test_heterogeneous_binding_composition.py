@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 import tomllib
+from typing import cast
 import unittest
 from unittest.mock import patch
 
@@ -20,7 +21,6 @@ from magnet_provider.analysis_capability import (
     NamedCapabilityOwner,
 )
 from magnet_provider.capability_definition import (
-    AnalysisContract,
     CapabilityDefinition,
     PreparedCapabilityBinding,
 )
@@ -257,11 +257,8 @@ class _SpoolRuntime:
 
 def _prepare_unix_binding(
     config: _UnixSessionInput,
-    contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
     return PreparedCapabilityBinding(
-        identity=_UNIX_IDENTITY,
-        analysis_contract=contract,
         construct_runtime=_UnixRuntime,
         prepare_runtime=partial(_prepare_unix_runtime, config),
     )
@@ -271,27 +268,20 @@ def _prepare_unix_runtime(
     config: _UnixSessionInput,
     runtime: object,
 ) -> None:
-    if type(runtime) is not _UnixRuntime:
-        raise TypeError("unix preparer requires its exact runtime")
-    runtime.prepare(config)
+    cast(_UnixRuntime, runtime).prepare(config)
 
 
 def _prepare_spool_binding(
     config: _SpoolInput,
-    contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
     return PreparedCapabilityBinding(
-        identity=_SPOOL_IDENTITY,
-        analysis_contract=contract,
         construct_runtime=_SpoolRuntime,
         prepare_runtime=partial(_prepare_spool_runtime, config),
     )
 
 
 def _prepare_spool_runtime(config: _SpoolInput, runtime: object) -> None:
-    if type(runtime) is not _SpoolRuntime:
-        raise TypeError("spool preparer requires its exact runtime")
-    runtime.prepare(config)
+    cast(_SpoolRuntime, runtime).prepare(config)
 
 
 _DOCUMENT = tomllib.loads(_CONFIG.decode("utf-8"))
@@ -312,14 +302,6 @@ PRODUCT = ProviderProduct(
     registrations=_REGISTRATIONS,
     decode_document=_decode_product,
 )
-
-
-def _contract(definition: CapabilityDefinition) -> AnalysisContract:
-    return AnalysisContract(
-        result_schema_id=definition.result_schema_id,
-        maximum_result_bytes=definition.maximum_result_bytes,
-        failure_policy=_FAILURE_POLICY,
-    )
 
 
 def _credential() -> ProviderSigningCredential:
@@ -343,8 +325,8 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
     async def test_both_bindings_activate_run_interrupt_and_close(self) -> None:
         plan = _decoded_plan()
         with patch(
-            "magnet_provider.provider_process._load_analysis_contract",
-            side_effect=_contract,
+            "magnet_provider.provider_process._load_failure_policy",
+            return_value=_FAILURE_POLICY,
         ):
             capabilities = await _bind_capabilities(plan)
 
@@ -362,9 +344,7 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unix_constructor_is_resource_empty(self) -> None:
         lane = _decoded_plan().lanes[0]
-        prepared = lane.registration.prepare_binding(
-            _contract(lane.registration.definition)
-        )
+        prepared = lane.registration.prepare_binding()
         runtime = prepared.construct_runtime()
         self.assertIsNone(runtime.owner)
         try:

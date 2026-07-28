@@ -9,7 +9,6 @@ from typing import cast
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntime
 from magnet_provider.capability_definition import (
-    AnalysisContract,
     CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
@@ -90,13 +89,10 @@ def _prepare_runtime(
 
 def prepare_e01_binding(
     config: _E01BindingConfig,
-    analysis_contract: AnalysisContract,
     wiring: E01DeploymentWiring,
 ) -> PreparedCapabilityBinding:
     _require_binding_inputs(config, wiring)
-    return _prepared_binding(
-        config, analysis_contract, wiring, _endpoint_specs(wiring)
-    )
+    return _prepared_binding(config, wiring, _endpoint_specs(wiring))
 
 
 def _require_binding_inputs(
@@ -112,13 +108,10 @@ def _require_binding_inputs(
 
 def _prepared_binding(
     config: _E01BindingConfig,
-    analysis_contract: AnalysisContract,
     wiring: E01DeploymentWiring,
     endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
 ) -> PreparedCapabilityBinding:
     return PreparedCapabilityBinding(
-        identity=_IDENTITY,
-        analysis_contract=analysis_contract,
         construct_runtime=_construct_runtime,
         prepare_runtime=_runtime_preparer(config, wiring, endpoint_specs),
     )
@@ -139,7 +132,6 @@ def _runtime_preparer(
 
 def prepare_e01_binding_document(
     raw: bytes,
-    analysis_contract: AnalysisContract,
     *,
     wiring: E01DeploymentWiring,
 ) -> PreparedCapabilityBinding:
@@ -150,7 +142,7 @@ def prepare_e01_binding_document(
             "binding_config",
             "invalid_configuration",
         ) from None
-    return prepare_e01_binding(config, analysis_contract, wiring)
+    return prepare_e01_binding(config, wiring)
 
 
 def _endpoint_specs(

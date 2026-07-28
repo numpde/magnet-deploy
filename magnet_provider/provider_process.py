@@ -46,7 +46,6 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptFail,
 )
 from magnet_provider.capability_definition import (
-    AnalysisContract,
     CapabilityPreparationError,
     CapabilityDefinition,
     PreparedCapabilityBinding,
@@ -426,9 +425,6 @@ class _CapabilityPreparationStartupError(_StartupValidationError):
 
 _CAPABILITY_INVARIANT_REASONS = frozenset(
     {
-        "invalid_prepared_binding",
-        "prepared_identity_drift",
-        "prepared_contract_drift",
         "invalid_runtime_owner",
     }
 )
@@ -689,16 +685,24 @@ class _CapabilityRuntimeBinding:
     ) -> NamedCapabilityOwner:
         """Retain ownership before preparation can acquire partial resources."""
 
+        identity = self.spec.registration.definition.identity
         try:
             runtime = prepared.construct_runtime()
         except Exception:
             _report_capability_activation_failure(
-                prepared.identity, "runtime_construction_failed"
+                identity, "runtime_construction_failed"
             )
             raise
-        owner = NamedCapabilityOwner(prepared.identity, "runtime", runtime)
+        owner = NamedCapabilityOwner(identity, "runtime", runtime)
         self.runtime_owner = owner
-        _activate_prepared_runtime(prepared, runtime)
+        try:
+            prepared.prepare_runtime(runtime)
+        except Exception:
+            # The published owner closes any resources acquired before failure.
+            _report_capability_activation_failure(
+                identity, "resource_preparation_failed"
+            )
+            raise
         return owner
 
 
@@ -983,47 +987,17 @@ def _bind_analysis_capability(
         ) from None
 
 
-def _activate_prepared_runtime(
-    prepared: PreparedCapabilityBinding,
-    runtime: AnalysisRuntime,
-) -> None:
-    try:
-        prepared.prepare_runtime(runtime)
-    except Exception:
-        # Preparation already validated operator-controlled meaning. A failure
-        # here is a runtime fault, not configuration evidence, and the caller's
-        # published owner remains responsible for closing partial resources.
-        _report_capability_activation_failure(
-            prepared.identity, "resource_preparation_failed"
-        )
-        raise
-
-
 def _prepare_capability_binding(
     spec: CapabilityLaneSpec,
-    contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
     definition = spec.registration.definition
     try:
-        prepared = spec.registration.prepare_binding(contract)
+        return spec.registration.prepare_binding()
     except CapabilityPreparationError as error:
         raise _CapabilityPreparationStartupError(
             definition.identity,
             error,
         ) from None
-    if type(prepared) is not PreparedCapabilityBinding:
-        raise _CapabilityInvariantStartupError(
-            definition.identity, "invalid_prepared_binding"
-        )
-    if prepared.identity is not definition.identity:
-        raise _CapabilityInvariantStartupError(
-            definition.identity, "prepared_identity_drift"
-        )
-    if prepared.analysis_contract is not contract:
-        raise _CapabilityInvariantStartupError(
-            definition.identity, "prepared_contract_drift"
-        )
-    return prepared
 
 
 async def _validate_startup(
@@ -1088,26 +1062,12 @@ def _prepare_lane_binding(
     """Validate one binding and authority without acquiring runtime resources."""
 
     definition = spec.registration.definition
-    contract = _load_analysis_contract(definition)
-    prepared = _prepare_capability_binding(spec, contract)
+    failure_policy = _load_failure_policy(definition)
+    prepared = _prepare_capability_binding(spec)
     authority = _construct_run_authority(
-        prepared.identity, spec.policy, credential, prepared.analysis_contract
+        definition, spec.policy, credential, failure_policy
     )
     return prepared, authority
-
-
-def _load_analysis_contract(
-    definition: CapabilityDefinition,
-) -> AnalysisContract:
-    failure_policy = _load_failure_policy(definition)
-    # Static definition facts were checked at product construction. An
-    # impossible contract-constructor failure is an internal fatal defect, not
-    # operator configuration evidence, so its text never enters startup logs.
-    return AnalysisContract(
-        result_schema_id=definition.result_schema_id,
-        maximum_result_bytes=definition.maximum_result_bytes,
-        failure_policy=failure_policy,
-    )
 
 
 def _load_failure_policy(
@@ -1141,23 +1101,23 @@ def _read_failure_policy_input(definition: CapabilityDefinition) -> bytes:
 
 
 def _construct_run_authority(
-    identity: CapabilityIdentity,
+    definition: CapabilityDefinition,
     policy: CapabilityLanePolicy,
     credential: ProviderSigningCredential,
-    contract: AnalysisContract,
+    failure_policy: AnalysisFailurePolicy,
 ) -> RunAuthority:
     try:
         generation = RunGenerationIdentity(
             provider_ref=credential.provider_ref,
-            analysis_kind_ref=identity.analysis_kind_ref,
+            analysis_kind_ref=definition.identity.analysis_kind_ref,
             generation_id=policy.generation_id,
             scope=CreatedAtWindow(policy.not_before, policy.not_after),
         )
         return RunAuthority(
             generation=generation,
-            result_schema_id=contract.result_schema_id,
-            maximum_result_bytes=contract.maximum_result_bytes,
-            failure_policy=contract.failure_policy,
+            result_schema_id=definition.result_schema_id,
+            maximum_result_bytes=definition.maximum_result_bytes,
+            failure_policy=failure_policy,
         )
     except (TypeError, ValueError) as error:
         raise _StartupValidationError("run_authority", str(error)) from None

@@ -62,60 +62,28 @@ class CapabilityPreparationError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisContract:
-    result_schema_id: str
-    maximum_result_bytes: int
-    failure_policy: AnalysisFailurePolicy
-
-    def __post_init__(self) -> None:
-        require_result_schema_id(self.result_schema_id)
-        _validate_result_limit(self.maximum_result_bytes)
-        if type(self.failure_policy) is not AnalysisFailurePolicy:
-            raise TypeError("failure_policy must be an exact AnalysisFailurePolicy")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class PreparedCapabilityBinding:
-    """Retain a validated contract and a resource-free activation plan.
+    """Retain a resource-free activation plan.
 
     ``construct_runtime`` must acquire no live resources. Resource acquisition
     belongs to ``prepare_runtime``, after the process has published the owner.
     """
 
-    identity: CapabilityIdentity
-    analysis_contract: AnalysisContract
     construct_runtime: RuntimeConstructor
     prepare_runtime: RuntimePreparer
 
-    def __post_init__(self) -> None:
-        if type(self.identity) is not CapabilityIdentity:
-            raise TypeError("identity must be an exact CapabilityIdentity")
-        if type(self.analysis_contract) is not AnalysisContract:
-            raise TypeError("analysis_contract must be an exact AnalysisContract")
-        _validate_hooks(self, ("construct_runtime", "prepare_runtime"))
-
 
 class CapabilityBindingPreparer(Protocol):
-    def __call__(
-        self,
-        analysis_contract: AnalysisContract,
-        /,
-    ) -> PreparedCapabilityBinding: ...
+    def __call__(self) -> PreparedCapabilityBinding: ...
 
 
 class _DocumentCapabilityBindingPreparer(Protocol):
-    def __call__(
-        self,
-        raw: bytes,
-        analysis_contract: AnalysisContract,
-        /,
-    ) -> PreparedCapabilityBinding: ...
+    def __call__(self, raw: bytes, /) -> PreparedCapabilityBinding: ...
 
 
 def prepare_document_capability_binding(
     document: LocalDocumentSpec,
     prepare: _DocumentCapabilityBindingPreparer,
-    analysis_contract: AnalysisContract,
 ) -> PreparedCapabilityBinding:
     """Snapshot binding bytes mechanically, then delegate their meaning."""
 
@@ -129,7 +97,7 @@ def prepare_document_capability_binding(
             "binding_document",
             error.reason.value,
         ) from None
-    return prepare(raw, analysis_contract)
+    return prepare(raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,12 +136,6 @@ def _validate_failure_policy_source(definition: CapabilityDefinition) -> None:
         raise ValueError("failure_policy_path must be absolute")
     if not callable(definition.parse_failure_policy):
         raise TypeError("parse_failure_policy must be callable")
-
-
-def _validate_hooks(owner: object, names: tuple[str, ...]) -> None:
-    for name in names:
-        if not callable(getattr(owner, name)):
-            raise TypeError(f"{name} must be callable")
 
 
 def _validate_state_slot(value: object) -> None:
