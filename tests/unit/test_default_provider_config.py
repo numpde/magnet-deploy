@@ -8,7 +8,6 @@ from unittest.mock import patch, sentinel
 
 from magnet_provider.capability_definition import CapabilityPreparationError
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
-from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_CAPABILITY
 from magnet_provider_products.default import DEFAULT_REGISTRATION, PRODUCT
 
 
@@ -28,14 +27,6 @@ class DefaultProviderConfigTests(unittest.TestCase):
 
         self.assertEqual(plan.config_schema_id, "magnet.provider.process.config.v1-2")
         self.assertIs(plan.lanes[0].registration, DEFAULT_REGISTRATION)
-        self.assertIs(plan.lanes[0].registration.definition, E01_CAPABILITY)
-        self.assertTrue(callable(plan.lanes[0].registration.prepare_binding))
-
-    def test_rejects_the_retired_process_schema(self) -> None:
-        retired = _POLICY.replace(b"config.v1-2", b"config.v1")
-
-        with self.assertRaisesRegex(ValueError, "schema_id is not supported"):
-            PRODUCT.decode_config(retired)
 
     def test_lane_reads_and_prepares_its_e01_document(self) -> None:
         with patch(

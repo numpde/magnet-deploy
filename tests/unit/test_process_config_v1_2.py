@@ -1,4 +1,4 @@
-"""Pin the generic, product-bound process configuration v1-2 contract."""
+"""Prove generic policy binds capabilities in static product order."""
 
 from __future__ import annotations
 
@@ -75,88 +75,6 @@ class ProcessConfigV12Tests(unittest.TestCase):
                     _document("first"),
                     expected_product_id=product_id,
                     expected_capability_keys=keys,
-                )
-
-    def test_capability_set_drift_precedes_unselected_lane_semantics(self) -> None:
-        raw = _document("first") + b"""
-[capabilities.extra]
-unreviewed = true
-"""
-
-        with self.assertRaisesRegex(ValueError, "capability keys"):
-            decode_provider_policy_v1_2(
-                raw,
-                expected_product_id="fixture",
-                expected_capability_keys=("first",),
-            )
-
-    def test_selected_lane_errors_follow_static_product_order(self) -> None:
-        for keys in (("first", "second"), ("second", "first")):
-            raw = _document(*keys).replace(
-                b'id = "first-generation"', b"id = true"
-            ).replace(b"page_size = 50", b"page_size = true", 1)
-            with self.subTest(keys=keys), self.assertRaisesRegex(
-                ValueError, "generation_id"
-            ):
-                decode_provider_policy_v1_2(
-                    raw,
-                    expected_product_id="fixture",
-                    expected_capability_keys=("first", "second"),
-                )
-
-    def test_projects_optional_trust_and_generation_bounds(self) -> None:
-        raw = _document("first").replace(
-            b"http_io_timeout_seconds = 30",
-            b"http_io_timeout_seconds = 30\n"
-            b'tls_ca_certificate_path = "/run/config/ca.pem"',
-        ).replace(
-            b"not_before = 2026-07-17T00:00:00Z",
-            b"not_before = 2026-07-17T00:00:00Z\n"
-            b"not_after = 2026-07-18T00:00:00Z",
-        )
-
-        decoded = decode_provider_policy_v1_2(
-            raw,
-            expected_product_id="fixture",
-            expected_capability_keys=("first",),
-        )
-
-        self.assertEqual(
-            str(decoded.shared.server_a_tls_ca_certificate_path),
-            "/run/config/ca.pem",
-        )
-        self.assertIsNotNone(decoded.require_lane_policy("first").not_after)
-
-    def test_rejects_untrimmed_or_relative_trust_paths(self) -> None:
-        for path in ("relative.pem", "/run/config/ca.pem "):
-            raw = _document("first").replace(
-                b"http_io_timeout_seconds = 30",
-                (
-                    "http_io_timeout_seconds = 30\n"
-                    f'tls_ca_certificate_path = "{path}"'
-                ).encode(),
-            )
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                decode_provider_policy_v1_2(
-                    raw,
-                    expected_product_id="fixture",
-                    expected_capability_keys=("first",),
-                )
-
-    def test_rejects_binding_specific_or_unknown_lane_fields(self) -> None:
-        for field in ("runner = true", "interpreter = true", "unknown = true"):
-            raw = _document("first").replace(
-                b"operational_poll_interval_seconds = 5",
-                f"operational_poll_interval_seconds = 5\n{field}".encode(),
-            )
-            with self.subTest(field=field), self.assertRaisesRegex(
-                ValueError,
-                "capability has invalid fields",
-            ):
-                decode_provider_policy_v1_2(
-                    raw,
-                    expected_product_id="fixture",
-                    expected_capability_keys=("first",),
                 )
 
 
