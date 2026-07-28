@@ -425,10 +425,6 @@ read_runner_compose_environments() {
     local -n image_environment=$1 gpu_environment=$2
     local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml"
     require_source_file "$toml_to_bash"
-    local declared_runner
-    read_implementation_fact declared_runner "$manifest" runner_ref
-    [[ "$declared_runner" == "$runner" ]] ||
-        fail "runner deployment declaration does not select $runner: $manifest"
     read_implementation_fact image_environment "$manifest" runner_image_environment
     read_implementation_fact gpu_environment "$manifest" gpu_device_environment
 }
@@ -469,22 +465,20 @@ read_runner_identity() {
 
 read_selected_runner_contract() {
     local -n selected_contract_output=$1
-    local runner=$2 declared_runner contract
-    read_runner_identity declared_runner contract "$repo_root" "$runner"
+    local runner=$2 declared_runner identity_contract
+    read_runner_identity declared_runner identity_contract "$repo_root" "$runner"
     [[ "$declared_runner" == "$runner" ]] ||
         fail "runner identity selects $declared_runner instead of $runner"
-    selected_contract_output=$contract
+    selected_contract_output=$identity_contract
 }
 
 append_provider_contract_record() {
-    local key=$1 manifest=$2 records_name=$3 declared_runner runner_ref contract
+    local key=$1 manifest=$2 records_name=$3 declared_runner selected_contract
     local -n output_records=$records_name
     read_implementation_fact declared_runner "$manifest" runner_ref || return
-    read_runner_identity runner_ref contract "$repo_root" "$declared_runner"
-    [[ "$runner_ref" == "$declared_runner" ]] || fail \
-        "provider product runner identity selects $runner_ref instead of $declared_runner"
+    read_selected_runner_contract selected_contract "$declared_runner" || return
     output_records+=(
-        "{\"implementation_ref\":\"$key\",\"runner_contract_id\":\"$contract\",\"runner_ref\":\"$runner_ref\"}"
+        "{\"implementation_ref\":\"$key\",\"runner_contract_id\":\"$selected_contract\",\"runner_ref\":\"$declared_runner\"}"
     )
 }
 
