@@ -177,8 +177,8 @@ _FIXTURE_IDENTITY = AnalysisImplementationIdentity(
 _TestPace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
 _TestLaneOperation = Callable[[_TestPace], Awaitable[int]]
 _ADMISSION_IDENTITY = E01_DEFINITION.identity
-_ADMISSION_CAPABILITY_FACTS = {
-    "capability_key": _ADMISSION_IDENTITY.implementation_ref,
+_ADMISSION_IMPLEMENTATION_FACTS = {
+    "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
     "analysis_kind_ref": _ADMISSION_IDENTITY.analysis_kind_ref,
 }
 _FIXTURE_FAILURE_POLICY = AnalysisFailurePolicy(
@@ -202,7 +202,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ):
                 _StartupValidationError(stage, "safe detail")  # type: ignore[arg-type]
 
-    def test_cleanup_deduplication_is_capability_scoped(self) -> None:
+    def test_cleanup_deduplication_is_implementation_scoped(self) -> None:
         failures = set()
         first = _named_owner(E01_DEFINITION.identity)
         second = _named_owner(_FIXTURE_IDENTITY)
@@ -355,7 +355,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             maximum_shutdown_drain_seconds=123.5,
         )
 
-    def test_validate_startup_reports_bounded_capability_preparation(self) -> None:
+    def test_validate_startup_reports_bounded_analysis_implementation_preparation(self) -> None:
         with patch(
             "magnet_provider.provider_process._validate_startup",
             new_callable=AsyncMock,
@@ -386,15 +386,15 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             [record.getMessage() for record in logs.records],
             [
                 "provider_event=startup_validation_failed "
-                "startup_stage=capability_preparation "
-                "capability_key=fixture "
+                "startup_stage=analysis_implementation_preparation "
+                "implementation_ref=fixture "
                 "analysis_kind_ref=fixture_analysis "
                 "preparation_stage=endpoint_specs "
                 "reason=invalid_configuration"
             ],
         )
 
-    def test_invalid_failure_policy_has_bounded_capability_evidence(self) -> None:
+    def test_invalid_failure_policy_has_bounded_implementation_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             policy_path = Path(temporary) / "analysis_failure_policy.toml"
             policy_path.write_text("not valid TOML =", encoding="utf-8")
@@ -409,11 +409,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertIs(raised.exception.identity, definition.identity)
-        self.assertEqual(raised.exception.stage, "capability_preparation")
+        self.assertEqual(raised.exception.stage, "analysis_implementation_preparation")
         self.assertEqual(raised.exception.preparation_stage, "failure_policy")
         self.assertEqual(raised.exception.detail, "invalid_configuration")
 
-    def test_invalid_e01_binding_document_has_capability_evidence(self) -> None:
+    def test_invalid_e01_binding_document_has_implementation_evidence(self) -> None:
         failure = _v1_2_preparation_failure(
             Mock(return_value=b'private_path = "/secret/config.toml"')
         )
@@ -423,7 +423,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure.detail, "invalid_configuration")
         self.assertNotIn("secret", str(failure))
 
-    def test_e01_binding_read_failure_has_capability_evidence(self) -> None:
+    def test_e01_binding_read_failure_has_implementation_evidence(self) -> None:
         failure = _v1_2_preparation_failure(
             Mock(
                 side_effect=LocalInputSnapshotError(
@@ -451,7 +451,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(raised.exception, failure)
 
-    def test_unreadable_failure_policy_has_capability_evidence(self) -> None:
+    def test_unreadable_failure_policy_has_implementation_evidence(self) -> None:
         definition = _fixture_definition()
 
         with patch(
@@ -529,7 +529,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             _FIXTURE_FAILURE_POLICY,
         )
 
-    def test_capability_preparation_failure_retains_safe_owner_evidence(self) -> None:
+    def test_analysis_implementation_preparation_failure_retains_safe_owner_evidence(self) -> None:
         definition = _fixture_definition()
         spec = _lane_spec(
             definition,
@@ -544,11 +544,11 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(_AnalysisImplementationPreparationStartupError) as raised:
             _prepare_analysis_implementation(spec)
 
-        self.assertEqual(raised.exception.stage, "capability_preparation")
+        self.assertEqual(raised.exception.stage, "analysis_implementation_preparation")
         self.assertIs(raised.exception.identity, definition.identity)
         self.assertEqual(raised.exception.preparation_stage, "endpoint_specs")
 
-    def test_untyped_capability_preparation_failure_remains_fatal(self) -> None:
+    def test_untyped_analysis_implementation_preparation_failure_remains_fatal(self) -> None:
         failure = ValueError("private unclassified binding defect")
         definition = _fixture_definition()
         spec = _lane_spec(
@@ -666,7 +666,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             config_schema_id="magnet.provider.process.config.v1-2",
         )
 
-    async def test_preflight_checks_shared_channel_before_capability(self) -> None:
+    async def test_preflight_checks_shared_channel_before_implementation(self) -> None:
         events: list[str] = []
         config = _process_plan(drain_timeout=330)
         credential = _signing_credential()
@@ -1236,7 +1236,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(outcome)
         self.assertEqual(run.await_count, 1)
         arguments = run.call_args.kwargs
-        self.assertEqual(arguments["capability_key"], implementation.identity.implementation_ref)
+        self.assertEqual(arguments["implementation_ref"], implementation.identity.implementation_ref)
         self.assertIs(arguments["authority"], implementation.authority)
         self.assertIs(arguments["analysis_processor"], implementation.processor)
         self.assertIs(arguments["provider_client"], provider)
@@ -1245,12 +1245,12 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             event.call_args_list,
             [
-                call("analysis_unavailable", **_ADMISSION_CAPABILITY_FACTS),
+                call("analysis_unavailable", **_ADMISSION_IMPLEMENTATION_FACTS),
                 call("attempt_observation_unavailable"),
                 call(
                     "analysis_recovered",
                     retry_count="6",
-                    **_ADMISSION_CAPABILITY_FACTS,
+                    **_ADMISSION_IMPLEMENTATION_FACTS,
                 ),
                 call("attempt_observation_recovered"),
             ],
@@ -1551,7 +1551,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         runner_event = call(
             "runner_unavailable",
             runner_ref=_ADMISSION_IDENTITY.runner_ref,
-            **_ADMISSION_CAPABILITY_FACTS,
+            **_ADMISSION_IMPLEMENTATION_FACTS,
         )
         self.assertEqual(event.call_args_list, [runner_event, runner_event])
         self.assertEqual(
@@ -2125,7 +2125,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(statuses, [expected_status])
                 if expected_status == "held:reconciliation":
                     expected_log += (
-                        " capability_key=e01 analysis_kind_ref="
+                        " implementation_ref=e01 analysis_kind_ref="
                         f"{_ADMISSION_IDENTITY.analysis_kind_ref}"
                     )
                 self.assertEqual(logs.records[0].getMessage(), expected_log)
@@ -2755,8 +2755,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             logs.output,
             [
                 "ERROR:magnet_provider.provider_process:"
-                "provider_event=capability_activation_failed "
-                "capability_key=fixture analysis_kind_ref=fixture_analysis "
+                "provider_event=analysis_implementation_activation_failed "
+                "implementation_ref=fixture analysis_kind_ref=fixture_analysis "
                 "reason=resource_preparation_failed"
             ],
         )
@@ -2845,7 +2845,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         serve.assert_not_awaited()
 
     async def test_runtime_opens_every_store_before_starting_lanes(self) -> None:
-        product = _multi_capability_product()
+        product = _multi_implementation_product()
         probe = _MultiLaneAssemblyProbe(product)
         result = await _run_multi_lane_provider(
             product,
@@ -2860,7 +2860,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def test_nth_store_failure_closes_earlier_stores_before_lane_start(
         self,
     ) -> None:
-        product = _multi_capability_product()
+        product = _multi_implementation_product()
         error, failure, make_operation, run_lanes, events = (
             await _second_store_failure_evidence(product)
         )
@@ -2891,7 +2891,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         probe.assert_evidence(self)
 
     async def test_preflight_prepares_every_implementation_in_order(self) -> None:
-        product = _multi_capability_product()
+        product = _multi_implementation_product()
         lanes = tuple(
             AnalysisLaneSpec(item, _lane_policy())
             for item in product.implementations
@@ -3168,7 +3168,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             event.call_args_list,
             [
-                call("capability_lanes_failed"),
+                call("analysis_lanes_failed"),
                 call("status_publish_failed"),
                 call("cleanup_failed", operation="server_http_close"),
                 call(
@@ -3364,7 +3364,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
     async def test_runner_unavailability_does_not_block_another_lane(
         self,
     ) -> None:
-        product = _multi_capability_product()
+        product = _multi_implementation_product()
         first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
@@ -3392,7 +3392,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             selected: SelectedJob, **arguments: object
         ) -> AttemptCompleteReceipt:
             self.assertIs(selected, selection)
-            self.assertEqual(arguments["capability_key"], second.identity.implementation_ref)
+            self.assertEqual(arguments["implementation_ref"], second.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], available)
             await runner_waiting.wait()
             return _attempt_complete_receipt()
@@ -3436,7 +3436,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(available.readiness_checks, 2)
 
     async def test_analysis_retry_does_not_block_another_lane(self) -> None:
-        product = _multi_capability_product()
+        product = _multi_implementation_product()
         first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
@@ -3464,7 +3464,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         async def run_selected_job(
             selected: SelectedJob, **arguments: object
         ) -> object:
-            if arguments["capability_key"] == first.identity.implementation_ref:
+            if arguments["implementation_ref"] == first.identity.implementation_ref:
                 self.assertIs(selected, first_selection)
                 self.assertIs(arguments["analysis_processor"], first_processor)
                 report = arguments["report_analysis_availability"]
@@ -3473,7 +3473,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 await report(False)
                 self.assertFalse(await wait())
                 return _job_cancelled()
-            self.assertEqual(arguments["capability_key"], second.identity.implementation_ref)
+            self.assertEqual(arguments["implementation_ref"], second.identity.implementation_ref)
             self.assertIs(selected, second_selection)
             self.assertIs(arguments["analysis_processor"], second_processor)
             await analysis_waiting.wait()
@@ -3521,7 +3521,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(second_processor.readiness_checks, 2)
 
     async def test_feed_unavailability_does_not_block_another_lane(self) -> None:
-        product = _multi_capability_product()
+        product = _multi_implementation_product()
         first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
@@ -3603,7 +3603,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         second_feed.read_job_feed_page.assert_awaited_once()
 
     async def test_reconciliation_hold_does_not_block_another_lane(self) -> None:
-        product = _multi_capability_product()
+        product = _multi_implementation_product()
         first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
@@ -3623,7 +3623,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             selected: SelectedJob, **arguments: object
         ) -> StartReconciliationNeeded:
             self.assertIs(selected, first_selection)
-            self.assertEqual(arguments["capability_key"], first.identity.implementation_ref)
+            self.assertEqual(arguments["implementation_ref"], first.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], first_processor)
             return StartReconciliationNeeded("attempt")
 
@@ -3704,7 +3704,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
     async def test_blocked_lane_recovery_does_not_delay_sibling_binding(
         self,
     ) -> None:
-        product = _multi_capability_product()
+        product = _multi_implementation_product()
         first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
@@ -4187,7 +4187,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         + sha256(command.canonical_body).hexdigest()
                     ),
                     reconciliation_reason="delivery_proven_not_committed",
-                    **_ADMISSION_CAPABILITY_FACTS,
+                    **_ADMISSION_IMPLEMENTATION_FACTS,
                 ),
             ],
         )
@@ -4968,7 +4968,7 @@ def _cleanup_facts(
     resource_name: str = "runtime",
 ) -> dict[str, str]:
     return {
-        "capability_key": identity.implementation_ref,
+        "implementation_ref": identity.implementation_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
         "runner_ref": identity.runner_ref,
         "resource_name": resource_name,
@@ -5048,7 +5048,7 @@ def _multi_lane_runtime_patches(
 class _MultiLaneAssemblyProbe:
     def __init__(self, product: ProviderProduct) -> None:
         self.product = product
-        self.plan = _multi_capability_plan(product)
+        self.plan = _multi_implementation_plan(product)
         self.close_events: list[str] = []
         self.stores = (
             _NamedTerminalIntents("first", self.close_events),
@@ -5105,7 +5105,7 @@ class _MultiLaneAssemblyProbe:
 
 class _MultiLaneActivationFailureProbe:
     def __init__(self) -> None:
-        base = _multi_capability_product()
+        base = _multi_implementation_product()
         self.definitions = tuple(
             item.definition for item in base.implementations
         )
@@ -5117,7 +5117,7 @@ class _MultiLaneActivationFailureProbe:
         self.runtimes = tuple(self._runtime(item) for item in self.definitions)
         implementations = self._implementations()
         self.product = ProviderProduct("multi_fixture", implementations, Mock())
-        self.plan = _multi_capability_plan(self.product)
+        self.plan = _multi_implementation_plan(self.product)
         self.stores = tuple(
             _NamedTerminalIntents(
                 f"{item.identity.implementation_ref}_store", self.lifecycle_events
@@ -5266,8 +5266,8 @@ class _MultiLaneCutoffProbe:
 
     @staticmethod
     def _product_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
-        product = _multi_capability_product()
-        plan = _multi_capability_plan(product)
+        product = _multi_implementation_product()
+        plan = _multi_implementation_plan(product)
         return product, replace(
             plan, shared=_shared_policy(drain_timeout=0.001)
         )
@@ -5448,7 +5448,7 @@ async def _second_store_failure_evidence(
     run_lanes = AsyncMock()
     try:
         await _run_multi_lane_provider(
-            product, _multi_capability_plan(product), open_store,
+            product, _multi_implementation_plan(product), open_store,
             make_operation, run_lanes
         )
     except RuntimeError as error:
@@ -5562,7 +5562,7 @@ def _product(
     )
 
 
-def _multi_capability_product() -> ProviderProduct:
+def _multi_implementation_product() -> ProviderProduct:
     first = _unopened_definition()
     second = replace(
         _unopened_definition(),
@@ -5584,7 +5584,7 @@ def _multi_capability_product() -> ProviderProduct:
     )
 
 
-def _multi_capability_plan(
+def _multi_implementation_plan(
     product: ProviderProduct,
 ) -> ProviderExecutionPlan:
     return ProviderExecutionPlan(
@@ -5604,7 +5604,7 @@ def _unexpected_store_close_fixture() -> tuple[
     AnalysisImplementationIdentity,
 ]:
     events: list[str] = []
-    product = _multi_capability_product()
+    product = _multi_implementation_product()
     first, second = (
         item.definition.identity for item in product.implementations
     )

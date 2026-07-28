@@ -411,7 +411,7 @@ class _AnalysisImplementationPreparationStartupError(_StartupValidationError):
         self.identity = identity
         self.preparation_stage = error.stage
         self.reason = error.reason
-        super().__init__("capability_preparation", error.reason)
+        super().__init__("analysis_implementation_preparation", error.reason)
 
 
 class _InvalidAnalysisRuntimeOwnerStartupError(_StartupValidationError):
@@ -420,9 +420,7 @@ class _InvalidAnalysisRuntimeOwnerStartupError(_StartupValidationError):
     def __init__(self, identity: AnalysisImplementationIdentity) -> None:
         self.identity = identity
         self.reason = "invalid_runtime_owner"
-        # Keep the established operator stage until the capability-keyed event
-        # vocabulary moves as one contract.
-        super().__init__("analysis_capability", self.reason)
+        super().__init__("analysis_implementation", self.reason)
 
 
 def _report_cleanup_failure(
@@ -453,7 +451,7 @@ def _implementation_cleanup_facts(
     resource_name: str,
 ) -> dict[str, str]:
     return {
-        "capability_key": identity.implementation_ref,
+        "implementation_ref": identity.implementation_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
         "runner_ref": identity.runner_ref,
         "resource_name": resource_name,
@@ -925,7 +923,7 @@ async def _run_provider(
                 ),
                 pace=_paced_wait,
                 task_name="provider-analysis-lanes",
-                task_failure_event="capability_lanes_failed",
+                task_failure_event="analysis_lanes_failed",
                 status_board=status_board,
                 shutdown_drain_timeout=(
                     plan.shared.shutdown_drain_timeout_seconds
@@ -1787,7 +1785,7 @@ async def _run_selected_job(
         try:
             outcome = await run_one(
                 selection,
-                capability_key=identity.implementation_ref,
+                implementation_ref=identity.implementation_ref,
                 authority=implementation.authority,
                 provider_client=provider_client,
                 analysis_processor=implementation.processor,
@@ -2380,7 +2378,7 @@ def _event(code: str, **facts: str) -> None:
 
 def _implementation_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
     return {
-        "capability_key": identity.implementation_ref,
+        "implementation_ref": identity.implementation_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
     }
 
@@ -2390,8 +2388,8 @@ def _report_implementation_activation_failure(
     reason: str,
 ) -> None:
     _LOGGER.error(
-        "provider_event=capability_activation_failed "
-        "capability_key=%s analysis_kind_ref=%s "
+        "provider_event=analysis_implementation_activation_failed "
+        "implementation_ref=%s analysis_kind_ref=%s "
         "reason=%s",
         identity.implementation_ref,
         identity.analysis_kind_ref,
@@ -2495,7 +2493,7 @@ def main(
                 )
             except _AnalysisImplementationPreparationStartupError as error:
                 _LOGGER.error(
-                    "provider_event=%s startup_stage=%s capability_key=%s "
+                    "provider_event=%s startup_stage=%s implementation_ref=%s "
                     "analysis_kind_ref=%s preparation_stage=%s reason=%s",
                     failure_event,
                     error.stage,
@@ -2507,7 +2505,7 @@ def main(
                 return 2
             except _InvalidAnalysisRuntimeOwnerStartupError as error:
                 _LOGGER.error(
-                    "provider_event=%s startup_stage=%s capability_key=%s "
+                    "provider_event=%s startup_stage=%s implementation_ref=%s "
                     "analysis_kind_ref=%s reason=%s",
                     failure_event,
                     error.stage,

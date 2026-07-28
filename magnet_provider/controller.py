@@ -750,7 +750,7 @@ class ProviderAnalysisProcessor(Protocol):
         *,
         progress: AttemptProgressReporter,
     ) -> AnalysisOutcome:
-        """Analyze one admitted request while reporting capability-neutral phases."""
+        """Analyze one admitted request while reporting implementation-neutral phases."""
 
         ...
 
@@ -1322,7 +1322,7 @@ _RunOneOutcome: TypeAlias = (
 async def run_one(
     selection: SelectedJob,
     *,
-    capability_key: str,
+    implementation_ref: str,
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
@@ -1345,7 +1345,7 @@ async def run_one(
 
     operation = _run_one_lifecycle(
         selection,
-        capability_key=capability_key,
+        implementation_ref=implementation_ref,
         authority=authority,
         provider_client=provider_client,
         analysis_processor=analysis_processor,
@@ -1370,7 +1370,7 @@ async def run_one(
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and reconciliation evidence through this frame.
-    del selection, capability_key, authority
+    del selection, implementation_ref, authority
     del provider_client, analysis_processor, terminal_intents
     del report_attempt_observation_availability
     del wait_before_attempt_observation
@@ -1396,7 +1396,7 @@ async def run_one(
 async def _run_one_lifecycle(
     selection: SelectedJob,
     *,
-    capability_key: str,
+    implementation_ref: str,
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
     analysis_processor: ProviderAnalysisProcessor,
@@ -1416,8 +1416,6 @@ async def _run_one_lifecycle(
         raise FatalRunError("selection_type")
     if type(authority) is not RunAuthority:
         raise FatalRunError("authority_type")
-    if not is_analysis_kind_ref(capability_key):
-        raise FatalRunError("capability_key")
     feed = selection.input_facts
     selected_analysis_kind = selection.analysis_kind_ref
     generation = authority.generation
@@ -1476,7 +1474,7 @@ async def _run_one_lifecycle(
         ) from None
     # Readiness is the last reversible gate before the start mutation. Keep it
     # inside the lifecycle owner so no caller can attach too early or begin an
-    # attempt before its analysis capability is available.
+    # attempt before its analysis implementation is available.
     if type(processor_ready) is not bool:
         raise FatalRunError("analysis_processor_readiness_result")
     if not processor_ready:
@@ -1575,7 +1573,7 @@ async def _run_one_lifecycle(
         # the opaque processor without entering the model-specific interface.
         outcome = await _process_while_job_is_active(
             request,
-            capability_key=capability_key,
+            implementation_ref=implementation_ref,
             analysis_kind_ref=analysis_kind_ref,
             job_ref=feed.job_ref,
             execution_attempt_ref=start_receipt.execution_attempt_ref,
@@ -1642,11 +1640,11 @@ async def _run_one_lifecycle(
             "provider_event=analysis_retry_boundary_violation "
             "provider_attempt_key=%s execution_attempt_ref=%s "
             "unavailability_kind=%s "
-            "capability_key=%s analysis_kind_ref=%s",
+            "implementation_ref=%s analysis_kind_ref=%s",
             attempt_key,
             start_receipt.execution_attempt_ref,
             outcome.kind,
-            capability_key,
+            implementation_ref,
             analysis_kind_ref,
         )
         raise FatalRunError(
@@ -1767,7 +1765,7 @@ class _InvalidProcessorAnalysisOutcome(RuntimeError):
 async def _process_while_job_is_active(
     request: AnalysisRequest,
     *,
-    capability_key: str,
+    implementation_ref: str,
     analysis_kind_ref: str,
     job_ref: str,
     execution_attempt_ref: str,
@@ -1826,7 +1824,7 @@ async def _process_while_job_is_active(
     analysis = asyncio.create_task(
         _process_until_available(
             request,
-            capability_key=capability_key,
+            implementation_ref=implementation_ref,
             analysis_kind_ref=analysis_kind_ref,
             execution_attempt_ref=execution_attempt_ref,
             analysis_processor=analysis_processor,
@@ -1901,7 +1899,7 @@ async def _process_while_job_is_active(
 async def _process_until_available(
     request: AnalysisRequest,
     *,
-    capability_key: str,
+    implementation_ref: str,
     analysis_kind_ref: str,
     execution_attempt_ref: str,
     analysis_processor: ProviderAnalysisProcessor,
@@ -1933,7 +1931,7 @@ async def _process_until_available(
                 "provider_event=progress_unconfirmed "
                 "provider_attempt_key=%s execution_attempt_ref=%s "
                 "condition_code=%s reason=condition_delivery_exception "
-                "capability_key=%s analysis_kind_ref=%s",
+                "implementation_ref=%s analysis_kind_ref=%s",
                 request.provider_attempt_key,
                 execution_attempt_ref,
                 (
@@ -1941,7 +1939,7 @@ async def _process_until_available(
                     if condition_code is None
                     else f'"{condition_code}"'
                 ),
-                capability_key,
+                implementation_ref,
                 analysis_kind_ref,
             )
 
@@ -1956,12 +1954,12 @@ async def _process_until_available(
                 "provider_attempt_key=%s execution_attempt_ref=%s "
                 "unavailability_kind=%s retry_count=%s "
                 "control_stage=recovery_publication "
-                "capability_key=%s analysis_kind_ref=%s",
+                "implementation_ref=%s analysis_kind_ref=%s",
                 request.provider_attempt_key,
                 execution_attempt_ref,
                 unavailable_kind,
                 retry_count,
-                capability_key,
+                implementation_ref,
                 analysis_kind_ref,
             )
             return AnalysisIndeterminate()
@@ -1970,12 +1968,12 @@ async def _process_until_available(
             "provider_event=analysis_retry_recovered "
             "provider_attempt_key=%s execution_attempt_ref=%s "
             "unavailability_kind=%s retry_count=%s "
-            "capability_key=%s analysis_kind_ref=%s",
+            "implementation_ref=%s analysis_kind_ref=%s",
             request.provider_attempt_key,
             execution_attempt_ref,
             unavailable_kind,
             retry_count,
-            capability_key,
+            implementation_ref,
             analysis_kind_ref,
         )
         return outcome
@@ -2013,12 +2011,12 @@ async def _process_until_available(
                         "provider_attempt_key=%s execution_attempt_ref=%s "
                         "unavailability_kind=%s retry_count=%s "
                         "control_stage=unavailable_publication "
-                        "capability_key=%s analysis_kind_ref=%s",
+                        "implementation_ref=%s analysis_kind_ref=%s",
                         request.provider_attempt_key,
                         execution_attempt_ref,
                         unavailable_kind,
                         retry_count,
-                        capability_key,
+                        implementation_ref,
                         analysis_kind_ref,
                     )
                     return AnalysisIndeterminate()
@@ -2027,11 +2025,11 @@ async def _process_until_available(
                     "provider_event=analysis_retry_started "
                     "provider_attempt_key=%s execution_attempt_ref=%s "
                     "unavailability_kind=%s "
-                    "capability_key=%s analysis_kind_ref=%s",
+                    "implementation_ref=%s analysis_kind_ref=%s",
                     request.provider_attempt_key,
                     execution_attempt_ref,
                     unavailable_kind,
-                    capability_key,
+                    implementation_ref,
                     analysis_kind_ref,
                 )
                 retry_started = True
@@ -2043,13 +2041,13 @@ async def _process_until_available(
                     "provider_event=analysis_retry_kind_changed "
                     "provider_attempt_key=%s execution_attempt_ref=%s "
                     "previous_unavailability_kind=%s unavailability_kind=%s "
-                    "retry_count=%s capability_key=%s analysis_kind_ref=%s",
+                    "retry_count=%s implementation_ref=%s analysis_kind_ref=%s",
                     request.provider_attempt_key,
                     execution_attempt_ref,
                     previous_kind,
                     unavailable_kind,
                     retry_count,
-                    capability_key,
+                    implementation_ref,
                     analysis_kind_ref,
                 )
             retry_count += 1
@@ -2059,12 +2057,12 @@ async def _process_until_available(
                     "provider_attempt_key=%s execution_attempt_ref=%s "
                     "unavailability_kind=%s retry_count=%s "
                     "control_stage=retry_wait "
-                    "capability_key=%s analysis_kind_ref=%s",
+                    "implementation_ref=%s analysis_kind_ref=%s",
                     request.provider_attempt_key,
                     execution_attempt_ref,
                     unavailable_kind,
                     retry_count,
-                    capability_key,
+                    implementation_ref,
                     analysis_kind_ref,
                 )
                 return AnalysisIndeterminate()
@@ -2075,12 +2073,12 @@ async def _process_until_available(
                 "provider_attempt_key=%s execution_attempt_ref=%s "
                 "unavailability_kind=%s retry_count=%s "
                 "control_stage=task_cancelled "
-                "capability_key=%s analysis_kind_ref=%s",
+                "implementation_ref=%s analysis_kind_ref=%s",
                 request.provider_attempt_key,
                 execution_attempt_ref,
                 unavailable_kind,
                 retry_count,
-                capability_key,
+                implementation_ref,
                 analysis_kind_ref,
             )
         raise
