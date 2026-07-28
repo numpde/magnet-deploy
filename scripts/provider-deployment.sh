@@ -278,15 +278,6 @@ visit_provider_implementations() {
     local callback=$1 manifest key
     shift
     for manifest in "${product_implementation_manifests[@]}"; do
-        read_implementation_fact key "$manifest" implementation_ref
-        "$callback" "$key" "$manifest" "$@"
-    done
-}
-
-visit_product_implementations_checked() {
-    local callback=$1 manifest key
-    shift
-    for manifest in "${product_implementation_manifests[@]}"; do
         read_implementation_fact key "$manifest" implementation_ref || return
         "$callback" "$key" "$manifest" "$@" || return
     done
@@ -426,7 +417,7 @@ load_provider_product_rendering() {
     load_provider_product_declaration || return
     local -A namespaces=()
     seed_provider_render_namespaces namespaces || return
-    visit_product_implementations_checked \
+    visit_provider_implementations \
         claim_implementation_render_namespaces namespaces || return
 }
 
@@ -501,7 +492,7 @@ render_provider_contract_inventory() {
     # This checkout projection selects the build argument. The Docker build
     # compares it with the installed PRODUCT before publishing the label.
     local -a records=()
-    visit_product_implementations_checked append_provider_contract_record records
+    visit_provider_implementations append_provider_contract_record records
     local joined
     printf -v joined '%s,' "${records[@]}"
     printf '{"implementations":[%s],"product_id":"%s"}' \
@@ -2066,7 +2057,7 @@ append_frozen_product_compose_files() {
         "$targets_name" "$gpus_name" "$images_name" "$files_name" || return
     require_source_file "$provider_compose" || return
     files+=(-f "$provider_compose")
-    visit_product_implementations_checked append_frozen_implementation_provider \
+    visit_provider_implementations append_frozen_implementation_provider \
         "$bundle" "$files_name" || return
     require_source_file "$provider_deployment_compose" || return
     files+=(-f "$provider_deployment_compose")
@@ -2126,7 +2117,7 @@ stage_deployment_input_bundle() {
     freeze_provider_input_file \
         "$live_config/deployment.toml" \
         "$stage_output/config/deployment.toml" || return
-    visit_product_implementations_checked freeze_implementation_input_bundle \
+    visit_provider_implementations freeze_implementation_input_bundle \
         "$live_config" "$secret_root" "$stage_output" || return
     freeze_provider_input_file \
         "$secret_root/provider.signing.private.json" \
@@ -2258,7 +2249,7 @@ append_product_compose_files() {
         "$targets" "$revision" "$platform" "$files_name" || return
     require_source_file "$provider_compose" || return
     files+=(-f "$provider_compose")
-    visit_product_implementations_checked append_implementation_provider \
+    visit_provider_implementations append_implementation_provider \
         "$deployment" "$files_name" || return
     require_source_file "$provider_deployment_compose" || return
     files+=(-f "$provider_deployment_compose")
@@ -3240,7 +3231,7 @@ run_deployment_status() {
     resolve_observed_deployment deployment
     local project="$deployment_project_prefix-$deployment"
     local -A runner_counts=()
-    visit_product_implementations_checked \
+    visit_provider_implementations \
         retain_status_runner runner_counts || return
     local container_snapshot container_status=0
     container_snapshot="$(
@@ -3481,7 +3472,7 @@ runner_service_for_implementation() {
 
 follow_runner_logs() {
     local -a choices=()
-    visit_product_implementations_checked append_implementation_choice choices || return
+    visit_provider_implementations append_implementation_choice choices || return
     local implementation service
     resolve_operator_input implementation IMPLEMENTATION \
         "${IMPLEMENTATION_INPUT_ORIGIN:-}" "${IMPLEMENTATION_INPUT:-}" \
