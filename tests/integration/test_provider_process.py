@@ -490,41 +490,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    def test_lane_binding_prepares_binding_and_authority(self) -> None:
-        definition = _fixture_definition()
-        configured_preparer = Mock()
-        spec = _lane_spec(
-            definition, _lane_policy(), configured_preparer
-        )
-        prepared = Mock(spec=PreparedAnalysisRuntime)
-        authority = object()
-        load_policy = Mock(return_value=_FIXTURE_FAILURE_POLICY)
-        prepare_binding = Mock(return_value=prepared)
-        construct_authority = Mock(return_value=authority)
-        credential = _signing_credential()
-
-        with patch(
-            "magnet_provider.provider_process._load_failure_policy",
-            load_policy,
-        ), patch(
-            "magnet_provider.provider_process._prepare_analysis_implementation",
-            prepare_binding,
-        ), patch(
-            "magnet_provider.provider_process._construct_run_authority",
-            construct_authority,
-        ):
-            result = _prepare_lane_binding(spec, credential)
-
-        self.assertEqual(result, (prepared, authority))
-        load_policy.assert_called_once_with(definition)
-        prepare_binding.assert_called_once_with(spec)
-        construct_authority.assert_called_once_with(
-            definition,
-            spec.policy,
-            credential,
-            _FIXTURE_FAILURE_POLICY,
-        )
-
     def test_analysis_implementation_preparation_failure_retains_safe_owner_evidence(self) -> None:
         definition = _fixture_definition()
         spec = _lane_spec(

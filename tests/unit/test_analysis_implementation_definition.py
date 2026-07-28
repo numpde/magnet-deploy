@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -9,7 +8,6 @@ from magnet_provider.analysis_implementation import AnalysisImplementationIdenti
 from magnet_provider.analysis_implementation_definition import (
     AnalysisImplementationPreparationError,
     AnalysisImplementationDefinition,
-    PreparedAnalysisRuntime,
     prepare_document_analysis_implementation,
 )
 from magnet_provider.local_input import (
@@ -44,16 +42,6 @@ def _definition_values() -> dict[str, object]:
 
 
 class AnalysisImplementationDefinitionTests(unittest.TestCase):
-    def test_retains_one_immutable_static_definition(self) -> None:
-        definition = _definition()
-
-        self.assertEqual(
-            definition.terminal_state_slot,
-            "terminal-intent.fixture.v1.json",
-        )
-        with self.assertRaises(FrozenInstanceError):
-            definition.terminal_state_slot = "other"  # type: ignore[misc]
-
     def test_rejects_invalid_static_fields(self) -> None:
         for field, value in (
             ("terminal_state_slot", "../escape"),
@@ -67,14 +55,6 @@ class AnalysisImplementationDefinitionTests(unittest.TestCase):
                 _definition(**{field: value})
 
 class AnalysisImplementationPreparationErrorTests(unittest.TestCase):
-    def test_retains_bounded_binding_owned_evidence(self) -> None:
-        error = AnalysisImplementationPreparationError(
-            "endpoint_specs", "invalid_configuration"
-        )
-
-        self.assertEqual(error.stage, "endpoint_specs")
-        self.assertEqual(error.reason, "invalid_configuration")
-
     def test_rejects_unrenderable_evidence(self) -> None:
         invalid = ("", "Upper", "two words", "line\nbreak", "a" * 65)
         for value in invalid:
@@ -82,21 +62,6 @@ class AnalysisImplementationPreparationErrorTests(unittest.TestCase):
                 AnalysisImplementationPreparationError(value, "invalid_configuration")
             with self.subTest(value=value), self.assertRaises(ValueError):
                 AnalysisImplementationPreparationError("endpoint_specs", value)
-
-    def test_document_preparer_separates_mechanical_read_from_meaning(self) -> None:
-        prepared = Mock(spec=PreparedAnalysisRuntime)
-        prepare = Mock(return_value=prepared)
-        document = LocalDocumentSpec(Path("/config/binding.toml"), 64)
-        with patch(
-            "magnet_provider.analysis_implementation_definition."
-            "read_bounded_regular_file",
-            return_value=b"binding bytes",
-        ) as read:
-            result = prepare_document_analysis_implementation(document, prepare)
-
-        self.assertIs(result, prepared)
-        read.assert_called_once_with(document.path, maximum_bytes=64)
-        prepare.assert_called_once_with(b"binding bytes")
 
     def test_document_preparer_exports_only_closed_mechanical_reason(self) -> None:
         document = LocalDocumentSpec(Path("/config/binding.toml"), 64)

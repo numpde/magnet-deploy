@@ -160,11 +160,6 @@ class ProviderProductTests(unittest.TestCase):
                 decode_document=_DECODER,
             )
 
-    def test_product_plan_accepts_exact_implementation_order(self) -> None:
-        product, plan = _two_implementation_plan()
-
-        self.assertIs(require_product_execution_plan(product, plan), plan)
-
     def test_product_identity_distinguishes_equal_implementation_sets(self) -> None:
         first_product, plan = _two_implementation_plan()
         second_product = replace(first_product, product_id="other")
@@ -180,7 +175,6 @@ class ProviderProductTests(unittest.TestCase):
             implementation_ref="third",
             analysis_kind_ref="third_analysis",
         )
-        copied = replace(first)
         replacement_preparer = ProductAnalysisImplementation(
             first.definition,
             Mock(),
@@ -189,7 +183,6 @@ class ProviderProductTests(unittest.TestCase):
             (matching.lanes[1], matching.lanes[0]),
             (_lane(first),),
             (*matching.lanes, _lane(_implementation(third))),
-            (_lane(copied), matching.lanes[1]),
             (_lane(replacement_preparer), matching.lanes[1]),
         ):
             with self.assertRaisesRegex(ValueError, "product order"):

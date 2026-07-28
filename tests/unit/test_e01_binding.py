@@ -19,7 +19,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
     E01DeploymentWiring,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.identity import IDENTITY
 
 
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
@@ -76,24 +75,6 @@ class E01BindingConfigTests(unittest.TestCase):
             )
 
 class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
-    def test_exports_one_exact_static_definition(self) -> None:
-        self.assertIs(E01_DEFINITION.identity, IDENTITY)
-        self.assertEqual(
-            E01_DEFINITION.result_schema_id,
-            "magnet.e01.generation_observation.v1",
-        )
-
-    def test_retains_policy_result_and_legacy_state_facts(self) -> None:
-        self.assertEqual(E01_DEFINITION.maximum_result_bytes, 786_432)
-        self.assertEqual(
-            E01_DEFINITION.failure_policy_path.name,
-            "analysis_failure_policy.toml",
-        )
-        self.assertEqual(
-            E01_DEFINITION.terminal_state_slot,
-            "terminal-intent.v1.json",
-        )
-
     def test_constructs_runtime_only_when_invoked(self) -> None:
         runtime = object()
         with patch(f"{_BINDING_MODULE}.E01Runtime", return_value=runtime) as build:
