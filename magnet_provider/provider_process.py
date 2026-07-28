@@ -315,12 +315,7 @@ class _ProviderStatusBoard:
         return "ready" if facts.runner_ready else None
 
     def _lane(self, capability_key: str) -> _CapabilityStatusFacts:
-        try:
-            return self._facts[capability_key]
-        except KeyError:
-            raise ValueError(
-                "status capability is not in this provider product"
-            ) from None
+        return self._facts[capability_key]
 
     @staticmethod
     def _require_boolean(value: object) -> None:

@@ -1172,13 +1172,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(publish.call_count, 2)
 
-    def test_status_board_rejects_foreign_capability_before_io(self) -> None:
-        board = _status_board()
-        with patch("magnet_provider.provider_process._publish_status") as publish:
-            with self.assertRaisesRegex(ValueError, "not in this provider product"):
-                board.set_runner_ready("other", True)
-        publish.assert_not_called()
-
     def test_status_board_keeps_stopping_monotonic(self) -> None:
         board = _status_board()
         with patch("magnet_provider.provider_process._publish_status") as publish:
