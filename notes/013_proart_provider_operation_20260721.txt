@@ -110,7 +110,7 @@ Edit `config/deployments/nmr-dapp32-com/provider.toml`:
 origin = "https://nmr.dapp32.com"
 http_io_timeout_seconds = 30
 
-[capabilities.e01.run_generation]
+[implementations.e01.run_generation]
 id = "<approved-stable-generation>"
 not_before = <approved-UTC-timestamp>
 ```
@@ -145,7 +145,7 @@ make runner/image/build \
 
 Start the named provider and runner with the ordinary public-HTTPS target:
 
-Set `capabilities.e01.target` and its `gpu_device` in
+Set `implementations.e01.target` and its `gpu_device` in
 `config/deployments/nmr-dapp32-com/deployment.toml`, then run:
 
 ```sh
@@ -162,7 +162,7 @@ edge published through the same Docker host gateway with a private CA.
 ```sh
 make provider/deployment/status DEPLOYMENT=nmr-dapp32-com
 make provider/logs DEPLOYMENT=nmr-dapp32-com
-make runner/logs DEPLOYMENT=nmr-dapp32-com
+make runner/logs DEPLOYMENT=nmr-dapp32-com IMPLEMENTATION=e01
 ```
 
 `status` must report the provider healthy and the lifecycle `ready`. Provider

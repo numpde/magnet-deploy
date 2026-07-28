@@ -15,20 +15,14 @@ repository history. Maintain this note and the lifecycle overview only.
 Decision in one paragraph
 -------------------------
 
-Add one provider process beside the existing runner owner/worker processes.
-The process root first claims and drains one durable terminal-command slot
-through the existing Server A client. Only then does it construct the E01
-runtime and enter one private serial admission loop. The runtime binds its
-interpreter, processor, and runner resources behind one child lifetime. The
-loop retains one feed traversal at a time and delegates one selected Job to the
-existing controller. The process root owns pacing, status, signals, and parent
-teardown because they are one lifetime policy. Do not add a polling facade,
-task registry, or status service for this first consumer.
-
-DESIGN-SMELL: A public product root now selects a closed tuple of capability
-definitions, but the implemented process lifetime still rejects any tuple with
-more than one member. Independently bound analysis-kind resources cannot yet
-run as sibling lanes under the same provider process.
+Add one provider process beside the runner owner/worker processes. The selected
+product supplies a closed tuple of analysis implementations. For each one, the
+process root claims and drains its durable terminal-command slot before
+preparing that implementation's runtime and entering its private serial
+admission lane. Each runtime binds its interpreter, processor, and runner
+resources behind one child lifetime. The process root shares Server A access,
+status, signals, and bounded parent teardown across the lanes. Do not add a
+runtime plug-in registry: product composition remains static and reviewed.
 
 
 Current facts and target facts
@@ -49,17 +43,17 @@ Current, implemented boundaries:
   intent through authoritative receipt or reconciliation.
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   process-facing processor, child-lifetime, and cleanup-evidence contract.
-- `~/repos/magnet-deploy/magnet_provider/analysis_capability.py` owns the
-  capability-identity contract, named runtime owner, and validated
+- `~/repos/magnet-deploy/magnet_provider/analysis_implementation.py` owns the
+  implementation-identity contract, named runtime owner, and validated
   authority/runtime binding.
-- `~/repos/magnet-deploy/magnet_provider/capability_definition.py` owns the
+- `~/repos/magnet-deploy/magnet_provider/analysis_implementation_definition.py` owns the
   immutable declaration contract consumed by the process root.
-- `~/repos/magnet-deploy/magnet_provider/capability_lane.py` pairs one selected
+- `~/repos/magnet-deploy/magnet_provider/analysis_lane.py` pairs one selected
   definition with its generic lane policy and resource-free binding preparer;
   its live context retains the bound runtime and borrowed process ports without
   acquiring their cleanup authority.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
-  capability tuple selected for one provider product.
+  implementation tuple selected for one provider product.
 - `~/repos/magnet-deploy/products/default/provider/magnet_provider_products/default/__init__.py`
   is the production composition root and selects the E01 definition.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
@@ -88,9 +82,9 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
   persisted signing-credential document contract.
 - `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
-  file loading, consumption of the product-selected definition, initial
-  readiness, serial admission, status, signals, bounded drain, and parent
-  cleanup order. It contains no E01 implementation import.
+  file loading, consumption of the product-selected definitions, initial
+  readiness, per-implementation serial admission, status, signals, bounded
+  drain, and parent cleanup order. It contains no E01 implementation import.
 
 The production deployment now consists of:
 
@@ -112,9 +106,10 @@ records their exact installer input. The target's Compose overlay separately
 owns device-specific runtime access. This keeps image mechanics shared without
 inventing a second target registry.
 
-This shape adds one durable terminal outbox, not a database, attempt journal,
-cursor, local queue, worker pool, generic runner registry, service framework,
-or fourth local interpreter process. Server A remains the lifecycle authority.
+This shape adds one durable terminal outbox per implementation, not a database,
+attempt journal, cursor, local queue, worker pool, generic runner registry,
+service framework, or fourth local interpreter process. Server A remains the
+lifecycle authority.
 
 
 Processes and trust boundaries
@@ -172,24 +167,24 @@ Caller progress
     processor does not learn HTTP or attempt identity.
 
 Runtime lifetime
-    `magnet_provider/provider_process.py` invokes the selected definition's
-    construction hooks and owns one serial admission task, pacing, lifecycle
-    status, stop requests, exit status, and cleanup order. Polling remains a
-    private function in this module because all of its decisions immediately
-    change process state or lifetime.
+    `magnet_provider/provider_process.py` invokes each selected definition's
+    construction hooks and owns its serial admission task, pacing, lifecycle
+    status, stop requests, exit status, and cleanup order. Lane polling remains
+    private in this module because all of its decisions immediately change
+    process state or lifetime.
 
 Persisted startup documents
     `magnet_provider/startup_documents.py` parses configuration and signing
     credentials from already-bounded bytes. The process root remains the owner
     of paths and safe file reads. The product-selected definition interprets
-    its capability bytes and prepares its runtime. This prevents production
+    its binding document and prepares its runtime. This prevents production
     startup and preflight from interpreting the same documents differently
     without hiding model choice in a generic settings module.
 
 Deployment lifetime
     One operator-selected `DEPLOYMENT` owns the config and secret paths,
-    Compose project, lifecycle lock, provider and runner containers, private
-    UDS, and retained terminal-delivery volume. Provider and runner images stay
+    Compose project, lifecycle lock, provider and selected runner containers,
+    private UDS, and retained terminal-delivery volume. Provider and runner images stay
     deployment-independent and may be shared. Make remains the host entrypoint:
     `config` and `up` select deployment, runner, and target; status, logs, and
     teardown address the deployment alone.
@@ -267,17 +262,19 @@ Operator sequence and effect state
 1. Initialize one named deployment, build the provider image, then install its
    API-issued credential and configure its API and interpreter endpoints as
    described in `~/repos/magnet-deploy/README.md`.
-2. From a clean committed checkout, build one selected runner image. The
+2. From a clean committed checkout, build each selected runner image. The
    independently derived provider and runner input IDs allow either image to be
    reused after unrelated commits.
-3. Select each capability target in the deployment's `deployment.toml`, then
+3. Select each implementation target in the deployment's `deployment.toml`, then
    run `provider/deployment/up` with explicit `DEPLOYMENT`; the selected
    provider product supplies its runners.
-4. Use `provider/deployment/status` with `DEPLOYMENT` to observe both containers and, while the
-   provider is running, its live lifecycle record.
-5. Use `provider/deployment/down` with `DEPLOYMENT` to remove the provider and runner containers. It
-   preserves project volumes, including the private terminal slot, as well as
-   images, configuration, credentials, and model artifacts.
+4. Use `provider/deployment/status` with `DEPLOYMENT` to observe the provider
+   and selected runner containers and, while the provider is running, its live
+   lifecycle record.
+5. Use `provider/deployment/down` with `DEPLOYMENT` to remove the provider and
+   runner containers. It preserves project volumes, including the private
+   terminal slots, as well as images, configuration, credentials, and model
+   artifacts.
 
 For same-host access, use `provider/deployment/config/localhost` or
 `provider/deployment/up/localhost` with `LOCALHOST_CA_CERTIFICATE` naming the
@@ -550,14 +547,16 @@ duplicate that taxonomy or contain command content. Live outbox retries forward
 their typed operation and reason to the process event owner, which reports the
 first exact cause for each of the three bounded retry stages rather than logging
 at polling cadence.
-Process-root analysis-availability and reconciliation events name the capability
-key and analysis kind. Runner-readiness events additionally name the runner ref;
+Process-root analysis-availability and reconciliation events name the
+implementation ref and analysis kind. Runner-readiness events additionally name
+the runner ref;
 they do not claim that every analysis outage or reconciliation was runner-caused.
-Controller retry-family and retry-condition delivery events carry the same key
-and kind as diagnostic facts; neither fact selects lifecycle policy.
+Controller retry-family and retry-condition delivery events carry the same
+implementation ref and analysis kind as diagnostic facts; neither fact selects
+lifecycle policy.
 During retained-terminal recovery those facts identify the statically assigned
 owner of the current terminal slot; the v1 record does not persist a separate
-historical capability identity.
+historical implementation identity.
 
 
 Error audiences
@@ -646,7 +645,7 @@ it decides which classified E01 occurrences are submitted to the API and owns
 their fixed public messages. It is loaded once for each provider process.
 
 The process policy identifies the selected product and keys every generic lane
-policy by capability. Required values have no ambient fallback or guessed
+policy by implementation ref. Required values have no ambient fallback or guessed
 default. E01 kind, prompts, result policy, UDS path, artifacts, device, and
 protocol limits remain code or deployment facts at their existing owners.
 CPU/CUDA target and GPU UUID remain host deployment selectors. The process root
@@ -711,10 +710,11 @@ The relevant sibling authorities are:
 The projection—not a hand-copied field list—must make the supported envelope
 testable in this repository. Production never imports a sibling checkout.
 Live deployment secrets remain operator-owned inputs. `provider/deployment/up`
-copies the selected configuration, credential, and capability secret files into
-one private provider-readable generation before startup validation. Validation,
-activation, and later Docker restart therefore consume the same retained bytes;
-the provider never receives access to the mutable live source files.
+copies the selected configuration, credential, and each implementation's secret
+inputs into one private provider-readable generation before startup validation.
+Validation, activation, and later Docker restart therefore consume the same
+retained bytes; the provider never receives access to the mutable live source
+files.
 
 The projected progress route publishes the `PUT` command with
 `preparing`/`running` and a 200 JSON receipt bound to the attempt, phase, and
@@ -731,13 +731,13 @@ Shutdown and resource ownership
 Signal handlers only set a stop event. The process root then:
 
 1. stops admission and publishes `stopping`;
-2. lets the sole active operation drain until one absolute deadline;
+2. lets every active lane operation drain until one absolute deadline;
 3. classifies a normally drained outcome before cleanup;
 4. if the deadline expires, marks shutdown forced and nonzero, wakes delay-only
-   active-operation pacing, closes the Server A client first, then closes the
-   interpreter client and runner owner concurrently; and
-5. joins the active operation and both HTTP adapters' already-owned bounded
-   response-release tasks before process exit.
+   lane pacing, closes the shared Server A client first, then closes every
+   published analysis runtime concurrently; and
+5. joins every lane operation plus the shared and per-runtime response cleanup
+   before process exit.
 
 Closing Server A first blocks this process from beginning a later delivery
 after local result production is interrupted. It does not decide whether a
@@ -748,7 +748,7 @@ or retry failures do not manufacture a fatal or reconciliation report. A close
 failure does not strand
 the other owners: it is retained through the inner interruption and published
 by the process root as secondary `cleanup_failed` evidence naming the safe
-owned operation. Capability-runtime cleanup also names its capability and
+owned operation. Analysis-runtime cleanup also names its implementation and
 resource owner; shared-process cleanup remains unattributed. Exception content
 stays private and cannot replace the primary failure.
 Repeated SIGINT or SIGTERM remains the same idempotent stop request throughout
@@ -819,7 +819,7 @@ First implementation shape
 Add files only with these consumers:
 
     magnet_provider/provider_process.py       process root and private loop
-    magnet_provider/provider_product.py       closed capability selection
+    magnet_provider/provider_product.py       closed implementation selection
     magnet_provider/process_config_v1_2.py    generic process-policy schema
     magnet_provider_products/default/         production composition root
     magnet_provider/startup_documents.py      persisted startup documents

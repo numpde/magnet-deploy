@@ -103,7 +103,7 @@ def _seed_for(provider_attempt_key: str) -> int:
 
 
 def _decode_policy() -> dict[str, JsonValue]:
-    # These settings are part of this E01 inference capability, not choices a
+    # These settings are part of this E01 implementation, not choices a
     # generic processor or caller may vary independently of the loaded model.
     return {
         "do_sample": True,

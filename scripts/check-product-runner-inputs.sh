@@ -18,15 +18,15 @@ check_implementation_runner() {
     local manifest=$1 runner checker
     [[ "$manifest" =~ ^models/[a-z0-9][a-z0-9_]*/provider/deployment\.toml$ ]] ||
         fail "provider product contains an unsupported implementation declaration: $manifest"
-    # Product membership selects the capability; that capability's runner_ref
-    # selects the independently owned runner check.
+    # Product membership selects the implementation; its runner_ref selects the
+    # independently owned runner check.
     runner="$(python3 -B -P "$toml_adapter" string \
         "$repo_root/$manifest" runner_ref)" || return
     [[ "$runner" =~ ^[a-z0-9][a-z0-9_]*$ ]] ||
-        fail "provider capability declares an invalid runner_ref: $manifest"
+        fail "provider implementation declares an invalid runner_ref: $manifest"
     checker="$repo_root/models/$runner/runner/check-inputs.sh"
     [[ -f "$checker" && ! -L "$checker" && -x "$checker" ]] ||
-        fail "provider capability runner has no executable input check: $runner"
+        fail "provider implementation runner has no executable input check: $runner"
     "$checker"
 }
 

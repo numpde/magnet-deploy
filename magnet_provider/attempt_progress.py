@@ -1,4 +1,4 @@
-"""Own capability-neutral progress commands bound to the provider API."""
+"""Own analysis-implementation-neutral progress commands bound to the provider API."""
 
 from __future__ import annotations
 
