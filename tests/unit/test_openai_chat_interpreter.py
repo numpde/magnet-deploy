@@ -143,36 +143,6 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "invalid interpreter base URL"):
                 load_openai_chat_endpoint_specs(directory)
 
-    async def test_bind_requires_an_exact_nonempty_spec_tuple(self) -> None:
-        policy = OpenAIChatCallPolicy(
-            request_timeout_seconds=4,
-            turn_timeout_seconds=10,
-        )
-        async with httpx.AsyncClient() as client:
-            for specs in ((), [], (object(),)):
-                with self.subTest(specs=specs), self.assertRaises(TypeError):
-                    bind_openai_chat_endpoints(  # type: ignore[arg-type]
-                        specs,
-                        policy,
-                        http_client=client,
-                    )
-
-    async def test_bind_requires_an_exact_call_policy(self) -> None:
-        spec = OpenAIChatEndpointSpec(
-            configuration_id="only",
-            url="https://example.test/chat/completions",
-            api_key="secret",
-            model="model",
-            reasoning_effort=None,
-        )
-        async with httpx.AsyncClient() as client:
-            with self.assertRaisesRegex(TypeError, "exact OpenAIChatCallPolicy"):
-                bind_openai_chat_endpoints(  # type: ignore[arg-type]
-                    (spec,),
-                    object(),
-                    http_client=client,
-                )
-
     async def test_ordered_configs_make_standard_chat_completion_calls(self) -> None:
         requests: list[httpx.Request] = []
 

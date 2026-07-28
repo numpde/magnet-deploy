@@ -362,7 +362,9 @@ def load_openai_chat_endpoint_specs(
         raise ValueError("interpreter configuration directory has no TOML files")
     configs = tuple(_parse_config(raw) for raw in raw_configs)
     specs = tuple(_prepare_endpoint_spec(config) for config in configs)
-    specs = _require_endpoint_specs(specs)
+    configuration_ids = [spec.configuration_id for spec in specs]
+    if len(set(configuration_ids)) != len(configuration_ids):
+        raise ValueError("interpreter configuration IDs must be unique")
     return specs
 
 
@@ -375,9 +377,6 @@ def bind_openai_chat_endpoints(
 ) -> OpenAIChatEndpoints:
     """Bind prepared endpoint facts to one live HTTP and release owner."""
 
-    _require_endpoint_specs(specs)
-    if type(policy) is not OpenAIChatCallPolicy:
-        raise TypeError("policy must be an exact OpenAIChatCallPolicy")
     if not isinstance(http_client, httpx.AsyncClient):
         raise TypeError("http_client must be an httpx.AsyncClient")
     pending_response_releases: set[asyncio.Task[None]] = set()
@@ -487,24 +486,6 @@ def _require_reasoning_effort(value: object) -> None:
         type(value) is not str or value not in _REASONING_EFFORTS
     ):
         raise ValueError("invalid interpreter reasoning effort")
-
-
-def _require_endpoint_specs(
-    specs: object,
-) -> tuple[OpenAIChatEndpointSpec, ...]:
-    if type(specs) is not tuple or not specs:
-        raise TypeError("specs must be a non-empty exact tuple")
-    if len(specs) > MAX_INTERPRETER_ENDPOINTS:
-        raise ValueError(
-            f"at most {MAX_INTERPRETER_ENDPOINTS} interpreter endpoints are supported"
-        )
-    if any(type(spec) is not OpenAIChatEndpointSpec for spec in specs):
-        raise TypeError("specs must contain exact OpenAIChatEndpointSpec values")
-    prepared = cast(tuple[OpenAIChatEndpointSpec, ...], specs)
-    configuration_ids = [spec.configuration_id for spec in prepared]
-    if len(set(configuration_ids)) != len(configuration_ids):
-        raise ValueError("interpreter configuration IDs must be unique")
-    return prepared
 
 
 def _chat_completions_url(value: object) -> str:
