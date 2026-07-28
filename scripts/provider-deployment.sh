@@ -173,24 +173,20 @@ readonly provider_validation_operation=provider-startup-validation
 readonly provider_fixture_init_operation=provider-proof-fixture-init
 
 product_runner_service=
-product_session_volume=
 product_compose=
 product_check_compose=
 product_runner_ref=
 product_runner_image_environment=
 product_gpu_device_environment=
 product_binding_config_path=
-product_binding_config_template=
 product_binding_config_environment=
 product_secret_input_path=
-product_secret_example_template=
 product_secret_input_environment=
 provider_product_id=
 
 retain_product_topology() {
     local manifest=$1
     read_capability_fact product_runner_service "$manifest" runner_service
-    read_capability_fact product_session_volume "$manifest" runner_volume
     read_capability_fact \
         product_runner_image_environment "$manifest" runner_image_environment
     read_capability_fact \
@@ -201,25 +197,23 @@ retain_product_topology() {
 }
 
 retain_product_inputs() {
-    local key=$1 manifest=$2 secret_template
+    local key=$1 manifest=$2
     # The capability key fixes its deployed document and reviewed template name.
     product_binding_config_path="capabilities/$key.toml"
-    product_binding_config_template="${manifest%/*}/$key.toml.example"
     read_capability_fact \
         product_binding_config_environment "$manifest" \
         binding_config_environment
     read_capability_path_component \
         product_secret_input_path "$manifest" secret_input_path
-    read_capability_fact secret_template "$manifest" secret_example_template
-    product_secret_example_template="$repo_root/$secret_template"
     read_capability_fact \
         product_secret_input_environment "$manifest" secret_input_environment
 }
 
-retain_single_product_capability() {
+retain_e01_proof_capability() {
     [[ -z "$product_compose" ]] ||
-        fail 'deployment currently supports exactly one product capability'
+        fail 'E01 provider proof requires an E01-only product'
     local key=$1 manifest=$2
+    [[ "$key" == e01 ]] || fail 'E01 provider proof requires capability e01'
     read_capability_fact product_runner_ref "$manifest" runner_ref
     retain_product_topology "$manifest"
     retain_product_inputs "$key" "$manifest"
@@ -395,9 +389,9 @@ read_selected_gpu() {
     done
 }
 
-load_provider_product_deployment() {
+load_e01_provider_proof() {
     load_provider_product_declaration
-    visit_provider_capabilities retain_single_product_capability
+    visit_provider_capabilities retain_e01_proof_capability
     [[ -n "$product_compose" ]] ||
         fail 'provider product declares no deployable capability'
     [[ -n "$product_binding_config_path" ]] ||
@@ -1441,9 +1435,9 @@ reconcile_owned_provider_fixture_init_container() {
     fi
 }
 
-# DESIGN-SMELL: The default product still supplies one E01-specific proof
-# composition and semantic case rather than capability-owned proof inputs.
-run_provider_check() (
+# The only semantic fixture is E01-specific. Keep this boundary honest until a
+# second binding supplies the first materially different proof contract.
+run_e01_provider_check() (
     [[ $# -eq 1 ]] || fail \
         'provider proof requires exactly one repository-owned scenario'
     local scenario=$1
@@ -3531,7 +3525,7 @@ case "$action" in
     status) load_provider_product_declaration ;;
     runner-logs) load_provider_product_declaration ;;
     provider-check|provider-interpreter-outage-check)
-        load_provider_product_deployment
+        load_e01_provider_proof
         ;;
     up) load_provider_product_rendering ;;
     init) load_provider_product_declaration ;;
@@ -3543,9 +3537,9 @@ case "$action" in
     init) initialize_deployment ;;
     list) list_deployments ;;
     provider-build) build_provider_image ;;
-    provider-check) run_provider_check nominal ;;
+    provider-check) run_e01_provider_check nominal ;;
     provider-interpreter-outage-check) \
-        run_provider_check interpreter-outage ;;
+        run_e01_provider_check interpreter-outage ;;
     provider-logs) follow_deployment_logs provider provider ;;
     runner-build) build_runner_image ;;
     runner-check) run_runner_check ;;
