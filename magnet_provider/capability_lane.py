@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Protocol, TypeAlias, runtime_checkable
+from typing import Protocol, TypeAlias
 
 from magnet_provider.analysis_capability import BoundAnalysisCapability
 from magnet_provider.capability_definition import (
@@ -22,7 +22,6 @@ CapabilityLanePace: TypeAlias = Callable[
 ]
 
 
-@runtime_checkable
 class CapabilityStatusBoard(Protocol):
     stop_event: asyncio.Event
 
@@ -77,20 +76,6 @@ class CapabilityLaneContext:
     terminal_intents: TerminalIntentRecoveryStore
     status_board: CapabilityStatusBoard
     pace: CapabilityLanePace
-
-    def __post_init__(self) -> None:
-        if type(self.spec) is not CapabilityLaneSpec:
-            raise TypeError("spec must be an exact CapabilityLaneSpec")
-        if type(self.capability) is not BoundAnalysisCapability:
-            raise TypeError("capability must be an exact BoundAnalysisCapability")
-        if self.capability.identity != self.spec.registration.definition.identity:
-            raise ValueError("capability identity does not match lane definition")
-        if not isinstance(self.status_board, CapabilityStatusBoard):
-            raise TypeError("status_board must retain lane status facts")
-        if type(self.status_board.stop_event) is not asyncio.Event:
-            raise TypeError("status_board must own an exact asyncio.Event")
-        if not callable(self.pace):
-            raise TypeError("pace must be callable")
 
     @property
     def stop_event(self) -> asyncio.Event:

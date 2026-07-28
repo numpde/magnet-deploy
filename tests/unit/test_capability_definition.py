@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import Mock, patch
 
 from magnet_provider.analysis_capability import CapabilityIdentity
-from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.capability_definition import (
     CapabilityPreparationError,
     CapabilityDefinition,
@@ -44,9 +43,7 @@ def _definition_values() -> dict[str, object]:
 
 class CapabilityDefinitionTests(unittest.TestCase):
     def test_retains_one_immutable_static_definition(self) -> None:
-        definition = _definition(
-            maximum_result_bytes=MAX_CANONICAL_RESULT_BYTES,
-        )
+        definition = _definition()
 
         self.assertEqual(
             definition.terminal_state_slot,
@@ -57,12 +54,6 @@ class CapabilityDefinitionTests(unittest.TestCase):
 
     def test_rejects_invalid_static_fields(self) -> None:
         for field, value in (
-            ("identity", object()),
-            ("result_schema_id", ""),
-            ("maximum_result_bytes", True),
-            ("maximum_result_bytes", MAX_CANONICAL_RESULT_BYTES + 1),
-            ("failure_policy_path", "/not/a/path"),
-            ("failure_policy_path", Path("relative-policy.toml")),
             ("terminal_state_slot", "../escape"),
             ("terminal_state_slot", "terminal-intent.fixture.v1"),
             ("terminal_state_slot", "terminal-intent.fixture.v1.json.lock"),
@@ -72,18 +63,6 @@ class CapabilityDefinitionTests(unittest.TestCase):
                 (TypeError, ValueError)
             ):
                 _definition(**{field: value})
-
-    def test_rejects_non_callable_hooks(self) -> None:
-        with self.assertRaises(TypeError):
-            _definition(parse_failure_policy=object())
-
-    def test_rejects_definition_subclass(self) -> None:
-        class DefinitionSubclass(CapabilityDefinition):
-            pass
-
-        with self.assertRaisesRegex(TypeError, "exact CapabilityDefinition"):
-            DefinitionSubclass(**_definition_values())  # type: ignore[arg-type]
-
 
 class CapabilityPreparationErrorTests(unittest.TestCase):
     def test_retains_bounded_binding_owned_evidence(self) -> None:

@@ -9,10 +9,6 @@ from typing import Protocol
 
 from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntime
-from magnet_provider.attempt_outcome import (
-    MAX_CANONICAL_RESULT_BYTES,
-    require_result_schema_id,
-)
 from magnet_provider.controller import AnalysisFailurePolicy
 from magnet_provider.local_input import (
     LocalDocumentSpec,
@@ -110,41 +106,14 @@ class CapabilityDefinition:
     terminal_state_slot: str
 
     def __post_init__(self) -> None:
-        _validate_definition(self)
-
-
-def _validate_definition(definition: CapabilityDefinition) -> None:
-    if type(definition) is not CapabilityDefinition:
-        raise TypeError("definition must be an exact CapabilityDefinition")
-    if type(definition.identity) is not CapabilityIdentity:
-        raise TypeError("identity must be an exact CapabilityIdentity")
-    require_result_schema_id(definition.result_schema_id)
-    _validate_result_limit(definition.maximum_result_bytes)
-    _validate_failure_policy_source(definition)
-    _validate_state_slot(definition.terminal_state_slot)
-
-
-def _validate_result_limit(value: object) -> None:
-    if type(value) is not int or not 0 < value <= MAX_CANONICAL_RESULT_BYTES:
-        raise ValueError("maximum_result_bytes must fit the provider transport")
-
-
-def _validate_failure_policy_source(definition: CapabilityDefinition) -> None:
-    if not isinstance(definition.failure_policy_path, Path):
-        raise TypeError("failure_policy_path must be a Path")
-    if not definition.failure_policy_path.is_absolute():
-        raise ValueError("failure_policy_path must be absolute")
-    if not callable(definition.parse_failure_policy):
-        raise TypeError("parse_failure_policy must be callable")
-
-
-def _validate_state_slot(value: object) -> None:
-    if (
-        type(value) is not str
-        or len(value) > _MAX_STATE_SLOT_CHARACTERS
-        or _STATE_SLOT.fullmatch(value) is None
-    ):
-        raise ValueError("terminal_state_slot must be a bounded .json filename")
+        if (
+            type(self.terminal_state_slot) is not str
+            or len(self.terminal_state_slot) > _MAX_STATE_SLOT_CHARACTERS
+            or _STATE_SLOT.fullmatch(self.terminal_state_slot) is None
+        ):
+            raise ValueError(
+                "terminal_state_slot must be a bounded .json filename"
+            )
 
 
 def _validate_preparation_evidence(value: object, name: str) -> None:

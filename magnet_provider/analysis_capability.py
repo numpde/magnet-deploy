@@ -13,7 +13,6 @@ from magnet_provider.controller import ProviderAnalysisProcessor, RunAuthority
 
 _RUNNER_REF = re.compile(r"[a-z0-9][a-z0-9_]*", re.ASCII)
 _CONTRACT_ID = re.compile(r"[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*", re.ASCII)
-_RESOURCE_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _MAX_IDENTITY_FIELD_CHARACTERS = 128
 
 
@@ -33,9 +32,6 @@ class NamedCapabilityOwner:
     identity: CapabilityIdentity
     resource_name: str
     owner: CapabilityResourceOwner
-
-    def __post_init__(self) -> None:
-        _validate_named_owner(self)
 
     async def interrupt(self) -> None:
         await self.owner.interrupt()
@@ -62,22 +58,7 @@ class BoundAnalysisCapability:
         return self.runtime_owner.identity
 
 
-def _validate_named_owner(owner: NamedCapabilityOwner) -> None:
-    if type(owner) is not NamedCapabilityOwner:
-        raise TypeError("owner must be an exact NamedCapabilityOwner")
-    if type(owner.identity) is not CapabilityIdentity:
-        raise TypeError("identity must be an exact CapabilityIdentity")
-    if type(owner.resource_name) is not str or _RESOURCE_NAME.fullmatch(
-        owner.resource_name
-    ) is None:
-        raise ValueError("resource_name must be a bounded lower-snake name")
-
-
 def _validate_identity(identity: CapabilityIdentity) -> None:
-    if type(identity) is not CapabilityIdentity:
-        raise TypeError("identity must be an exact CapabilityIdentity")
-    if type(identity.key) is not str:
-        raise TypeError("key must be an exact str")
     if not is_analysis_kind_ref(identity.key):
         raise ValueError("key must be a bounded reviewed identifier")
     if not is_analysis_kind_ref(identity.analysis_kind_ref):
@@ -99,12 +80,6 @@ def _require_key(name: str, value: object, contract: re.Pattern[str]) -> None:
 def _validate_binding(
     binding: BoundAnalysisCapability,
 ) -> ProviderAnalysisProcessor:
-    if type(binding) is not BoundAnalysisCapability:
-        raise TypeError("binding must be an exact BoundAnalysisCapability")
-    if type(binding.authority) is not RunAuthority:
-        raise TypeError("authority must be an exact RunAuthority")
-    if type(binding.runtime_owner) is not NamedCapabilityOwner:
-        raise TypeError("runtime_owner must be an exact NamedCapabilityOwner")
     processor = _require_runtime(binding.runtime_owner.owner)
     _validate_analysis_kind_binding(binding, processor)
     _validate_runner_binding(binding)

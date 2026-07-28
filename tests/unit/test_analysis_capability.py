@@ -112,16 +112,6 @@ class CapabilityIdentityTests(unittest.TestCase):
                     **{**_identity_values(valid), field: value}  # type: ignore[arg-type]
                 )
 
-    def test_rejects_identity_subclass(self) -> None:
-        class IdentitySubclass(CapabilityIdentity):
-            pass
-
-        with self.assertRaisesRegex(TypeError, "exact CapabilityIdentity"):
-            IdentitySubclass(
-                "fixture", _ANALYSIS_KIND, "fixture_runner", "fixture.runner.v1"
-            )
-
-
 class BoundAnalysisCapabilityTests(unittest.IsolatedAsyncioTestCase):
     def test_exposes_one_exact_runtime_owner(self) -> None:
         runtime = _Runtime()
@@ -150,24 +140,6 @@ class BoundAnalysisCapabilityTests(unittest.IsolatedAsyncioTestCase):
                     _authority(authority_kind), _owner(runtime)
                 )
             self.assertEqual((runtime.interrupts, runtime.closes), (0, 0))
-
-    def test_rejects_wrong_binding_member_types(self) -> None:
-        for authority, owner, reason in (
-            (object(), _owner(_Runtime()), "authority"),
-            (_authority(), object(), "runtime_owner"),
-            (_authority(), _owner(object()), "runtime.interrupt"),
-        ):
-            with self.subTest(reason=reason), self.assertRaisesRegex(
-                TypeError, reason
-            ):
-                BoundAnalysisCapability(authority, owner)  # type: ignore[arg-type]
-
-    def test_rejects_binding_subclass(self) -> None:
-        class BindingSubclass(BoundAnalysisCapability):
-            pass
-
-        with self.assertRaisesRegex(TypeError, "exact BoundAnalysisCapability"):
-            BindingSubclass(_authority(), _owner(_Runtime()))
 
     def test_rejects_runtime_runner_identity_mismatch(self) -> None:
         for runtime, reason in (
@@ -205,26 +177,6 @@ class NamedCapabilityOwnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(owner.owner, runtime)
         self.assertEqual(owner.resource_name, "runtime")
         self.assertEqual((runtime.interrupts, runtime.closes), (1, 1))
-
-    def test_rejects_invalid_identity_or_name(self) -> None:
-        for identity, name, reason in (
-            (object(), "runtime", "identity"),
-            (_identity(), "Runner", "resource_name"),
-        ):
-            with self.subTest(reason=reason), self.assertRaisesRegex(
-                (TypeError, ValueError), reason
-            ):
-                NamedCapabilityOwner(  # type: ignore[arg-type]
-                    identity, name, _Runtime()
-                )
-
-    def test_rejects_owner_subclass(self) -> None:
-        class OwnerSubclass(NamedCapabilityOwner):
-            pass
-
-        with self.assertRaisesRegex(TypeError, "exact NamedCapabilityOwner"):
-            OwnerSubclass(_identity(), "runtime", _Runtime())
-
 
 def _identity() -> CapabilityIdentity:
     return CapabilityIdentity(
