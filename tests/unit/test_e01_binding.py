@@ -28,7 +28,6 @@ _WIRING = E01DeploymentWiring(
     binding_config_container_path=Path("/fixture/e01.toml"),
     interpreter_config_container_path=Path("/fixture/endpoints"),
     provider_session_directory=Path("/fixture/provider-session"),
-    runner_session_directory=Path("/fixture/runner-session"),
     runner_socket_name="runner.sock",
 )
 

@@ -30,7 +30,6 @@ E01_WIRING = E01DeploymentWiring(
         _SECRET_DIRECTORY / "openai-chat-completions.d"
     ),
     provider_session_directory=Path("/run/magnet/capabilities/e01"),
-    runner_session_directory=Path("/run/magnet"),
     runner_socket_name="runner.sock",
 )
 # Product composition fixes E01's local peers and inputs. Operator policy may

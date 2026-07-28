@@ -14,7 +14,6 @@ class E01DeploymentWiring:
     binding_config_container_path: Path
     interpreter_config_container_path: Path
     provider_session_directory: Path
-    runner_session_directory: Path
     runner_socket_name: str
 
     @property
@@ -26,7 +25,3 @@ class E01DeploymentWiring:
     @property
     def provider_runner_socket_path(self) -> Path:
         return self.provider_session_directory / self.runner_socket_name
-
-    @property
-    def runner_socket_path(self) -> Path:
-        return self.runner_session_directory / self.runner_socket_name
