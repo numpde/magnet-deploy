@@ -391,31 +391,52 @@ run_runner_build FAKE_RUNNER_CHECK_COMMIT_REPO="$fixture"
 
 readonly config_stdout="$work/deployment-config.stdout"
 readonly config_stderr="$work/deployment-config.stderr"
+readonly e01_runner_image_env=E01_RUNNER_IMAGE_REF
+readonly e01_gpu_env=E01_GPU_DEVICE
+readonly e01_binding_env=E01_BINDING_CONFIG_PATH
+readonly e01_secret_env=E01_INTERPRETER_CONFIG_PATH
+readonly other_runner_image_env=OTHER_RUNNER_IMAGE_REF
+readonly other_gpu_env=OTHER_GPU_DEVICE
+readonly other_binding_env=OTHER_BINDING_CONFIG_PATH
+readonly other_secret_env=OTHER_SECRET_INPUT_PATH
 readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_GPU_DEVICE true\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly two_capability_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nOTHER_GPU_DEVICE true\nOTHER_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
+readonly provider_echo_names="PROVIDER_IMAGE_REF $e01_runner_image_env \
+PROVIDER_DEPLOYMENT $e01_gpu_env LOCALHOST_CA_CERTIFICATE_PATH \
+PROVIDER_CONFIG_PATH $e01_binding_env PROVIDER_SIGNING_CREDENTIAL_PATH \
+$e01_secret_env"
+readonly two_capability_echo_names="$e01_runner_image_env \
+$other_runner_image_env $e01_gpu_env $other_gpu_env $e01_binding_env \
+$other_binding_env $e01_secret_env $other_secret_env"
+
+run_named_deployment_action() {
+    local action=$1 stdout=$2 stderr=$3
+    shift 3
+    set +e
+    env \
+        PATH="$test_tools:$PATH" IMAGE_PLATFORM=linux/amd64 \
+        DEPLOYMENT_INPUT=test DEPLOYMENT_INPUT_ORIGIN='command line' \
+        RUNNER_INPUT_ORIGIN=undefined TARGET_INPUT_ORIGIN=undefined \
+        GPU_DEVICE_INPUT_ORIGIN=undefined \
+        LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN=undefined \
+        PROVIDER_LOCALHOST=0 "$@" \
+        "$fixture/scripts/provider-deployment.sh" "$action" \
+        > "$stdout" 2> "$stderr"
+    deployment_action_status=$?
+    set -e
+}
 
 run_deployment_config() {
     : > "$docker_log"
     : > "$config_stdout"
     : > "$config_stderr"
-    set +e
-    env \
-        PATH="$test_tools:$PATH" \
-        IMAGE_PLATFORM=linux/amd64 \
-        DEPLOYMENT_INPUT=test \
-        DEPLOYMENT_INPUT_ORIGIN='command line' \
-        RUNNER_INPUT_ORIGIN=undefined \
-        LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN=undefined \
-        PROVIDER_LOCALHOST=0 \
+    run_named_deployment_action config "$config_stdout" "$config_stderr" \
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
-        FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV=1 \
-        "$@" \
-        "$fixture/scripts/provider-deployment.sh" config \
-        > "$config_stdout" 2> "$config_stderr"
-    config_status=$?
-    set -e
+        FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
+        "$@"
+    config_status=$deployment_action_status
 }
 
 # A preview names committed image inputs while showing the current worktree's
@@ -429,14 +450,13 @@ mapfile -t config_commands < "$docker_log"
         *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
     "${config_commands[1]}" == \
         *"-p magnet-deploy-provider-test --project-directory $fixture -f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
-    "$(<"$config_stdout")" == \
-        *"provider=$provider_reference"* && \
-    "$(<"$config_stdout")" == *"runner=$runner_reference"* && \
-    "$(<"$config_stdout")" == *"deployment=test"* && \
-    "$(<"$config_stdout")" == *"config=$fixture/config/deployments/test/provider.toml"* && \
-    "$(<"$config_stdout")" == *"e01_config=$fixture/config/deployments/test/capabilities/e01.toml"* && \
-    "$(<"$config_stdout")" == *"credential=$fixture/secrets/deployments/test/provider.signing.private.json"* && \
-    "$(<"$config_stdout")" == *"interpreter=$fixture/secrets/deployments/test/openai-chat-completions.d"* ]] ||
+    "$(<"$config_stdout")" == *"PROVIDER_IMAGE_REF=$provider_reference"* && \
+    "$(<"$config_stdout")" == *"$e01_runner_image_env=$runner_reference"* && \
+    "$(<"$config_stdout")" == *"PROVIDER_DEPLOYMENT=test"* && \
+    "$(<"$config_stdout")" == *"PROVIDER_CONFIG_PATH=$fixture/config/deployments/test/provider.toml"* && \
+    "$(<"$config_stdout")" == *"$e01_binding_env=$fixture/config/deployments/test/capabilities/e01.toml"* && \
+    "$(<"$config_stdout")" == *"PROVIDER_SIGNING_CREDENTIAL_PATH=$fixture/secrets/deployments/test/provider.signing.private.json"* && \
+    "$(<"$config_stdout")" == *"$e01_secret_env=$fixture/secrets/deployments/test/openai-chat-completions.d"* ]] ||
     fail 'deployment config did not atomically project its exact committed inputs'
 git -C "$fixture" restore -- unrelated.txt
 
@@ -450,9 +470,9 @@ cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-tar
     "$fixture/config/deployments/test/deployment.toml"
 run_deployment_config FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cuda_variables"
 [[ "$config_status" == 0 && ! -s "$config_stderr" && \
-    "$(<"$config_stdout")" == *"runner=$cuda_reference"* && \
+    "$(<"$config_stdout")" == *"$e01_runner_image_env=$cuda_reference"* && \
     "$(<"$config_stdout")" == \
-        *'gpu=GPU-11111111-2222-3333-4444-555555555555'* ]] ||
+        *"$e01_gpu_env=GPU-11111111-2222-3333-4444-555555555555"* ]] ||
     fail 'deployment config did not project the target-declared GPU input'
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
     "$fixture/config/deployments/test/deployment.toml"
@@ -473,7 +493,8 @@ run_deployment_config \
     LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt"
 mapfile -t config_commands < "$docker_log"
 [[ "$config_status" == 0 && ! -s "$config_stderr" && \
-    "$(<"$config_stdout")" == *"ca=$fixture/localhost-ca.crt"* && \
+    "$(<"$config_stdout")" == \
+        *"LOCALHOST_CA_CERTIFICATE_PATH=$fixture/localhost-ca.crt"* && \
     "${config_commands[1]}" == \
         *"-f $fixture/compose/provider-deployment.yml -f $fixture/compose/provider-localhost.yml config"* ]] ||
     fail 'localhost config did not add its explicit trust overlay once'
@@ -506,21 +527,21 @@ other_reference="$(
 
 run_deployment_config \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_capability_variables" \
-    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV=0 \
-    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES='E01_RUNNER_IMAGE_REF OTHER_RUNNER_IMAGE_REF E01_GPU_DEVICE OTHER_GPU_DEVICE E01_BINDING_CONFIG_PATH OTHER_BINDING_CONFIG_PATH E01_INTERPRETER_CONFIG_PATH OTHER_SECRET_INPUT_PATH'
+    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_capability_echo_names"
 mapfile -t config_commands < "$docker_log"
+two_config_output="$(<"$config_stdout")"
 [[ "$config_status" == 0 && ! -s "$config_stderr" && \
     ${#config_commands[@]} -eq 3 && \
     "${config_commands[0]}" == *"models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
     "${config_commands[1]}" == *"models/other_runner/runner/targets/edge/serve.compose.yml config --variables"* && \
     "${config_commands[2]}" == \
         *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/models/other_runner/runner/serve.compose.yml -f $fixture/models/other_runner/runner/targets/edge/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/models/other/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
-    "$(<"$config_stdout")" == *"E01_RUNNER_IMAGE_REF=$two_e01_reference"* && \
-    "$(<"$config_stdout")" == *"OTHER_RUNNER_IMAGE_REF=$other_reference"* && \
-    "$(<"$config_stdout")" == *$'E01_GPU_DEVICE=\n'* && \
-    "$(<"$config_stdout")" == *'OTHER_GPU_DEVICE=GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'* && \
-    "$(<"$config_stdout")" == *"OTHER_BINDING_CONFIG_PATH=$fixture/config/deployments/test/capabilities/other.toml"* && \
-    "$(<"$config_stdout")" == *"OTHER_SECRET_INPUT_PATH=$fixture/secrets/deployments/test/batch-credentials.d"* ]] ||
+    "$two_config_output" == *"$e01_runner_image_env=$two_e01_reference"* && \
+    "$two_config_output" == *"$other_runner_image_env=$other_reference"* && \
+    "$two_config_output" == *"$e01_gpu_env="$'\n'* && \
+    "$two_config_output" == *"$other_gpu_env=GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"* && \
+    "$two_config_output" == *"$other_binding_env=$fixture/config/deployments/test/capabilities/other.toml"* && \
+    "$two_config_output" == *"$other_secret_env=$fixture/secrets/deployments/test/batch-credentials.d"* ]] ||
     fail 'deployment config did not render every capability in product order'
 
 assert_preview_collision() {
@@ -558,30 +579,18 @@ commit_fixture 'install deployment-up image fixture' >/dev/null
 readonly up_stdout="$work/deployment-up.stdout"
 readonly up_stderr="$work/deployment-up.stderr"
 : > "$docker_log"
-set +e
-env \
-    PATH="$test_tools:$PATH" \
-    XDG_RUNTIME_DIR="$work/runtime" \
-    IMAGE_PLATFORM=linux/amd64 \
-    DEPLOYMENT_INPUT=test \
-    DEPLOYMENT_INPUT_ORIGIN='command line' \
-    RUNNER_INPUT_ORIGIN=undefined \
-    TARGET_INPUT_ORIGIN=undefined \
-    GPU_DEVICE_INPUT_ORIGIN=undefined \
+run_named_deployment_action up "$up_stdout" "$up_stderr" \
+    XDG_RUNTIME_DIR="$work/runtime" PROVIDER_LOCALHOST=1 \
     LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' \
     LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt" \
-    PROVIDER_LOCALHOST=1 \
     FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
     FAKE_RUNNER_IMAGE_ID="$runner_image_id" \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
-    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV=1 \
+    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
     FAKE_DOCKER_COMPOSE_RUN_STATUS=7 \
-    FAKE_DOCKER_COMPOSE_RUN_MUTATE_PATH="$fixture/config/deployments/test/provider.toml" \
-    "$fixture/scripts/provider-deployment.sh" up \
-    > "$up_stdout" 2> "$up_stderr"
-up_status=$?
-set -e
+    FAKE_DOCKER_COMPOSE_RUN_MUTATE_PATH="$fixture/config/deployments/test/provider.toml"
+up_status=$deployment_action_status
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \
         -mindepth 1 -maxdepth 1 -type d -name 'generation-*'
