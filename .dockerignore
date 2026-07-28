@@ -115,12 +115,9 @@ models/*/runner/targets/*/*
 !models/*/runner/targets/*/Dockerfile.lock.dockerignore
 !models/*/runner/targets/*/requirements.lock
 !models/*/runner/targets/*/serve.compose.yml
-# Provider tests receive only the generated dependency-light semantic leaf,
-# never the rest of a model closure.
-# DESIGN-SMELL: E01's typed-input projection is the only model source leaf
-# outside ``provider/`` and ``runner/`` admitted by central build-context
-# policy. Another binding cannot contribute an analogous exact projection
-# without editing this repository-global allowlist.
+# E01's binding consumes this dependency-light typed-input projection from the
+# pinned Magnet closure. Admit that reviewed leaf without admitting the heavy
+# model source around it; product membership separately selects its package.
 !models/e_01_jvae_nmrexp/magnet/
 models/e_01_jvae_nmrexp/magnet/*
 !models/e_01_jvae_nmrexp/magnet/stairway/
