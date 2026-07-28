@@ -143,6 +143,7 @@ revision=$(commit_fixture initial)
 provider_id=$(input_id "$revision" provider)
 cpu_id=$(input_id "$revision" runner test_runner cpu)
 cuda_id=$(input_id "$revision" runner test_runner cuda)
+provider_contract_inventory='{"capabilities":[{"capability_key":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"}],"product_id":"default"}'
 for identity in "$provider_id" "$cpu_id" "$cuda_id"; do
     [[ "$identity" =~ ^sha256:[0-9a-f]{64}$ ]] ||
         fail 'image input identity is malformed'
@@ -178,6 +179,7 @@ run_provider_build() {
         FAKE_DOCKER_LOG="$docker_log" \
         FAKE_DOCKER_IMAGE_INPUT_ID="$provider_id" \
         FAKE_DOCKER_IMAGE_REVISION="$revision" \
+        FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
         "$@" \
         "$fixture/scripts/provider-deployment.sh" provider-build \
         > "$build_stdout" 2> "$build_stderr"
@@ -200,18 +202,29 @@ run_provider_build FAKE_MUTATE_PATH="$fixture/unrelated.txt"
 [[ "$build_status" == 0 && ! -s "$build_stderr" ]] ||
     fail 'provider build did not accept its verified captured context'
 mapfile -t build_commands < "$docker_log"
-[[ ${#build_commands[@]} -eq 2 && \
+[[ ${#build_commands[@]} -eq 3 && \
     "${build_commands[0]}" == *"build --pull --platform linux/amd64"* && \
     "${build_commands[0]}" == *"--build-arg SOURCE_REVISION=$revision"* && \
     "${build_commands[0]}" == *"--build-arg IMAGE_INPUT_ID=$provider_id"* && \
+    "${build_commands[0]}" == *"--build-arg PROVIDER_CONTRACT_INVENTORY=$provider_contract_inventory"* && \
     "${build_commands[0]}" == *"--tag $provider_reference"* && \
     "${build_commands[1]}" == "image inspect "*" $provider_reference" && \
+    "${build_commands[2]}" == "image inspect "*" sha256:0000000000000000000000000000000000000000000000000000000000000001" && \
     "$(<"$build_stdout")" == \
         "built and verified $provider_reference image=sha256:0000000000000000000000000000000000000000000000000000000000000001 revision=$revision inputs=$provider_id" ]] ||
     fail 'provider build did not publish and verify its exact captured identity'
 assert_captured_context_removed \
     "${build_commands[0]}" containers/provider/Dockerfile
 git -C "$fixture" restore -- unrelated.txt
+
+run_provider_build FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY='{}'
+mapfile -t build_commands < "$docker_log"
+[[ "$build_status" == 2 && ! -s "$build_stdout" && \
+    ${#build_commands[@]} -eq 3 && \
+    "$(<"$build_stderr")" == *'product contract inventory does not match'* ]] ||
+    fail 'provider build accepted an image with the wrong product contracts'
+assert_captured_context_removed \
+    "${build_commands[0]}" containers/provider/Dockerfile
 
 run_provider_build FAKE_DOCKER_BUILD_STATUS=7
 mapfile -t build_commands < "$docker_log"

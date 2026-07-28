@@ -1518,6 +1518,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertNotIn("magnet_provider.provider_process", dockerfile)
         self.assertIn('ARG IMAGE_INPUT_ID', dockerfile)
         self.assertIn('io.magnet.image.input-id="$IMAGE_INPUT_ID"', dockerfile)
+        self.assertIn('ARG PROVIDER_CONTRACT_INVENTORY', dockerfile)
+        self.assertIn(
+            'provider_contract_inventory(PRODUCT)', dockerfile
+        )
+        self.assertIn(
+            'io.magnet.provider.contract-inventory.v1=', dockerfile
+        )
         self.assertIn(
             f"install -d -o {provider_uid} -g {provider_uid} -m 0700 "
             "/var/lib/magnet-provider",
@@ -1677,6 +1684,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             'provider "$provider_image_id"',
         ):
             self.assertIn(required, continued_up_body)
+        self.assertLess(
+            continued_up_body.index("require_provider_contract_inventory"),
+            continued_up_body.index("stop_provider_and_require_stable_stop"),
+        )
         self.assertRegex(
             continued_up_body,
             r'"\$image_identity_resolver" runner "\$runner_tag" '

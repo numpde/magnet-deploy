@@ -16,6 +16,16 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     for argument in "$@"; do
         inspected_reference=$argument
     done
+    case " $* " in
+        *'io.magnet.provider.contract-inventory.v1'*)
+            provider_inventory='{"capabilities":[{"capability_key":"e01","runner_contract_id":"magnet.e01.runner.v1","runner_ref":"e_01_jvae_nmrexp"}],"product_id":"default"}'
+            if [ "${FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY+set}" = set ]; then
+                provider_inventory=$FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY
+            fi
+            printf '%s__end__\n' "$provider_inventory"
+            exit 0
+            ;;
+    esac
     if [ "${FAKE_DOCKER_PROBE_IMAGE_REFERENCE:-magnet-deploy/python-unit-test:local}" = "$inspected_reference" ]; then
         printf '%s\n' "${FAKE_DOCKER_PROBE_IMAGE_ID:-sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
         exit 0

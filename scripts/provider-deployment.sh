@@ -316,6 +316,8 @@ retain_product_capability_manifest() {
         read_capability_fact ignored "$manifest" "$field"
     done
     read_capability_path_component key "$manifest" capability_key
+    [[ "$key" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && ${#key} -le 128 ]] ||
+        fail "provider capability key must be bounded lower-snake: $manifest"
     [[ -z "${product_capability_keys_seen[$key]+declared}" ]] ||
         fail "provider product repeats capability key: $key"
     product_capability_keys_seen[$key]=1
@@ -329,7 +331,9 @@ load_provider_product_identity() {
         "$product_deployment_schema_id" product_id capability_manifests
     read_toml_string provider_product_id \
         "$provider_product_deployment" product_id || return
-    [[ -n "$provider_product_id" ]] || fail 'provider product_id is empty'
+    [[ "$provider_product_id" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && \
+        ${#provider_product_id} -le 128 ]] ||
+        fail 'provider product_id must be a bounded lower-snake identifier'
 }
 
 load_provider_product_declaration() {
@@ -492,6 +496,42 @@ read_selected_runner_contract() {
     [[ "$declared_runner" == "$runner" ]] ||
         fail "runner identity selects $declared_runner instead of $runner"
     selected_contract_output=$contract
+}
+
+append_provider_contract_record() {
+    local key=$1 manifest=$2 records_name=$3 declared_runner runner_ref contract
+    local -n output_records=$records_name
+    read_capability_fact declared_runner "$manifest" runner_ref || return
+    read_runner_identity runner_ref contract "$repo_root" "$declared_runner"
+    [[ "$runner_ref" == "$declared_runner" ]] || fail \
+        "provider product runner identity selects $runner_ref instead of $declared_runner"
+    output_records+=(
+        "{\"capability_key\":\"$key\",\"runner_contract_id\":\"$contract\",\"runner_ref\":\"$runner_ref\"}"
+    )
+}
+
+render_provider_contract_inventory() {
+    # This checkout projection selects the build argument. The Docker build
+    # compares it with the installed PRODUCT before publishing the label.
+    local -a records=()
+    visit_product_capabilities_checked append_provider_contract_record records
+    local joined
+    printf -v joined '%s,' "${records[@]}"
+    printf '{"capabilities":[%s],"product_id":"%s"}' \
+        "${joined%,}" "$provider_product_id"
+}
+
+require_provider_contract_inventory() {
+    local image_id=$1 expected=$2 observed status=0
+    observed="$(
+        run_bounded 60s docker image inspect --format \
+            '{{index .Config.Labels "io.magnet.provider.contract-inventory.v1"}}__end__' \
+            "$image_id"
+    )" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot inspect the selected provider product contract inventory.'
+    [[ "$observed" == "$expected"__end__ ]] || fail \
+        'Cannot select the provider image: its product contract inventory does not match the reviewed provider product.'
 }
 
 resolve_product_runner_inputs() {
@@ -825,6 +865,7 @@ build_captured_image() {
         fail 'captured image build received a malformed Git revision'
 
     local deadline dockerfile rerun runner='' target=''
+    local provider_contract_inventory=''
     local runner_ref='' runner_contract=''
     local -a materialize_arguments=(
         "$component" "$revision" "$image_platform"
@@ -838,6 +879,11 @@ build_captured_image() {
             deadline=10m
             dockerfile=containers/provider/Dockerfile
             rerun='make provider/image/build'
+            provider_contract_inventory="$(render_provider_contract_inventory)"
+            component_build_arguments=(
+                --build-arg \
+                "PROVIDER_CONTRACT_INVENTORY=$provider_contract_inventory"
+            )
             ;;
         runner)
             [[ $# -eq 2 ]] || fail \
@@ -921,6 +967,10 @@ build_captured_image() {
     (( status == 0 )) || exit_external_failure "$status" \
         "Cannot confirm the completed $component image build: Docker reported success, but the content-selected tag did not yield its expected identity." \
         "The local tag may have changed: $image_reference"
+    if [[ "$component" == provider ]]; then
+        require_provider_contract_inventory \
+            "$image_id" "$provider_contract_inventory"
+    fi
 
     local completed_context=$image_build_context
     image_build_context=''
@@ -1393,6 +1443,10 @@ run_provider_check() (
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider proof: the required provider image is not ready locally. No disposable service was started.' \
         'Build it with: make provider/image/build'
+    local provider_contract_inventory
+    provider_contract_inventory="$(render_provider_contract_inventory)"
+    require_provider_contract_inventory \
+        "$provider_image_id" "$provider_contract_inventory"
     status=0
     local runner_contract
     read_selected_runner_contract runner_contract "$runner"
@@ -2517,6 +2571,10 @@ run_deployment_up() (
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: the required provider image is not ready locally. No existing provider was stopped.' \
         'Build it with: make provider/image/build'
+    local provider_contract_inventory
+    provider_contract_inventory="$(render_provider_contract_inventory)"
+    require_provider_contract_inventory \
+        "$provider_image_id" "$provider_contract_inventory"
     status=0
     local runner_contract
     read_selected_runner_contract runner_contract "$runner"
@@ -3309,6 +3367,7 @@ list_deployments() {
 
 case "$action" in
     config) load_provider_product_rendering ;;
+    provider-build) load_provider_product_declaration ;;
     status) load_provider_product_declaration ;;
     runner-logs) load_provider_product_declaration ;;
     provider-check|provider-interpreter-outage-check|up)

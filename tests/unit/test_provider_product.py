@@ -16,6 +16,7 @@ from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderShared
 from magnet_provider.provider_product import (
     ProviderExecutionPlan,
     ProviderProduct,
+    provider_contract_inventory,
     require_product_execution_plan,
 )
 
@@ -91,6 +92,18 @@ def _two_capability_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
 
 
 class ProviderProductTests(unittest.TestCase):
+    def test_contract_inventory_preserves_product_order(self) -> None:
+        product, _plan = _two_capability_plan()
+
+        self.assertEqual(
+            provider_contract_inventory(product),
+            b'{"capabilities":[{"capability_key":"fixture",'
+            b'"runner_contract_id":"fixture.runner.v1",'
+            b'"runner_ref":"fixture_runner"},{"capability_key":"other",'
+            b'"runner_contract_id":"other.runner.v1",'
+            b'"runner_ref":"other_runner"}],"product_id":"fixture"}',
+        )
+
     def test_retains_one_closed_registration_tuple(self) -> None:
         registrations = (_registration(_capability()),)
         product = ProviderProduct(

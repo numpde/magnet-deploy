@@ -29,10 +29,15 @@ RUN python -m pip install --no-cache-dir --no-index --no-deps \
 
 ARG SOURCE_REVISION
 ARG IMAGE_INPUT_ID
+ARG PROVIDER_CONTRACT_INVENTORY
 RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
-    && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$'
+    && printf '%s\n' "$IMAGE_INPUT_ID" | grep -Eq '^sha256:[0-9a-f]{64}$' \
+    && test "$(python -P -c \
+        'from magnet_provider.provider_product import provider_contract_inventory; from magnet_provider_products.default import PRODUCT; print(provider_contract_inventory(PRODUCT).decode("ascii"))')" = \
+        "$PROVIDER_CONTRACT_INVENTORY"
 LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
 LABEL io.magnet.image.input-id="$IMAGE_INPUT_ID"
+LABEL io.magnet.provider.contract-inventory.v1="$PROVIDER_CONTRACT_INVENTORY"
 
 ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \

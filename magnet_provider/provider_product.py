@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import re
 from typing import Protocol
 
+from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.capability_lane import (
     CapabilityLaneSpec,
     CapabilityRegistration,
@@ -76,6 +77,27 @@ class ProviderProduct:
             product_id=self.product_id,
             registrations=self.registrations,
         )
+
+
+def provider_contract_inventory(product: ProviderProduct) -> bytes:
+    """Render the runner contracts selected by this exact product."""
+
+    _validate_product(product)
+    identities = (
+        registration.definition.identity
+        for registration in product.registrations
+    )
+    capabilities: list[JsonValue] = [
+        {
+            "capability_key": identity.key,
+            "runner_ref": identity.runner_ref,
+            "runner_contract_id": identity.runner_contract_id,
+        }
+        for identity in identities
+    ]
+    return canonical_json_bytes(
+        {"product_id": product.product_id, "capabilities": capabilities}
+    )
 
 
 def _validate_product(product: ProviderProduct) -> None:
