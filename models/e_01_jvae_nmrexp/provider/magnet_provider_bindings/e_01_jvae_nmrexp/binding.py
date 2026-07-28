@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from enum import Enum
 from functools import partial
 from typing import cast
 
@@ -11,7 +10,6 @@ from magnet_provider.analysis_implementation_definition import (
     AnalysisImplementationPreparationError,
     AnalysisImplementationDefinition,
     PreparedAnalysisRuntime,
-    RuntimePreparer,
 )
 from magnet_provider.controller import AnalysisFailurePolicy
 from magnet_provider.openai_chat_interpreter import (
@@ -42,15 +40,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
 )
 
 
-class _PreparationStage(str, Enum):
-    FAILURE_POLICY = "failure_policy"
-    ENDPOINT_SPECS = "endpoint_specs"
-
-
-def _construct_runtime() -> E01Runtime:
-    return E01Runtime()
-
-
 def _prepare_runtime(
     runtime: AnalysisRuntime,
     *,
@@ -78,30 +67,15 @@ def prepare_e01_binding(
     config: _E01BindingConfig,
     wiring: E01DeploymentWiring,
 ) -> PreparedAnalysisRuntime:
-    return _prepared_binding(config, wiring, _endpoint_specs(wiring))
-
-
-def _prepared_binding(
-    config: _E01BindingConfig,
-    wiring: E01DeploymentWiring,
-    endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
-) -> PreparedAnalysisRuntime:
+    endpoint_specs = _endpoint_specs(wiring)
     return PreparedAnalysisRuntime(
-        construct_runtime=_construct_runtime,
-        prepare_runtime=_runtime_preparer(config, wiring, endpoint_specs),
-    )
-
-
-def _runtime_preparer(
-    config: _E01BindingConfig,
-    wiring: E01DeploymentWiring,
-    endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
-) -> RuntimePreparer:
-    return partial(
-        _prepare_runtime,
-        config=config,
-        endpoint_specs=endpoint_specs,
-        wiring=wiring,
+        construct_runtime=E01Runtime,
+        prepare_runtime=partial(
+            _prepare_runtime,
+            config=config,
+            endpoint_specs=endpoint_specs,
+            wiring=wiring,
+        ),
     )
 
 
@@ -131,7 +105,7 @@ def _endpoint_specs(
         )
     except ValueError:
         raise AnalysisImplementationPreparationError(
-            _PreparationStage.ENDPOINT_SPECS.value,
+            "endpoint_specs",
             "invalid_configuration",
         ) from None
 
@@ -143,7 +117,7 @@ def _parse_failure_policy(raw: bytes) -> AnalysisFailurePolicy:
         return parse_e01_analysis_failure_policy(raw)
     except ValueError:
         raise AnalysisImplementationPreparationError(
-            _PreparationStage.FAILURE_POLICY.value,
+            "failure_policy",
             "invalid_configuration",
         ) from None
 
