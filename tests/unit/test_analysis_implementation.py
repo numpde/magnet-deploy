@@ -27,13 +27,8 @@ class _Runtime:
     def __init__(
         self,
         processor: object | None = None,
-        *,
-        runner_ref: object = "fixture_runner",
-        runner_contract_id: object = "fixture.runner.v1",
     ) -> None:
         self.processor = _Processor() if processor is None else processor
-        self.runner_ref = runner_ref
-        self.runner_contract_id = runner_contract_id
         self.interrupts = 0
         self.closes = 0
 
@@ -48,8 +43,6 @@ class _ChangingProcessorRuntime(_Runtime):
     def __init__(self) -> None:
         self.processors = (_Processor(), _Processor("other_analysis"))
         self.reads = 0
-        self.runner_ref = "fixture_runner"
-        self.runner_contract_id = "fixture.runner.v1"
         self.interrupts = 0
         self.closes = 0
 
@@ -102,7 +95,6 @@ class BoundAnalysisImplementationTests(unittest.IsolatedAsyncioTestCase):
         for authority_kind, processor_kind in (
             ("other_analysis", _ANALYSIS_KIND),
             (_ANALYSIS_KIND, "other_analysis"),
-            (_ANALYSIS_KIND, "two__segments"),
         ):
             runtime = _Runtime(_Processor(processor_kind))
             with self.subTest(
@@ -113,17 +105,6 @@ class BoundAnalysisImplementationTests(unittest.IsolatedAsyncioTestCase):
                     _authority(authority_kind), _owner(runtime)
                 )
             self.assertEqual((runtime.interrupts, runtime.closes), (0, 0))
-
-    def test_rejects_runtime_runner_identity_mismatch(self) -> None:
-        for runtime, reason in (
-            (_Runtime(runner_ref="other_runner"), "runner ref"),
-            (_Runtime(runner_contract_id="other.runner.v1"), "runner contract"),
-            (_Runtime(runner_ref=True), "runtime.runner_ref"),
-        ):
-            with self.subTest(reason=reason), self.assertRaisesRegex(
-                (TypeError, ValueError), reason
-            ):
-                BoundAnalysisImplementation(_authority(), _owner(runtime))
 
     def test_retains_the_processor_validated_during_binding(self) -> None:
         runtime = _ChangingProcessorRuntime()

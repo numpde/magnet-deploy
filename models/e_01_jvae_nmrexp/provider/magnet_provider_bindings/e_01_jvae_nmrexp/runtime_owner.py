@@ -13,10 +13,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProce
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
     E01RunnerBootOwner,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
-    RUNNER_CONTRACT_ID,
-    RUNNER_REF,
-)
 
 
 class BindInterpreterEndpoints(Protocol):
@@ -68,14 +64,6 @@ class E01Runtime:
         if processor is None:
             raise RuntimeError("E01 runtime is not prepared")
         return processor
-
-    @property
-    def runner_ref(self) -> str:
-        return RUNNER_REF
-
-    @property
-    def runner_contract_id(self) -> str:
-        return RUNNER_CONTRACT_ID
 
     async def interrupt(self) -> None:
         """Interrupt local I/O before joining effectful parent work."""

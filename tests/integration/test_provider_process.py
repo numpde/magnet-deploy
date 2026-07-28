@@ -96,10 +96,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_DEFINITION,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
-    RUNNER_CONTRACT_ID as E01_RUNNER_CONTRACT_ID,
-    RUNNER_REF as E01_RUNNER_REF,
-)
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
 from magnet_provider.job_input import AdmittedFeedInputFacts
@@ -3017,8 +3013,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         processor = _ReadyProcessor()
         runtime = Mock()
         runtime.processor = processor
-        runtime.runner_ref = E01_RUNNER_REF
-        runtime.runner_contract_id = E01_RUNNER_CONTRACT_ID
 
         def prepare_runtime(**arguments: object) -> None:
             events.append("runtime_prepare")
@@ -4636,9 +4630,6 @@ class _FeedClient:
 
 
 class _CloseOwner:
-    runner_ref = E01_RUNNER_REF
-    runner_contract_id = E01_RUNNER_CONTRACT_ID
-
     def __init__(
         self,
         closed_event: asyncio.Event | None = None,
@@ -4659,9 +4650,6 @@ class _CloseOwner:
 
 
 class _TrackedCloseOwner:
-    runner_ref = E01_RUNNER_REF
-    runner_contract_id = E01_RUNNER_CONTRACT_ID
-
     def __init__(
         self,
         name: str,
@@ -4815,8 +4803,6 @@ def _implementation_for_definition(
     processor: object,
 ) -> BoundAnalysisImplementation:
     runtime = _CloseOwner(processor=processor)
-    runtime.runner_ref = definition.identity.runner_ref
-    runtime.runner_contract_id = definition.identity.runner_contract_id
     return BoundAnalysisImplementation(
         authority=_fixture_authority(definition),
         runtime_owner=NamedAnalysisRuntimeOwner(
@@ -4985,8 +4971,6 @@ def _named_owner(identity: AnalysisImplementationIdentity) -> NamedAnalysisRunti
 def _mismatched_runtime() -> Mock:
     runtime = Mock()
     runtime.processor.analysis_kind_ref = "other_analysis"
-    runtime.runner_ref = "fixture_runner"
-    runtime.runner_contract_id = "fixture.runner.v1"
     runtime.prepare.return_value = None
     runtime.aclose = AsyncMock()
     return runtime
@@ -5131,8 +5115,6 @@ class _MultiLaneActivationFailureProbe:
         runtime.processor = _TrackingProcessor(
             identity.analysis_kind_ref, ready=True
         )
-        runtime.runner_ref = identity.runner_ref
-        runtime.runner_contract_id = identity.runner_contract_id
         runtime.interrupt = AsyncMock()
         runtime.aclose = AsyncMock(
             side_effect=lambda: self.lifecycle_events.append(
@@ -5292,8 +5274,6 @@ class _MultiLaneCutoffProbe:
             closed_event=self.interrupted[identity.implementation_ref],
             processor=_TrackingProcessor(identity.analysis_kind_ref, ready=True),
         )
-        runtime.runner_ref = identity.runner_ref
-        runtime.runner_contract_id = identity.runner_contract_id
         return runtime
 
     async def run_lane(self, pace: object, **arguments: object) -> int:
@@ -5622,8 +5602,6 @@ def _unopened_definition() -> AnalysisImplementationDefinition:
 def _ready_runtime() -> Mock:
     runtime = Mock()
     runtime.processor = _FixtureReadyProcessor()
-    runtime.runner_ref = "fixture_runner"
-    runtime.runner_contract_id = "fixture.runner.v1"
     runtime.interrupt = AsyncMock()
     runtime.aclose = AsyncMock()
     return runtime

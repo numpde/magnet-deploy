@@ -92,7 +92,6 @@ def _validate_binding(
 ) -> ProviderAnalysisProcessor:
     processor = _require_runtime(binding.runtime_owner.owner)
     _validate_analysis_kind_binding(binding, processor)
-    _validate_runner_binding(binding)
     return processor
 
 
@@ -106,27 +105,10 @@ def _validate_analysis_kind_binding(
             "implementation authority analysis kind does not match identity"
         )
     processor_kind = processor.analysis_kind_ref
-    if not is_analysis_kind_ref(processor_kind):
-        raise ValueError("implementation processor analysis kind is invalid")
     if processor_kind != analysis_kind_ref:
         raise ValueError(
             "implementation processor analysis kind does not match identity"
         )
-
-
-def _validate_runner_binding(binding: BoundAnalysisImplementation) -> None:
-    runtime = binding.runtime_owner.owner
-    runner_ref = getattr(runtime, "runner_ref", None)
-    runner_contract_id = getattr(runtime, "runner_contract_id", None)
-    if type(runner_ref) is not str:
-        raise TypeError("runtime.runner_ref must be an exact str")
-    if type(runner_contract_id) is not str:
-        raise TypeError("runtime.runner_contract_id must be an exact str")
-    if runner_ref != binding.identity.runner_ref:
-        raise ValueError("implementation runner ref does not match runtime")
-    if runner_contract_id != binding.identity.runner_contract_id:
-        raise ValueError("implementation runner contract does not match runtime")
-
 
 def _require_runtime(runtime: object) -> ProviderAnalysisProcessor:
     if not callable(getattr(runtime, "interrupt", None)):

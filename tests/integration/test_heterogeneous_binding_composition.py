@@ -192,9 +192,6 @@ class _Boot:
 
 
 class _UnixRuntime:
-    runner_ref = _UNIX_IDENTITY.runner_ref
-    runner_contract_id = _UNIX_IDENTITY.runner_contract_id
-
     def __init__(self) -> None:
         self.config: _UnixSessionInput | None = None
         self.owner: SingleRunnerBootOwner[_Boot] | None = None
@@ -229,9 +226,6 @@ class _UnixRuntime:
 
 
 class _SpoolRuntime:
-    runner_ref = _SPOOL_IDENTITY.runner_ref
-    runner_contract_id = _SPOOL_IDENTITY.runner_contract_id
-
     def __init__(self) -> None:
         self.config: _SpoolInput | None = None
         self.interrupted = False

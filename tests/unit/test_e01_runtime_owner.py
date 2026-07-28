@@ -6,10 +6,6 @@ import unittest
 from unittest.mock import Mock, patch, sentinel
 
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
-    RUNNER_CONTRACT_ID,
-    RUNNER_REF,
-)
 from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import E01Runtime
 
 
@@ -78,10 +74,6 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
             result = _prepare(runtime, loader)
 
         self.assertIsNone(result)
-        self.assertEqual(
-            (runtime.runner_ref, runtime.runner_contract_id),
-            (RUNNER_REF, RUNNER_CONTRACT_ID),
-        )
         self.assertIs(runtime.processor, sentinel.processor)
         open_http.assert_called_once_with(timeout=None, trust_env=False)
         loader.assert_called_once_with(http_client=sentinel.http)
