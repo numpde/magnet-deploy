@@ -195,7 +195,13 @@ if [ "${1:-}" = compose ]; then
     for argument in "$@"; do
         case "$argument" in
             build) exit "${FAKE_DOCKER_BUILD_STATUS:-0}" ;;
-            run) exit "${FAKE_DOCKER_COMPOSE_RUN_STATUS:-0}" ;;
+            run)
+                if [ -n "${FAKE_DOCKER_COMPOSE_RUN_MUTATE_PATH:-}" ]; then
+                    printf '\n# changed after composition\n' >> \
+                        "$FAKE_DOCKER_COMPOSE_RUN_MUTATE_PATH"
+                fi
+                exit "${FAKE_DOCKER_COMPOSE_RUN_STATUS:-0}"
+                ;;
             up) exit "${FAKE_DOCKER_COMPOSE_UP_STATUS:-0}" ;;
             stop) exit "${FAKE_DOCKER_STOP_STATUS:-0}" ;;
             down) exit "${FAKE_DOCKER_DOWN_STATUS:-0}" ;;

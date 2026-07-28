@@ -12,7 +12,11 @@ fail() {
 
 readonly source_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup_work() {
+    chmod -R u+w "$work" 2>/dev/null || true
+    rm -rf "$work"
+}
+trap cleanup_work EXIT
 readonly fixture="$work/repo"
 readonly git_template="$work/git-template"
 readonly test_tools="$work/test-tools"
@@ -24,6 +28,7 @@ for script in \
     image-build-inputs.sh \
     operator-input.sh \
     provider-deployment.sh \
+    provider-secret-access.sh \
     local-image-reference.sh \
     resolve-image-identity.sh; do
     cp -- "$source_root/scripts/$script" "$fixture/scripts/$script"
@@ -45,6 +50,18 @@ write_fixture() {
     local path=$1 content=$2 parent=${1%/*}
     [[ "$parent" == "$path" ]] || mkdir -p -- "$fixture/$parent"
     printf '%s' "$content" > "$fixture/$path"
+}
+
+assert_file_equals() {
+    [[ "$(<"$1")" == "$2" ]] || fail "$3"
+}
+
+assert_file_contains() {
+    grep -Fq -- "$2" "$1" || fail "$3"
+}
+
+assert_file_excludes() {
+    ! grep -Fq -- "$2" "$1" || fail "$3"
 }
 
 write_fixture containers/provider/Dockerfile $'FROM scratch\n'
@@ -120,6 +137,7 @@ write_fixture secrets/deployments/test/batch-credentials.d/.keep ''
 write_fixture localhost-ca.crt $'fixture CA\n'
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
+write_fixture .gitignore $'/config/deployments/\n/secrets/\n'
 
 git -C "$fixture" init --quiet --object-format=sha1 --template="$git_template"
 git -C "$fixture" config user.name 'Image Input Check'
@@ -530,6 +548,85 @@ cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deplo
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
     "$fixture/config/deployments/test/deployment.toml"
 commit_fixture 'restore singleton deployment fixture' >/dev/null
+
+provider_image_id="sha256:$(printf '1%.0s' {1..64})"
+runner_image_id="sha256:$(printf '2%.0s' {1..64})"
+cp -- "$source_root/repository_checks/fixtures/fake-image-identity-resolver.sh" \
+    "$fixture/scripts/resolve-image-identity.sh"
+chmod 0755 "$fixture/scripts/resolve-image-identity.sh"
+commit_fixture 'install deployment-up image fixture' >/dev/null
+readonly up_stdout="$work/deployment-up.stdout"
+readonly up_stderr="$work/deployment-up.stderr"
+: > "$docker_log"
+set +e
+env \
+    PATH="$test_tools:$PATH" \
+    XDG_RUNTIME_DIR="$work/runtime" \
+    IMAGE_PLATFORM=linux/amd64 \
+    DEPLOYMENT_INPUT=test \
+    DEPLOYMENT_INPUT_ORIGIN='command line' \
+    RUNNER_INPUT_ORIGIN=undefined \
+    TARGET_INPUT_ORIGIN=undefined \
+    GPU_DEVICE_INPUT_ORIGIN=undefined \
+    LOCALHOST_CA_CERTIFICATE_INPUT_ORIGIN='command line' \
+    LOCALHOST_CA_CERTIFICATE_INPUT="$fixture/localhost-ca.crt" \
+    PROVIDER_LOCALHOST=1 \
+    FAKE_PROVIDER_IMAGE_ID="$provider_image_id" \
+    FAKE_RUNNER_IMAGE_ID="$runner_image_id" \
+    FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
+    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
+    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_ENV=1 \
+    FAKE_DOCKER_COMPOSE_RUN_STATUS=7 \
+    FAKE_DOCKER_COMPOSE_RUN_MUTATE_PATH="$fixture/config/deployments/test/provider.toml" \
+    "$fixture/scripts/provider-deployment.sh" up \
+    > "$up_stdout" 2> "$up_stderr"
+up_status=$?
+set -e
+mapfile -t input_bundles < <(
+    find "$fixture/secrets/deployments/test/bundles" \
+        -mindepth 1 -maxdepth 1 -type d -name 'generation-*'
+)
+[[ "$up_status" == 7 ]] || fail \
+    "provider startup-validation fixture returned $up_status: $(<"$up_stderr")" \
+    "fixture status: $(git -C "$fixture" status --short)"
+[[ ! -s "$up_stdout" ]] ||
+    fail 'provider startup-validation failure wrote stdout'
+[[ ${#input_bundles[@]} -eq 1 ]] ||
+    fail 'provider replacement did not retain exactly one input generation'
+readonly input_bundle=${input_bundles[0]}
+assert_file_equals "$input_bundle/config/provider.toml" 'config = 1' \
+    'frozen provider config changed after the live config was edited'
+assert_file_equals "$input_bundle/secrets/provider.signing.private.json" \
+    '{"fixture": true}' 'frozen signing credential changed'
+assert_file_equals "$input_bundle/config/capabilities/e01.toml" 'e01 = 1' \
+    'frozen capability binding document changed'
+assert_file_equals "$input_bundle/config/server-a-ca.crt" 'fixture CA' \
+    'frozen localhost CA certificate changed'
+[[ -f "$input_bundle/secrets/openai-chat-completions.d/.keep" ]] ||
+    fail 'frozen capability input omitted a directory entry'
+assert_file_contains "$input_bundle/compose.yml" "$input_bundle" \
+    'frozen Compose does not mount the retained input generation'
+assert_file_excludes "$input_bundle/compose.yml" \
+    "$fixture/config/deployments/test" \
+    'frozen Compose still mounts live provider configuration'
+assert_file_excludes "$input_bundle/compose.yml" \
+    "$fixture/secrets/deployments/test/provider.signing.private.json" \
+    'frozen Compose still mounts the live signing credential'
+assert_file_excludes "$input_bundle/compose.yml" \
+    "$fixture/secrets/deployments/test/openai-chat-completions.d" \
+    'frozen Compose still mounts the live capability input'
+assert_file_excludes "$input_bundle/compose.yml" "$fixture/localhost-ca.crt" \
+    'frozen Compose still mounts the live localhost CA certificate'
+assert_file_contains "$up_stderr" 'startup validation' \
+    'provider validation failure lost its operation context'
+assert_file_contains "$up_stderr" 'input bundle retained' \
+    'provider validation failure did not report retained inputs'
+[[ -z "$(find "$input_bundle" -perm /u+w -print -quit)" ]] ||
+    fail 'published provider inputs remain owner-writable'
+cp -- "$source_root/scripts/resolve-image-identity.sh" \
+    "$fixture/scripts/resolve-image-identity.sh"
+chmod 0755 "$fixture/scripts/resolve-image-identity.sh"
+commit_fixture 'restore image identity resolver' >/dev/null
 
 readonly runner_runtime_stdout="$work/runner-runtime.stdout"
 readonly runner_runtime_stderr="$work/runner-runtime.stderr"

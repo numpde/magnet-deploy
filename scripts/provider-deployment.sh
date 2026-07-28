@@ -634,6 +634,29 @@ freeze_compose_snapshot() {
     chmod 0400 -- "$path"
 }
 
+freeze_provider_input_file() {
+    local source=$1 destination=$2
+    [[ -f "$source" && ! -L "$source" ]] ||
+        fail "expected a regular provider input file: $source"
+    install -m 0600 -- "$source" "$destination" || return
+    provider_secret_freeze_file_acl "$destination"
+}
+
+freeze_provider_input_directory() (
+    local source=$1 destination=$2
+    [[ -d "$source" && ! -L "$source" ]] ||
+        fail "expected a regular provider input directory: $source"
+    install -d -m 0700 -- "$destination" || return
+    shopt -s dotglob nullglob
+    local entry
+    for entry in "$source"/*; do
+        [[ -f "$entry" && ! -L "$entry" ]] ||
+            fail "provider input directory contains a non-file entry: $entry"
+        freeze_provider_input_file "$entry" "$destination/${entry##*/}" || return
+    done
+    provider_secret_freeze_directory_acl "$destination"
+)
+
 acquire_runtime_lock() {
     local lock_scope=$1 busy_operation=$2
     local runtime_directory lock_path status=0
@@ -2017,40 +2040,24 @@ select_configured_runner_gpu_device() {
 # Replacement remains singleton until its image and cleanup ledgers are
 # capability-keyed. Preview composition must not weaken its exact-image inputs.
 render_deployment_composition() (
-    [[ $# -eq 8 ]] || fail \
+    [[ $# -eq 9 ]] || fail \
         'selected deployment renderer received incomplete inputs'
     local deployment=$1 runner=$2 target=$3
     local provider_image_ref=$4 runner_image_ref=$5
     local localhost_ca_certificate=$6 image_platform=$7 gpu_device=$8
+    local input_bundle=$9
     local runner_root="$repo_root/models/$runner/runner"
     local shared_compose="$runner_root/serve.compose.yml"
     local target_compose="$runner_root/targets/$target/serve.compose.yml"
-    local provider_config="$repo_root/config/deployments/$deployment/provider.toml"
-    local binding_config="$repo_root/config/deployments/$deployment/$product_binding_config_path"
-    local signing_credential="$repo_root/secrets/deployments/$deployment/provider.signing.private.json"
-    local capability_input="$repo_root/secrets/deployments/$deployment/$product_secret_input_path"
+    local provider_config="$input_bundle/config/provider.toml"
+    local binding_config="$input_bundle/config/$product_binding_config_path"
+    local signing_credential="$input_bundle/secrets/provider.signing.private.json"
+    local capability_input="$input_bundle/secrets/$product_secret_input_path"
     require_source_file "$shared_compose"
     require_source_file "$target_compose"
     require_source_file "$provider_compose"
     require_source_file "$product_compose"
     require_source_file "$provider_deployment_compose"
-    [[ -f "$provider_config" && ! -L "$provider_config" ]] || fail \
-        "Cannot render the selected provider deployment: config is unavailable at $provider_config." \
-        "Initialize or repair it with: make provider/deployment/init DEPLOYMENT=$deployment"
-    require_source_file "$provider_config"
-    [[ -f "$binding_config" && ! -L "$binding_config" ]] || fail \
-        "Cannot render the selected provider deployment: capability binding config is unavailable at $binding_config." \
-        "Initialize or repair it with: make provider/deployment/init DEPLOYMENT=$deployment"
-    require_source_file "$binding_config"
-    [[ -f "$signing_credential" && ! -L "$signing_credential" ]] || fail \
-        "Cannot render the selected provider deployment: credential is unavailable at $signing_credential." \
-        "Install it with: make provider/credential/install DEPLOYMENT=$deployment"
-    require_source_file "$signing_credential"
-    [[ -d "$capability_input" && ! -L "$capability_input" ]] || fail \
-        "Cannot render the selected provider deployment: capability input directory is unavailable at $capability_input." \
-        "Initialize it with: make provider/deployment/init DEPLOYMENT=$deployment"
-    require_source_directory "$capability_input"
-
     if [[ -n "$localhost_ca_certificate" ]]; then
         require_source_file "$provider_localhost_compose"
     fi
@@ -2067,7 +2074,7 @@ render_deployment_composition() (
     export PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS="$provider_maximum_shutdown_drain_seconds"
     export PROVIDER_STARTUP_WAIT_SECONDS="$provider_startup_wait_seconds"
     if [[ -n "$localhost_ca_certificate" ]]; then
-        export LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"
+        export LOCALHOST_CA_CERTIFICATE_PATH="$input_bundle/config/server-a-ca.crt"
     fi
     local -a compose_files=(
         -f "$shared_compose"
@@ -2093,6 +2100,61 @@ render_deployment_composition() (
         'Cannot render the selected provider deployment: Docker Compose returned an empty composition. No runtime state was changed.'
     printf '%s\n' "$rendered_composition"
 )
+
+stage_deployment_input_bundle() {
+    local -n stage_output=$1 bundle_output=$2
+    local deployment=$3 localhost_ca=$4
+    local secret_root="$repo_root/secrets/deployments/$deployment"
+    local bundle_root="$secret_root/bundles"
+    local live_config="$repo_root/config/deployments/$deployment"
+    command -v setfacl >/dev/null || fail \
+        'Cannot freeze provider inputs: host command setfacl is required.'
+    if [[ -e "$bundle_root" || -L "$bundle_root" ]]; then
+        [[ -d "$bundle_root" && ! -L "$bundle_root" ]] ||
+            fail "provider input bundle root is not a regular directory: $bundle_root"
+    else
+        install -d -m 0700 -- "$bundle_root" || return
+    fi
+    [[ "$(stat -Lc '%u %a' -- "$bundle_root")" == "$operator_uid 700" ]] ||
+        fail "provider input bundle root must be operator-owned mode 0700: $bundle_root"
+
+    stage_output="$(mktemp -d "$bundle_root/.staging.XXXXXXXXXX")" || return
+    bundle_output="$bundle_root/generation-${stage_output##*.staging.}"
+    install -d -m 0700 -- \
+        "$stage_output/config/capabilities" "$stage_output/secrets" || return
+    freeze_provider_input_file \
+        "$live_config/provider.toml" "$stage_output/config/provider.toml" || return
+    freeze_provider_input_file \
+        "$live_config/$product_binding_config_path" \
+        "$stage_output/config/$product_binding_config_path" || return
+    freeze_provider_input_file \
+        "$secret_root/provider.signing.private.json" \
+        "$stage_output/secrets/provider.signing.private.json" || return
+    freeze_provider_input_directory \
+        "$secret_root/$product_secret_input_path" \
+        "$stage_output/secrets/$product_secret_input_path" || return
+    [[ -z "$localhost_ca" ]] || freeze_provider_input_file \
+        "$localhost_ca" "$stage_output/config/server-a-ca.crt"
+}
+
+publish_deployment_input_bundle() {
+    local stage=$1 bundle=$2
+    chmod 0500 -- \
+        "$stage" "$stage/config" "$stage/config/capabilities" \
+        "$stage/secrets" || return
+    sync -f "$stage" || return
+    mv -T -- "$stage" "$bundle" || return
+    sync -f "${bundle%/*}"
+}
+
+remove_deployment_input_tree() {
+    local secret_root=$1 path=$2 bundle_root="$1/bundles"
+    [[ "$path" == "$bundle_root"/.staging.* || \
+        "$path" == "$bundle_root"/generation-* ]] ||
+        fail "refusing to remove an unrecognized provider input path: $path"
+    chmod -R u+w -- "$path" || return
+    rm -rf -- "$path"
+}
 
 export_capability_provider_inputs() {
     local key=$1 manifest=$2 deployment=$3 secret_component
@@ -2486,10 +2548,6 @@ stop_provider_and_require_stable_stop() {
     fi
 }
 
-# DESIGN-SMELL: Replacement validates provider and runner images independently;
-# no admitted fact binds the selected RUNNER/TARGET wire contract to the fixed
-# provider's E01 capability. Incompatibility is observable only after incumbent
-# shutdown and replacement startup.
 run_deployment_up() (
     local image_platform=${IMAGE_PLATFORM:-}
     [[ "$image_platform" =~ ^[a-z0-9]+/[a-z0-9_]+$ ]] || fail \
@@ -2589,32 +2647,43 @@ run_deployment_up() (
         'Cannot begin provider replacement: the required runner image is not ready locally. No existing provider was stopped.' \
         "Build it with: make runner/image/build RUNNER=$runner TARGET=$target"
 
-    local snapshot_directory='' composition_snapshot=''
+    local bundle_stage='' bundle_directory='' composition_snapshot=''
+    local bundle_may_be_referenced=0
     cleanup_deployment_up() {
         local operation_status=$? cleanup_status=0
         trap - EXIT
-        if [[ -n "$snapshot_directory" && \
-            ( -e "$snapshot_directory" || -L "$snapshot_directory" ) ]]; then
-            rm -rf -- "$snapshot_directory" || cleanup_status=$?
+        if [[ -n "$bundle_stage" && \
+            ( -e "$bundle_stage" || -L "$bundle_stage" ) ]]; then
+            remove_deployment_input_tree \
+                "$secret_directory" "$bundle_stage" || cleanup_status=$?
+        elif (( ! bundle_may_be_referenced )) && \
+            [[ -n "$bundle_directory" && \
+                ( -e "$bundle_directory" || -L "$bundle_directory" ) ]]; then
+            remove_deployment_input_tree \
+                "$secret_directory" "$bundle_directory" || cleanup_status=$?
         fi
         if (( cleanup_status != 0 )); then
             if (( cleanup_status == 130 || cleanup_status == 143 )); then
-                printf 'Provider replacement snapshot cleanup was interrupted; the private directory may remain: %s\n' \
-                    "$snapshot_directory" >&2 || true
+                printf 'Provider input cleanup was interrupted; the private directory may remain: %s\n' \
+                    "${bundle_stage:-$bundle_directory}" >&2 || true
                 operation_status=$cleanup_status
             elif (( operation_status == 0 )); then
-                printf 'Provider replacement reached healthy readiness, but the private composition snapshot could not be removed: %s\n' \
-                    "$snapshot_directory" >&2 || true
+                printf 'Provider replacement reached healthy readiness, but unpublished input staging could not be removed: %s\n' \
+                    "${bundle_stage:-$bundle_directory}" >&2 || true
             else
-                printf 'Warning: could not remove private deployment composition snapshot: %s\n' \
-                    "$snapshot_directory" >&2 || true
+                printf 'Warning: could not remove unpublished provider inputs: %s\n' \
+                    "${bundle_stage:-$bundle_directory}" >&2 || true
             fi
             (( operation_status != 0 )) || operation_status=$cleanup_status
         fi
         if (( operation_status == 0 )); then
-            printf 'Provider deployment ready: DEPLOYMENT=%s provider=%s runner=%s\n' \
-                "$deployment" "$provider_image_id" "$runner_image_id" || \
+            printf 'Provider deployment ready: DEPLOYMENT=%s provider=%s runner=%s inputs=%s\n' \
+                "$deployment" "$provider_image_id" "$runner_image_id" \
+                "$bundle_directory" || \
                 operation_status=$?
+        elif (( bundle_may_be_referenced )); then
+            printf 'Provider input bundle retained because a container may reference it: %s\n' \
+                "$bundle_directory" >&2 || true
         fi
         exit "$operation_status"
     }
@@ -2622,24 +2691,22 @@ run_deployment_up() (
     trap cleanup_deployment_up EXIT
     umask 077
     status=0
-    snapshot_directory="$(mktemp -d)" || status=$?
+    stage_deployment_input_bundle \
+        bundle_stage bundle_directory "$deployment" \
+        "$localhost_ca_certificate" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
     fi
     (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider replacement: a private composition directory could not be created. No existing provider was stopped.'
-    status=0
-    chmod 0700 "$snapshot_directory" || status=$?
-    (( status == 0 )) || exit_external_failure "$status" \
-        'Cannot begin provider replacement: the private composition directory could not be secured. No existing provider was stopped.'
-    composition_snapshot="$snapshot_directory/compose.yml"
+        'Cannot begin provider replacement: the selected provider inputs could not be frozen. No existing provider was stopped.'
     local rendered_composition
     status=0
     rendered_composition="$(
         render_deployment_composition \
             "$deployment" "$runner" "$target" \
             "$provider_image_id" "$runner_image_id" \
-            "$localhost_ca_certificate" "$image_platform" "$gpu_device"
+            "$localhost_ca_certificate" "$image_platform" "$gpu_device" \
+            "$bundle_directory"
     )" || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -2647,13 +2714,20 @@ run_deployment_up() (
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: Docker Compose could not render the selected deployment. No existing provider was stopped.'
     status=0
-    freeze_compose_snapshot "$composition_snapshot" "$rendered_composition" || \
+    freeze_compose_snapshot "$bundle_stage/compose.yml" "$rendered_composition" || \
         status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
     fi
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: the private Compose snapshot could not be frozen as one nonempty read-only regular file. No existing provider was stopped.'
+    status=0
+    publish_deployment_input_bundle \
+        "$bundle_stage" "$bundle_directory" || status=$?
+    (( status == 0 )) || exit_external_failure "$status" \
+        'Cannot begin provider replacement: frozen provider inputs could not be published durably. No existing provider was stopped.'
+    bundle_stage=''
+    composition_snapshot="$bundle_directory/compose.yml"
 
     # Later lifecycle commands read only this merged plan, so source overlay or
     # image-tag changes cannot split one replacement across different inputs.
@@ -2668,6 +2742,9 @@ run_deployment_up() (
     require_deployment_resource_ownership "$deployment" "$project"
 
     status=0
+    # A timed-out validator can survive its client. From this point onward the
+    # generation stays available until container ownership can be inspected.
+    bundle_may_be_referenced=1
     run_captured_deployment_compose 60s "$project" "$composition_snapshot" \
         run --name "$validation_container" \
         --label "io.magnet.operation=$provider_validation_operation" \

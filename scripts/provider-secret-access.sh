@@ -7,6 +7,8 @@ readonly provider_secret_uid=65532
 readonly provider_secret_root_acl='user::rwx,group::---,other::---'
 readonly provider_secret_directory_acl="user::rwx,user:$provider_secret_uid:r-x,group::---,mask::r-x,other::---"
 readonly provider_secret_file_acl="user::rw-,user:$provider_secret_uid:r--,group::---,mask::r--,other::---"
+readonly provider_frozen_directory_acl="user::r-x,user:$provider_secret_uid:r-x,group::---,mask::r-x,other::---"
+readonly provider_frozen_file_acl="user::r--,user:$provider_secret_uid:r--,group::---,mask::r--,other::---"
 
 provider_secret_lock_directory() {
     [[ $# -eq 2 ]] || return 2
@@ -31,6 +33,20 @@ provider_secret_apply_file_acl() {
     setfacl --physical --remove-all -- "$path"
     setfacl --physical --modify "$provider_secret_file_acl" -- "$path"
     provider_secret_has_acl "$path" "$provider_secret_file_acl"
+}
+
+provider_secret_freeze_file_acl() {
+    local path=$1
+    setfacl --physical --remove-all -- "$path" || return
+    setfacl --physical --modify "$provider_frozen_file_acl" -- "$path" || return
+    provider_secret_has_acl "$path" "$provider_frozen_file_acl"
+}
+
+provider_secret_freeze_directory_acl() {
+    local path=$1
+    setfacl --physical --remove-all -- "$path" || return
+    setfacl --physical --modify "$provider_frozen_directory_acl" -- "$path" || return
+    provider_secret_has_acl "$path" "$provider_frozen_directory_acl"
 }
 
 provider_secret_root_protected_directory() {
