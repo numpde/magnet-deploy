@@ -116,6 +116,14 @@ class AnalysisImplementationDefinition:
             )
 
 
+@dataclass(frozen=True, slots=True)
+class ProductAnalysisImplementation:
+    """Pair one implementation definition with product-owned preparation."""
+
+    definition: AnalysisImplementationDefinition
+    prepare: AnalysisImplementationPreparer
+
+
 def _validate_preparation_evidence(value: object, name: str) -> None:
     if (
         type(value) is not str

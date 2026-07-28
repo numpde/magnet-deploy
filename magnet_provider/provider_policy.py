@@ -1,4 +1,4 @@
-"""Define provider-owned process and capability-lane policy."""
+"""Define provider-owned process and analysis-lane policy."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class ProviderSharedPolicy:
 
 
 @dataclass(frozen=True, slots=True)
-class CapabilityLanePolicy:
+class AnalysisLanePolicy:
     """Retain intrinsically valid admission and retry policy for one lane."""
 
     generation_id: str
@@ -118,7 +118,7 @@ def _require_feed_bounds(page_size: object, maximum_pages: object) -> None:
         raise ValueError("feed_maximum_pages must be positive")
 
 
-def _cadence_intervals(policy: CapabilityLanePolicy) -> tuple[float, float]:
+def _cadence_intervals(policy: AnalysisLanePolicy) -> tuple[float, float]:
     return (
         _positive_seconds(
             policy.operational_poll_interval_seconds,
@@ -131,7 +131,7 @@ def _cadence_intervals(policy: CapabilityLanePolicy) -> tuple[float, float]:
     )
 
 
-def _retry_intervals(policy: CapabilityLanePolicy) -> tuple[float, float]:
+def _retry_intervals(policy: AnalysisLanePolicy) -> tuple[float, float]:
     return (
         _positive_seconds(
             policy.analysis_unavailable_initial_retry_interval_seconds,

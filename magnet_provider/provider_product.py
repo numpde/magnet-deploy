@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from magnet_provider.capability_lane import (
-    CapabilityLaneSpec,
+from magnet_provider.analysis_lane import AnalysisLaneSpec
+from magnet_provider.analysis_implementation_definition import (
     ProductAnalysisImplementation,
 )
 from magnet_provider.provider_policy import ProviderSharedPolicy
@@ -32,7 +32,7 @@ class ProviderExecutionPlan:
     product_id: str
     config_schema_id: str
     shared: ProviderSharedPolicy
-    lanes: tuple[CapabilityLaneSpec, ...]
+    lanes: tuple[AnalysisLaneSpec, ...]
 
 
 @dataclass(frozen=True, slots=True)

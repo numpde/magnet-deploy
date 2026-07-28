@@ -23,18 +23,16 @@ from magnet_provider.analysis_implementation import (
 from magnet_provider.analysis_implementation_definition import (
     AnalysisImplementationDefinition,
     PreparedAnalysisRuntime,
-)
-from magnet_provider.capability_lane import (
-    CapabilityLaneSpec,
     ProductAnalysisImplementation,
 )
+from magnet_provider.analysis_lane import AnalysisLaneSpec
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
     AnalysisSucceeded,
 )
-from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
-from magnet_provider.provider_process import _CapabilityRuntimeBinding
+from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_process import _AnalysisRuntimeBinding
 from magnet_provider.provider_product import (
     ProviderExecutionPlan,
     ProviderProduct,
@@ -102,7 +100,7 @@ _SHARED_POLICY = ProviderSharedPolicy(
     server_a_tls_ca_certificate_path=None,
     shutdown_drain_timeout_seconds=330,
 )
-_LANE_POLICY = CapabilityLanePolicy(
+_LANE_POLICY = AnalysisLanePolicy(
     generation_id="fixture-generation",
     not_before=datetime(2026, 7, 17, tzinfo=UTC),
     not_after=None,
@@ -133,7 +131,7 @@ def _decode_product(
         product_id=product_id,
         config_schema_id="heterogeneous.fixture.v1",
         shared=_SHARED_POLICY,
-        lanes=tuple(CapabilityLaneSpec(item, _LANE_POLICY) for item in implementations),
+        lanes=tuple(AnalysisLaneSpec(item, _LANE_POLICY) for item in implementations),
     )
 
 
@@ -331,13 +329,13 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._load_failure_policy",
             return_value=_FAILURE_POLICY,
         ):
-            capabilities = await _bind_capabilities(plan)
+            implementations = await _bind_implementations(plan)
 
         try:
-            unix, spool = _assert_runtime_inputs(capabilities)
-            await _exercise(capabilities)
+            unix, spool = _assert_runtime_inputs(implementations)
+            await _exercise(implementations)
         finally:
-            cleanup_errors = await _close_capabilities(capabilities)
+            cleanup_errors = await _close_implementations(implementations)
             if cleanup_errors:
                 raise cleanup_errors[0]
         self.assertTrue(unix.boot.closed)
@@ -362,13 +360,13 @@ def _decoded_plan() -> ProviderExecutionPlan:
     return require_product_execution_plan(PRODUCT, decoded)
 
 
-async def _bind_capabilities(
+async def _bind_implementations(
     plan: ProviderExecutionPlan,
 ) -> tuple[BoundAnalysisImplementation, ...]:
     credential = _credential()
     retained: list[BoundAnalysisImplementation] = []
     for lane in plan.lanes:
-        binding = _CapabilityRuntimeBinding(lane, credential)
+        binding = _AnalysisRuntimeBinding(lane, credential)
         try:
             retained.append(binding.bind())
         except BaseException:
@@ -380,23 +378,23 @@ async def _bind_capabilities(
     return tuple(retained)
 
 
-async def _exercise(capabilities: tuple[BoundAnalysisImplementation, ...]) -> None:
-    for capability in capabilities:
-        ready = await capability.processor.ensure_ready()
+async def _exercise(implementations: tuple[BoundAnalysisImplementation, ...]) -> None:
+    for implementation in implementations:
+        ready = await implementation.processor.ensure_ready()
         if ready is not True:
-            raise AssertionError("fixture capability did not become ready")
-        result = await capability.processor.process(object(), progress=object())
-        if result.result_schema_id != capability.authority.result_schema_id:
+            raise AssertionError("fixture implementation did not become ready")
+        result = await implementation.processor.process(object(), progress=object())
+        if result.result_schema_id != implementation.authority.result_schema_id:
             raise AssertionError("fixture result schema drifted from its authority")
         if result.canonical_result != b"{}":
-            raise AssertionError("fixture capability returned an unexpected result")
-        await capability.runtime_owner.interrupt()
+            raise AssertionError("fixture implementation returned an unexpected result")
+        await implementation.runtime_owner.interrupt()
 
 
 def _assert_runtime_inputs(
-    capabilities: tuple[BoundAnalysisImplementation, ...],
+    implementations: tuple[BoundAnalysisImplementation, ...],
 ) -> tuple[_UnixRuntime, _SpoolRuntime]:
-    unix, spool = tuple(item.runtime_owner.owner for item in capabilities)
+    unix, spool = tuple(item.runtime_owner.owner for item in implementations)
     if type(unix) is not _UnixRuntime or type(spool) is not _SpoolRuntime:
         raise AssertionError("product lanes activated the wrong runtime types")
     expected_unix = _UnixSessionInput("private-session", 5, 11)
@@ -406,11 +404,11 @@ def _assert_runtime_inputs(
     return unix, spool
 
 
-async def _close_capabilities(
-    capabilities: tuple[BoundAnalysisImplementation, ...],
+async def _close_implementations(
+    implementations: tuple[BoundAnalysisImplementation, ...],
 ) -> tuple[BaseException, ...]:
     return await _close_owners(
-        tuple(item.runtime_owner for item in capabilities)
+        tuple(item.runtime_owner for item in implementations)
     )
 
 

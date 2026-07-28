@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import tomllib
 
-from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 
 
 SCHEMA_ID = "magnet.provider.process.config.v1-2"
@@ -28,9 +28,9 @@ _LANE_FIELDS = frozenset(
 @dataclass(frozen=True, slots=True)
 class _DecodedProviderPolicyV1_2:
     shared: ProviderSharedPolicy
-    lanes: tuple[tuple[str, CapabilityLanePolicy], ...]
+    lanes: tuple[tuple[str, AnalysisLanePolicy], ...]
 
-    def require_lane_policy(self, capability_key: str, /) -> CapabilityLanePolicy:
+    def require_lane_policy(self, capability_key: str, /) -> AnalysisLanePolicy:
         for key, policy in self.lanes:
             if key == capability_key:
                 return policy
@@ -108,7 +108,7 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         raise ValueError(str(error)) from None
 
 
-def _lane_policy(value: object) -> CapabilityLanePolicy:
+def _lane_policy(value: object) -> AnalysisLanePolicy:
     if type(value) is not dict:
         raise ValueError("provider configuration capability must be a table")
     _require_fields("capability", value, _LANE_FIELDS)
@@ -148,11 +148,11 @@ def _construct_lane_policy(
     feed: _Table,
     observation: _Table,
     retry: _Table,
-) -> CapabilityLanePolicy:
+) -> AnalysisLanePolicy:
     # Keep the generic lane schema visible here; binding-owned policy never
     # enters this projection.
     try:
-        return CapabilityLanePolicy(
+        return AnalysisLanePolicy(
             generation_id=generation["id"],  # type: ignore[arg-type]
             not_before=generation["not_before"],  # type: ignore[arg-type]
             not_after=generation.get("not_after"),  # type: ignore[arg-type]

@@ -4,9 +4,9 @@ from functools import partial
 from pathlib import Path
 
 from magnet_provider.analysis_implementation_definition import (
+    ProductAnalysisImplementation,
     prepare_document_analysis_implementation,
 )
-from magnet_provider.capability_lane import ProductAnalysisImplementation
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_DEFINITION,
@@ -23,7 +23,7 @@ _CONFIG_DIRECTORY = Path("/run/config/magnet-provider")
 _SECRET_DIRECTORY = Path("/run/secrets/magnet-provider")
 # TODO(composition): Runtime endpoint paths and model-owned Compose mounts are
 # still peer declarations. Give them one product-owned projection before changing
-# this topology or adding another capability; do not restore textual drift tests.
+# this topology or adding another implementation; do not restore textual drift tests.
 E01_WIRING = E01DeploymentWiring(
     capability_key=E01_DEFINITION.identity.implementation_ref,
     binding_config_container_path=_CONFIG_DIRECTORY / "capabilities/e01.toml",

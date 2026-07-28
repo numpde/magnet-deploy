@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from magnet_provider.capability_lane import (
-    CapabilityLaneSpec,
+from magnet_provider.analysis_lane import AnalysisLaneSpec
+from magnet_provider.analysis_implementation_definition import (
     ProductAnalysisImplementation,
 )
 from magnet_provider.process_config_v1_2 import SCHEMA_ID, decode_provider_policy_v1_2
@@ -25,7 +25,7 @@ def decode_default_config(
         expected_capability_keys=implementation_refs,
     )
     lanes = tuple(
-        CapabilityLaneSpec(
+        AnalysisLaneSpec(
             item,
             decoded.require_lane_policy(
                 item.definition.identity.implementation_ref

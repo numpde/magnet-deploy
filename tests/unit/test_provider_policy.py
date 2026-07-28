@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 import unittest
 
-from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 
 
@@ -36,7 +36,7 @@ class ProviderSharedPolicyTests(unittest.TestCase):
                         _shared(**{field: value})
 
 
-class CapabilityLanePolicyTests(unittest.TestCase):
+class AnalysisLanePolicyTests(unittest.TestCase):
     def test_normalizes_valid_intervals(self) -> None:
         policy = _lane()
 
@@ -97,7 +97,7 @@ def _shared(**changes: object) -> ProviderSharedPolicy:
     return ProviderSharedPolicy(**values)  # type: ignore[arg-type]
 
 
-def _lane(**changes: object) -> CapabilityLanePolicy:
+def _lane(**changes: object) -> AnalysisLanePolicy:
     values = {
         "generation_id": "test-generation",
         "not_before": datetime(2026, 1, 1, tzinfo=UTC),
@@ -110,7 +110,7 @@ def _lane(**changes: object) -> CapabilityLanePolicy:
         "analysis_unavailable_maximum_retry_interval_seconds": 60,
         **changes,
     }
-    return CapabilityLanePolicy(**values)  # type: ignore[arg-type]
+    return AnalysisLanePolicy(**values)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

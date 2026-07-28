@@ -9,12 +9,10 @@ from unittest.mock import Mock
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.analysis_implementation_definition import (
     AnalysisImplementationDefinition,
-)
-from magnet_provider.capability_lane import (
-    CapabilityLaneSpec,
     ProductAnalysisImplementation,
 )
-from magnet_provider.provider_policy import CapabilityLanePolicy, ProviderSharedPolicy
+from magnet_provider.analysis_lane import AnalysisLaneSpec
+from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import (
     ProviderExecutionPlan,
     ProviderProduct,
@@ -53,8 +51,8 @@ def _implementation(
     return ProductAnalysisImplementation(definition, Mock())
 
 
-def _lane(implementation: ProductAnalysisImplementation) -> CapabilityLaneSpec:
-    policy = CapabilityLanePolicy(
+def _lane(implementation: ProductAnalysisImplementation) -> AnalysisLaneSpec:
+    policy = AnalysisLanePolicy(
         generation_id="fixture-generation",
         not_before=datetime(2026, 7, 17, tzinfo=UTC),
         not_after=None,
@@ -65,7 +63,7 @@ def _lane(implementation: ProductAnalysisImplementation) -> CapabilityLaneSpec:
         analysis_unavailable_initial_retry_interval_seconds=1,
         analysis_unavailable_maximum_retry_interval_seconds=1,
     )
-    return CapabilityLaneSpec(implementation, policy)
+    return AnalysisLaneSpec(implementation, policy)
 
 
 def _shared_policy() -> ProviderSharedPolicy:

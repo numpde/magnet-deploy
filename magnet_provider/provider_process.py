@@ -50,11 +50,11 @@ from magnet_provider.analysis_implementation_definition import (
     AnalysisImplementationDefinition,
     PreparedAnalysisRuntime,
 )
-from magnet_provider.capability_lane import (
-    CapabilityLaneContext,
-    CapabilityLanePace as _Pace,
-    CapabilityLaneSpec,
-    CapabilityStatusBoard,
+from magnet_provider.analysis_lane import (
+    AnalysisLaneContext,
+    AnalysisLanePace as _Pace,
+    AnalysisLaneSpec,
+    AnalysisLaneStatusBoard,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -100,7 +100,7 @@ from magnet_provider.local_input import (
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.provider_policy import (
-    CapabilityLanePolicy,
+    AnalysisLanePolicy,
     ProviderSharedPolicy,
     require_shutdown_drain_limit,
 )
@@ -190,7 +190,7 @@ class _StatusPublishError(RuntimeError):
 
 
 @dataclass(slots=True)
-class _CapabilityStatusFacts:
+class _AnalysisLaneStatusFacts:
     runner_ready: bool | None = None
     feed_available: bool = False
     attempt_observation_available: bool = True
@@ -202,64 +202,64 @@ class _CapabilityStatusFacts:
 @dataclass(slots=True)
 class _ProviderStatusBoard:
     path: Path
-    capability_keys: tuple[str, ...]
+    implementation_refs: tuple[str, ...]
     stop_event: asyncio.Event
     _last_status: str | None = field(init=False, default=None)
     _fatal: bool = field(init=False, default=False)
     _stopping: bool = field(init=False, default=False)
-    _facts: dict[str, _CapabilityStatusFacts] = field(init=False)
+    _facts: dict[str, _AnalysisLaneStatusFacts] = field(init=False)
 
     def __post_init__(self) -> None:
         self._facts = {
-            key: _CapabilityStatusFacts() for key in self.capability_keys
+            ref: _AnalysisLaneStatusFacts() for ref in self.implementation_refs
         }
 
-    def set_runner_ready(self, capability_key: str, ready: bool, /) -> None:
+    def set_runner_ready(self, implementation_ref: str, ready: bool, /) -> None:
         self._require_boolean(ready)
-        self._lane(capability_key).runner_ready = ready
+        self._lane(implementation_ref).runner_ready = ready
         self._publish_projection()
 
-    def set_feed_available(self, capability_key: str, available: bool, /) -> None:
+    def set_feed_available(self, implementation_ref: str, available: bool, /) -> None:
         self._require_boolean(available)
-        self._lane(capability_key).feed_available = available
+        self._lane(implementation_ref).feed_available = available
         self._publish_projection()
 
     def set_attempt_observation_available(
-        self, capability_key: str, available: bool, /
+        self, implementation_ref: str, available: bool, /
     ) -> None:
         self._require_boolean(available)
-        self._lane(capability_key).attempt_observation_available = available
+        self._lane(implementation_ref).attempt_observation_available = available
         self._publish_projection()
 
     def set_analysis_available(
-        self, capability_key: str, available: bool, /
+        self, implementation_ref: str, available: bool, /
     ) -> None:
         self._require_boolean(available)
-        self._lane(capability_key).analysis_available = available
+        self._lane(implementation_ref).analysis_available = available
         self._publish_projection()
 
     def set_terminal_redelivery(
-        self, capability_key: str, active: bool, /
+        self, implementation_ref: str, active: bool, /
     ) -> None:
         self._require_boolean(active)
-        facts = self._lane(capability_key)
+        facts = self._lane(implementation_ref)
         if facts.terminal_redelivery is active:
             return
         facts.terminal_redelivery = active
         self._publish_projection()
 
-    def revalidate_runner_after_terminal(self, capability_key: str, /) -> None:
-        facts = self._lane(capability_key)
+    def revalidate_runner_after_terminal(self, implementation_ref: str, /) -> None:
+        facts = self._lane(implementation_ref)
         facts.terminal_redelivery = False
         facts.attempt_observation_available = True
         facts.analysis_available = True
         facts.runner_ready = False
         self._publish_projection()
 
-    def set_hold(self, capability_key: str, status: str, /) -> None:
+    def set_hold(self, implementation_ref: str, status: str, /) -> None:
         if status not in _HOLD_STATUS_VALUES:
             raise ValueError("invalid provider hold status")
-        self._lane(capability_key).hold_status = status
+        self._lane(implementation_ref).hold_status = status
         self._publish_projection()
 
     def publish_fatal(self) -> None:
@@ -288,9 +288,9 @@ class _ProviderStatusBoard:
     def _project(self) -> str | None:
         if self._fatal:
             return "unready:fatal"
-        statuses = tuple(self._lane_status(key) for key in self.capability_keys)
+        statuses = tuple(self._lane_status(ref) for ref in self.implementation_refs)
         if len(statuses) == 1 and statuses[0] == "unready:runner":
-            only_facts = self._facts[self.capability_keys[0]]
+            only_facts = self._facts[self.implementation_refs[0]]
             if only_facts.runner_ready is None:
                 return None
         for candidate in _LANE_STATUS_PRECEDENCE:
@@ -300,8 +300,8 @@ class _ProviderStatusBoard:
             return "ready"
         return None
 
-    def _lane_status(self, capability_key: str) -> str | None:
-        facts = self._lane(capability_key)
+    def _lane_status(self, implementation_ref: str) -> str | None:
+        facts = self._lane(implementation_ref)
         if facts.hold_status is not None:
             return facts.hold_status
         if facts.terminal_redelivery:
@@ -314,8 +314,8 @@ class _ProviderStatusBoard:
             return "unready:analysis"
         return "ready" if facts.runner_ready else None
 
-    def _lane(self, capability_key: str) -> _CapabilityStatusFacts:
-        return self._facts[capability_key]
+    def _lane(self, implementation_ref: str) -> _AnalysisLaneStatusFacts:
+        return self._facts[implementation_ref]
 
     @staticmethod
     def _require_boolean(value: object) -> None:
@@ -332,7 +332,7 @@ class _LaneCollectionStop(RuntimeError):
 
 
 class _LaneExitedEarly(RuntimeError):
-    """A capability lane returned while the provider was still serving."""
+    """An analysis lane returned while the provider was still serving."""
 
 
 @dataclass(slots=True)
@@ -444,11 +444,11 @@ def _report_cleanup_failure(
     if reason is not None:
         facts["reason"] = reason
     if owner is not None:
-        facts.update(_capability_cleanup_facts(owner.identity, "runtime"))
+        facts.update(_implementation_cleanup_facts(owner.identity, "runtime"))
     _event("cleanup_failed", **facts)
 
 
-def _capability_cleanup_facts(
+def _implementation_cleanup_facts(
     identity: AnalysisImplementationIdentity,
     resource_name: str,
 ) -> dict[str, str]:
@@ -492,7 +492,7 @@ def _report_terminal_store_close_failure(
     if key in failures:
         return
     failures.add(key)
-    facts = _capability_cleanup_facts(identity, "terminal_intent_store")
+    facts = _implementation_cleanup_facts(identity, "terminal_intent_store")
     if reason is not None:
         facts["reason"] = reason
     _event("cleanup_failed", operation=operation, **facts)
@@ -571,7 +571,7 @@ async def _wait_for_cleanup_exit(
     return cancellation
 
 
-async def _close_server_and_capabilities(
+async def _close_server_and_implementations(
     server_http: httpx.AsyncClient,
     runtime_owners: tuple[NamedAnalysisRuntimeOwner | None, ...],
     *,
@@ -592,14 +592,14 @@ async def _close_server_and_capabilities(
         failures=failures,
         operation="server_http_close",
     )
-    await _close_capability_runtimes(
+    await _close_analysis_runtimes(
         runtime_owners,
         failures=failures,
         interrupt_runtime=interrupt_runtime,
     )
 
 
-async def _close_capability_runtimes(
+async def _close_analysis_runtimes(
     runtime_owners: tuple[NamedAnalysisRuntimeOwner | None, ...],
     *,
     failures: set[_CleanupFailureKey],
@@ -625,7 +625,7 @@ async def _close_capability_runtimes(
             )
 
 
-def _terminal_intent_path(spec: CapabilityLaneSpec) -> Path:
+def _terminal_intent_path(spec: AnalysisLaneSpec) -> Path:
     return (
         _TERMINAL_INTENT_DIRECTORY
         / spec.implementation.definition.terminal_state_slot
@@ -633,7 +633,7 @@ def _terminal_intent_path(spec: CapabilityLaneSpec) -> Path:
 
 
 def _open_lane_terminal_intent_store(
-    spec: CapabilityLaneSpec,
+    spec: AnalysisLaneSpec,
     provider_client: ProviderHttpClient,
     *,
     provider_ref: str,
@@ -646,8 +646,8 @@ def _open_lane_terminal_intent_store(
 
 
 @dataclass(slots=True)
-class _CapabilityRuntimeBinding:
-    spec: CapabilityLaneSpec
+class _AnalysisRuntimeBinding:
+    spec: AnalysisLaneSpec
     credential: ProviderSigningCredential
     runtime_owner: NamedAnalysisRuntimeOwner | None = field(init=False, default=None)
 
@@ -669,7 +669,7 @@ class _CapabilityRuntimeBinding:
         try:
             runtime = prepared.construct_runtime()
         except Exception:
-            _report_capability_activation_failure(
+            _report_implementation_activation_failure(
                 identity, "runtime_construction_failed"
             )
             raise
@@ -679,7 +679,7 @@ class _CapabilityRuntimeBinding:
             prepared.prepare_runtime(runtime)
         except Exception:
             # The published owner closes any resources acquired before failure.
-            _report_capability_activation_failure(
+            _report_implementation_activation_failure(
                 identity, "resource_preparation_failed"
             )
             raise
@@ -687,10 +687,10 @@ class _CapabilityRuntimeBinding:
 
 
 @dataclass(frozen=True, slots=True)
-class _CapabilityLaneResources:
+class _AnalysisLaneResources:
     """Keep one lane's runtime binding paired with its terminal-intent store."""
 
-    binding: _CapabilityRuntimeBinding
+    binding: _AnalysisRuntimeBinding
     terminal_intents: FileTerminalIntentStore
 
     @property
@@ -698,13 +698,13 @@ class _CapabilityLaneResources:
         return self.binding.spec.implementation.definition.identity
 
 
-async def _run_capability_lane(
+async def _run_analysis_lane(
     pace: _Pace,
     *,
-    binding: _CapabilityRuntimeBinding,
+    binding: _AnalysisRuntimeBinding,
     provider_client: ProviderHttpClient,
     terminal_intents: FileTerminalIntentStore,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> int:
     """Recover one lane before binding and serving its live runtime."""
@@ -732,10 +732,10 @@ async def _run_capability_lane(
     if stop_event.is_set():
         return 0
 
-    capability = binding.bind()
-    lane = CapabilityLaneContext(
-        spec=spec,
-        capability=capability,
+    implementation = binding.bind()
+    lane = AnalysisLaneContext(
+        policy=spec.policy,
+        implementation=implementation,
         provider_client=provider_client,
         terminal_intents=terminal_intents,
         status_board=status_board,
@@ -747,14 +747,14 @@ async def _run_capability_lane(
     )
 
 
-def _capability_lane_operation(
-    resources: _CapabilityLaneResources,
+def _analysis_lane_operation(
+    resources: _AnalysisLaneResources,
     provider_client: ProviderHttpClient,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> _ProcessOperation[int]:
     return partial(
-        _run_capability_lane,
+        _run_analysis_lane,
         binding=resources.binding,
         terminal_intents=resources.terminal_intents,
         provider_client=provider_client,
@@ -763,16 +763,16 @@ def _capability_lane_operation(
     )
 
 
-def _capability_lane_operations(
-    resources: tuple[_CapabilityLaneResources, ...],
+def _analysis_lane_operations(
+    resources: tuple[_AnalysisLaneResources, ...],
     provider_client: ProviderHttpClient,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> tuple[tuple[str, _ProcessOperation[int]], ...]:
     return tuple(
         (
             item.identity.implementation_ref,
-            _capability_lane_operation(
+            _analysis_lane_operation(
                 item, provider_client, status_board, forced_shutdown
             ),
         )
@@ -783,14 +783,14 @@ def _capability_lane_operations(
 async def _finalize_provider(
     server_http: httpx.AsyncClient,
     provider_client: ProviderHttpClient | None,
-    resources: tuple[_CapabilityLaneResources, ...],
+    resources: tuple[_AnalysisLaneResources, ...],
     loop: asyncio.AbstractEventLoop,
     installed_signal_handlers: tuple[signal.Signals, ...],
     failures: set[_CleanupFailureKey],
 ) -> None:
     """Close process-owned resources in their established dependency order."""
 
-    await _close_server_and_capabilities(
+    await _close_server_and_implementations(
         server_http,
         tuple(item.binding.runtime_owner for item in resources),
         failures=failures,
@@ -866,7 +866,7 @@ async def _run_provider(
     provider_http_profile = _prepare_provider_http_profile(plan.shared, credential)
     server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
-    resources: list[_CapabilityLaneResources] = []
+    resources: list[_AnalysisLaneResources] = []
     stop_event = asyncio.Event()
     status_board = _ProviderStatusBoard(
         _STATUS_PATH,
@@ -890,8 +890,8 @@ async def _run_provider(
         )
         for spec in plan.lanes:
             resources.append(
-                _CapabilityLaneResources(
-                    _CapabilityRuntimeBinding(spec, credential),
+                _AnalysisLaneResources(
+                    _AnalysisRuntimeBinding(spec, credential),
                     _open_lane_terminal_intent_store(
                         spec,
                         provider_client,
@@ -899,14 +899,14 @@ async def _run_provider(
                     ),
                 )
             )
-        operations = _capability_lane_operations(
+        operations = _analysis_lane_operations(
             tuple(resources), provider_client, status_board, forced_shutdown
         )
 
         async def force_close() -> None:
             forced_shutdown.set()
             cleanup = asyncio.create_task(
-                _close_server_and_capabilities(
+                _close_server_and_implementations(
                     server_http,
                     tuple(item.binding.runtime_owner for item in resources),
                     failures=cleanup_failures,
@@ -924,7 +924,7 @@ async def _run_provider(
                     stop_event=stop_event,
                 ),
                 pace=_paced_wait,
-                task_name="provider-capability-lanes",
+                task_name="provider-analysis-lanes",
                 task_failure_event="capability_lanes_failed",
                 status_board=status_board,
                 shutdown_drain_timeout=(
@@ -967,8 +967,8 @@ def _bind_analysis_implementation(
         ) from None
 
 
-def _prepare_capability_binding(
-    spec: CapabilityLaneSpec,
+def _prepare_analysis_implementation(
+    spec: AnalysisLaneSpec,
 ) -> PreparedAnalysisRuntime:
     definition = spec.implementation.definition
     try:
@@ -986,7 +986,7 @@ async def _validate_startup(
     *,
     maximum_shutdown_drain_seconds: float,
 ) -> int:
-    """Validate mounted inputs without capability activation or network requests."""
+    """Validate mounted inputs without implementation activation or network requests."""
 
     plan, credential = _load_startup_inputs(
         product,
@@ -997,7 +997,7 @@ async def _validate_startup(
     # deliberately leaves connection-pool ownership to runtime activation.
     _load_server_tls_trust(plan.shared)
     _prepare_provider_http_profile(plan.shared, credential)
-    # Shared prerequisites precede capability-owned reads in runtime too. This
+    # Shared prerequisites precede implementation-owned reads in runtime too. This
     # keeps competing-invalid-input precedence identical without moving model
     # preparation ahead of retained-terminal recovery in the live path.
     for spec in plan.lanes:
@@ -1036,14 +1036,14 @@ def _load_startup_inputs(
 
 
 def _prepare_lane_binding(
-    spec: CapabilityLaneSpec,
+    spec: AnalysisLaneSpec,
     credential: ProviderSigningCredential,
 ) -> tuple[PreparedAnalysisRuntime, RunAuthority]:
     """Validate one binding and authority without acquiring runtime resources."""
 
     definition = spec.implementation.definition
     failure_policy = _load_failure_policy(definition)
-    prepared = _prepare_capability_binding(spec)
+    prepared = _prepare_analysis_implementation(spec)
     authority = _construct_run_authority(
         definition, spec.policy, credential, failure_policy
     )
@@ -1082,7 +1082,7 @@ def _read_failure_policy_input(definition: AnalysisImplementationDefinition) -> 
 
 def _construct_run_authority(
     definition: AnalysisImplementationDefinition,
-    policy: CapabilityLanePolicy,
+    policy: AnalysisLanePolicy,
     credential: ProviderSigningCredential,
     failure_policy: AnalysisFailurePolicy,
 ) -> RunAuthority:
@@ -1170,15 +1170,15 @@ def _open_server_http_client(
 
 async def _serve(
     *,
-    lane: CapabilityLaneContext,
+    lane: AnalysisLaneContext,
     forced_shutdown: asyncio.Event,
 ) -> int:
     """Serve admission inside the process-owned drain fence."""
 
-    capability = lane.capability
-    policy = lane.spec.policy
+    implementation = lane.implementation
+    policy = lane.policy
     return await _admit_serially(
-        capability=capability,
+        implementation=implementation,
         provider_client=lane.provider_client,
         terminal_intents=lane.terminal_intents,
         page_size=policy.feed_page_size,
@@ -1205,7 +1205,7 @@ async def _run_with_shutdown_drain(
     pace: _Pace,
     task_name: str,
     task_failure_event: str,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     shutdown_drain_timeout: float,
     force_close: Callable[[], Awaitable[None]],
 ) -> _OperationResult:
@@ -1283,10 +1283,10 @@ async def _run_with_shutdown_drain(
 
 async def _serve_terminal_recovery(
     *,
-    spec: CapabilityLaneSpec,
+    spec: AnalysisLaneSpec,
     terminal_intents: FileTerminalIntentStore,
     provider_client: ProviderHttpClient,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     pace: _Pace,
     forced_shutdown: asyncio.Event,
 ) -> int | None:
@@ -1305,7 +1305,7 @@ async def _serve_terminal_recovery(
 
 async def _admit_serially(
     *,
-    capability: BoundAnalysisImplementation,
+    implementation: BoundAnalysisImplementation,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
     page_size: int,
@@ -1314,7 +1314,7 @@ async def _admit_serially(
     analysis_retry_initial_interval: float,
     analysis_retry_maximum_interval: float,
     maximum_cancellation_observation_gap: float,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: _Pace,
 ) -> int:
@@ -1323,7 +1323,7 @@ async def _admit_serially(
     stop_event = status_board.stop_event
     try:
         if not await _wait_for_processor_ready(
-            capability,
+            implementation,
             status_board=status_board,
             poll_interval=poll_interval,
             pace=pace,
@@ -1336,7 +1336,7 @@ async def _admit_serially(
         has_provider_execution_attempt = True
         while not stop_event.is_set():
             traversal = traverse_job_feed(
-                capability.authority.generation,
+                implementation.authority.generation,
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 page_limit=page_size,
                 maximum_pages=maximum_pages,
@@ -1354,7 +1354,9 @@ async def _admit_serially(
                     # A fresh feed result is the process root's single readiness
                     # recovery fact. Controller calls may recover sooner, but
                     # they do not acquire a second health-publication seam.
-                    status_board.set_feed_available(capability.identity.implementation_ref, True)
+                    status_board.set_feed_available(
+                        implementation.identity.implementation_ref, True
+                    )
                     feed_unready = False
                 first_feed_outcome = False
                 match feed_outcome:
@@ -1373,14 +1375,14 @@ async def _admit_serially(
                     case JobFeedPageBudgetReached():
                         return await _hold(
                             status_board,
-                            capability.identity.implementation_ref,
+                            implementation.identity.implementation_ref,
                             feed_outcome,
-                            identity=capability.identity,
+                            identity=implementation.identity,
                         )
                     case JobFeedUnavailable():
                         if not feed_unready:
                             status_board.set_feed_available(
-                                capability.identity.implementation_ref, False
+                                implementation.identity.implementation_ref, False
                             )
                         feed_unready = True
                         _event("job_feed_unavailable")
@@ -1394,7 +1396,7 @@ async def _admit_serially(
                     case SelectedJob():
                         action = await _run_selected_job(
                             feed_outcome,
-                            capability=capability,
+                            implementation=implementation,
                             provider_client=provider_client,
                             terminal_intents=terminal_intents,
                             status_board=status_board,
@@ -1448,7 +1450,7 @@ async def _recover_terminal_intent(
     identity: AnalysisImplementationIdentity,
     terminal_intents: TerminalIntentRecoveryStore,
     provider_client: ProviderHttpClient,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     poll_interval: float,
     pace: _Pace,
@@ -1593,7 +1595,7 @@ async def _recover_terminal_intent(
 
 
 def _terminal_recovery_failed(
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     reason: str,
 ) -> int:
     """Publish the closed local cause before startup cleanup removes context."""
@@ -1609,10 +1611,10 @@ def _terminal_recovery_failed(
 async def _run_selected_job(
     selection: SelectedJob,
     *,
-    capability: BoundAnalysisImplementation,
+    implementation: BoundAnalysisImplementation,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     poll_interval: float,
     analysis_retry_initial_interval: float,
@@ -1630,7 +1632,7 @@ async def _run_selected_job(
     unavailability; an integer ends the process operation.
     """
 
-    identity = capability.identity
+    identity = implementation.identity
     stop_event = status_board.stop_event
     announced_terminal_retry_events: set[str] = set()
     terminal_retry_error: Exception | None = None
@@ -1671,14 +1673,14 @@ async def _run_selected_job(
                 analysis_unready = True
                 _event(
                     "analysis_unavailable",
-                    **_capability_event_facts(identity),
+                    **_implementation_event_facts(identity),
                 )
             elif available and analysis_unready:
                 analysis_unready = False
                 _event(
                     "analysis_recovered",
                     retry_count=str(analysis_retry_count),
-                    **_capability_event_facts(identity),
+                    **_implementation_event_facts(identity),
                 )
             status_board.set_analysis_available(identity.implementation_ref, available)
             return True
@@ -1786,9 +1788,9 @@ async def _run_selected_job(
             outcome = await run_one(
                 selection,
                 capability_key=identity.implementation_ref,
-                authority=capability.authority,
+                authority=implementation.authority,
                 provider_client=provider_client,
-                analysis_processor=capability.processor,
+                analysis_processor=implementation.processor,
                 terminal_intents=terminal_intents,
                 report_attempt_observation_availability=(
                     report_attempt_observation_availability
@@ -1865,12 +1867,12 @@ async def _run_selected_job(
                         provider_attempt_key=outcome.provider_attempt_key,
                         execution_attempt_ref=outcome.execution_attempt_ref,
                     )
-                # A terminal operation may retire processor capability. Withdraw
+                # A terminal operation may retire processor availability. Withdraw
                 # ready before revalidation; restore the independently known
                 # Server A status only after the processor is available.
                 status_board.revalidate_runner_after_terminal(identity.implementation_ref)
                 if not await _wait_for_processor_ready(
-                    capability,
+                    implementation,
                     status_board=status_board,
                     poll_interval=poll_interval,
                     pace=pace,
@@ -1896,7 +1898,7 @@ async def _run_selected_job(
                 if await pace(stop_event, poll_interval):
                     return 0
                 if not await _wait_for_processor_ready(
-                    capability,
+                    implementation,
                     status_board=status_board,
                     poll_interval=poll_interval,
                     pace=pace,
@@ -1937,9 +1939,9 @@ async def _run_selected_job(
 
 
 async def _wait_for_processor_ready(
-    capability: BoundAnalysisImplementation,
+    implementation: BoundAnalysisImplementation,
     *,
-    status_board: CapabilityStatusBoard,
+    status_board: AnalysisLaneStatusBoard,
     poll_interval: float,
     pace: _Pace,
 ) -> bool:
@@ -1948,25 +1950,27 @@ async def _wait_for_processor_ready(
     The status board preserves independently known dependency degradation and
     suppresses same-state replacements.
     ``run_one`` still checks immediately before attempt-start mutation because
-    capability can disappear after this operational gate.
+    implementation can become unavailable after this operational gate.
     """
 
     stop_event = status_board.stop_event
     while not stop_event.is_set():
         try:
-            processor_ready = await capability.processor.ensure_ready()
+            processor_ready = await implementation.processor.ensure_ready()
         except Exception:
             raise FatalRunError("analysis_processor_readiness_exception") from None
         if type(processor_ready) is not bool:
             raise FatalRunError("analysis_processor_readiness_result")
         if stop_event.is_set():
             return False
-        status_board.set_runner_ready(capability.identity.implementation_ref, processor_ready)
+        status_board.set_runner_ready(
+            implementation.identity.implementation_ref, processor_ready
+        )
         if processor_ready:
             return True
         _event(
             "runner_unavailable",
-            **_runner_event_facts(capability.identity),
+            **_runner_event_facts(implementation.identity),
         )
         if await pace(stop_event, poll_interval):
             return False
@@ -1974,14 +1978,14 @@ async def _wait_for_processor_ready(
 
 
 async def _wait_after_unavailability(
-    status_board: CapabilityStatusBoard,
-    capability_key: str,
+    status_board: AnalysisLaneStatusBoard,
+    implementation_ref: str,
     event_code: str,
     poll_interval: float,
     pace: _Pace,
 ) -> bool:
     stop_event = status_board.stop_event
-    status_board.set_feed_available(capability_key, False)
+    status_board.set_feed_available(implementation_ref, False)
     _event(event_code)
     if await pace(stop_event, poll_interval):
         return False
@@ -2174,7 +2178,7 @@ def _report_hold(
             facts = _reconciliation_operator_facts(
                 cast(ReconciliationEvidence, outcome)
             )
-            facts.update(_capability_event_facts(identity))
+            facts.update(_implementation_event_facts(identity))
     # Emit evidence before the status write so its diagnostic survives a local
     # publication failure without introducing a second reporting schema.
     _event(event_code, **facts)
@@ -2182,15 +2186,15 @@ def _report_hold(
 
 
 async def _hold(
-    status_board: CapabilityStatusBoard,
-    capability_key: str,
+    status_board: AnalysisLaneStatusBoard,
+    implementation_ref: str,
     outcome: _HoldOutcome,
     *,
     identity: AnalysisImplementationIdentity,
 ) -> int:
     stop_event = status_board.stop_event
     status = _report_hold(outcome, identity=identity)
-    status_board.set_hold(capability_key, status)
+    status_board.set_hold(implementation_ref, status)
     await stop_event.wait()
     return 1
 
@@ -2374,14 +2378,14 @@ def _event(code: str, **facts: str) -> None:
     _LOGGER.info("%s", " ".join(parts))
 
 
-def _capability_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
+def _implementation_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
     return {
         "capability_key": identity.implementation_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
     }
 
 
-def _report_capability_activation_failure(
+def _report_implementation_activation_failure(
     identity: AnalysisImplementationIdentity,
     reason: str,
 ) -> None:
@@ -2397,7 +2401,7 @@ def _report_capability_activation_failure(
 
 def _runner_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
     return {
-        **_capability_event_facts(identity),
+        **_implementation_event_facts(identity),
         "runner_ref": identity.runner_ref,
     }
 
