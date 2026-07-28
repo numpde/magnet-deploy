@@ -3,8 +3,10 @@
 from functools import partial
 from pathlib import Path
 
-from magnet_provider.analysis_implementation_definition import prepare_document_analysis_implementation
-from magnet_provider.capability_lane import CapabilityRegistration
+from magnet_provider.analysis_implementation_definition import (
+    prepare_document_analysis_implementation,
+)
+from magnet_provider.capability_lane import ProductAnalysisImplementation
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_DEFINITION,
@@ -34,7 +36,7 @@ E01_WIRING = E01DeploymentWiring(
 )
 # Product composition fixes E01's local peers and inputs. Operator policy may
 # parameterize their behavior, but it cannot redirect the selected resources.
-DEFAULT_REGISTRATION = CapabilityRegistration(
+E01_IMPLEMENTATION = ProductAnalysisImplementation(
     E01_DEFINITION,
     partial(
         prepare_document_analysis_implementation,
@@ -44,6 +46,6 @@ DEFAULT_REGISTRATION = CapabilityRegistration(
 )
 PRODUCT = ProviderProduct(
     product_id=DEFAULT_PRODUCT_ID,
-    registrations=(DEFAULT_REGISTRATION,),
+    implementations=(E01_IMPLEMENTATION,),
     decode_document=decode_default_config,
 )

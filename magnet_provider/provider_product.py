@@ -1,4 +1,4 @@
-"""Describe the closed capability set selected for one provider product."""
+"""Describe the closed analysis implementations in one provider product."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Protocol
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.capability_lane import (
     CapabilityLaneSpec,
-    CapabilityRegistration,
+    ProductAnalysisImplementation,
 )
 from magnet_provider.provider_policy import ProviderSharedPolicy
 
@@ -21,7 +21,7 @@ class ProviderConfigDecoder(Protocol):
         raw: bytes,
         *,
         product_id: str,
-        registrations: tuple[CapabilityRegistration, ...],
+        implementations: tuple[ProductAnalysisImplementation, ...],
     ) -> ProviderExecutionPlan: ...
 
 
@@ -38,7 +38,7 @@ class ProviderExecutionPlan:
 @dataclass(frozen=True, slots=True)
 class ProviderProduct:
     product_id: str
-    registrations: tuple[CapabilityRegistration, ...]
+    implementations: tuple[ProductAnalysisImplementation, ...]
     decode_document: ProviderConfigDecoder
 
     def __post_init__(self) -> None:
@@ -50,7 +50,7 @@ class ProviderProduct:
         return self.decode_document(
             raw,
             product_id=self.product_id,
-            registrations=self.registrations,
+            implementations=self.implementations,
         )
 
 
@@ -58,8 +58,8 @@ def provider_contract_inventory(product: ProviderProduct) -> bytes:
     """Render the runner contracts selected by this exact product."""
 
     identities = (
-        registration.definition.identity
-        for registration in product.registrations
+        implementation.definition.identity
+        for implementation in product.implementations
     )
     capabilities: list[JsonValue] = [
         {
@@ -75,13 +75,13 @@ def provider_contract_inventory(product: ProviderProduct) -> bytes:
 
 
 def _require_unique_product_facts(product: ProviderProduct) -> None:
-    definitions = tuple(item.definition for item in product.registrations)
+    definitions = tuple(item.definition for item in product.implementations)
     keys = tuple(item.identity.implementation_ref for item in definitions)
     analysis_kinds = tuple(
         item.identity.analysis_kind_ref for item in definitions
     )
     state_slots = tuple(item.terminal_state_slot for item in definitions)
-    _require_unique(keys, "capability keys")
+    _require_unique(keys, "implementation refs")
     _require_unique(analysis_kinds, "analysis kinds")
     _require_unique(state_slots, "terminal state slots")
 
@@ -95,14 +95,14 @@ def require_product_execution_plan(
     product: ProviderProduct,
     plan: ProviderExecutionPlan,
 ) -> ProviderExecutionPlan:
-    """Require configured identity and exact static capability composition."""
+    """Require configured identity and exact static implementation order."""
 
     if plan.product_id != product.product_id:
         raise ValueError("execution plan does not match provider product identity")
-    actual = tuple(lane.registration for lane in plan.lanes)
-    if len(actual) != len(product.registrations) or any(
+    actual = tuple(lane.implementation for lane in plan.lanes)
+    if len(actual) != len(product.implementations) or any(
         item is not expected
-        for item, expected in zip(actual, product.registrations, strict=True)
+        for item, expected in zip(actual, product.implementations, strict=True)
     ):
         raise ValueError("execution plan does not match provider product order")
     return plan

@@ -628,7 +628,7 @@ async def _close_capability_runtimes(
 def _terminal_intent_path(spec: CapabilityLaneSpec) -> Path:
     return (
         _TERMINAL_INTENT_DIRECTORY
-        / spec.registration.definition.terminal_state_slot
+        / spec.implementation.definition.terminal_state_slot
     )
 
 
@@ -665,7 +665,7 @@ class _CapabilityRuntimeBinding:
     ) -> NamedAnalysisRuntimeOwner:
         """Retain ownership before preparation can acquire partial resources."""
 
-        identity = self.spec.registration.definition.identity
+        identity = self.spec.implementation.definition.identity
         try:
             runtime = prepared.construct_runtime()
         except Exception:
@@ -695,7 +695,7 @@ class _CapabilityLaneResources:
 
     @property
     def identity(self) -> AnalysisImplementationIdentity:
-        return self.binding.spec.registration.definition.identity
+        return self.binding.spec.implementation.definition.identity
 
 
 async def _run_capability_lane(
@@ -724,7 +724,7 @@ async def _run_capability_lane(
     if recovery_exit is not None:
         return recovery_exit
     status_board.set_terminal_redelivery(
-        spec.registration.definition.identity.implementation_ref,
+        spec.implementation.definition.identity.implementation_ref,
         False,
     )
     # A signal can race the empty/reconciled result. Do not bind the model once
@@ -870,7 +870,7 @@ async def _run_provider(
     stop_event = asyncio.Event()
     status_board = _ProviderStatusBoard(
         _STATUS_PATH,
-        tuple(item.definition.identity.implementation_ref for item in product.registrations),
+        tuple(item.definition.identity.implementation_ref for item in product.implementations),
         stop_event,
     )
     loop = asyncio.get_running_loop()
@@ -970,9 +970,9 @@ def _bind_analysis_implementation(
 def _prepare_capability_binding(
     spec: CapabilityLaneSpec,
 ) -> PreparedAnalysisRuntime:
-    definition = spec.registration.definition
+    definition = spec.implementation.definition
     try:
-        return spec.registration.prepare_binding()
+        return spec.implementation.prepare()
     except AnalysisImplementationPreparationError as error:
         raise _AnalysisImplementationPreparationStartupError(
             definition.identity,
@@ -1041,7 +1041,7 @@ def _prepare_lane_binding(
 ) -> tuple[PreparedAnalysisRuntime, RunAuthority]:
     """Validate one binding and authority without acquiring runtime resources."""
 
-    definition = spec.registration.definition
+    definition = spec.implementation.definition
     failure_policy = _load_failure_policy(definition)
     prepared = _prepare_capability_binding(spec)
     authority = _construct_run_authority(
@@ -1293,7 +1293,7 @@ async def _serve_terminal_recovery(
     """Recover durable delivery inside the process-owned drain fence."""
 
     return await _recover_terminal_intent(
-        identity=spec.registration.definition.identity,
+        identity=spec.implementation.definition.identity,
         terminal_intents=terminal_intents,
         provider_client=provider_client,
         status_board=status_board,

@@ -24,7 +24,10 @@ from magnet_provider.analysis_implementation_definition import (
     AnalysisImplementationDefinition,
     PreparedAnalysisRuntime,
 )
-from magnet_provider.capability_lane import CapabilityLaneSpec, CapabilityRegistration
+from magnet_provider.capability_lane import (
+    CapabilityLaneSpec,
+    ProductAnalysisImplementation,
+)
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
@@ -117,7 +120,7 @@ def _decode_product(
     raw: bytes,
     *,
     product_id: str,
-    registrations: tuple[CapabilityRegistration, ...],
+    implementations: tuple[ProductAnalysisImplementation, ...],
 ) -> ProviderExecutionPlan:
     document = tomllib.loads(raw.decode("utf-8"))
     if product_id != _PRODUCT_ID:
@@ -130,7 +133,7 @@ def _decode_product(
         product_id=product_id,
         config_schema_id="heterogeneous.fixture.v1",
         shared=_SHARED_POLICY,
-        lanes=tuple(CapabilityLaneSpec(item, _LANE_POLICY) for item in registrations),
+        lanes=tuple(CapabilityLaneSpec(item, _LANE_POLICY) for item in implementations),
     )
 
 
@@ -287,19 +290,19 @@ def _prepare_spool_runtime(config: _SpoolInput, runtime: object) -> None:
 _DOCUMENT = tomllib.loads(_CONFIG.decode("utf-8"))
 _UNIX_CONFIG = _unix_input(_DOCUMENT["unix_session"])
 _SPOOL_CONFIG = _spool_input(_DOCUMENT["spool"])
-_REGISTRATIONS = (
-    CapabilityRegistration(
+_IMPLEMENTATIONS = (
+    ProductAnalysisImplementation(
         _UNIX_DEFINITION,
         partial(_prepare_unix_binding, _UNIX_CONFIG),
     ),
-    CapabilityRegistration(
+    ProductAnalysisImplementation(
         _SPOOL_DEFINITION,
         partial(_prepare_spool_binding, _SPOOL_CONFIG),
     ),
 )
 PRODUCT = ProviderProduct(
     product_id=_PRODUCT_ID,
-    registrations=_REGISTRATIONS,
+    implementations=_IMPLEMENTATIONS,
     decode_document=_decode_product,
 )
 
@@ -317,10 +320,10 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
     def test_product_decoder_emits_static_product_order(self) -> None:
         plan = _decoded_plan()
 
-        for lane, registration in zip(
-            plan.lanes, PRODUCT.registrations, strict=True
+        for lane, implementation in zip(
+            plan.lanes, PRODUCT.implementations, strict=True
         ):
-            self.assertIs(lane.registration, registration)
+            self.assertIs(lane.implementation, implementation)
 
     async def test_both_bindings_activate_run_interrupt_and_close(self) -> None:
         plan = _decoded_plan()
@@ -344,7 +347,7 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unix_constructor_is_resource_empty(self) -> None:
         lane = _decoded_plan().lanes[0]
-        prepared = lane.registration.prepare_binding()
+        prepared = lane.implementation.prepare()
         runtime = prepared.construct_runtime()
         self.assertIsNone(runtime.owner)
         try:

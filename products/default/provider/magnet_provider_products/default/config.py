@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from magnet_provider.capability_lane import (
     CapabilityLaneSpec,
-    CapabilityRegistration,
+    ProductAnalysisImplementation,
 )
 from magnet_provider.process_config_v1_2 import SCHEMA_ID, decode_provider_policy_v1_2
 from magnet_provider.provider_product import ProviderExecutionPlan
@@ -14,15 +14,15 @@ def decode_default_config(
     raw: bytes,
     *,
     product_id: str,
-    registrations: tuple[CapabilityRegistration, ...],
+    implementations: tuple[ProductAnalysisImplementation, ...],
 ) -> ProviderExecutionPlan:
-    capability_keys = tuple(
-        item.definition.identity.implementation_ref for item in registrations
+    implementation_refs = tuple(
+        item.definition.identity.implementation_ref for item in implementations
     )
     decoded = decode_provider_policy_v1_2(
         raw,
         expected_product_id=product_id,
-        expected_capability_keys=capability_keys,
+        expected_capability_keys=implementation_refs,
     )
     lanes = tuple(
         CapabilityLaneSpec(
@@ -31,7 +31,7 @@ def decode_default_config(
                 item.definition.identity.implementation_ref
             ),
         )
-        for item in registrations
+        for item in implementations
     )
     return ProviderExecutionPlan(
         product_id=product_id,

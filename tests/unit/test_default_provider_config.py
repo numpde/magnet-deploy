@@ -6,9 +6,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch, sentinel
 
-from magnet_provider.analysis_implementation_definition import AnalysisImplementationPreparationError
+from magnet_provider.analysis_implementation_definition import (
+    AnalysisImplementationPreparationError,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
-from magnet_provider_products.default import DEFAULT_REGISTRATION, PRODUCT
+from magnet_provider_products.default import E01_IMPLEMENTATION, PRODUCT
 
 
 _POLICY = Path("/reviewed-root/config/provider.toml.example").read_bytes()
@@ -26,7 +28,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
             plan = PRODUCT.decode_config(_POLICY)
 
         self.assertEqual(plan.config_schema_id, "magnet.provider.process.config.v1-2")
-        self.assertIs(plan.lanes[0].registration, DEFAULT_REGISTRATION)
+        self.assertIs(plan.lanes[0].implementation, E01_IMPLEMENTATION)
 
     def test_lane_reads_and_prepares_its_e01_document(self) -> None:
         with patch(
@@ -36,7 +38,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
             e01_binding, "_endpoint_specs", return_value=(sentinel.endpoint,)
         ):
             lane, = PRODUCT.decode_config(_POLICY).lanes
-            lane.registration.prepare_binding()
+            lane.implementation.prepare()
 
         read.assert_called_once_with(
             Path("/run/config/magnet-provider/capabilities/e01.toml"),
@@ -51,7 +53,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
         ):
             lane, = PRODUCT.decode_config(_POLICY).lanes
             with self.assertRaises(AnalysisImplementationPreparationError) as raised:
-                lane.registration.prepare_binding()
+                lane.implementation.prepare()
 
         self.assertEqual(raised.exception.stage, "binding_config")
         self.assertEqual(raised.exception.reason, "invalid_configuration")

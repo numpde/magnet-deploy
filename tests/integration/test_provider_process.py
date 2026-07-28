@@ -55,7 +55,7 @@ from magnet_provider.analysis_implementation_definition import (
 from magnet_provider.capability_lane import (
     CapabilityLaneContext,
     CapabilityLaneSpec,
-    CapabilityRegistration,
+    ProductAnalysisImplementation,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -767,7 +767,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         decoder.assert_called_once_with(
             _CONFIG.encode("utf-8"),
             product_id=product.product_id,
-            registrations=product.registrations,
+            implementations=product.implementations,
         )
 
     def test_plan_drift_fails_before_signing_or_preparation(self) -> None:
@@ -832,13 +832,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 _lane_policy(),
             )
             self.assertIs(
-                config.lanes[0].registration.definition,
+                config.lanes[0].implementation.definition,
                 E01_DEFINITION,
             )
-            self.assertTrue(
-                callable(config.lanes[0].registration.prepare_binding)
-            )
-
             path.write_text(
                 _CONFIG.replace(
                     "not_before = 2026-07-17T00:00:00Z",
@@ -989,7 +985,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         decoder.assert_called_once_with(
             b"ignored by fixture decoder",
             product_id=product.product_id,
-            registrations=product.registrations,
+            implementations=product.implementations,
         )
 
     def _startup_config_error(
@@ -2694,7 +2690,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(
             raised.exception.identity,
-            spec.registration.definition.identity,
+            spec.implementation.definition.identity,
         )
         self.assertEqual(raised.exception.reason, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
@@ -2718,7 +2714,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(
             raised.exception.identity,
-            spec.registration.definition.identity,
+            spec.implementation.definition.identity,
         )
         self.assertEqual(raised.exception.reason, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
@@ -2788,7 +2784,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(lane.capability.runtime_owner.owner, runtime)
         self.assertIs(
             lane.capability.identity,
-            spec.registration.definition.identity,
+            spec.implementation.definition.identity,
         )
         self.assertEqual(
             [event for event in events if event in _RUNTIME_ORDER_EVENTS],
@@ -2894,11 +2890,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(raised.exception, probe.failure)
         probe.assert_evidence(self)
 
-    async def test_preflight_prepares_every_registration_in_order(self) -> None:
+    async def test_preflight_prepares_every_implementation_in_order(self) -> None:
         product = _multi_capability_product()
         lanes = tuple(
             CapabilityLaneSpec(item, _lane_policy())
-            for item in product.registrations
+            for item in product.implementations
         )
         plan = ProviderExecutionPlan(
             product.product_id,
@@ -3369,7 +3365,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         product = _multi_capability_product()
-        first, second = (item.definition for item in product.registrations)
+        first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         runner_waiting = asyncio.Event()
@@ -3406,7 +3402,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 Path(directory) / "status",
                 tuple(
                     item.definition.identity.implementation_ref
-                    for item in product.registrations
+                    for item in product.implementations
                 ),
                 stop,
             )
@@ -3441,7 +3437,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_analysis_retry_does_not_block_another_lane(self) -> None:
         product = _multi_capability_product()
-        first, second = (item.definition for item in product.registrations)
+        first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         analysis_waiting = asyncio.Event()
@@ -3488,7 +3484,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 Path(directory) / "status",
                 tuple(
                     item.definition.identity.implementation_ref
-                    for item in product.registrations
+                    for item in product.implementations
                 ),
                 stop,
             )
@@ -3526,7 +3522,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_feed_unavailability_does_not_block_another_lane(self) -> None:
         product = _multi_capability_product()
-        first, second = (item.definition for item in product.registrations)
+        first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         feed_waiting = asyncio.Event()
@@ -3574,7 +3570,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 Path(directory) / "status",
                 tuple(
                     item.definition.identity.implementation_ref
-                    for item in product.registrations
+                    for item in product.implementations
                 ),
                 stop,
             )
@@ -3608,7 +3604,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reconciliation_hold_does_not_block_another_lane(self) -> None:
         product = _multi_capability_product()
-        first, second = (item.definition for item in product.registrations)
+        first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         hold_published = asyncio.Event()
@@ -3657,7 +3653,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 status_path,
                 tuple(
                     item.definition.identity.implementation_ref
-                    for item in product.registrations
+                    for item in product.implementations
                 ),
                 stop,
             )
@@ -3709,7 +3705,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         product = _multi_capability_product()
-        first, second = (item.definition for item in product.registrations)
+        first, second = (item.definition for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
         first_recovering = asyncio.Event()
@@ -3764,14 +3760,14 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     forced_shutdown=forced_shutdown,
                 )
 
-            return binding.spec.registration.definition.identity.implementation_ref, run
+            return binding.spec.implementation.definition.identity.implementation_ref, run
 
         with tempfile.TemporaryDirectory() as directory:
             status_board = _ProviderStatusBoard(
                 Path(directory) / "status",
                 tuple(
                     item.definition.identity.implementation_ref
-                    for item in product.registrations
+                    for item in product.implementations
                 ),
                 stop,
             )
@@ -3851,7 +3847,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         recover.assert_awaited_once()
         self.assertIs(
             recover.call_args.kwargs["identity"],
-            spec.registration.definition.identity,
+            spec.implementation.definition.identity,
         )
         self.assertEqual(recover.call_args.kwargs["poll_interval"], 23)
 
@@ -5092,7 +5088,7 @@ class _MultiLaneAssemblyProbe:
             list(self.stores),
         )
         keys = tuple(
-            item.definition.identity.implementation_ref for item in self.product.registrations
+            item.definition.identity.implementation_ref for item in self.product.implementations
         )
         test.assertEqual(
             self.submitted_operations, tuple(zip(keys, self.operations))
@@ -5111,7 +5107,7 @@ class _MultiLaneActivationFailureProbe:
     def __init__(self) -> None:
         base = _multi_capability_product()
         self.definitions = tuple(
-            item.definition for item in base.registrations
+            item.definition for item in base.implementations
         )
         self.failure = RuntimeError("private capability activation failure")
         self.live_serving = asyncio.Event()
@@ -5119,8 +5115,8 @@ class _MultiLaneActivationFailureProbe:
         self.release_live = asyncio.Event()
         self.lifecycle_events: list[str] = []
         self.runtimes = tuple(self._runtime(item) for item in self.definitions)
-        registrations = self._registrations()
-        self.product = ProviderProduct("multi_fixture", registrations, Mock())
+        implementations = self._implementations()
+        self.product = ProviderProduct("multi_fixture", implementations, Mock())
         self.plan = _multi_capability_plan(self.product)
         self.stores = tuple(
             _NamedTerminalIntents(
@@ -5145,10 +5141,10 @@ class _MultiLaneActivationFailureProbe:
         )
         return runtime
 
-    def _registrations(self) -> tuple[CapabilityRegistration, ...]:
-        return tuple(self._registration(index) for index in range(2))
+    def _implementations(self) -> tuple[ProductAnalysisImplementation, ...]:
+        return tuple(self._implementation(index) for index in range(2))
 
-    def _registration(self, index: int) -> CapabilityRegistration:
+    def _implementation(self, index: int) -> ProductAnalysisImplementation:
         definition = self.definitions[index]
         runtime = self.runtimes[index]
 
@@ -5156,13 +5152,13 @@ class _MultiLaneActivationFailureProbe:
             preparation = self._fail_activation if index else lambda _runtime: None
             return _prepared_binding(runtime, preparation)
 
-        return CapabilityRegistration(definition, prepare)
+        return ProductAnalysisImplementation(definition, prepare)
 
     def _fail_activation(self, _runtime: object) -> None:
         raise self.failure
 
     async def recover(self, *, spec: CapabilityLaneSpec, **_arguments: object):
-        if spec.registration.definition is self.definitions[1]:
+        if spec.implementation.definition is self.definitions[1]:
             await self.live_serving.wait()
         return None
 
@@ -5256,7 +5252,7 @@ class _MultiLaneCutoffProbe:
     def __init__(self) -> None:
         self.product, self.plan = self._product_plan()
         self.identities = tuple(
-            item.definition.identity for item in self.product.registrations
+            item.definition.identity for item in self.product.implementations
         )
         self.events: list[str] = []
         self.started = self._events_by_identity()
@@ -5399,12 +5395,12 @@ class _MultiLaneCutoffProbe:
     def prepare_binding(
         self, spec: CapabilityLaneSpec, _credential: object
     ) -> tuple[PreparedAnalysisRuntime, RunAuthority]:
-        identity = spec.registration.definition.identity
+        identity = spec.implementation.definition.identity
         prepared = _prepared_binding(
             self.runtimes[identity.implementation_ref],
             lambda _runtime: None,
         )
-        return prepared, _fixture_authority(spec.registration.definition)
+        return prepared, _fixture_authority(spec.implementation.definition)
 
     def assert_evidence(self, test: unittest.TestCase) -> None:
         test.assertIs(self.forced_events[0], self.forced_events[1])
@@ -5561,7 +5557,7 @@ def _product(
         definition = _fixture_definition()
     return ProviderProduct(
         product_id="fixture",
-        registrations=(CapabilityRegistration(definition, Mock()),),
+        implementations=(ProductAnalysisImplementation(definition, Mock()),),
         decode_document=Mock(),
     )
 
@@ -5580,9 +5576,9 @@ def _multi_capability_product() -> ProviderProduct:
     )
     return ProviderProduct(
         product_id="multi_fixture",
-        registrations=(
-            CapabilityRegistration(first, Mock()),
-            CapabilityRegistration(second, Mock()),
+        implementations=(
+            ProductAnalysisImplementation(first, Mock()),
+            ProductAnalysisImplementation(second, Mock()),
         ),
         decode_document=Mock(),
     )
@@ -5596,8 +5592,8 @@ def _multi_capability_plan(
         "fixture.config.v1",
         _shared_policy(drain_timeout=330),
         tuple(
-            CapabilityLaneSpec(registration, _lane_policy())
-            for registration in product.registrations
+            CapabilityLaneSpec(implementation, _lane_policy())
+            for implementation in product.implementations
         ),
     )
 
@@ -5610,7 +5606,7 @@ def _unexpected_store_close_fixture() -> tuple[
     events: list[str] = []
     product = _multi_capability_product()
     first, second = (
-        item.definition.identity for item in product.registrations
+        item.definition.identity for item in product.implementations
     )
     stores = (
         (first, _NamedTerminalIntents("first", events)),
@@ -5638,7 +5634,7 @@ async def _run_with_definition(
     serve: AsyncMock,
     events: list[str],
 ) -> int:
-    definition = spec.registration.definition
+    definition = spec.implementation.definition
     loop = asyncio.get_running_loop()
     with (
         _startup_patches(events, spec),
@@ -5954,7 +5950,7 @@ def _process_plan(
 ) -> ProviderExecutionPlan:
     if spec is None:
         if product_id == PRODUCT.product_id:
-            spec = CapabilityLaneSpec(PRODUCT.registrations[0], _lane_policy())
+            spec = CapabilityLaneSpec(PRODUCT.implementations[0], _lane_policy())
         else:
             spec = _lane_spec(E01_DEFINITION, _lane_policy(), Mock())
     return ProviderExecutionPlan(
@@ -5977,10 +5973,10 @@ def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
 def _lane_spec(
     definition: AnalysisImplementationDefinition,
     policy: CapabilityLanePolicy,
-    prepare_binding: AnalysisImplementationPreparer,
+    prepare: AnalysisImplementationPreparer,
 ) -> CapabilityLaneSpec:
     return CapabilityLaneSpec(
-        CapabilityRegistration(definition, prepare_binding),
+        ProductAnalysisImplementation(definition, prepare),
         policy,
     )
 

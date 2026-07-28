@@ -51,18 +51,18 @@ class CapabilityStatusBoard(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class CapabilityRegistration:
-    """Pair one reviewed capability definition with its binding preparation."""
+class ProductAnalysisImplementation:
+    """Pair one implementation definition with product-owned preparation."""
 
     definition: AnalysisImplementationDefinition
-    prepare_binding: AnalysisImplementationPreparer
+    prepare: AnalysisImplementationPreparer
 
 
 @dataclass(frozen=True, slots=True)
 class CapabilityLaneSpec:
-    """Bind one product registration to its decoded generic lane policy."""
+    """Bind one product implementation to its decoded generic lane policy."""
 
-    registration: CapabilityRegistration
+    implementation: ProductAnalysisImplementation
     policy: CapabilityLanePolicy
 
 
