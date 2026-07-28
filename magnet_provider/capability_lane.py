@@ -58,12 +58,6 @@ class CapabilityRegistration:
     definition: CapabilityDefinition
     prepare_binding: CapabilityBindingPreparer
 
-    def __post_init__(self) -> None:
-        if type(self.definition) is not CapabilityDefinition:
-            raise TypeError("definition must be an exact CapabilityDefinition")
-        if not callable(self.prepare_binding):
-            raise TypeError("prepare_binding must be callable")
-
 
 @dataclass(frozen=True, slots=True)
 class CapabilityLaneSpec:
@@ -72,11 +66,6 @@ class CapabilityLaneSpec:
     registration: CapabilityRegistration
     policy: CapabilityLanePolicy
 
-    def __post_init__(self) -> None:
-        if type(self.registration) is not CapabilityRegistration:
-            raise TypeError("registration must be an exact CapabilityRegistration")
-        if type(self.policy) is not CapabilityLanePolicy:
-            raise TypeError("policy must be an exact CapabilityLanePolicy")
 
 @dataclass(frozen=True, slots=True)
 class CapabilityLaneContext:

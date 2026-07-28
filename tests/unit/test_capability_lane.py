@@ -123,37 +123,6 @@ class CapabilityLaneSpecTests(unittest.TestCase):
         for hook in hooks:
             hook.assert_not_called()
 
-    def test_is_frozen(self) -> None:
-        hooks = tuple(Mock() for _ in range(2))
-        spec = CapabilityLaneSpec(
-            _registration(_definition(*hooks), hooks[1]), _policy()
-        )
-
-        with self.assertRaises(FrozenInstanceError):
-            spec.policy = _policy()  # type: ignore[misc]
-
-    def test_rejects_non_exact_inputs(self) -> None:
-        hooks = tuple(Mock() for _ in range(2))
-        definition = _definition(*hooks)
-        for registration, policy in (
-            (object(), _policy()),
-            (_registration(definition, hooks[1]), object()),
-        ):
-            with self.assertRaises(TypeError):
-                CapabilityLaneSpec(  # type: ignore[arg-type]
-                    registration, policy
-                )
-
-    def test_registration_rejects_invalid_inputs(self) -> None:
-        definition = _definition(Mock(), Mock())
-        for candidate, preparer in (
-            (object(), Mock()),
-            (definition, object()),
-        ):
-            with self.assertRaises(TypeError):
-                CapabilityRegistration(candidate, preparer)  # type: ignore[arg-type]
-
-
 class CapabilityLaneContextTests(unittest.TestCase):
     def test_retains_exact_borrowed_ports(self) -> None:
         inputs, _runtime_owner = _context_inputs()

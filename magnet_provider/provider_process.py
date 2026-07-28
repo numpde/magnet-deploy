@@ -649,12 +649,6 @@ async def _close_capability_runtimes(
             )
 
 
-def _require_product(product: ProviderProduct) -> ProviderProduct:
-    if type(product) is not ProviderProduct:
-        raise TypeError("product must be an exact ProviderProduct")
-    return product
-
-
 def _terminal_intent_path(spec: CapabilityLaneSpec) -> Path:
     return (
         _TERMINAL_INTENT_DIRECTORY
@@ -877,7 +871,6 @@ async def _run_provider(
 ) -> int:
     """Recover retained API work before loading new-analysis authority."""
 
-    _require_product(product)
     plan, credential = _load_startup_inputs(
         product,
         config_path,
@@ -1041,7 +1034,6 @@ async def _validate_startup(
 ) -> int:
     """Validate mounted inputs without capability activation or network requests."""
 
-    _require_product(product)
     plan, credential = _load_startup_inputs(
         product,
         config_path,
@@ -2513,7 +2505,6 @@ def main(
     *,
     program_name: str = "provider-product",
 ) -> int:
-    _require_product(product)
     arguments = sys.argv[1:] if argv is None else argv
     match arguments:
         case ["healthcheck"]:

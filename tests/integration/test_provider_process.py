@@ -711,13 +711,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("magnet-provider-product", result.stderr)
 
-    def test_healthcheck_rejects_a_non_product_before_status_io(self) -> None:
-        with patch("magnet_provider.provider_process._read_status") as read_status:
-            with self.assertRaisesRegex(TypeError, "exact ProviderProduct"):
-                main(object(), ["healthcheck"])  # type: ignore[arg-type]
-
-        read_status.assert_not_called()
-
     async def test_validates_candidate_inputs_without_network_requests(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
