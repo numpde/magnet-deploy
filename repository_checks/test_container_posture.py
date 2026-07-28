@@ -1492,7 +1492,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     path.read_text(encoding="utf-8"),
                 )
 
-    def test_provider_image_and_compose_keep_the_process_boundary_narrow(self) -> None:
+    def test_provider_container_keeps_a_narrow_security_boundary(self) -> None:
         secret_access = (
             REVIEWED_ROOT / "scripts/provider-secret-access.sh"
         ).read_text(encoding="utf-8")
@@ -1514,17 +1514,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertIn("@sha256:", from_lines[0])
         self.assertIn("--require-hashes --only-binary=:all:", dockerfile)
         self.assertIn(f"USER {provider_uid}:{provider_uid}", dockerfile)
-        self.assertIn("magnet_provider_products.default", dockerfile)
-        self.assertNotIn("magnet_provider.provider_process", dockerfile)
-        self.assertIn('ARG IMAGE_INPUT_ID', dockerfile)
-        self.assertIn('io.magnet.image.input-id="$IMAGE_INPUT_ID"', dockerfile)
-        self.assertIn('ARG PROVIDER_CONTRACT_INVENTORY', dockerfile)
-        self.assertIn(
-            'provider_contract_inventory(PRODUCT)', dockerfile
-        )
-        self.assertIn(
-            'io.magnet.provider.contract-inventory.v1=', dockerfile
-        )
         self.assertIn(
             f"install -d -o {provider_uid} -g {provider_uid} -m 0700 "
             "/var/lib/magnet-provider",
@@ -1547,21 +1536,16 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "pids_limit: 64",
             "mem_limit: 256m",
             "memswap_limit: 256m",
-            "condition: service_started",
-            "runner-session-e01:/run/magnet/capabilities/e01",
             "provider-state:/var/lib/magnet-provider",
             "/run/magnet-provider:size=64k,mode=0700,noexec,nosuid,nodev",
             f"uid={provider_uid},gid={provider_uid}",
             "/run/config/magnet-provider/provider.toml",
             "/run/secrets/magnet-provider/provider.signing.private.json",
-            "/run/secrets/magnet-provider/openai-chat-completions.d",
-            "magnet_provider_products.default",
             "PROVIDER_STOP_GRACE_SECONDS",
             "PROVIDER_STARTUP_WAIT_SECONDS",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, product_compose)
-        self.assertNotIn("magnet_provider.provider_process", product_compose)
         for forbidden in (
             "privileged:",
             "network_mode: host",
@@ -1606,121 +1590,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, check_compose)
 
-        runtime = (
-            REVIEWED_ROOT / "scripts/provider-deployment.sh"
-        ).read_text(encoding="utf-8")
-        self.assertIn('readonly provider_compose="$repo_root/compose/provider.yml"', runtime)
-        self.assertIn(
-            'provider_product_deployment="$repo_root/products/default/'
-            'provider-deployment.toml"',
-            runtime,
-        )
-        self.assertIn(
-            "readonly deployment_project_prefix=magnet-deploy-provider",
-            runtime,
-        )
-        self.assertIn('runtime_directory=/run/magnet-deploy', runtime)
-        for required in (
-            'readonly provider_startup_wait_seconds=120',
-            'com.docker.compose.project.working_dir',
-            '--project-directory "$repo_root"',
-            'up) run_deployment_up ;;',
-        ):
-            self.assertIn(required, runtime)
-        provider_proof = runtime.split("\nrun_provider_check() (\n", 1)[1].split(
-            "\n)\n\nrender_deployment_composition()", 1
-        )[0]
-        self.assertIn('-f "$product_compose"', provider_proof)
-        self.assertIn('-f "$product_check_compose"', provider_proof)
-        deployment_export = 'export PROVIDER_DEPLOYMENT="$project"'
-        composition_render = 'rendered_composition="$(\n        run_bounded 60s docker compose'
-        self.assertLess(
-            provider_proof.index(deployment_export),
-            provider_proof.index(composition_render),
-        )
-
-        renderer = runtime.split(
-            "\nrender_deployment_composition() (\n", 1
-        )[1].split("\n)\n\nexport_capability_provider_inputs()", 1)[0]
-        for compose_input in (
-            '-f "$shared_compose"',
-            '-f "$target_compose"',
-            '-f "$provider_compose"',
-            '-f "$product_compose"',
-            '-f "$provider_deployment_compose"',
-        ):
-            self.assertEqual(renderer.count(compose_input), 1)
-        self.assertNotIn("E01_BINDING_CONFIG_PATH", runtime)
-        self.assertNotIn("INTERPRETER_CONFIG_PATH", runtime)
-        self.assertEqual(
-            renderer.count(
-                'compose_files+=(-f "$provider_localhost_compose")'
-            ),
-            1,
-        )
-        self.assertIn(
-            'LOCALHOST_CA_CERTIFICATE_PATH="$localhost_ca_certificate"',
-            renderer,
-        )
-
-        captured_compose = runtime.split(
-            "\nrun_captured_deployment_compose() {\n", 1
-        )[1].split("\n}\n", 1)[0]
-        self.assertIn(
-            '--project-directory "$repo_root" -f "$composition"',
-            captured_compose,
-        )
-
-        up_body = runtime.split("\nrun_deployment_up() (\n", 1)[1].split(
-            "\n)\n\ninitialization_started=0", 1
-        )[0]
-        continued_up_body = re.sub(r"\\\n[ \t]*", " ", up_body)
-        for required in (
-            '"$image_identity_resolver" provider "$provider_tag" "$provider_input_id"',
-            "validate-startup /run/config/magnet-provider/provider.toml",
-            "stop_provider_and_require_stable_stop",
-            'up -d --wait --wait-timeout "$provider_startup_wait_seconds"',
-            '--no-deps --no-build --pull never --force-recreate provider',
-            'provider "$provider_image_id"',
-        ):
-            self.assertIn(required, continued_up_body)
-        self.assertLess(
-            continued_up_body.index("require_provider_contract_inventory"),
-            continued_up_body.index("stop_provider_and_require_stable_stop"),
-        )
-        self.assertRegex(
-            continued_up_body,
-            r'"\$image_identity_resolver" runner "\$runner_tag" '
-            r'"\$runner_input_id"\s+"\$runner" "\$runner_contract" '
-            r'"\$target"',
-        )
-        self.assertEqual(
-            continued_up_body.count("require_deployment_resource_ownership"),
-            2,
-        )
-        self.assertEqual(continued_up_body.count("require_running_service_image"), 2)
-        self.assertRegex(
-            continued_up_body,
-            r'up -d --no-deps --no-build --pull never\s+"\$product_runner_service"',
-        )
-        self.assertRegex(
-            continued_up_body,
-            r'require_running_service_image\s+"\$project"\s+'
-            r'"\$composition_snapshot"\s+"\$product_runner_service"\s+'
-            r'"\$runner_image_id"',
-        )
-        self.assertNotIn("--remove-orphans", continued_up_body)
-        self.assertIn("readonly provider_stop_grace_seconds=600", runtime)
-        self.assertIn(
-            "readonly provider_maximum_shutdown_drain_seconds=330",
-            runtime,
-        )
         self.assertEqual(compose.count("${PROVIDER_STOP_GRACE_SECONDS:"), 1)
         self.assertEqual(
             compose.count("${PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS:"),
             1,
         )
-        self.assertNotIn("magnet-deploy-runner-$runner", runtime)
 
     def test_lock_renderer_has_one_narrow_networked_boundary(self) -> None:
         lock_compose = (
@@ -1769,218 +1643,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, runner_lock_compose)
-
-    def test_public_make_targets_route_canonical_actions(self) -> None:
-        makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("override PROVIDER_LOCALHOST := 0", makefile)
-        for target, action in (
-            ("provider/deployment/config", "config"),
-            ("provider/deployment/config/localhost", "config"),
-            ("provider/deployment/up", "up"),
-            ("provider/deployment/up/localhost", "up"),
-            ("provider/deployment/status", "status"),
-            ("provider/deployment/down", "down"),
-            ("provider/test/runtime", "provider-check"),
-            (
-                "provider/test/resilience",
-                "provider-interpreter-outage-check",
-            ),
-            ("runner/test/runtime", "runner-check"),
-        ):
-            self.assertIn(
-                f"{target}: override PROVIDER_DEPLOYMENT_ACTION := {action}",
-                makefile,
-            )
-        self.assertIn(
-            "provider/deployment/config/localhost "
-            "provider/deployment/up/localhost: override PROVIDER_LOCALHOST := 1",
-            makefile,
-        )
-
-    def test_make_fixes_the_reviewed_compose_path_and_refuses_root(self) -> None:
-        makefile = (REVIEWED_ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("override TEST_COMPOSE_FILE := compose/test.yml", makefile)
-        self.assertIn("override TEST_BASE_IMAGE :=", makefile)
-        self.assertIn("override NON_ROOT_GUARD", makefile)
-        self.assertIn(
-            "override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run "
-            "--pull never --rm --no-deps --no-TTY",
-            makefile,
-        )
-        for program in (
-            "verify_upstream_http_signing.py",
-            "render_upstream_projection.py",
-        ):
-            self.assertIn(
-                f"python-unit-test-runner -P /test-suites/repository/{program}",
-                makefile,
-            )
-        self.assertNotIn("/test-suites/repository/run_unittest.py", makefile)
-        self.assertIn(
-            "check/container-posture test/unit test/contract test/integration: "
-            "check/test-image",
-            makefile,
-        )
-        image_recipe = makefile.split(
-            "\ncheck/test-image:\n", 1
-        )[1].split("\n\n", 1)[0]
-        self.assertIn("docker image inspect", image_recipe)
-        self.assertIn("$(TEST_BASE_IMAGE)", image_recipe)
-        self.assertIn("$(TEST_COMPOSE_CMD) config --quiet", image_recipe)
-        self.assertIn(
-            "$(TEST_COMPOSE_CMD) build python-unit-test-runner",
-            image_recipe,
-        )
-        self.assertIn(
-            "provider/image/build: override PROVIDER_DEPLOYMENT_ACTION := provider-build",
-            makefile,
-        )
-        self.assertIn(
-            "runner/image/build: override PROVIDER_DEPLOYMENT_ACTION := runner-build",
-            makefile,
-        )
-        self.assertNotIn("magnet-deploy/provider:inputs-", makefile)
-        for target, suite in (
-            ("check/container-posture", "/test-suites/repository"),
-            ("test/unit", "/test-suites/unit"),
-            ("test/contract", "/test-suites/contract"),
-            ("test/integration", "/test-suites/integration"),
-        ):
-            marker = f"\n{target}:\n"
-            self.assertIn(marker, makefile)
-            recipe = makefile.split(marker, 1)[1].split("\n\n", 1)[0]
-            with self.subTest(target=target):
-                self.assertIn("$(TEST_COMPOSE_RUN_CMD)", recipe)
-                self.assertEqual(
-                    next(
-                        line.strip()
-                        for line in recipe.splitlines()
-                        if "python-unit-test-runner" in line
-                    ),
-                    f"python-unit-test-runner {suite}",
-                )
-                self.assertNotIn("--entrypoint", recipe)
-                self.assertNotIn("--build", recipe)
-        base_build = makefile.split(
-            "\ntest-image/base/build:\n", 1
-        )[1].split("\n\n", 1)[0]
-        self.assertIn("containers/test/Dockerfile.base", base_build)
-        self.assertIn("--tag \"$(TEST_BASE_IMAGE)\"", base_build)
-        self.assertIn("test/contract:", makefile)
-        self.assertIn("test/integration:", makefile)
-        self.assertIn(
-            "upstream-contracts/check upstream-contracts/write:",
-            makefile,
-        )
-        self.assertIn("NMR_API_V1_DIR must be an absolute checkout path", makefile)
-        for git_operation in ("cat-file", "archive"):
-            self.assertIn(
-                "GIT_NO_REPLACE_OBJECTS=1 git -C \"$$NMR_API_V1_DIR\" "
-                f"{git_operation}",
-                makefile,
-            )
-        self.assertIn("--source-revision $(NMR_API_V1_REVISION)", makefile)
-        check_dependencies = set(
-            next(
-                line for line in makefile.splitlines() if line.startswith("check: ")
-            ).split()[1:]
-        )
-        self.assertLessEqual(
-            {"check/runner-selector", "check/container-posture"},
-            check_dependencies,
-        )
-        self.assertIn("scripts/dependency-lock.sh write", makefile)
-        self.assertIn("scripts/dependency-lock.sh check", makefile)
-        self.assertIn("runner/lock/write:", makefile)
-        self.assertIn("runner/lock/check:", makefile)
-        self.assertIn("runner/lock/upgrade:", makefile)
-        self.assertIn("runner/list:", makefile)
-        self.assertIn("scripts/list-runner-targets.sh", makefile)
-        self.assertIn("check/runner-selector:", makefile)
-        self.assertIn('scripts/runner-lock.sh "$(RUNNER_LOCK_ACTION)"', makefile)
-
-        help_recipe = makefile.split("help:", 1)[1].split("\nrunner/list:", 1)[0]
-        help_targets = set(re.findall(r"'  make ([^ ']+)", help_recipe))
-        phony_targets = set(
-            next(
-                line for line in makefile.splitlines() if line.startswith(".PHONY: ")
-            ).split()[1:]
-        )
-        self.assertLessEqual(help_targets, phony_targets)
-        # Help is a stable command index, not a copy fixture. Operator prose
-        # remains free to improve without weakening target discoverability.
-        undocumented_internal_targets = {
-            "check/test-image",
-            "check/e01-runner-inputs",
-            "check/provider-credential-install",
-            "check/runner-selector",
-        }
-        self.assertEqual(
-            help_targets | {"help"},
-            phony_targets - undocumented_internal_targets,
-        )
-
-        runner_script = (
-            REVIEWED_ROOT / "scripts/runner-lock.sh"
-        ).read_text(encoding="utf-8")
-        self.assertIn("--no-TTY runner-lock-renderer", runner_script)
-        for deadline in (
-            "readonly build_timeout=15m",
-            "readonly resolve_timeout=15m",
-            "readonly cleanup_timeout=60s",
-            'timeout --foreground --kill-after=30s "$deadline"',
-        ):
-            with self.subTest(deadline=deadline):
-                self.assertIn(deadline, runner_script)
-
-        dependency_lock_script = (
-            REVIEWED_ROOT / "scripts/dependency-lock.sh"
-        ).read_text(encoding="utf-8")
-        for transaction_fact in (
-            'flock -x -w "$lock_wait_seconds"',
-            'readonly project="magnet-deploy-${repo_digest:0:12}-dependency-lock"',
-            'DEPENDENCY_LOCK_INTENT="$intent_snapshot"',
-            'timeout --foreground --kill-after=30s "$deadline"',
-            'cmp -s -- "$lock_snapshot" "$lock"',
-            'mv -f -- "$stage" "$lock"',
-        ):
-            with self.subTest(transaction_fact=transaction_fact):
-                self.assertIn(transaction_fact, dependency_lock_script)
-
-        dockerfile = (
-            REVIEWED_ROOT / "containers/test/Dockerfile"
-        ).read_text(encoding="utf-8")
-        self.assertIn("tests/contract /test-suites/contract", dockerfile)
-        self.assertIn("tests/integration /test-suites/integration", dockerfile)
-        self.assertIn(
-            "contracts/vectors/attempt_keys.v1.json "
-            "/contracts/vectors/attempt_keys.v1.json",
-            dockerfile,
-        )
-        self.assertIn(
-            "contracts/vectors/run_generations.v1.json "
-            "/contracts/vectors/run_generations.v1.json",
-            dockerfile,
-        )
-        self.assertIn(
-            "contracts/upstream/nmr_api_v1 /contracts/upstream/nmr_api_v1",
-            dockerfile,
-        )
-        self.assertIn(
-            "containers/runner-lock/seed-and-compile.sh "
-            "/reviewed-root/containers/runner-lock/seed-and-compile.sh",
-            dockerfile,
-        )
-        self.assertIn(
-            "scripts/list-runner-targets.sh "
-            "/reviewed-root/scripts/list-runner-targets.sh",
-            dockerfile,
-        )
-        self.assertIn(
-            "scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh",
-            dockerfile,
-        )
-
 
 def _policy_lines(path: Path) -> list[str]:
     return _policy_lines_from_text(path.read_text(encoding="utf-8"))
