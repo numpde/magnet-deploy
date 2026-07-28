@@ -30,12 +30,9 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
         inspected_reference=$argument
     done
     case " $* " in
-        *'io.magnet.provider.contract-inventory.v1'*)
-            provider_inventory='{"capabilities":[{"capability_key":"e01","runner_contract_id":"magnet.e01.runner.v1","runner_ref":"e_01_jvae_nmrexp"}],"product_id":"default"}'
-            if [ "${FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY+set}" = set ]; then
-                provider_inventory=$FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY
-            fi
-            printf '%s__end__\n' "$provider_inventory"
+        *'io.magnet.provider.contract-inventory.v2'*)
+            printf '%s__end__\n' \
+                "${FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY:-}"
             exit 0
             ;;
     esac

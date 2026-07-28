@@ -61,16 +61,16 @@ def provider_contract_inventory(product: ProviderProduct) -> bytes:
         implementation.definition.identity
         for implementation in product.implementations
     )
-    capabilities: list[JsonValue] = [
+    implementations: list[JsonValue] = [
         {
-            "capability_key": identity.implementation_ref,
+            "implementation_ref": identity.implementation_ref,
             "runner_ref": identity.runner_ref,
             "runner_contract_id": identity.runner_contract_id,
         }
         for identity in identities
     ]
     return canonical_json_bytes(
-        {"product_id": product.product_id, "capabilities": capabilities}
+        {"product_id": product.product_id, "implementations": implementations}
     )
 
 

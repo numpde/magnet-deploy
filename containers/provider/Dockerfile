@@ -33,7 +33,7 @@ RUN printf '%s\n' "$SOURCE_REVISION" | grep -Eq '^[0-9a-f]{40}$' \
         "$PROVIDER_CONTRACT_INVENTORY"
 LABEL org.opencontainers.image.revision="$SOURCE_REVISION"
 LABEL io.magnet.image.input-id="$IMAGE_INPUT_ID"
-LABEL io.magnet.provider.contract-inventory.v1="$PROVIDER_CONTRACT_INVENTORY"
+LABEL io.magnet.provider.contract-inventory.v2="$PROVIDER_CONTRACT_INVENTORY"
 
 ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \

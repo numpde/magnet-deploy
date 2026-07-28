@@ -493,7 +493,7 @@ append_provider_contract_record() {
     [[ "$runner_ref" == "$declared_runner" ]] || fail \
         "provider product runner identity selects $runner_ref instead of $declared_runner"
     output_records+=(
-        "{\"capability_key\":\"$key\",\"runner_contract_id\":\"$contract\",\"runner_ref\":\"$runner_ref\"}"
+        "{\"implementation_ref\":\"$key\",\"runner_contract_id\":\"$contract\",\"runner_ref\":\"$runner_ref\"}"
     )
 }
 
@@ -504,7 +504,7 @@ render_provider_contract_inventory() {
     visit_product_implementations_checked append_provider_contract_record records
     local joined
     printf -v joined '%s,' "${records[@]}"
-    printf '{"capabilities":[%s],"product_id":"%s"}' \
+    printf '{"implementations":[%s],"product_id":"%s"}' \
         "${joined%,}" "$provider_product_id"
 }
 
@@ -512,7 +512,7 @@ require_provider_contract_inventory() {
     local image_id=$1 expected=$2 observed status=0
     observed="$(
         run_bounded 60s docker image inspect --format \
-            '{{index .Config.Labels "io.magnet.provider.contract-inventory.v1"}}__end__' \
+            '{{index .Config.Labels "io.magnet.provider.contract-inventory.v2"}}__end__' \
             "$image_id"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \

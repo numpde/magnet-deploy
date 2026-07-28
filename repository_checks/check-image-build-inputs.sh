@@ -213,7 +213,7 @@ revision=$(commit_fixture 'change unselected provider binding')
     fail 'an unselected capability altered provider inputs'
 write_fixture models/other/provider/binding.py $'OTHER_BINDING=1\n'
 revision=$(commit_fixture 'restore unselected provider binding')
-provider_contract_inventory='{"capabilities":[{"capability_key":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"}],"product_id":"default"}'
+provider_contract_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"}],"product_id":"default"}'
 for identity in "$provider_id" "$cpu_id" "$cuda_id"; do
     [[ "$identity" =~ ^sha256:[0-9a-f]{64}$ ]] ||
         fail 'image input identity is malformed'
@@ -754,7 +754,7 @@ provider=$provider_container_id"
 two_container_images="$runner_container_id=$runner_image_id
 $other_container_id=$other_runner_image_id
 $provider_container_id=$provider_image_id"
-two_provider_inventory='{"capabilities":[{"capability_key":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"capability_key":"other","runner_contract_id":"fixture.other-runner.v1","runner_ref":"other_runner"}],"product_id":"default"}'
+two_provider_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"other","runner_contract_id":"fixture.other-runner.v1","runner_ref":"other_runner"}],"product_id":"default"}'
 run_deployment_up \
     FAKE_RUNNER_IMAGE_IDS="$two_runner_images" \
     FAKE_DOCKER_RUNNING_CONTAINERS="$two_running_containers" \

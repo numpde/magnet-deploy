@@ -102,9 +102,9 @@ class ProviderProductTests(unittest.TestCase):
 
         self.assertEqual(
             provider_contract_inventory(product),
-            b'{"capabilities":[{"capability_key":"fixture",'
+            b'{"implementations":[{"implementation_ref":"fixture",'
             b'"runner_contract_id":"fixture.runner.v1",'
-            b'"runner_ref":"fixture_runner"},{"capability_key":"other",'
+            b'"runner_ref":"fixture_runner"},{"implementation_ref":"other",'
             b'"runner_contract_id":"other.runner.v1",'
             b'"runner_ref":"other_runner"}],"product_id":"fixture"}',
         )
