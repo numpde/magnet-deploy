@@ -47,8 +47,6 @@ select_package_intents() {
     mapfile -t implementation_manifests <<< "$selection"
     package_intents=(pyproject.toml)
     for manifest in "${implementation_manifests[@]}"; do
-        [[ "$manifest" =~ ^models/[a-z0-9][a-z0-9_]*/provider/deployment\.toml$ ]] ||
-            fail "unsupported provider implementation declaration: $manifest"
         package_intents+=("${manifest%/provider/deployment.toml}/pyproject.toml")
     done
     package_intents+=(products/default/provider/pyproject.toml)

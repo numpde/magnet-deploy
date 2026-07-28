@@ -117,8 +117,6 @@ select_provider_input_manifests() {
     manifests=(containers/provider/image-inputs.txt "${product%/*}/provider/image-inputs.txt")
     direct_input_paths=("$product")
     while IFS= read -r member || [[ -n "$member" ]]; do
-        [[ "$member" =~ ^models/[a-z0-9][a-z0-9_]*/provider/deployment\.toml$ ]] ||
-            fail "provider product contains an unsupported implementation declaration: $member"
         manifests+=("${member%/deployment.toml}/image-inputs.txt")
         direct_input_paths+=("$member")
     done < "$work/implementation-manifests"
