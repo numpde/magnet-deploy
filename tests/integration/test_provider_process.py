@@ -721,7 +721,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
     def test_config_shape_errors_remain_bounded(self) -> None:
         without_observation_policy = _CONFIG.replace(
-            "[capabilities.e01.attempt_observation]\n"
+            "[implementations.e01.attempt_observation]\n"
             "maximum_gap_seconds = 45\n\n",
             "",
         )
@@ -736,7 +736,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             path.write_text(without_observation_policy, encoding="utf-8")
             with self.assertRaisesRegex(
                 ValueError,
-                "provider configuration capability has invalid fields",
+                "provider configuration implementation has invalid fields",
             ):
                 _load_config(PRODUCT, path, maximum_shutdown_drain_seconds=330)
 
@@ -6042,21 +6042,21 @@ http_io_timeout_seconds = 30
 [shutdown]
 drain_timeout_seconds = 330
 
-[capabilities.e01]
+[implementations.e01]
 operational_poll_interval_seconds = 5
 
-[capabilities.e01.run_generation]
+[implementations.e01.run_generation]
 id = "test-generation"
 not_before = 2026-07-17T00:00:00Z
 
-[capabilities.e01.feed]
+[implementations.e01.feed]
 page_size = 50
 maximum_pages = 2
 
-[capabilities.e01.attempt_observation]
+[implementations.e01.attempt_observation]
 maximum_gap_seconds = 45
 
-[capabilities.e01.analysis_unavailable]
+[implementations.e01.analysis_unavailable]
 initial_retry_interval_seconds = 5
 maximum_retry_interval_seconds = 60
 """

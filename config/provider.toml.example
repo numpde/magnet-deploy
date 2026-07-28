@@ -15,28 +15,28 @@ http_io_timeout_seconds = 30
 # maximum reserves time before Docker's hard stop for owner cleanup and joins.
 drain_timeout_seconds = 330
 
-[capabilities.e01]
+[implementations.e01]
 # This cadence intentionally governs ordinary operational retries throughout
 # this lane; it is not merely a feed polling interval.
 operational_poll_interval_seconds = 5
 
-[capabilities.e01.run_generation]
+[implementations.e01.run_generation]
 # Changing this value deliberately creates a new provider attempt-key domain.
 id = "replace-with-release-generation"
 not_before = 2026-07-17T00:00:00Z
 # Omit not_after only for a deliberately open-ended generation.
 # not_after = 2026-08-17T00:00:00Z
 
-[capabilities.e01.feed]
+[implementations.e01.feed]
 page_size = 50
 maximum_pages = 20
 
-[capabilities.e01.attempt_observation]
+[implementations.e01.attempt_observation]
 # Prolonged loss of cancellation visibility stops local analysis instead of
 # spending model resources against an unknowable Job state.
 maximum_gap_seconds = 45
 
-[capabilities.e01.analysis_unavailable]
+[implementations.e01.analysis_unavailable]
 # Retry only when a processor explicitly authorizes re-invoking the same
 # immutable request. Intervals are jittered; success or a new Job resets them.
 initial_retry_interval_seconds = 5

@@ -12,7 +12,7 @@ from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPo
 SCHEMA_ID = "magnet.provider.process.config.v1-2"
 _Table = dict[str, object]
 _TOP_LEVEL = frozenset(
-    {"schema_id", "product_id", "server_a", "shutdown", "capabilities"}
+    {"schema_id", "product_id", "server_a", "shutdown", "implementations"}
 )
 _LANE_FIELDS = frozenset(
     {
@@ -28,13 +28,7 @@ _LANE_FIELDS = frozenset(
 @dataclass(frozen=True, slots=True)
 class _DecodedProviderPolicyV1_2:
     shared: ProviderSharedPolicy
-    lanes: tuple[tuple[str, AnalysisLanePolicy], ...]
-
-    def require_lane_policy(self, capability_key: str, /) -> AnalysisLanePolicy:
-        for key, policy in self.lanes:
-            if key == capability_key:
-                return policy
-        raise ValueError("provider policy does not contain the required capability")
+    policies: tuple[AnalysisLanePolicy, ...]
 
 
 def decode_provider_policy_v1_2(
@@ -42,21 +36,25 @@ def decode_provider_policy_v1_2(
     /,
     *,
     expected_product_id: str,
-    expected_capability_keys: tuple[str, ...],
+    expected_implementation_refs: tuple[str, ...],
 ) -> _DecodedProviderPolicyV1_2:
     """Validate product facts before lane bodies, in static product order."""
 
     document = _document(raw)
     if document["product_id"] != expected_product_id:
-        raise ValueError("provider configuration product_id does not match product")
-    capabilities = _table(document, "capabilities")
-    if set(capabilities) != set(expected_capability_keys):
-        raise ValueError("provider configuration capability keys do not match product")
+        raise ValueError(
+            "provider configuration product_id does not match product"
+        )
+    implementations = _table(document, "implementations")
+    if set(implementations) != set(expected_implementation_refs):
+        raise ValueError(
+            "provider configuration implementation refs do not match product"
+        )
     return _DecodedProviderPolicyV1_2(
         _shared_policy(document),
         tuple(
-            (key, _lane_policy(capabilities[key]))
-            for key in expected_capability_keys
+            _lane_policy(implementations[ref])
+            for ref in expected_implementation_refs
         ),
     )
 
@@ -110,8 +108,8 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
 
 def _lane_policy(value: object) -> AnalysisLanePolicy:
     if type(value) is not dict:
-        raise ValueError("provider configuration capability must be a table")
-    _require_fields("capability", value, _LANE_FIELDS)
+        raise ValueError("provider configuration implementation must be a table")
+    _require_fields("implementation", value, _LANE_FIELDS)
     return _construct_lane_policy(value, *_lane_policy_tables(value))
 
 

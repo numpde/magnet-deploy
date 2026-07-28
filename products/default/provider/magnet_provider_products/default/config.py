@@ -22,16 +22,11 @@ def decode_default_config(
     decoded = decode_provider_policy_v1_2(
         raw,
         expected_product_id=product_id,
-        expected_capability_keys=implementation_refs,
+        expected_implementation_refs=implementation_refs,
     )
     lanes = tuple(
-        AnalysisLaneSpec(
-            item,
-            decoded.require_lane_policy(
-                item.definition.identity.implementation_ref
-            ),
-        )
-        for item in implementations
+        AnalysisLaneSpec(implementation, policy)
+        for implementation, policy in zip(implementations, decoded.policies)
     )
     return ProviderExecutionPlan(
         product_id=product_id,

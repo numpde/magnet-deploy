@@ -130,18 +130,18 @@ def _write_provider_config(provider: Path) -> None:
         b'"/run/config/magnet-provider/server-a-ca.crt"\n\n'
         b"[shutdown]\n"
         b"drain_timeout_seconds = 330\n\n"
-        b"[capabilities.e01]\n"
+        b"[implementations.e01]\n"
         b"operational_poll_interval_seconds = 1\n\n"
-        b"[capabilities.e01.run_generation]\n"
+        b"[implementations.e01.run_generation]\n"
         b'id = "provider-e2e"\n'
         b"not_before = 2026-07-17T00:00:00Z\n"
         b"not_after = 2026-07-18T00:00:00Z\n\n"
-        b"[capabilities.e01.feed]\n"
+        b"[implementations.e01.feed]\n"
         b"page_size = 10\n"
         b"maximum_pages = 2\n\n"
-        b"[capabilities.e01.attempt_observation]\n"
+        b"[implementations.e01.attempt_observation]\n"
         b"maximum_gap_seconds = 45\n\n"
-        b"[capabilities.e01.analysis_unavailable]\n"
+        b"[implementations.e01.analysis_unavailable]\n"
         b"initial_retry_interval_seconds = 1\n"
         b"maximum_retry_interval_seconds = 4\n",
         mode=0o600,

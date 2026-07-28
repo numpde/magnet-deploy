@@ -1,4 +1,4 @@
-"""Prove generic policy binds capabilities in static product order."""
+"""Prove generic policy binds implementations in static product order."""
 
 from __future__ import annotations
 
@@ -7,29 +7,29 @@ import unittest
 from magnet_provider.process_config_v1_2 import decode_provider_policy_v1_2
 
 
-def _lane(key: str) -> str:
+def _lane(implementation_ref: str) -> str:
     return f"""
-[capabilities.{key}]
+[implementations.{implementation_ref}]
 operational_poll_interval_seconds = 5
 
-[capabilities.{key}.run_generation]
-id = "{key}-generation"
+[implementations.{implementation_ref}.run_generation]
+id = "{implementation_ref}-generation"
 not_before = 2026-07-17T00:00:00Z
 
-[capabilities.{key}.feed]
+[implementations.{implementation_ref}.feed]
 page_size = 50
 maximum_pages = 2
 
-[capabilities.{key}.attempt_observation]
+[implementations.{implementation_ref}.attempt_observation]
 maximum_gap_seconds = 45
 
-[capabilities.{key}.analysis_unavailable]
+[implementations.{implementation_ref}.analysis_unavailable]
 initial_retry_interval_seconds = 5
 maximum_retry_interval_seconds = 60
 """
 
 
-def _document(*keys: str) -> bytes:
+def _document(*implementation_refs: str) -> bytes:
     shared = """\
 schema_id = "magnet.provider.process.config.v1-2"
 product_id = "fixture"
@@ -41,7 +41,9 @@ http_io_timeout_seconds = 30
 [shutdown]
 drain_timeout_seconds = 330
 """
-    return (shared + "".join(_lane(key) for key in keys)).encode("utf-8")
+    return (
+        shared + "".join(_lane(ref) for ref in implementation_refs)
+    ).encode("utf-8")
 
 
 class ProcessConfigV12Tests(unittest.TestCase):
@@ -49,32 +51,28 @@ class ProcessConfigV12Tests(unittest.TestCase):
         decoded = decode_provider_policy_v1_2(
             _document("second", "first"),
             expected_product_id="fixture",
-            expected_capability_keys=("first", "second"),
+            expected_implementation_refs=("first", "second"),
         )
 
         self.assertEqual(
-            tuple(key for key, _policy in decoded.lanes),
-            ("first", "second"),
-        )
-        self.assertEqual(
-            tuple(policy.generation_id for _key, policy in decoded.lanes),
+            tuple(policy.generation_id for policy in decoded.policies),
             ("first-generation", "second-generation"),
         )
 
-    def test_rejects_product_and_capability_set_drift(self) -> None:
+    def test_rejects_product_and_implementation_set_drift(self) -> None:
         cases = (
             ("other", ("first",), "product_id"),
-            ("fixture", ("first", "missing"), "capability keys"),
-            ("fixture", (), "capability keys"),
+            ("fixture", ("first", "missing"), "implementation refs"),
+            ("fixture", (), "implementation refs"),
         )
-        for product_id, keys, reason in cases:
+        for product_id, implementation_refs, reason in cases:
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
                 decode_provider_policy_v1_2(
                     _document("first"),
                     expected_product_id=product_id,
-                    expected_capability_keys=keys,
+                    expected_implementation_refs=implementation_refs,
                 )
 
 
