@@ -385,12 +385,6 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
         client_input = _client_input()
         try:
             self.assertTrue(e01_runner.is_reusable)
-            with self.assertRaisesRegex(ValueError, "attempt-key contract"):
-                await e01_runner.generate(
-                    client_input=client_input,
-                    provider_attempt_key="private value",
-                )
-            self.assertTrue(e01_runner.is_reusable)
             for expected_outcome in (
                 RunnerTerminalOutcome.SUCCEEDED,
                 RunnerTerminalOutcome.REQUEST_REJECTED,

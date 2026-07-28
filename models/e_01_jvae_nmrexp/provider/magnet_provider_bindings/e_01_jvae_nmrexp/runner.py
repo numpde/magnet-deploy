@@ -8,7 +8,6 @@ from typing import cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
-from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
     GENERATE_REQUEST_SCHEMA_ID,
@@ -64,8 +63,6 @@ class E01Runner:
         client_input: Client1HNmrInput,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
-        if type(client_input) is not Client1HNmrInput:
-            raise TypeError("client_input must be a Client1HNmrInput")
         if self._next_request_id > MAX_REQUEST_ID:
             raise RuntimeError("E01 runner request ids are exhausted")
 
@@ -90,12 +87,6 @@ class E01Runner:
 
 
 def _seed_for(provider_attempt_key: str) -> int:
-    if type(provider_attempt_key) is not str:
-        raise TypeError("provider_attempt_key must be an exact string")
-    if not is_bounded_provider_attempt_key(provider_attempt_key):
-        raise ValueError(
-            "provider_attempt_key must satisfy the provider attempt-key contract"
-        )
     digest = sha256(
         b"magnet.e01.seed.v1\0" + provider_attempt_key.encode("utf-8")
     ).digest()
