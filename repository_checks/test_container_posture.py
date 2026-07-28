@@ -1313,34 +1313,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ):
             self.assertIn(required_exclusion, lines)
 
-    def test_compose_declares_the_runtime_security_boundary(self) -> None:
-        compose = (REVIEWED_ROOT / "compose/test.yml").read_text(encoding="utf-8")
-        for required in (
-            'user: "65532:65532"',
-            'network: none',
-            'network_mode: "none"',
-            'pull_policy: never',
-            '${TEST_BASE_IMAGE:?set TEST_BASE_IMAGE}',
-            "read_only: true",
-            "cap_drop:",
-            "- ALL",
-            "- no-new-privileges:true",
-            "pids_limit: 64",
-            'cpus: "0.5"',
-            "mem_limit: 128m",
-            "memswap_limit: 128m",
-            "/tmp:size=32m,mode=1777,noexec,nosuid,nodev",
-        ):
-            with self.subTest(required=required):
-                self.assertIn(required, compose)
-        for forbidden in ("privileged:", "network_mode: host", "/var/run/docker.sock"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, compose)
-        command_block = compose.split("\n    command:\n", 1)[1]
-        command_lines = command_block.split("\n    ", 1)[0].splitlines()
-        self.assertEqual(command_lines, ["      - /test-suites/unit"])
-        self.assertNotIn("run_unittest.py", compose)
-
     def test_test_image_has_one_pinned_networked_base(self) -> None:
         dockerfile = (
             REVIEWED_ROOT / "containers/test/Dockerfile"

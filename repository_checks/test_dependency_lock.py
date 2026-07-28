@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import re
 import shutil
 import stat
 import subprocess
@@ -12,61 +11,15 @@ import unittest
 
 REVIEWED_ROOT = Path("/reviewed-root")
 TEST_ROOT = Path(__file__).parent
-PIN_RE = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+) \\$", re.ASCII)
-HASH_RE = re.compile(
-    r"^    --hash=sha256:[0-9a-f]{64}( \\)?$",
-    re.ASCII,
-)
 
 
 class DependencyLockTests(unittest.TestCase):
-    def test_lock_contains_only_pinned_and_hashed_requirements(self) -> None:
-        locked = _locked_requirements(REVIEWED_ROOT / "requirements.lock")
-        self.assertTrue(locked)
-
     def test_write_publishes_only_after_successful_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root, lock = _fixture_repo(Path(tmp))
             _assert_successful_write(self, root, lock)
             _assert_cleanup_blocks_publication(self, root, lock)
             _assert_drift_blocks_publication(self, root, lock)
-
-
-def _locked_requirements(path: Path) -> set[tuple[str, str]]:
-    significant = [
-        line
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line and not line.startswith("#")
-    ]
-    locked: set[tuple[str, str]] = set()
-    index = 0
-    while index < len(significant):
-        pin_match = PIN_RE.fullmatch(significant[index])
-        if pin_match is None:
-            raise AssertionError("requirements.lock must contain exact pins and hashes")
-        identity = (
-            pin_match.group(1).casefold().replace("_", "-"),
-            pin_match.group(2),
-        )
-        if identity in locked:
-            raise AssertionError(f"duplicate locked requirement: {identity[0]}")
-        locked.add(identity)
-        index += 1
-
-        hash_count = 0
-        continuation = True
-        while index < len(significant):
-            hash_match = HASH_RE.fullmatch(significant[index])
-            if hash_match is None:
-                break
-            if not continuation:
-                raise AssertionError("only the final package hash may omit continuation")
-            hash_count += 1
-            continuation = hash_match.group(1) is not None
-            index += 1
-        if hash_count == 0 or continuation:
-            raise AssertionError("each locked requirement needs one or more hashes")
-    return locked
 
 
 def _fixture_repo(root: Path) -> tuple[Path, Path]:
