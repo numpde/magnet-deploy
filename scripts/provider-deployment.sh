@@ -548,23 +548,29 @@ resolve_deployment_runner_inputs() {
 }
 
 retain_product_selection() {
-    local key=$1 _manifest=$2 source=$3 target gpu_device
+    local _key=$1 _manifest=$2 target=$3 gpu_device=$4
     [[ -z "$selected_product_target" ]] ||
         fail 'deployment currently supports exactly one selected capability'
-    read_toml_string target "$source" capabilities "$key" target
-    read_selected_gpu gpu_device "$source" "$key"
-    [[ "$target" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
-        fail "deployment target for $key is malformed"
     selected_product_target=$target
     selected_product_gpu_device=$gpu_device
+}
+
+visit_selected_capabilities() {
+    local callback=$1 source=$2 manifest key target gpu
+    shift 2
+    # Product membership fixes traversal order; TOML table order does not.
+    for manifest in "${product_capability_manifests[@]}"; do
+        read_capability_fact key "$manifest" capability_key || return
+        read_capability_target target gpu "$source" "$key" || return
+        "$callback" "$key" "$manifest" "$target" "$gpu" "$@" || return
+    done
 }
 
 select_deployment_capabilities() {
     local source="$repo_root/config/deployments/$1/deployment.toml"
     require_source_file "$source"
     require_deployment_targets "$source"
-    # Product membership fixes traversal order; TOML table order does not.
-    visit_provider_capabilities retain_product_selection "$source"
+    visit_selected_capabilities retain_product_selection "$source"
 }
 
 export_product_capability_inputs() {
@@ -2188,10 +2194,9 @@ export_capability_runner_inputs() {
 }
 
 append_capability_runner() {
-    local key=$1 manifest=$2 targets=$3 revision=$4 platform=$5
-    local files_name=$6 runner target gpu
+    local _key=$1 manifest=$2 target=$3 gpu=$4 revision=$5 platform=$6
+    local files_name=$7 runner
     read_capability_fact runner "$manifest" runner_ref || return
-    read_capability_target target gpu "$targets" "$key" || return
     export_capability_runner_inputs \
         "$manifest" "$runner" "$target" "$revision" "$platform" "$gpu" || return
     append_runner_compose_files "$files_name" "$runner" "$target" || return
@@ -2238,7 +2243,7 @@ render_selected_compose_files() {
 append_product_compose_files() {
     local targets=$1 revision=$2 platform=$3 deployment=$4 files_name=$5
     local -n files=$files_name
-    visit_product_capabilities_checked append_capability_runner \
+    visit_selected_capabilities append_capability_runner \
         "$targets" "$revision" "$platform" "$files_name" || return
     require_source_file "$provider_compose" || return
     files+=(-f "$provider_compose")
