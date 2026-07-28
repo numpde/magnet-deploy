@@ -70,7 +70,6 @@ COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/l
 COPY --chown=65532:65532 scripts/operator-input.sh /reviewed-root/scripts/operator-input.sh
 COPY --chown=65532:65532 scripts/provider-secret-access.sh /reviewed-root/scripts/provider-secret-access.sh
 COPY --chown=65532:65532 scripts/local-image-reference.sh /reviewed-root/scripts/local-image-reference.sh
-COPY --chown=65532:65532 scripts/provider-secrets.sh /reviewed-root/scripts/provider-secrets.sh
 COPY --chown=65532:65532 scripts/resolve-image-identity.sh /reviewed-root/scripts/resolve-image-identity.sh
 COPY --chown=65532:65532 scripts/runner-lock.sh /reviewed-root/scripts/runner-lock.sh
 COPY --chown=65532:65532 scripts/provider-deployment.sh /reviewed-root/scripts/provider-deployment.sh

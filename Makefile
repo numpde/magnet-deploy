@@ -67,7 +67,7 @@ export MAGNET_DIR_INPUT
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/secrets/prepare provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/product-runner-inputs check/e01-runner-inputs check/image-build-inputs check/provider-credential-install check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/product-runner-inputs check/e01-runner-inputs check/image-build-inputs check/provider-credential-install check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -89,13 +89,7 @@ help:
 		'  Dependency resolution and image preparation may use the network; default checks do not.' \
 		'  Public commands ask for missing required inputs on a terminal; automation passes them explicitly.' \
 		'' \
-		'Provider runtime secrets (local host operation):' \
-		'  make provider/secrets/prepare DEPLOYMENT=<name>' \
-		'                                Explain and confirm the exact provider-UID ACLs for one deployment.' \
-		'                                Non-root operates only on owned paths; root requires a root-protected checkout.' \
-		'                                Requires the host acl package.' \
-		'                                Run again after adding or replacing a live secret file.' \
-		'                                Repeat runs make no changes and do not prompt.' \
+		'Provider signing credentials (local host operation):' \
 		'  make provider/credential/install DEPLOYMENT=<name>' \
 		'                                Discover and validate API-issued starter credentials from ~/repos/nmr-api-v1.' \
 		'                                Requires the current input-matched provider image; build it first.' \
@@ -126,7 +120,7 @@ help:
 		'  make provider/deployment/init DEPLOYMENT=<name>' \
 		'                                Create one idempotent config/secret scaffold; does not install credentials.' \
 		'  make provider/deployment/list List initialized deployments.' \
-		'  First deployment: initialize, build provider, install credentials, edit config/endpoints, prepare secrets, build runner, then run up.' \
+		'  First deployment: initialize, build provider, install credentials, edit config/endpoints and target map, build runners, then run up.' \
 		'  Select each capability target in config/deployments/<name>/deployment.toml.' \
 		'  make provider/image/build' \
 		'                                Build the provider from its exact committed image inputs.' \
@@ -215,9 +209,6 @@ help:
 
 runner/list:
 	@scripts/list-runner-targets.sh
-
-provider/secrets/prepare:
-	@scripts/provider-secrets.sh
 
 provider/credential/install:
 	@scripts/provider-credential-install.sh

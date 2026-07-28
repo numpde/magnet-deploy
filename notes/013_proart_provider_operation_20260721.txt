@@ -128,12 +128,9 @@ file under
 `10-remote.toml.example` documents its shape. Reusing another deployment's
 endpoint is an explicit credential-sharing decision, not a default.
 
-Apply the exact provider-UID access policy after adding or replacing any live
-secret:
-
-```sh
-make provider/secrets/prepare DEPLOYMENT=nmr-dapp32-com
-```
+Keep the live endpoint file operator-only. Deployment startup copies it into the
+private provider-readable input generation used for validation, activation, and
+container restart.
 
 4. Build and start
 ------------------
@@ -148,11 +145,12 @@ make runner/image/build \
 
 Start the named provider and runner with the ordinary public-HTTPS target:
 
+Set `capabilities.e01.target` and its `gpu_device` in
+`config/deployments/nmr-dapp32-com/deployment.toml`, then run:
+
 ```sh
 make provider/deployment/up \
-  DEPLOYMENT=nmr-dapp32-com \
-  TARGET=cuda13-x86_64 \
-  GPU_DEVICE=GPU-75078110-7bdd-beaa-2195-2ba33a555cd7
+  DEPLOYMENT=nmr-dapp32-com
 ```
 
 Do not use `provider/deployment/up/localhost`; that overlay is only for an API

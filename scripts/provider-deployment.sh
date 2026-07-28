@@ -666,7 +666,7 @@ freeze_provider_input_file() {
     [[ -f "$source" && ! -L "$source" ]] ||
         fail "expected a regular provider input file: $source"
     install -m 0600 -- "$source" "$destination" || return
-    provider_secret_freeze_file_acl "$destination"
+    provider_input_apply_file_acl "$destination"
 }
 
 freeze_provider_input_directory() (
@@ -681,7 +681,7 @@ freeze_provider_input_directory() (
             fail "provider input directory contains a non-file entry: $entry"
         freeze_provider_input_file "$entry" "$destination/${entry##*/}" || return
     done
-    provider_secret_freeze_directory_acl "$destination"
+    provider_input_apply_directory_acl "$destination"
 )
 
 acquire_runtime_lock() {
@@ -1735,10 +1735,10 @@ run_e01_provider_check() (
     setfacl -m "u::rwx,u:$provider_secret_uid:--x,g::---,m::--x,o::---" \
         "$fixture_directory" || fail \
         'Cannot begin provider proof: provider traversal access could not be granted to the private fixture.'
-    setfacl -m "$provider_secret_directory_acl" \
+    setfacl -m "$provider_fixture_directory_acl" \
         "${fixture_directories[@]}" || fail \
         'Cannot begin provider proof: provider directory access could not be granted to the private fixture.'
-    setfacl -m "$provider_secret_file_acl" "${fixture_files[@]}" || fail \
+    setfacl -m "$provider_fixture_file_acl" "${fixture_files[@]}" || fail \
         'Cannot begin provider proof: provider file access could not be granted to the private fixture.'
 
     export IMAGE_PLATFORM="$image_platform"
@@ -2123,8 +2123,8 @@ stage_deployment_input_bundle() {
     local secret_root="$repo_root/secrets/deployments/$deployment"
     local bundle_root="$secret_root/bundles"
     local live_config="$repo_root/config/deployments/$deployment"
-    command -v setfacl >/dev/null || fail \
-        'Cannot freeze provider inputs: host command setfacl is required.'
+    command -v setfacl >/dev/null && command -v getfacl >/dev/null || fail \
+        'Cannot freeze provider inputs: host commands setfacl and getfacl are required; install the acl package.'
     if [[ -e "$bundle_root" || -L "$bundle_root" ]]; then
         [[ -d "$bundle_root" && ! -L "$bundle_root" ]] ||
             fail "provider input bundle root is not a regular directory: $bundle_root"
@@ -3154,8 +3154,7 @@ initialize_deployment() {
     visit_provider_capabilities with_capability_initialization_paths \
         describe_capability_initialization "$config_directory" "$secret_directory"
     printf '%s\n' \
-        "  Install API credential: make provider/credential/install DEPLOYMENT=$deployment" \
-        "  Prepare access: make provider/secrets/prepare DEPLOYMENT=$deployment"
+        "  Install API credential: make provider/credential/install DEPLOYMENT=$deployment"
 }
 
 resolve_observed_deployment() {

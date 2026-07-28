@@ -323,56 +323,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(diagnostic, result.stderr)
 
-    def test_root_secret_preparation_requires_a_root_owned_checkout(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            root = Path(temporary_directory) / "checkout"
-            scripts = root / "scripts"
-            config = root / "config/deployments/test"
-            secrets = root / "secrets/deployments/test/openai-chat-completions.d"
-            scripts.mkdir(parents=True)
-            config.mkdir(parents=True)
-            secrets.mkdir(parents=True)
-            shutil.copy2(
-                REVIEWED_ROOT / "scripts/provider-secrets.sh",
-                scripts / "provider-secrets.sh",
-            )
-            shutil.copy2(
-                REVIEWED_ROOT / "scripts/operator-input.sh",
-                scripts / "operator-input.sh",
-            )
-            shutil.copy2(
-                REVIEWED_ROOT / "scripts/provider-secret-access.sh",
-                scripts / "provider-secret-access.sh",
-            )
-            (config / "provider.toml").write_text("config\n", encoding="ascii")
-            (secrets / "10-live.toml").write_text("live\n", encoding="ascii")
-
-            completed = subprocess.run(
-                [
-                    "/bin/bash",
-                    "-c",
-                    "id() { if [[ $1 == -u ]]; then printf '0\\n'; "
-                    "else command /usr/bin/id \"$@\"; fi; }; "
-                    "export -f id; exec /bin/bash \"$1\"",
-                    "provider-secrets-test",
-                    scripts / "provider-secrets.sh",
-                ],
-                cwd=root,
-                env={
-                    "PATH": "/usr/bin:/bin",
-                    "DEPLOYMENT_INPUT": "test",
-                    "DEPLOYMENT_INPUT_ORIGIN": "command line",
-                },
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-
-        self.assertEqual(completed.returncode, 2)
-        self.assertIn("root-owned checkout path", completed.stderr)
-        self.assertNotIn("Type prepare", completed.stdout)
-
     def test_named_deployment_inventory_is_atomic_and_docker_free(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory) / "checkout"

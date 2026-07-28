@@ -691,11 +691,10 @@
         <article class="card">
           <div class="card-title"><h3>1. Prepare exact inputs</h3><span class="tag boundary">host-owned</span></div>
           <p>
-            Initialize one named <code>DEPLOYMENT</code>, choose a declared
-            <code>RUNNER</code>/<code>TARGET</code> pair, prepare that
-            deployment's ignored configuration and secret files, grant the
-            fixed provider UID only its reviewed access, and admit each image
-            build from one clean committed checkout capture. The build then
+            Initialize one named <code>DEPLOYMENT</code>, select every
+            capability target in its deployment document, prepare that
+            deployment's ignored configuration and secret files, and admit
+            each image build from one clean committed checkout capture. The build then
             consumes only that capture; later checkout movement cannot alter or
             revoke the verified artifact. The deployment name owns its
             Compose project, containers, lock, and retained state; it does not
@@ -710,8 +709,8 @@
           <div class="card-title"><h3>2. Validate, then replace</h3><span class="tag current">bounded mutation</span></div>
           <p>
             <code>provider/deployment/up</code> selects exact provider and runner
-            image IDs, then validates the provider's current mounted documents
-            before stopping the current provider. It reconciles the selected
+            image IDs, freezes one provider-readable input generation, then
+            validates it before stopping the current provider. It reconciles the selected
             runner, starts the replacement, waits for readiness, and verifies
             that both containers use those selected IDs.
           </p>

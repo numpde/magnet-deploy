@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 
-# Shared host-filesystem policy for secrets read by the fixed provider UID.
-# Callers retain ownership of path selection, confirmation, and transactions.
+# Shared host-filesystem mechanics for provider input copies, proof fixtures,
+# and operations serialized through a deployment's private secret directory.
+# Callers retain ownership of path selection and transactions.
 
 readonly provider_secret_uid=65532
-readonly provider_secret_root_acl='user::rwx,group::---,other::---'
-readonly provider_secret_directory_acl="user::rwx,user:$provider_secret_uid:r-x,group::---,mask::r-x,other::---"
-readonly provider_secret_file_acl="user::rw-,user:$provider_secret_uid:r--,group::---,mask::r--,other::---"
-readonly provider_frozen_directory_acl="user::r-x,user:$provider_secret_uid:r-x,group::---,mask::r-x,other::---"
-readonly provider_frozen_file_acl="user::r--,user:$provider_secret_uid:r--,group::---,mask::r--,other::---"
+readonly provider_fixture_directory_acl="user::rwx,user:$provider_secret_uid:r-x,group::---,mask::r-x,other::---"
+readonly provider_fixture_file_acl="user::rw-,user:$provider_secret_uid:r--,group::---,mask::r--,other::---"
+readonly provider_input_directory_acl="user::r-x,user:$provider_secret_uid:r-x,group::---,mask::r-x,other::---"
+readonly provider_input_file_acl="user::r--,user:$provider_secret_uid:r--,group::---,mask::r--,other::---"
 
 provider_secret_lock_directory() {
     [[ $# -eq 2 ]] || return 2
@@ -18,35 +18,27 @@ provider_secret_lock_directory() {
     flock -x -w 60 "$returned_fd"
 }
 
-provider_secret_observed_acl() {
+provider_input_observed_acl() {
     getfacl --physical --absolute-names --omit-header --numeric -- "$1"
 }
 
-provider_secret_has_acl() {
+provider_input_has_acl() {
     local expected="${2//,/$'\n'}"
-    [[ "$(provider_secret_observed_acl "$1")" == "$expected" ]]
+    [[ "$(provider_input_observed_acl "$1")" == "$expected" ]]
 }
 
-provider_secret_apply_file_acl() {
-    local path=$1
-    provider_secret_has_acl "$path" "$provider_secret_file_acl" && return
-    setfacl --physical --remove-all -- "$path"
-    setfacl --physical --modify "$provider_secret_file_acl" -- "$path"
-    provider_secret_has_acl "$path" "$provider_secret_file_acl"
-}
-
-provider_secret_freeze_file_acl() {
+provider_input_apply_file_acl() {
     local path=$1
     setfacl --physical --remove-all -- "$path" || return
-    setfacl --physical --modify "$provider_frozen_file_acl" -- "$path" || return
-    provider_secret_has_acl "$path" "$provider_frozen_file_acl"
+    setfacl --physical --modify "$provider_input_file_acl" -- "$path" || return
+    provider_input_has_acl "$path" "$provider_input_file_acl"
 }
 
-provider_secret_freeze_directory_acl() {
+provider_input_apply_directory_acl() {
     local path=$1
     setfacl --physical --remove-all -- "$path" || return
-    setfacl --physical --modify "$provider_frozen_directory_acl" -- "$path" || return
-    provider_secret_has_acl "$path" "$provider_frozen_directory_acl"
+    setfacl --physical --modify "$provider_input_directory_acl" -- "$path" || return
+    provider_input_has_acl "$path" "$provider_input_directory_acl"
 }
 
 provider_secret_root_protected_directory() {

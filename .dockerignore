@@ -60,7 +60,6 @@ scripts/*
 !scripts/operator-input.sh
 !scripts/provider-secret-access.sh
 !scripts/local-image-reference.sh
-!scripts/provider-secrets.sh
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh

@@ -44,13 +44,13 @@ fill in one usable endpoint, for example under
 `secrets/deployments/localhost/openai-chat-completions.d/`.
 
 Review both `config/deployments/localhost/provider.toml` and
-`config/deployments/localhost/capabilities/e01.toml`, then run
-`make provider/secrets/prepare DEPLOYMENT=localhost`. The first document owns
+`config/deployments/localhost/capabilities/e01.toml`. The first document owns
 generic process and lane policy; the second owns E01 runner and interpreter
-policy. Repeat preparation after adding or replacing an interpreter endpoint
-file. Each deployment name owns its config, credentials, Compose project,
-lifecycle lock, containers, and retained terminal-delivery state; provider and
-runner images remain shared.
+policy. The provider never mounts these live inputs. Deployment startup copies
+the exact selected inputs into a private provider-readable generation, validates
+that generation, and retains it for container restart. Each deployment name
+owns its config, credentials, Compose project, lifecycle lock, containers, and
+retained terminal-delivery state; provider and runner images remain shared.
 
 ### Build the deployment images
 
@@ -84,12 +84,10 @@ public CA:
 ```sh
 make provider/deployment/config/localhost \
   DEPLOYMENT=localhost \
-  TARGET=cpu-x86_64 \
   LOCALHOST_CA_CERTIFICATE="$HOME/repos/traefik-nmr-api/state/dev-local/tls/ca.crt"
 
 make provider/deployment/up/localhost \
   DEPLOYMENT=localhost \
-  TARGET=cpu-x86_64 \
   LOCALHOST_CA_CERTIFICATE="$HOME/repos/traefik-nmr-api/state/dev-local/tls/ca.crt"
 ```
 
@@ -112,15 +110,9 @@ credential before starting it; the `localhost` and `prod` trees are independent.
 make provider/deployment/init DEPLOYMENT=prod
 make provider/credential/install DEPLOYMENT=prod
 # Review provider.toml and capabilities/e01.toml, then add the prod interpreter endpoint.
-make provider/secrets/prepare DEPLOYMENT=prod
+make provider/deployment/config DEPLOYMENT=prod
 
-make provider/deployment/config \
-  DEPLOYMENT=prod \
-  TARGET=cpu-x86_64
-
-make provider/deployment/up \
-  DEPLOYMENT=prod \
-  TARGET=cpu-x86_64
+make provider/deployment/up DEPLOYMENT=prod
 ```
 
 There is no separate `prod` target: the ordinary target is the production path.

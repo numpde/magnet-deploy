@@ -2,8 +2,8 @@
 set -euo pipefail
 export LC_ALL=C
 
-# Exercise the host-side credential transaction with real Git and ACLs while
-# keeping image selection and parsing behind the existing fake Docker boundary.
+# Exercise the host-side credential transaction with real Git while keeping
+# image selection and parsing behind the existing fake Docker boundary.
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -12,8 +12,6 @@ fail() {
 
 readonly reviewed_root="$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/..")"
 command -v git >/dev/null || fail 'credential-install check requires git'
-command -v getfacl >/dev/null || fail 'credential-install check requires getfacl'
-command -v setfacl >/dev/null || fail 'credential-install check requires setfacl'
 command -v setsid >/dev/null || fail 'credential-install check requires setsid'
 
 work="$(mktemp -d)"
@@ -102,23 +100,18 @@ set -e
     fail "initial credential installation failed: $(<"$work/install.err")"
 cmp -s -- "$candidate" "$destination" ||
     fail 'initial credential installation changed the source bytes'
-# shellcheck source=scripts/provider-secret-access.sh
-source "$checkout/scripts/provider-secret-access.sh"
-provider_secret_has_acl "$destination" "$provider_secret_file_acl" ||
-    fail 'initial credential installation did not apply the exact provider ACL'
+[[ "$(stat -c '%u %a' -- "$destination")" == "$(id -u) 600" ]] ||
+    fail 'initial credential installation is not operator-owned mode 0600'
 [[ -z "$(find "$destination_directory" -maxdepth 1 -name '.provider.signing.private.json.tmp.*' -print -quit)" ]] ||
     fail 'initial credential installation retained a staging file'
 
 before_stat="$(stat -c '%i %y %z' -- "$destination")"
-before_acl="$(provider_secret_observed_acl "$destination")"
 "$installer" > "$work/noop.out" 2> "$work/noop.err" ||
     fail "identical credential installation failed: $(<"$work/noop.err")"
 grep -Fq 'already installed' "$work/noop.out" ||
     fail 'identical credential installation did not report its no-op'
 [[ "$(stat -c '%i %y %z' -- "$destination")" == "$before_stat" ]] ||
     fail 'identical credential installation mutated the installed inode'
-[[ "$(provider_secret_observed_acl "$destination")" == "$before_acl" ]] ||
-    fail 'identical credential installation mutated the installed ACL'
 
 printf '%s\n' 'replacement credential' > "$candidate"
 if setsid --wait "$installer" </dev/null > "$work/refused.out" 2> "$work/refused.err"; then
@@ -135,8 +128,6 @@ grep -Fq 'REPLACE=1' "$work/refused.err" ||
     fail 'credential replacement refusal changed the installed bytes'
 [[ "$(stat -c '%i %y %z' -- "$destination")" == "$before_stat" ]] ||
     fail 'credential replacement refusal mutated the installed inode'
-[[ "$(provider_secret_observed_acl "$destination")" == "$before_acl" ]] ||
-    fail 'credential replacement refusal mutated the installed ACL'
 [[ -z "$(find "$destination_directory" -maxdepth 1 -name '.provider.signing.private.json.tmp.*' -print -quit)" ]] ||
     fail 'credential replacement refusal retained a staging file'
 
@@ -145,8 +136,8 @@ env REPLACE_INPUT=1 REPLACE_INPUT_ORIGIN='command line' \
     fail "authorized credential replacement failed: $(<"$work/replaced.err")"
 cmp -s -- "$candidate" "$destination" ||
     fail 'authorized credential replacement did not publish the selected bytes'
-provider_secret_has_acl "$destination" "$provider_secret_file_acl" ||
-    fail 'authorized credential replacement did not retain the exact provider ACL'
+[[ "$(stat -c '%u %a' -- "$destination")" == "$(id -u) 600" ]] ||
+    fail 'authorized credential replacement is not operator-owned mode 0600'
 [[ "$(stat -c '%i' -- "$destination")" != "${before_stat%% *}" ]] ||
     fail 'authorized credential replacement did not publish a new staged inode'
 [[ -z "$(find "$destination_directory" -maxdepth 1 -name '.provider.signing.private.json.tmp.*' -print -quit)" ]] ||

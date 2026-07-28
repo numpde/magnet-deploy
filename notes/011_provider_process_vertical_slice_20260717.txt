@@ -270,8 +270,9 @@ Operator sequence and effect state
 2. From a clean committed checkout, build one selected runner image. The
    independently derived provider and runner input IDs allow either image to be
    reused after unrelated commits.
-3. Run `provider/deployment/up` with explicit `DEPLOYMENT` and `TARGET` values;
-   the selected provider product supplies its runner.
+3. Select each capability target in the deployment's `deployment.toml`, then
+   run `provider/deployment/up` with explicit `DEPLOYMENT`; the selected
+   provider product supplies its runners.
 4. Use `provider/deployment/status` with `DEPLOYMENT` to observe both containers and, while the
    provider is running, its live lifecycle record.
 5. Use `provider/deployment/down` with `DEPLOYMENT` to remove the provider and runner containers. It
@@ -709,11 +710,11 @@ The relevant sibling authorities are:
 
 The projection—not a hand-copied field list—must make the supported envelope
 testable in this repository. Production never imports a sibling checkout.
-The idempotent `make provider/secrets/prepare DEPLOYMENT=<name>` remains the
-host-side permission handoff for one deployment's ignored files. The separate
-credential installer uses the same file-ACL owner after validating the
-API-issued artifact with the production parser; process configuration does not
-replace or duplicate that filesystem authority.
+Live deployment secrets remain operator-owned inputs. `provider/deployment/up`
+copies the selected configuration, credential, and capability secret files into
+one private provider-readable generation before startup validation. Validation,
+activation, and later Docker restart therefore consume the same retained bytes;
+the provider never receives access to the mutable live source files.
 
 The projected progress route publishes the `PUT` command with
 `preparing`/`running` and a 200 JSON receipt bound to the attempt, phase, and

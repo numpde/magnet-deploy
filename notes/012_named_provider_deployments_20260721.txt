@@ -82,10 +82,11 @@ Behavior:
 6. Allow `NMR_API_V1_DIR=/absolute/path` when the sibling checkout is elsewhere.
 7. Run the production parser in the current input-matched provider image; host
    Python and filenames are not credential authorities.
-8. Parse a private staged file, apply and verify its deployment-specific
-   UID-65532 ACL, then publish that prepared inode by atomic rename.
-9. Byte-identical installation preserves the file inode and bytes; it repairs
-   the ACL only when the installed access policy has drifted.
+8. Parse an operator-owned mode-0600 staged file, then publish that inode by
+   atomic rename.
+9. Byte-identical installation preserves the file inode and bytes. The live
+   credential remains operator-only; deployment startup grants the provider
+   access only to its frozen generation copy.
 10. A differing installed credential requires explicit interactive confirmation
    or `REPLACE=1`; it is never silently replaced.
 11. Never print key material.
@@ -102,8 +103,8 @@ Established implementation
 2. Deployment names scope config, secrets, Compose projects, locks, containers,
    volumes, status, logs, and teardown.
 3. Provider and runner input IDs remain independent of deployment names.
-4. One host-side installer owns discovery, selection, confirmation, staged ACL,
-   and atomic publication while the production parser owns credential meaning.
+4. One host-side installer owns discovery, selection, confirmation, and atomic
+   owner-only publication while the production parser owns credential meaning.
 5. The remaining runtime proof is two simultaneous named deployments sharing
    exact image IDs while retaining distinct mutable resources.
 

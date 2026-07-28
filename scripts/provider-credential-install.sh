@@ -89,12 +89,15 @@ else
     [[ "$(stat -Lc '%u' -- "$destination_directory")" == "$operator_uid" ]] ||
         fail "operator does not own deployment secret directory: $destination_directory"
 fi
-command -v getfacl >/dev/null || fail 'getfacl is required; install the acl package'
-command -v setfacl >/dev/null || fail 'setfacl is required; install the acl package'
 secret_lock_fd=''
 provider_secret_lock_directory "$destination_directory" secret_lock_fd ||
     fail "provider secret operation is busy: $deployment"
 readonly secret_lock_fd
+
+require_owner_only_credential() {
+    [[ "$(stat -Lc '%u %a' -- "$1")" == "$operator_uid 600" ]] ||
+        fail 'installed provider credential must be operator-owned mode 0600'
+}
 
 if ! checkout_status="$(git -C "$repo_root" status --porcelain=v1 --untracked-files=all)"; then
     fail 'Cannot inspect the Magnet checkout before credential validation.'
@@ -278,10 +281,8 @@ chmod 0600 "$stage"
 if [[ -e "$destination" || -L "$destination" ]]; then
     [[ -f "$destination" && ! -L "$destination" ]] ||
         fail "installed credential is not a regular non-symlink file: $destination"
+    require_owner_only_credential "$destination"
     if cmp -s -- "$stage" "$destination"; then
-        provider_secret_apply_file_acl "$destination" || fail \
-            'The credential is installed, but provider read access could not be prepared.' \
-            "Rerun: make provider/secrets/prepare DEPLOYMENT=$deployment"
         printf 'Provider credential already installed for DEPLOYMENT=%s: profile=%s provider=%s credential=%s.\n' \
             "$deployment" "${candidate_profiles[selected]}" \
             "${candidate_providers[selected]}" "${candidate_credentials[selected]}"
@@ -303,16 +304,9 @@ if [[ -e "$destination" || -L "$destination" ]]; then
 fi
 
 require_unchanged_checkout
-provider_secret_apply_file_acl "$stage" || fail \
-    'Cannot prepare provider read access on the staged credential.' \
-    'No deployment credential was changed.'
 mv -fT -- "$stage" "$destination"
 trap - EXIT
-if ! provider_secret_has_acl "$destination" "$provider_secret_file_acl"; then
-    fail \
-        'The provider credential was installed, but its prepared access policy could not be verified.' \
-        "Rerun: make provider/secrets/prepare DEPLOYMENT=$deployment"
-fi
+require_owner_only_credential "$destination"
 printf 'Installed provider credential for DEPLOYMENT=%s: profile=%s provider=%s credential=%s\n' \
     "$deployment" "${candidate_profiles[selected]}" \
     "${candidate_providers[selected]}" "${candidate_credentials[selected]}"
