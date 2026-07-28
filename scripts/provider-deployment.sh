@@ -2107,6 +2107,19 @@ render_deployment_composition() (
     printf '%s\n' "$rendered_composition"
 )
 
+freeze_capability_input_bundle() {
+    local key=$1 manifest=$2 live_config=$3 secret_root=$4 stage=$5
+    local secret_component
+    read_capability_path_component \
+        secret_component "$manifest" secret_input_path || return
+    freeze_provider_input_file \
+        "$live_config/capabilities/$key.toml" \
+        "$stage/config/capabilities/$key.toml" || return
+    freeze_provider_input_directory \
+        "$secret_root/$secret_component" \
+        "$stage/secrets/$secret_component"
+}
+
 stage_deployment_input_bundle() {
     local -n stage_output=$1 bundle_output=$2
     local deployment=$3 localhost_ca=$4
@@ -2130,15 +2143,11 @@ stage_deployment_input_bundle() {
         "$stage_output/config/capabilities" "$stage_output/secrets" || return
     freeze_provider_input_file \
         "$live_config/provider.toml" "$stage_output/config/provider.toml" || return
-    freeze_provider_input_file \
-        "$live_config/$product_binding_config_path" \
-        "$stage_output/config/$product_binding_config_path" || return
+    visit_product_capabilities_checked freeze_capability_input_bundle \
+        "$live_config" "$secret_root" "$stage_output" || return
     freeze_provider_input_file \
         "$secret_root/provider.signing.private.json" \
         "$stage_output/secrets/provider.signing.private.json" || return
-    freeze_provider_input_directory \
-        "$secret_root/$product_secret_input_path" \
-        "$stage_output/secrets/$product_secret_input_path" || return
     [[ -z "$localhost_ca" ]] || freeze_provider_input_file \
         "$localhost_ca" "$stage_output/config/server-a-ca.crt"
 }
