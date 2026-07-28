@@ -9,7 +9,6 @@ from magnet_provider.analysis_capability import CapabilityIdentity
 from magnet_provider.capability_definition import (
     CapabilityPreparationError,
     CapabilityDefinition,
-    PreparedCapabilityBinding,
 )
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
@@ -73,10 +72,6 @@ class E01BindingConfigTests(unittest.TestCase):
                     )
 
     def test_rejects_invalid_interpreter_policy(self) -> None:
-        with self.assertRaises(TypeError):
-            E01InterpreterPolicy(  # type: ignore[arg-type]
-                call_policy=object(), interpretation_timeout_seconds=240
-            )
         with self.assertRaises(ValueError):
             E01InterpreterPolicy(
                 call_policy=OpenAIChatCallPolicy(
@@ -86,24 +81,8 @@ class E01BindingConfigTests(unittest.TestCase):
                 interpretation_timeout_seconds=float("inf"),
             )
 
-    def test_requires_exact_nested_policy_values(self) -> None:
-        for runner, interpreter in (
-            (object(), _e01_config().interpreter),
-            (_e01_config().runner, object()),
-        ):
-            with self.assertRaises(TypeError):
-                E01BindingConfig(  # type: ignore[arg-type]
-                    runner=runner, interpreter=interpreter
-                )
-
-
 class E01CapabilityDefinitionTests(unittest.TestCase):
     def test_rejects_foreign_deployment_wiring(self) -> None:
-        invalid = object()
-        with self.assertRaises(TypeError):
-            prepare_e01_binding(
-                _e01_config(), invalid  # type: ignore[arg-type]
-            )
         foreign = replace(_WIRING, capability_key="other")
         with self.assertRaises(ValueError):
             prepare_e01_binding(_e01_config(), foreign)
@@ -147,7 +126,6 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
             constructed = prepared.construct_runtime()
 
         self.assertIs(constructed, runtime)
-        self.assertIs(type(prepared), PreparedCapabilityBinding)
         build.assert_called_once_with()
 
     def test_runtime_construction_acquires_no_child_resources(self) -> None:

@@ -91,19 +91,9 @@ def prepare_e01_binding(
     config: _E01BindingConfig,
     wiring: E01DeploymentWiring,
 ) -> PreparedCapabilityBinding:
-    _require_binding_inputs(config, wiring)
-    return _prepared_binding(config, wiring, _endpoint_specs(wiring))
-
-
-def _require_binding_inputs(
-    config: object, wiring: object
-) -> None:
-    if type(config) is not _E01BindingConfig:
-        raise TypeError("config must be an exact E01BindingConfig")
-    if type(wiring) is not E01DeploymentWiring:
-        raise TypeError("wiring must be an exact E01DeploymentWiring")
     if wiring.capability_key != _IDENTITY.key:
         raise ValueError("wiring capability must match the E01 identity")
+    return _prepared_binding(config, wiring, _endpoint_specs(wiring))
 
 
 def _prepared_binding(

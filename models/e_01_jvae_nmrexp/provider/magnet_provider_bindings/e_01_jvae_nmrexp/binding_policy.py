@@ -33,8 +33,6 @@ class E01InterpreterPolicy:
     interpretation_timeout_seconds: float
 
     def __post_init__(self) -> None:
-        if type(self.call_policy) is not OpenAIChatCallPolicy:
-            raise TypeError("call_policy must be an exact OpenAIChatCallPolicy")
         timeout = _positive_timeout(
             self.interpretation_timeout_seconds,
             "interpretation timeout",
@@ -48,12 +46,6 @@ class E01BindingConfig:
 
     runner: E01RunnerPolicy
     interpreter: E01InterpreterPolicy
-
-    def __post_init__(self) -> None:
-        if type(self.runner) is not E01RunnerPolicy:
-            raise TypeError("runner must be an exact E01RunnerPolicy")
-        if type(self.interpreter) is not E01InterpreterPolicy:
-            raise TypeError("interpreter must be an exact E01InterpreterPolicy")
 
 
 def _positive_timeout(value: object, name: str) -> float:

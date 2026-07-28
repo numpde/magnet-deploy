@@ -413,10 +413,6 @@ class _CapabilityPreparationStartupError(_StartupValidationError):
         identity: CapabilityIdentity,
         error: CapabilityPreparationError,
     ) -> None:
-        if type(identity) is not CapabilityIdentity:
-            raise TypeError("identity must be an exact CapabilityIdentity")
-        if type(error) is not CapabilityPreparationError:
-            raise TypeError("error must be an exact CapabilityPreparationError")
         self.identity = identity
         self.preparation_stage = error.stage
         self.reason = error.reason
