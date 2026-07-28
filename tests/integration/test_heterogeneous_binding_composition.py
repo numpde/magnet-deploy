@@ -128,7 +128,6 @@ def _decode_product(
     if _spool_input(document["spool"]) != _SPOOL_CONFIG:
         raise ValueError("fixture spool input drift")
     return ProviderExecutionPlan(
-        product_id=product_id,
         config_schema_id="heterogeneous.fixture.v1",
         shared=_SHARED_POLICY,
         lanes=tuple(AnalysisLaneSpec(item, _LANE_POLICY) for item in implementations),

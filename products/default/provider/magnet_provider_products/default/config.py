@@ -29,7 +29,6 @@ def decode_default_config(
         for implementation, policy in zip(implementations, decoded.policies)
     )
     return ProviderExecutionPlan(
-        product_id=product_id,
         config_schema_id=SCHEMA_ID,
         shared=decoded.shared,
         lanes=lanes,

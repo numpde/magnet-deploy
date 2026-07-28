@@ -88,7 +88,6 @@ def _two_implementation_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
         decode_document=_DECODER,
     )
     plan = ProviderExecutionPlan(
-        product_id="fixture",
         config_schema_id="fixture.config.v1",
         shared=_shared_policy(),
         lanes=tuple(_lane(item) for item in implementations),
@@ -160,14 +159,6 @@ class ProviderProductTests(unittest.TestCase):
                 decode_document=_DECODER,
             )
 
-    def test_product_identity_distinguishes_equal_implementation_sets(self) -> None:
-        first_product, plan = _two_implementation_plan()
-        second_product = replace(first_product, product_id="other")
-
-        self.assertIs(require_product_execution_plan(first_product, plan), plan)
-        with self.assertRaisesRegex(ValueError, "product identity"):
-            require_product_execution_plan(second_product, plan)
-
     def test_product_plan_rejects_implementation_drift(self) -> None:
         product, matching = _two_implementation_plan()
         first, _second = product.implementations
@@ -189,7 +180,7 @@ class ProviderProductTests(unittest.TestCase):
                 require_product_execution_plan(
                     product,
                     ProviderExecutionPlan(
-                        "fixture", "fixture.config.v1", _shared_policy(), lanes
+                        "fixture.config.v1", _shared_policy(), lanes
                     ),
                 )
 

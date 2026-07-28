@@ -1002,7 +1002,7 @@ async def _validate_startup(
         _prepare_lane_binding(spec, credential)
     _event(
         "startup_validated",
-        product_id=plan.product_id,
+        product_id=product.product_id,
         config_schema_id=plan.config_schema_id,
     )
     return 0

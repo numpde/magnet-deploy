@@ -713,7 +713,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("must-not-appear", str(raised.exception))
 
     def test_load_config_delegates_exact_bytes_to_the_product(self) -> None:
-        plan = _process_plan(drain_timeout=123.5, product_id="default")
+        spec = AnalysisLaneSpec(PRODUCT.implementations[0], _lane_policy())
+        plan = _process_plan(drain_timeout=123.5, spec=spec)
         decoder = Mock(return_value=plan)
         product = replace(PRODUCT, decode_document=decoder)
         with tempfile.TemporaryDirectory() as directory:
@@ -736,7 +737,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         copied = replace(E01_DEFINITION)
         plan = _process_plan(
             drain_timeout=330,
-            product_id="default",
             spec=_lane_spec(copied, _lane_policy(), prepare_binding),
         )
         product = replace(PRODUCT, decode_document=Mock(return_value=plan))
@@ -758,23 +758,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "execution plan does not match provider product order",
         )
         load_credential.assert_not_called()
-        prepare_binding.assert_not_called()
-
-    def test_plan_product_drift_is_a_pre_effect_config_failure(self) -> None:
-        prepare_binding = Mock()
-        plan = _process_plan(
-            drain_timeout=330,
-            product_id="other",
-            spec=_lane_spec(E01_DEFINITION, _lane_policy(), prepare_binding),
-        )
-        product = replace(PRODUCT, decode_document=Mock(return_value=plan))
-
-        error = self._startup_config_error(product, b"ignored")
-
-        self.assertEqual(
-            error.detail,
-            "execution plan does not match provider product identity",
-        )
         prepare_binding.assert_not_called()
 
     def test_loads_exact_config_and_optional_upper_window(self) -> None:
@@ -932,7 +915,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     def test_product_decoder_cannot_bypass_the_deployment_drain_maximum(
         self,
     ) -> None:
-        plan = _process_plan(drain_timeout=13, product_id="default")
+        spec = AnalysisLaneSpec(PRODUCT.implementations[0], _lane_policy())
+        plan = _process_plan(drain_timeout=13, spec=spec)
         decoder = Mock(return_value=plan)
         product = replace(PRODUCT, decode_document=decoder)
 
@@ -2858,7 +2842,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             for item in product.implementations
         )
         plan = ProviderExecutionPlan(
-            product.product_id,
             "fixture.config.v1",
             _shared_policy(drain_timeout=330),
             lanes,
@@ -5533,7 +5516,6 @@ def _multi_implementation_plan(
     product: ProviderProduct,
 ) -> ProviderExecutionPlan:
     return ProviderExecutionPlan(
-        product.product_id,
         "fixture.config.v1",
         _shared_policy(drain_timeout=330),
         tuple(
@@ -5888,16 +5870,11 @@ def _ready_status_board(
 def _process_plan(
     *,
     drain_timeout: float,
-    product_id: str = "fixture",
     spec: AnalysisLaneSpec | None = None,
 ) -> ProviderExecutionPlan:
     if spec is None:
-        if product_id == PRODUCT.product_id:
-            spec = AnalysisLaneSpec(PRODUCT.implementations[0], _lane_policy())
-        else:
-            spec = _lane_spec(E01_DEFINITION, _lane_policy(), Mock())
+        spec = _lane_spec(E01_DEFINITION, _lane_policy(), Mock())
     return ProviderExecutionPlan(
-        product_id=product_id,
         config_schema_id="fixture.config.v1",
         shared=_shared_policy(drain_timeout=drain_timeout),
         lanes=(spec,),

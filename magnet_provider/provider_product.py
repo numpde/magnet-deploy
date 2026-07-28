@@ -27,9 +27,8 @@ class ProviderConfigDecoder(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class ProviderExecutionPlan:
-    """Carry configured product identity, shared policy, and ordered lanes."""
+    """Carry configured shared policy and product-ordered lanes."""
 
-    product_id: str
     config_schema_id: str
     shared: ProviderSharedPolicy
     lanes: tuple[AnalysisLaneSpec, ...]
@@ -95,10 +94,8 @@ def require_product_execution_plan(
     product: ProviderProduct,
     plan: ProviderExecutionPlan,
 ) -> ProviderExecutionPlan:
-    """Require configured identity and exact static implementation order."""
+    """Require exact static implementation order."""
 
-    if plan.product_id != product.product_id:
-        raise ValueError("execution plan does not match provider product identity")
     actual = tuple(lane.implementation for lane in plan.lanes)
     if len(actual) != len(product.implementations) or any(
         item is not expected
