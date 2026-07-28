@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-import re
 import unittest
 
-from magnet_provider.analysis_capability import (
-    BoundAnalysisCapability,
-    CapabilityIdentity,
-    NamedCapabilityOwner,
+from magnet_provider.analysis_implementation import (
+    BoundAnalysisImplementation,
+    AnalysisImplementationIdentity,
+    NamedAnalysisRuntimeOwner,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -61,63 +60,37 @@ class _ChangingProcessorRuntime(_Runtime):
         return processor
 
 
-class _ObservedRunnerRuntime(_Runtime):
-    def __init__(self) -> None:
-        self.processor = _Processor()
-        self.runner_contract_id = "fixture.runner.v1"
-        self.runner_ref_reads = 0
-        self.interrupts = 0
-        self.closes = 0
-
-    @property
-    def runner_ref(self) -> str:
-        self.runner_ref_reads += 1
-        return "fixture_runner"
-
-
-class CapabilityIdentityTests(unittest.TestCase):
+class AnalysisImplementationIdentityTests(unittest.TestCase):
     def test_accepts_exact_bounded_identity_fields(self) -> None:
-        identity = CapabilityIdentity(
-            key="a" + "1" * 127,
+        identity = AnalysisImplementationIdentity(
+            implementation_ref="a" + "1" * 127,
             analysis_kind_ref="a" + "1" * 127,
             runner_ref="a" + "1" * 127,
             runner_contract_id="a" + ".1" * 63 + "1",
         )
         self.assertEqual(len(identity.runner_contract_id), 128)
 
-    def test_runner_ref_is_a_bounded_subset_of_operator_selector(self) -> None:
-        identity = CapabilityIdentity(
-            key="fixture",
-            analysis_kind_ref=_ANALYSIS_KIND,
-            runner_ref="1fixture__runner_",
-            runner_contract_id="fixture.runner.v1",
-        )
-        self.assertIsNotNone(
-            re.fullmatch(r"[a-z0-9][a-z0-9_]*", identity.runner_ref)
-        )
-
     def test_rejects_wrong_types_and_unreviewed_spellings(self) -> None:
         valid = _identity()
         for field, value in (
-            ("key", True),
+            ("implementation_ref", True),
             ("analysis_kind_ref", "two__segments"),
             ("runner_ref", "Runner"),
             ("runner_contract_id", "runner contract"),
-            ("key", "a" * 129),
+            ("implementation_ref", "a" * 129),
         ):
             with self.subTest(field=field, value=value), self.assertRaises(
                 (TypeError, ValueError)
             ):
-                CapabilityIdentity(
-                    **{**_identity_values(valid), field: value}  # type: ignore[arg-type]
-                )
+                values = {**_identity_values(valid), field: value}
+                AnalysisImplementationIdentity(**values)  # type: ignore[arg-type]
 
-class BoundAnalysisCapabilityTests(unittest.IsolatedAsyncioTestCase):
+class BoundAnalysisImplementationTests(unittest.IsolatedAsyncioTestCase):
     def test_exposes_one_exact_runtime_owner(self) -> None:
         runtime = _Runtime()
         authority = _authority()
         owner = _owner(runtime)
-        binding = BoundAnalysisCapability(authority, owner)
+        binding = BoundAnalysisImplementation(authority, owner)
         self.assertIs(binding.authority, authority)
         self.assertIs(binding.runtime_owner, owner)
         self.assertIs(binding.identity, owner.identity)
@@ -136,7 +109,7 @@ class BoundAnalysisCapabilityTests(unittest.IsolatedAsyncioTestCase):
                 authority_kind=authority_kind,
                 processor_kind=processor_kind,
             ), self.assertRaisesRegex(ValueError, "analysis kind"):
-                BoundAnalysisCapability(
+                BoundAnalysisImplementation(
                     _authority(authority_kind), _owner(runtime)
                 )
             self.assertEqual((runtime.interrupts, runtime.closes), (0, 0))
@@ -150,23 +123,16 @@ class BoundAnalysisCapabilityTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 (TypeError, ValueError), reason
             ):
-                BoundAnalysisCapability(_authority(), _owner(runtime))
+                BoundAnalysisImplementation(_authority(), _owner(runtime))
 
     def test_retains_the_processor_validated_during_binding(self) -> None:
         runtime = _ChangingProcessorRuntime()
-        binding = BoundAnalysisCapability(_authority(), _owner(runtime))
+        binding = BoundAnalysisImplementation(_authority(), _owner(runtime))
 
         self.assertIs(binding.processor, runtime.processors[0])
         self.assertIs(runtime.processor, runtime.processors[1])
 
-    def test_observes_each_runtime_runner_fact_once(self) -> None:
-        runtime = _ObservedRunnerRuntime()
-        BoundAnalysisCapability(_authority(), _owner(runtime))
-
-        self.assertEqual(runtime.runner_ref_reads, 1)
-
-
-class NamedCapabilityOwnerTests(unittest.IsolatedAsyncioTestCase):
+class NamedAnalysisRuntimeOwnerTests(unittest.IsolatedAsyncioTestCase):
     async def test_retains_identity_name_and_delegates_cleanup(self) -> None:
         runtime = _Runtime()
         owner = _owner(runtime)
@@ -175,12 +141,11 @@ class NamedCapabilityOwnerTests(unittest.IsolatedAsyncioTestCase):
         await owner.aclose()
 
         self.assertIs(owner.owner, runtime)
-        self.assertEqual(owner.resource_name, "runtime")
         self.assertEqual((runtime.interrupts, runtime.closes), (1, 1))
 
-def _identity() -> CapabilityIdentity:
-    return CapabilityIdentity(
-        key="fixture",
+def _identity() -> AnalysisImplementationIdentity:
+    return AnalysisImplementationIdentity(
+        implementation_ref="fixture",
         analysis_kind_ref=_ANALYSIS_KIND,
         runner_ref="fixture_runner",
         runner_contract_id="fixture.runner.v1",
@@ -189,18 +154,17 @@ def _identity() -> CapabilityIdentity:
 
 def _owner(
     runtime: object,
-    identity: CapabilityIdentity | None = None,
-) -> NamedCapabilityOwner:
-    return NamedCapabilityOwner(
+    identity: AnalysisImplementationIdentity | None = None,
+) -> NamedAnalysisRuntimeOwner:
+    return NamedAnalysisRuntimeOwner(
         _identity() if identity is None else identity,
-        "runtime",
         runtime,  # type: ignore[arg-type]
     )
 
 
-def _identity_values(identity: CapabilityIdentity) -> dict[str, object]:
+def _identity_values(identity: AnalysisImplementationIdentity) -> dict[str, object]:
     return {
-        "key": identity.key,
+        "implementation_ref": identity.implementation_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
         "runner_ref": identity.runner_ref,
         "runner_contract_id": identity.runner_contract_id,

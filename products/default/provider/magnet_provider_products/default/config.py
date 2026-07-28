@@ -16,7 +16,9 @@ def decode_default_config(
     product_id: str,
     registrations: tuple[CapabilityRegistration, ...],
 ) -> ProviderExecutionPlan:
-    capability_keys = tuple(item.definition.identity.key for item in registrations)
+    capability_keys = tuple(
+        item.definition.identity.implementation_ref for item in registrations
+    )
     decoded = decode_provider_policy_v1_2(
         raw,
         expected_product_id=product_id,
@@ -25,7 +27,9 @@ def decode_default_config(
     lanes = tuple(
         CapabilityLaneSpec(
             item,
-            decoded.require_lane_policy(item.definition.identity.key),
+            decoded.require_lane_policy(
+                item.definition.identity.implementation_ref
+            ),
         )
         for item in registrations
     )

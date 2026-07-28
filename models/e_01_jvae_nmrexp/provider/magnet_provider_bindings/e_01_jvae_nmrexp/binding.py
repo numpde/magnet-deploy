@@ -1,4 +1,4 @@
-"""Declare the complete provider-side E01 capability composition."""
+"""Declare the complete provider-side E01 analysis implementation."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ from functools import partial
 from typing import cast
 
 from magnet_provider.analysis_runtime import AnalysisRuntime
-from magnet_provider.capability_definition import (
-    CapabilityPreparationError,
-    CapabilityDefinition,
-    PreparedCapabilityBinding,
+from magnet_provider.analysis_implementation_definition import (
+    AnalysisImplementationPreparationError,
+    AnalysisImplementationDefinition,
+    PreparedAnalysisRuntime,
     RuntimePreparer,
 )
 from magnet_provider.controller import AnalysisFailurePolicy
@@ -77,9 +77,9 @@ def _prepare_runtime(
 def prepare_e01_binding(
     config: _E01BindingConfig,
     wiring: E01DeploymentWiring,
-) -> PreparedCapabilityBinding:
-    if wiring.capability_key != IDENTITY.key:
-        raise ValueError("wiring capability must match the E01 identity")
+) -> PreparedAnalysisRuntime:
+    if wiring.capability_key != IDENTITY.implementation_ref:
+        raise ValueError("wiring implementation must match the E01 identity")
     return _prepared_binding(config, wiring, _endpoint_specs(wiring))
 
 
@@ -87,8 +87,8 @@ def _prepared_binding(
     config: _E01BindingConfig,
     wiring: E01DeploymentWiring,
     endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
-) -> PreparedCapabilityBinding:
-    return PreparedCapabilityBinding(
+) -> PreparedAnalysisRuntime:
+    return PreparedAnalysisRuntime(
         construct_runtime=_construct_runtime,
         prepare_runtime=_runtime_preparer(config, wiring, endpoint_specs),
     )
@@ -111,11 +111,11 @@ def prepare_e01_binding_document(
     raw: bytes,
     *,
     wiring: E01DeploymentWiring,
-) -> PreparedCapabilityBinding:
+) -> PreparedAnalysisRuntime:
     try:
         config = parse_e01_binding_config_v1(raw)
     except ValueError:
-        raise CapabilityPreparationError(
+        raise AnalysisImplementationPreparationError(
             "binding_config",
             "invalid_configuration",
         ) from None
@@ -132,7 +132,7 @@ def _endpoint_specs(
             wiring.interpreter_config_container_path
         )
     except ValueError:
-        raise CapabilityPreparationError(
+        raise AnalysisImplementationPreparationError(
             _PreparationStage.ENDPOINT_SPECS.value,
             "invalid_configuration",
         ) from None
@@ -144,13 +144,13 @@ def _parse_failure_policy(raw: bytes) -> AnalysisFailurePolicy:
     try:
         return parse_e01_analysis_failure_policy(raw)
     except ValueError:
-        raise CapabilityPreparationError(
+        raise AnalysisImplementationPreparationError(
             _PreparationStage.FAILURE_POLICY.value,
             "invalid_configuration",
         ) from None
 
 
-E01_CAPABILITY = CapabilityDefinition(
+E01_DEFINITION = AnalysisImplementationDefinition(
     identity=IDENTITY,
     result_schema_id=RESULT_SCHEMA_ID,
     maximum_result_bytes=MAX_RESULT_BYTES,

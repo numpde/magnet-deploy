@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch, sentinel
 
-from magnet_provider.capability_definition import CapabilityPreparationError
+from magnet_provider.analysis_implementation_definition import AnalysisImplementationPreparationError
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_products.default import DEFAULT_REGISTRATION, PRODUCT
 
@@ -20,7 +20,7 @@ _E01_CONFIG = Path(
 class DefaultProviderConfigTests(unittest.TestCase):
     def test_decode_is_resource_free(self) -> None:
         with patch(
-            "magnet_provider.capability_definition.read_bounded_regular_file",
+            "magnet_provider.analysis_implementation_definition.read_bounded_regular_file",
             side_effect=AssertionError("decode read binding document"),
         ):
             plan = PRODUCT.decode_config(_POLICY)
@@ -30,7 +30,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
 
     def test_lane_reads_and_prepares_its_e01_document(self) -> None:
         with patch(
-            "magnet_provider.capability_definition.read_bounded_regular_file",
+            "magnet_provider.analysis_implementation_definition.read_bounded_regular_file",
             return_value=_E01_CONFIG,
         ) as read, patch.object(
             e01_binding, "_endpoint_specs", return_value=(sentinel.endpoint,)
@@ -46,11 +46,11 @@ class DefaultProviderConfigTests(unittest.TestCase):
     def test_lane_redacts_invalid_e01_document(self) -> None:
         private = b'private_path = "/secret/config.toml"'
         with patch(
-            "magnet_provider.capability_definition.read_bounded_regular_file",
+            "magnet_provider.analysis_implementation_definition.read_bounded_regular_file",
             return_value=private,
         ):
             lane, = PRODUCT.decode_config(_POLICY).lanes
-            with self.assertRaises(CapabilityPreparationError) as raised:
+            with self.assertRaises(AnalysisImplementationPreparationError) as raised:
                 lane.registration.prepare_binding()
 
         self.assertEqual(raised.exception.stage, "binding_config")

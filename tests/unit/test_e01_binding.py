@@ -5,11 +5,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from magnet_provider.capability_definition import CapabilityPreparationError
+from magnet_provider.analysis_implementation_definition import AnalysisImplementationPreparationError
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
-    E01_CAPABILITY,
+    E01_DEFINITION,
     prepare_e01_binding,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
@@ -26,7 +26,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.identity import IDENTITY
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
 _WIRING = E01DeploymentWiring(
-    capability_key=IDENTITY.key,
+    capability_key=IDENTITY.implementation_ref,
     binding_config_container_path=Path("/fixture/e01.toml"),
     interpreter_config_container_path=Path("/fixture/endpoints"),
     provider_session_directory=Path("/fixture/provider-session"),
@@ -78,27 +78,27 @@ class E01BindingConfigTests(unittest.TestCase):
                 interpretation_timeout_seconds=float("inf"),
             )
 
-class E01CapabilityDefinitionTests(unittest.TestCase):
+class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
     def test_rejects_foreign_deployment_wiring(self) -> None:
         foreign = replace(_WIRING, capability_key="other")
         with self.assertRaises(ValueError):
             prepare_e01_binding(_e01_config(), foreign)
 
     def test_exports_one_exact_static_definition(self) -> None:
-        self.assertIs(E01_CAPABILITY.identity, IDENTITY)
+        self.assertIs(E01_DEFINITION.identity, IDENTITY)
         self.assertEqual(
-            E01_CAPABILITY.result_schema_id,
+            E01_DEFINITION.result_schema_id,
             "magnet.e01.generation_observation.v1",
         )
 
     def test_retains_policy_result_and_legacy_state_facts(self) -> None:
-        self.assertEqual(E01_CAPABILITY.maximum_result_bytes, 786_432)
+        self.assertEqual(E01_DEFINITION.maximum_result_bytes, 786_432)
         self.assertEqual(
-            E01_CAPABILITY.failure_policy_path.name,
+            E01_DEFINITION.failure_policy_path.name,
             "analysis_failure_policy.toml",
         )
         self.assertEqual(
-            E01_CAPABILITY.terminal_state_slot,
+            E01_DEFINITION.terminal_state_slot,
             "terminal-intent.v1.json",
         )
 
@@ -184,7 +184,7 @@ class E01CapabilityDefinitionTests(unittest.TestCase):
         with patch(
             f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
             side_effect=ValueError(private),
-        ), self.assertRaises(CapabilityPreparationError) as raised:
+        ), self.assertRaises(AnalysisImplementationPreparationError) as raised:
             e01_binding._endpoint_specs(_WIRING)
 
         self.assertEqual(raised.exception.stage, "endpoint_specs")

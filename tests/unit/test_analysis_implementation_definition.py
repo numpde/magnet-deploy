@@ -5,12 +5,12 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from magnet_provider.analysis_capability import CapabilityIdentity
-from magnet_provider.capability_definition import (
-    CapabilityPreparationError,
-    CapabilityDefinition,
-    PreparedCapabilityBinding,
-    prepare_document_capability_binding,
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
+from magnet_provider.analysis_implementation_definition import (
+    AnalysisImplementationPreparationError,
+    AnalysisImplementationDefinition,
+    PreparedAnalysisRuntime,
+    prepare_document_analysis_implementation,
 )
 from magnet_provider.local_input import (
     LocalDocumentSpec,
@@ -23,14 +23,16 @@ def _callable(*_args: object, **_kwargs: object) -> None:
     return None
 
 
-def _definition(**changes: object) -> CapabilityDefinition:
+def _definition(**changes: object) -> AnalysisImplementationDefinition:
     values = _definition_values()
-    return CapabilityDefinition(**{**values, **changes})  # type: ignore[arg-type]
+    return AnalysisImplementationDefinition(
+        **{**values, **changes}  # type: ignore[arg-type]
+    )
 
 
 def _definition_values() -> dict[str, object]:
     return {
-        "identity": CapabilityIdentity(
+        "identity": AnalysisImplementationIdentity(
             "fixture", "fixture_analysis", "fixture_runner", "fixture.runner.v1"
         ),
         "result_schema_id": "fixture.result.v1",
@@ -41,7 +43,7 @@ def _definition_values() -> dict[str, object]:
     }
 
 
-class CapabilityDefinitionTests(unittest.TestCase):
+class AnalysisImplementationDefinitionTests(unittest.TestCase):
     def test_retains_one_immutable_static_definition(self) -> None:
         definition = _definition()
 
@@ -64,9 +66,11 @@ class CapabilityDefinitionTests(unittest.TestCase):
             ):
                 _definition(**{field: value})
 
-class CapabilityPreparationErrorTests(unittest.TestCase):
+class AnalysisImplementationPreparationErrorTests(unittest.TestCase):
     def test_retains_bounded_binding_owned_evidence(self) -> None:
-        error = CapabilityPreparationError("endpoint_specs", "invalid_configuration")
+        error = AnalysisImplementationPreparationError(
+            "endpoint_specs", "invalid_configuration"
+        )
 
         self.assertEqual(error.stage, "endpoint_specs")
         self.assertEqual(error.reason, "invalid_configuration")
@@ -75,19 +79,20 @@ class CapabilityPreparationErrorTests(unittest.TestCase):
         invalid = ("", "Upper", "two words", "line\nbreak", "a" * 65)
         for value in invalid:
             with self.subTest(value=value), self.assertRaises(ValueError):
-                CapabilityPreparationError(value, "invalid_configuration")
+                AnalysisImplementationPreparationError(value, "invalid_configuration")
             with self.subTest(value=value), self.assertRaises(ValueError):
-                CapabilityPreparationError("endpoint_specs", value)
+                AnalysisImplementationPreparationError("endpoint_specs", value)
 
     def test_document_preparer_separates_mechanical_read_from_meaning(self) -> None:
-        prepared = Mock(spec=PreparedCapabilityBinding)
+        prepared = Mock(spec=PreparedAnalysisRuntime)
         prepare = Mock(return_value=prepared)
         document = LocalDocumentSpec(Path("/config/binding.toml"), 64)
         with patch(
-            "magnet_provider.capability_definition.read_bounded_regular_file",
+            "magnet_provider.analysis_implementation_definition."
+            "read_bounded_regular_file",
             return_value=b"binding bytes",
         ) as read:
-            result = prepare_document_capability_binding(document, prepare)
+            result = prepare_document_analysis_implementation(document, prepare)
 
         self.assertIs(result, prepared)
         read.assert_called_once_with(document.path, maximum_bytes=64)
@@ -96,10 +101,11 @@ class CapabilityPreparationErrorTests(unittest.TestCase):
     def test_document_preparer_exports_only_closed_mechanical_reason(self) -> None:
         document = LocalDocumentSpec(Path("/config/binding.toml"), 64)
         with patch(
-            "magnet_provider.capability_definition.read_bounded_regular_file",
+            "magnet_provider.analysis_implementation_definition."
+            "read_bounded_regular_file",
             side_effect=LocalInputSnapshotError(LocalInputFailureReason.TOO_LARGE),
-        ), self.assertRaises(CapabilityPreparationError) as raised:
-            prepare_document_capability_binding(document, Mock())
+        ), self.assertRaises(AnalysisImplementationPreparationError) as raised:
+            prepare_document_analysis_implementation(document, Mock())
 
         self.assertEqual(raised.exception.stage, "binding_document")
         self.assertEqual(raised.exception.reason, "too_large")

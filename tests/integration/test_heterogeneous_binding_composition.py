@@ -15,14 +15,14 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from magnet_provider.analysis_capability import (
-    BoundAnalysisCapability,
-    CapabilityIdentity,
-    NamedCapabilityOwner,
+from magnet_provider.analysis_implementation import (
+    BoundAnalysisImplementation,
+    AnalysisImplementationIdentity,
+    NamedAnalysisRuntimeOwner,
 )
-from magnet_provider.capability_definition import (
-    CapabilityDefinition,
-    PreparedCapabilityBinding,
+from magnet_provider.analysis_implementation_definition import (
+    AnalysisImplementationDefinition,
+    PreparedAnalysisRuntime,
 )
 from magnet_provider.capability_lane import CapabilityLaneSpec, CapabilityRegistration
 from magnet_provider.controller import (
@@ -71,13 +71,13 @@ class _SpoolInput:
     maximum_batch_items: int
 
 
-_UNIX_IDENTITY = CapabilityIdentity(
+_UNIX_IDENTITY = AnalysisImplementationIdentity(
     "unix_fixture", "unix_analysis", "unix_runner", "unix.runner.v1"
 )
-_SPOOL_IDENTITY = CapabilityIdentity(
+_SPOOL_IDENTITY = AnalysisImplementationIdentity(
     "spool_fixture", "spool_analysis", "spool_worker", "spool.worker.v1"
 )
-_UNIX_DEFINITION = CapabilityDefinition(
+_UNIX_DEFINITION = AnalysisImplementationDefinition(
     _UNIX_IDENTITY,
     "fixture.unix.result.v1",
     1024,
@@ -85,7 +85,7 @@ _UNIX_DEFINITION = CapabilityDefinition(
     lambda _raw: _FAILURE_POLICY,
     "terminal-intent.unix-fixture.v1.json",
 )
-_SPOOL_DEFINITION = CapabilityDefinition(
+_SPOOL_DEFINITION = AnalysisImplementationDefinition(
     _SPOOL_IDENTITY,
     "fixture.spool.result.v1",
     1024,
@@ -257,8 +257,8 @@ class _SpoolRuntime:
 
 def _prepare_unix_binding(
     config: _UnixSessionInput,
-) -> PreparedCapabilityBinding:
-    return PreparedCapabilityBinding(
+) -> PreparedAnalysisRuntime:
+    return PreparedAnalysisRuntime(
         construct_runtime=_UnixRuntime,
         prepare_runtime=partial(_prepare_unix_runtime, config),
     )
@@ -273,8 +273,8 @@ def _prepare_unix_runtime(
 
 def _prepare_spool_binding(
     config: _SpoolInput,
-) -> PreparedCapabilityBinding:
-    return PreparedCapabilityBinding(
+) -> PreparedAnalysisRuntime:
+    return PreparedAnalysisRuntime(
         construct_runtime=_SpoolRuntime,
         prepare_runtime=partial(_prepare_spool_runtime, config),
     )
@@ -361,9 +361,9 @@ def _decoded_plan() -> ProviderExecutionPlan:
 
 async def _bind_capabilities(
     plan: ProviderExecutionPlan,
-) -> tuple[BoundAnalysisCapability, ...]:
+) -> tuple[BoundAnalysisImplementation, ...]:
     credential = _credential()
-    retained: list[BoundAnalysisCapability] = []
+    retained: list[BoundAnalysisImplementation] = []
     for lane in plan.lanes:
         binding = _CapabilityRuntimeBinding(lane, credential)
         try:
@@ -377,7 +377,7 @@ async def _bind_capabilities(
     return tuple(retained)
 
 
-async def _exercise(capabilities: tuple[BoundAnalysisCapability, ...]) -> None:
+async def _exercise(capabilities: tuple[BoundAnalysisImplementation, ...]) -> None:
     for capability in capabilities:
         ready = await capability.processor.ensure_ready()
         if ready is not True:
@@ -391,7 +391,7 @@ async def _exercise(capabilities: tuple[BoundAnalysisCapability, ...]) -> None:
 
 
 def _assert_runtime_inputs(
-    capabilities: tuple[BoundAnalysisCapability, ...],
+    capabilities: tuple[BoundAnalysisImplementation, ...],
 ) -> tuple[_UnixRuntime, _SpoolRuntime]:
     unix, spool = tuple(item.runtime_owner.owner for item in capabilities)
     if type(unix) is not _UnixRuntime or type(spool) is not _SpoolRuntime:
@@ -404,7 +404,7 @@ def _assert_runtime_inputs(
 
 
 async def _close_capabilities(
-    capabilities: tuple[BoundAnalysisCapability, ...],
+    capabilities: tuple[BoundAnalysisImplementation, ...],
 ) -> tuple[BaseException, ...]:
     return await _close_owners(
         tuple(item.runtime_owner for item in capabilities)
@@ -412,7 +412,7 @@ async def _close_capabilities(
 
 
 async def _close_owners(
-    owners: tuple[NamedCapabilityOwner, ...],
+    owners: tuple[NamedAnalysisRuntimeOwner, ...],
 ) -> tuple[BaseException, ...]:
     results = await asyncio.gather(
         *(item.aclose() for item in owners),

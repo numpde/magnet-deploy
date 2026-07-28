@@ -63,7 +63,7 @@ def provider_contract_inventory(product: ProviderProduct) -> bytes:
     )
     capabilities: list[JsonValue] = [
         {
-            "capability_key": identity.key,
+            "capability_key": identity.implementation_ref,
             "runner_ref": identity.runner_ref,
             "runner_contract_id": identity.runner_contract_id,
         }
@@ -76,7 +76,7 @@ def provider_contract_inventory(product: ProviderProduct) -> bytes:
 
 def _require_unique_product_facts(product: ProviderProduct) -> None:
     definitions = tuple(item.definition for item in product.registrations)
-    keys = tuple(item.identity.key for item in definitions)
+    keys = tuple(item.identity.implementation_ref for item in definitions)
     analysis_kinds = tuple(
         item.identity.analysis_kind_ref for item in definitions
     )

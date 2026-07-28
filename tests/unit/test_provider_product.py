@@ -6,8 +6,10 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock
 
-from magnet_provider.analysis_capability import CapabilityIdentity
-from magnet_provider.capability_definition import CapabilityDefinition
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
+from magnet_provider.analysis_implementation_definition import (
+    AnalysisImplementationDefinition,
+)
 from magnet_provider.capability_lane import (
     CapabilityLaneSpec,
     CapabilityRegistration,
@@ -28,14 +30,14 @@ def _capability(
     *,
     key: str = "fixture",
     analysis_kind_ref: str = "fixture_analysis",
-) -> CapabilityDefinition:
-    identity = CapabilityIdentity(
+) -> AnalysisImplementationDefinition:
+    identity = AnalysisImplementationIdentity(
         key,
         analysis_kind_ref,
         f"{key}_runner",
         f"{key}.runner.v1",
     )
-    return CapabilityDefinition(
+    return AnalysisImplementationDefinition(
         identity=identity,
         result_schema_id=f"{key}.result.v1",
         maximum_result_bytes=1,
@@ -45,7 +47,9 @@ def _capability(
     )
 
 
-def _registration(definition: CapabilityDefinition) -> CapabilityRegistration:
+def _registration(
+    definition: AnalysisImplementationDefinition,
+) -> CapabilityRegistration:
     return CapabilityRegistration(definition, Mock())
 
 

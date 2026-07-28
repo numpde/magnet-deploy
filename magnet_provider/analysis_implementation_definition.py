@@ -1,4 +1,4 @@
-"""Declare one analysis capability without acquiring its live resources."""
+"""Declare one analysis implementation without acquiring live resources."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Protocol
 
-from magnet_provider.analysis_capability import CapabilityIdentity
+from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntime
 from magnet_provider.controller import AnalysisFailurePolicy
 from magnet_provider.local_input import (
@@ -42,7 +42,7 @@ class RuntimePreparer(Protocol):
     ) -> None: ...
 
 
-class CapabilityPreparationError(RuntimeError):
+class AnalysisImplementationPreparationError(RuntimeError):
     """Carry binding-owned safe codes across the generic startup boundary.
 
     Raw parser, filesystem, endpoint, and secret-bearing exception text must
@@ -58,7 +58,7 @@ class CapabilityPreparationError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class PreparedCapabilityBinding:
+class PreparedAnalysisRuntime:
     """Retain a resource-free activation plan.
 
     ``construct_runtime`` must acquire no live resources. Resource acquisition
@@ -69,18 +69,18 @@ class PreparedCapabilityBinding:
     prepare_runtime: RuntimePreparer
 
 
-class CapabilityBindingPreparer(Protocol):
-    def __call__(self) -> PreparedCapabilityBinding: ...
+class AnalysisImplementationPreparer(Protocol):
+    def __call__(self) -> PreparedAnalysisRuntime: ...
 
 
-class _DocumentCapabilityBindingPreparer(Protocol):
-    def __call__(self, raw: bytes, /) -> PreparedCapabilityBinding: ...
+class _DocumentAnalysisImplementationPreparer(Protocol):
+    def __call__(self, raw: bytes, /) -> PreparedAnalysisRuntime: ...
 
 
-def prepare_document_capability_binding(
+def prepare_document_analysis_implementation(
     document: LocalDocumentSpec,
-    prepare: _DocumentCapabilityBindingPreparer,
-) -> PreparedCapabilityBinding:
+    prepare: _DocumentAnalysisImplementationPreparer,
+) -> PreparedAnalysisRuntime:
     """Snapshot binding bytes mechanically, then delegate their meaning."""
 
     try:
@@ -89,7 +89,7 @@ def prepare_document_capability_binding(
             maximum_bytes=document.maximum_bytes,
         )
     except LocalInputSnapshotError as error:
-        raise CapabilityPreparationError(
+        raise AnalysisImplementationPreparationError(
             "binding_document",
             error.reason.value,
         ) from None
@@ -97,8 +97,8 @@ def prepare_document_capability_binding(
 
 
 @dataclass(frozen=True, slots=True)
-class CapabilityDefinition:
-    identity: CapabilityIdentity
+class AnalysisImplementationDefinition:
+    identity: AnalysisImplementationIdentity
     result_schema_id: str
     maximum_result_bytes: int
     failure_policy_path: Path

@@ -30,10 +30,10 @@ from typing import cast, TypeAlias, TypeVar
 
 import httpx
 
-from magnet_provider.analysis_capability import (
-    BoundAnalysisCapability,
-    CapabilityIdentity,
-    NamedCapabilityOwner,
+from magnet_provider.analysis_implementation import (
+    BoundAnalysisImplementation,
+    AnalysisImplementationIdentity,
+    NamedAnalysisRuntimeOwner,
 )
 from magnet_provider.analysis_runtime import (
     AnalysisRuntime,
@@ -45,10 +45,10 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptComplete,
     PreparedAttemptFail,
 )
-from magnet_provider.capability_definition import (
-    CapabilityPreparationError,
-    CapabilityDefinition,
-    PreparedCapabilityBinding,
+from magnet_provider.analysis_implementation_definition import (
+    AnalysisImplementationPreparationError,
+    AnalysisImplementationDefinition,
+    PreparedAnalysisRuntime,
 )
 from magnet_provider.capability_lane import (
     CapabilityLaneContext,
@@ -400,13 +400,13 @@ class _StartupValidationError(RuntimeError):
         super().__init__(f"{stage}: {detail}")
 
 
-class _CapabilityPreparationStartupError(_StartupValidationError):
-    """Retain safe binding evidence with the capability that owns it."""
+class _AnalysisImplementationPreparationStartupError(_StartupValidationError):
+    """Retain safe binding evidence with the implementation that owns it."""
 
     def __init__(
         self,
-        identity: CapabilityIdentity,
-        error: CapabilityPreparationError,
+        identity: AnalysisImplementationIdentity,
+        error: AnalysisImplementationPreparationError,
     ) -> None:
         self.identity = identity
         self.preparation_stage = error.stage
@@ -414,24 +414,15 @@ class _CapabilityPreparationStartupError(_StartupValidationError):
         super().__init__("capability_preparation", error.reason)
 
 
-_CAPABILITY_INVARIANT_REASONS = frozenset(
-    {
-        "invalid_runtime_owner",
-    }
-)
+class _InvalidAnalysisRuntimeOwnerStartupError(_StartupValidationError):
+    """Attribute an invalid live runtime to its static implementation."""
 
-
-class _CapabilityInvariantStartupError(_StartupValidationError):
-    """Attribute a closed internal composition failure to its static owner."""
-
-    def __init__(self, identity: CapabilityIdentity, reason: str) -> None:
-        if type(identity) is not CapabilityIdentity:
-            raise TypeError("identity must be an exact CapabilityIdentity")
-        if type(reason) is not str or reason not in _CAPABILITY_INVARIANT_REASONS:
-            raise ValueError("unknown capability invariant reason")
+    def __init__(self, identity: AnalysisImplementationIdentity) -> None:
         self.identity = identity
-        self.reason = reason
-        super().__init__("analysis_capability", reason)
+        self.reason = "invalid_runtime_owner"
+        # Keep the established operator stage until the capability-keyed event
+        # vocabulary moves as one contract.
+        super().__init__("analysis_capability", self.reason)
 
 
 def _report_cleanup_failure(
@@ -439,12 +430,12 @@ def _report_cleanup_failure(
     *,
     operation: str,
     reason: str | None = None,
-    owner: NamedCapabilityOwner | None = None,
+    owner: NamedAnalysisRuntimeOwner | None = None,
 ) -> None:
     """Retain and publish each safely named cleanup failure at most once."""
 
-    owner_key = None if owner is None else owner.identity.key
-    resource_name = None if owner is None else owner.resource_name
+    owner_key = None if owner is None else owner.identity.implementation_ref
+    resource_name = None if owner is None else "runtime"
     failure_key = (owner_key, resource_name, operation)
     if failure_key in failures:
         return
@@ -453,18 +444,16 @@ def _report_cleanup_failure(
     if reason is not None:
         facts["reason"] = reason
     if owner is not None:
-        facts.update(
-            _capability_cleanup_facts(owner.identity, owner.resource_name)
-        )
+        facts.update(_capability_cleanup_facts(owner.identity, "runtime"))
     _event("cleanup_failed", **facts)
 
 
 def _capability_cleanup_facts(
-    identity: CapabilityIdentity,
+    identity: AnalysisImplementationIdentity,
     resource_name: str,
 ) -> dict[str, str]:
     return {
-        "capability_key": identity.key,
+        "capability_key": identity.implementation_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
         "runner_ref": identity.runner_ref,
         "resource_name": resource_name,
@@ -472,7 +461,7 @@ def _capability_cleanup_facts(
 
 
 def _close_terminal_intent_stores(
-    stores: tuple[tuple[CapabilityIdentity, FileTerminalIntentStore], ...],
+    stores: tuple[tuple[AnalysisImplementationIdentity, FileTerminalIntentStore], ...],
     *,
     failures: set[_CleanupFailureKey],
 ) -> None:
@@ -481,7 +470,7 @@ def _close_terminal_intent_stores(
 
 
 def _close_terminal_intent_store(
-    identity: CapabilityIdentity,
+    identity: AnalysisImplementationIdentity,
     store: FileTerminalIntentStore,
     failures: set[_CleanupFailureKey],
 ) -> None:
@@ -494,12 +483,12 @@ def _close_terminal_intent_store(
 
 
 def _report_terminal_store_close_failure(
-    identity: CapabilityIdentity,
+    identity: AnalysisImplementationIdentity,
     reason: str | None,
     failures: set[_CleanupFailureKey],
 ) -> None:
     operation = "terminal_intent_store_close"
-    key = (identity.key, "terminal_intent_store", operation)
+    key = (identity.implementation_ref, "terminal_intent_store", operation)
     if key in failures:
         return
     failures.add(key)
@@ -527,7 +516,7 @@ async def _attempt_cleanup(
 
 
 async def _attempt_runtime_cleanup(
-    owner: NamedCapabilityOwner,
+    owner: NamedAnalysisRuntimeOwner,
     cleanup: Awaitable[None],
     *,
     failures: set[_CleanupFailureKey],
@@ -584,7 +573,7 @@ async def _wait_for_cleanup_exit(
 
 async def _close_server_and_capabilities(
     server_http: httpx.AsyncClient,
-    runtime_owners: tuple[NamedCapabilityOwner | None, ...],
+    runtime_owners: tuple[NamedAnalysisRuntimeOwner | None, ...],
     *,
     failures: set[_CleanupFailureKey],
     interrupt_runtime: bool = False,
@@ -611,7 +600,7 @@ async def _close_server_and_capabilities(
 
 
 async def _close_capability_runtimes(
-    runtime_owners: tuple[NamedCapabilityOwner | None, ...],
+    runtime_owners: tuple[NamedAnalysisRuntimeOwner | None, ...],
     *,
     failures: set[_CleanupFailureKey],
     interrupt_runtime: bool,
@@ -632,7 +621,7 @@ async def _close_capability_runtimes(
                     ),
                     failures=failures,
                 ),
-                name=f"provider-runtime-cleanup:{runtime_owner.identity.key}",
+                name=f"provider-runtime-cleanup:{runtime_owner.identity.implementation_ref}",
             )
 
 
@@ -660,20 +649,20 @@ def _open_lane_terminal_intent_store(
 class _CapabilityRuntimeBinding:
     spec: CapabilityLaneSpec
     credential: ProviderSigningCredential
-    runtime_owner: NamedCapabilityOwner | None = field(init=False, default=None)
+    runtime_owner: NamedAnalysisRuntimeOwner | None = field(init=False, default=None)
 
-    def bind(self) -> BoundAnalysisCapability:
+    def bind(self) -> BoundAnalysisImplementation:
         prepared, authority = _prepare_lane_binding(
             self.spec,
             self.credential,
         )
         owner = self._activate(prepared)
-        return _bind_analysis_capability(authority, owner)
+        return _bind_analysis_implementation(authority, owner)
 
     def _activate(
         self,
-        prepared: PreparedCapabilityBinding,
-    ) -> NamedCapabilityOwner:
+        prepared: PreparedAnalysisRuntime,
+    ) -> NamedAnalysisRuntimeOwner:
         """Retain ownership before preparation can acquire partial resources."""
 
         identity = self.spec.registration.definition.identity
@@ -684,7 +673,7 @@ class _CapabilityRuntimeBinding:
                 identity, "runtime_construction_failed"
             )
             raise
-        owner = NamedCapabilityOwner(identity, "runtime", runtime)
+        owner = NamedAnalysisRuntimeOwner(identity, runtime)
         self.runtime_owner = owner
         try:
             prepared.prepare_runtime(runtime)
@@ -705,7 +694,7 @@ class _CapabilityLaneResources:
     terminal_intents: FileTerminalIntentStore
 
     @property
-    def identity(self) -> CapabilityIdentity:
+    def identity(self) -> AnalysisImplementationIdentity:
         return self.binding.spec.registration.definition.identity
 
 
@@ -735,7 +724,7 @@ async def _run_capability_lane(
     if recovery_exit is not None:
         return recovery_exit
     status_board.set_terminal_redelivery(
-        spec.registration.definition.identity.key,
+        spec.registration.definition.identity.implementation_ref,
         False,
     )
     # A signal can race the empty/reconciled result. Do not bind the model once
@@ -782,7 +771,7 @@ def _capability_lane_operations(
 ) -> tuple[tuple[str, _ProcessOperation[int]], ...]:
     return tuple(
         (
-            item.identity.key,
+            item.identity.implementation_ref,
             _capability_lane_operation(
                 item, provider_client, status_board, forced_shutdown
             ),
@@ -881,7 +870,7 @@ async def _run_provider(
     stop_event = asyncio.Event()
     status_board = _ProviderStatusBoard(
         _STATUS_PATH,
-        tuple(item.definition.identity.key for item in product.registrations),
+        tuple(item.definition.identity.implementation_ref for item in product.registrations),
         stop_event,
     )
     loop = asyncio.get_running_loop()
@@ -966,26 +955,26 @@ async def _run_provider(
     return exit_code
 
 
-def _bind_analysis_capability(
+def _bind_analysis_implementation(
     authority: RunAuthority,
-    runtime_owner: NamedCapabilityOwner,
-) -> BoundAnalysisCapability:
+    runtime_owner: NamedAnalysisRuntimeOwner,
+) -> BoundAnalysisImplementation:
     try:
-        return BoundAnalysisCapability(authority, runtime_owner)
+        return BoundAnalysisImplementation(authority, runtime_owner)
     except (TypeError, ValueError):
-        raise _CapabilityInvariantStartupError(
-            runtime_owner.identity, "invalid_runtime_owner"
+        raise _InvalidAnalysisRuntimeOwnerStartupError(
+            runtime_owner.identity
         ) from None
 
 
 def _prepare_capability_binding(
     spec: CapabilityLaneSpec,
-) -> PreparedCapabilityBinding:
+) -> PreparedAnalysisRuntime:
     definition = spec.registration.definition
     try:
         return spec.registration.prepare_binding()
-    except CapabilityPreparationError as error:
-        raise _CapabilityPreparationStartupError(
+    except AnalysisImplementationPreparationError as error:
+        raise _AnalysisImplementationPreparationStartupError(
             definition.identity,
             error,
         ) from None
@@ -1049,7 +1038,7 @@ def _load_startup_inputs(
 def _prepare_lane_binding(
     spec: CapabilityLaneSpec,
     credential: ProviderSigningCredential,
-) -> tuple[PreparedCapabilityBinding, RunAuthority]:
+) -> tuple[PreparedAnalysisRuntime, RunAuthority]:
     """Validate one binding and authority without acquiring runtime resources."""
 
     definition = spec.registration.definition
@@ -1062,37 +1051,37 @@ def _prepare_lane_binding(
 
 
 def _load_failure_policy(
-    definition: CapabilityDefinition,
+    definition: AnalysisImplementationDefinition,
 ) -> AnalysisFailurePolicy:
     raw = _read_failure_policy_input(definition)
     try:
         return definition.parse_failure_policy(raw)
-    except CapabilityPreparationError as error:
+    except AnalysisImplementationPreparationError as error:
         # Bindings own semantic interpretation. Generic code accepts only
         # their reviewed codes; arbitrary parser text remains a fatal defect.
-        raise _CapabilityPreparationStartupError(
+        raise _AnalysisImplementationPreparationStartupError(
             definition.identity,
             error,
         ) from None
 
 
-def _read_failure_policy_input(definition: CapabilityDefinition) -> bytes:
+def _read_failure_policy_input(definition: AnalysisImplementationDefinition) -> bytes:
     try:
         return _read_regular_file(
             definition.failure_policy_path,
             maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
         )
     except ValueError:
-        error = CapabilityPreparationError(
+        error = AnalysisImplementationPreparationError(
             "failure_policy", "input_unavailable"
         )
-        raise _CapabilityPreparationStartupError(
+        raise _AnalysisImplementationPreparationStartupError(
             definition.identity, error
         ) from None
 
 
 def _construct_run_authority(
-    definition: CapabilityDefinition,
+    definition: AnalysisImplementationDefinition,
     policy: CapabilityLanePolicy,
     credential: ProviderSigningCredential,
     failure_policy: AnalysisFailurePolicy,
@@ -1316,7 +1305,7 @@ async def _serve_terminal_recovery(
 
 async def _admit_serially(
     *,
-    capability: BoundAnalysisCapability,
+    capability: BoundAnalysisImplementation,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
     page_size: int,
@@ -1365,7 +1354,7 @@ async def _admit_serially(
                     # A fresh feed result is the process root's single readiness
                     # recovery fact. Controller calls may recover sooner, but
                     # they do not acquire a second health-publication seam.
-                    status_board.set_feed_available(capability.identity.key, True)
+                    status_board.set_feed_available(capability.identity.implementation_ref, True)
                     feed_unready = False
                 first_feed_outcome = False
                 match feed_outcome:
@@ -1384,14 +1373,14 @@ async def _admit_serially(
                     case JobFeedPageBudgetReached():
                         return await _hold(
                             status_board,
-                            capability.identity.key,
+                            capability.identity.implementation_ref,
                             feed_outcome,
                             identity=capability.identity,
                         )
                     case JobFeedUnavailable():
                         if not feed_unready:
                             status_board.set_feed_available(
-                                capability.identity.key, False
+                                capability.identity.implementation_ref, False
                             )
                         feed_unready = True
                         _event("job_feed_unavailable")
@@ -1456,7 +1445,7 @@ async def _admit_serially(
 
 async def _recover_terminal_intent(
     *,
-    identity: CapabilityIdentity,
+    identity: AnalysisImplementationIdentity,
     terminal_intents: TerminalIntentRecoveryStore,
     provider_client: ProviderHttpClient,
     status_board: CapabilityStatusBoard,
@@ -1476,7 +1465,7 @@ async def _recover_terminal_intent(
         nonlocal terminal_redelivery_status_published
         if terminal_redelivery_status_published:
             return
-        status_board.set_terminal_redelivery(identity.key, True)
+        status_board.set_terminal_redelivery(identity.implementation_ref, True)
         terminal_redelivery_status_published = True
 
     def report_store_unavailable(
@@ -1579,7 +1568,7 @@ async def _recover_terminal_intent(
             )
         return await _hold(
             status_board,
-            identity.key,
+            identity.implementation_ref,
             error.reconciliation,
             identity=identity,
         )
@@ -1589,7 +1578,7 @@ async def _recover_terminal_intent(
     ):
         return await _hold(
             status_board,
-            identity.key,
+            identity.implementation_ref,
             outcome,
             identity=identity,
         )
@@ -1620,7 +1609,7 @@ def _terminal_recovery_failed(
 async def _run_selected_job(
     selection: SelectedJob,
     *,
-    capability: BoundAnalysisCapability,
+    capability: BoundAnalysisImplementation,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
     status_board: CapabilityStatusBoard,
@@ -1667,7 +1656,7 @@ async def _run_selected_job(
             elif available and attempt_observation_unready:
                 attempt_observation_unready = False
                 _event("attempt_observation_recovered")
-            status_board.set_attempt_observation_available(identity.key, available)
+            status_board.set_attempt_observation_available(identity.implementation_ref, available)
             return True
         except Exception as error:
             # Let the controller join analysis and observation before this
@@ -1691,7 +1680,7 @@ async def _run_selected_job(
                     retry_count=str(analysis_retry_count),
                     **_capability_event_facts(identity),
                 )
-            status_board.set_analysis_available(identity.key, available)
+            status_board.set_analysis_available(identity.implementation_ref, available)
             return True
         except Exception as error:
             retain_operation_control_error(error)
@@ -1732,7 +1721,7 @@ async def _run_selected_job(
         _event(event_code, **facts)
         announced_terminal_retry_events.add(event_code)
         if first_retry_event:
-            status_board.set_terminal_redelivery(identity.key, True)
+            status_board.set_terminal_redelivery(identity.implementation_ref, True)
 
     async def wait_before_terminal_retention_retry(
         store_unavailability: TerminalIntentUnavailable,
@@ -1796,7 +1785,7 @@ async def _run_selected_job(
         try:
             outcome = await run_one(
                 selection,
-                capability_key=identity.key,
+                capability_key=identity.implementation_ref,
                 authority=capability.authority,
                 provider_client=provider_client,
                 analysis_processor=capability.processor,
@@ -1848,7 +1837,7 @@ async def _run_selected_job(
             # mutation-ambiguous run into an unactionable fatal process.
             return await _hold(
                 status_board,
-                identity.key,
+                identity.implementation_ref,
                 error.reconciliation,
                 identity=identity,
             )
@@ -1879,7 +1868,7 @@ async def _run_selected_job(
                 # A terminal operation may retire processor capability. Withdraw
                 # ready before revalidation; restore the independently known
                 # Server A status only after the processor is available.
-                status_board.revalidate_runner_after_terminal(identity.key)
+                status_board.revalidate_runner_after_terminal(identity.implementation_ref)
                 if not await _wait_for_processor_ready(
                     capability,
                     status_board=status_board,
@@ -1902,7 +1891,7 @@ async def _run_selected_job(
             case SelectionNotAdmitted():
                 return None
             case AnalysisProcessorUnavailable():
-                status_board.set_runner_ready(identity.key, False)
+                status_board.set_runner_ready(identity.implementation_ref, False)
                 _event("runner_unavailable", **_runner_event_facts(identity))
                 if await pace(stop_event, poll_interval):
                     return 0
@@ -1916,7 +1905,7 @@ async def _run_selected_job(
             case InputReadUnavailable() | StartNotDelivered():
                 if not await _wait_after_unavailability(
                     status_board,
-                    identity.key,
+                    identity.implementation_ref,
                     "server_a_unavailable",
                     poll_interval,
                     pace,
@@ -1926,7 +1915,7 @@ async def _run_selected_job(
             case ExistingInProgress() | StartConflict():
                 return await _hold(
                     status_board,
-                    identity.key,
+                    identity.implementation_ref,
                     outcome,
                     identity=identity,
                 )
@@ -1938,7 +1927,7 @@ async def _run_selected_job(
             ):
                 return await _hold(
                     status_board,
-                    identity.key,
+                    identity.implementation_ref,
                     outcome,
                     identity=identity,
                 )
@@ -1948,7 +1937,7 @@ async def _run_selected_job(
 
 
 async def _wait_for_processor_ready(
-    capability: BoundAnalysisCapability,
+    capability: BoundAnalysisImplementation,
     *,
     status_board: CapabilityStatusBoard,
     poll_interval: float,
@@ -1972,7 +1961,7 @@ async def _wait_for_processor_ready(
             raise FatalRunError("analysis_processor_readiness_result")
         if stop_event.is_set():
             return False
-        status_board.set_runner_ready(capability.identity.key, processor_ready)
+        status_board.set_runner_ready(capability.identity.implementation_ref, processor_ready)
         if processor_ready:
             return True
         _event(
@@ -2150,7 +2139,7 @@ def _reconciliation_operator_facts(
 def _report_hold(
     outcome: _HoldOutcome,
     *,
-    identity: CapabilityIdentity,
+    identity: AnalysisImplementationIdentity,
 ) -> str:
     """Report one closed hold fact and return its health-facing status."""
 
@@ -2197,7 +2186,7 @@ async def _hold(
     capability_key: str,
     outcome: _HoldOutcome,
     *,
-    identity: CapabilityIdentity,
+    identity: AnalysisImplementationIdentity,
 ) -> int:
     stop_event = status_board.stop_event
     status = _report_hold(outcome, identity=identity)
@@ -2385,28 +2374,28 @@ def _event(code: str, **facts: str) -> None:
     _LOGGER.info("%s", " ".join(parts))
 
 
-def _capability_event_facts(identity: CapabilityIdentity) -> dict[str, str]:
+def _capability_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
     return {
-        "capability_key": identity.key,
+        "capability_key": identity.implementation_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
     }
 
 
 def _report_capability_activation_failure(
-    identity: CapabilityIdentity,
+    identity: AnalysisImplementationIdentity,
     reason: str,
 ) -> None:
     _LOGGER.error(
         "provider_event=capability_activation_failed "
         "capability_key=%s analysis_kind_ref=%s "
         "reason=%s",
-        identity.key,
+        identity.implementation_ref,
         identity.analysis_kind_ref,
         reason,
     )
 
 
-def _runner_event_facts(identity: CapabilityIdentity) -> dict[str, str]:
+def _runner_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
     return {
         **_capability_event_facts(identity),
         "runner_ref": identity.runner_ref,
@@ -2500,25 +2489,25 @@ def main(
                         maximum_shutdown_drain_seconds=maximum_drain,
                     )
                 )
-            except _CapabilityPreparationStartupError as error:
+            except _AnalysisImplementationPreparationStartupError as error:
                 _LOGGER.error(
                     "provider_event=%s startup_stage=%s capability_key=%s "
                     "analysis_kind_ref=%s preparation_stage=%s reason=%s",
                     failure_event,
                     error.stage,
-                    error.identity.key,
+                    error.identity.implementation_ref,
                     error.identity.analysis_kind_ref,
                     error.preparation_stage,
                     error.reason,
                 )
                 return 2
-            except _CapabilityInvariantStartupError as error:
+            except _InvalidAnalysisRuntimeOwnerStartupError as error:
                 _LOGGER.error(
                     "provider_event=%s startup_stage=%s capability_key=%s "
                     "analysis_kind_ref=%s reason=%s",
                     failure_event,
                     error.stage,
-                    error.identity.key,
+                    error.identity.implementation_ref,
                     error.identity.analysis_kind_ref,
                     error.reason,
                 )

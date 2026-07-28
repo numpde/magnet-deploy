@@ -1,4 +1,4 @@
-"""Define the process-facing lifetime of one bound analysis capability."""
+"""Define the process-facing lifetime of one analysis implementation."""
 
 from __future__ import annotations
 
@@ -30,13 +30,11 @@ class AnalysisRuntimeCleanupError(RuntimeError):
         super().__init__("analysis runtime cleanup failed")
 
 
-class CapabilityResourceOwner(Protocol):
+class AnalysisRuntime(Protocol):
     async def interrupt(self) -> None: ...
 
     async def aclose(self) -> None: ...
 
-
-class AnalysisRuntime(CapabilityResourceOwner, Protocol):
     @property
     def runner_ref(self) -> str: ...
 

@@ -3,11 +3,11 @@
 from functools import partial
 from pathlib import Path
 
-from magnet_provider.capability_definition import prepare_document_capability_binding
+from magnet_provider.analysis_implementation_definition import prepare_document_analysis_implementation
 from magnet_provider.capability_lane import CapabilityRegistration
 from magnet_provider.provider_product import ProviderProduct
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
-    E01_CAPABILITY,
+    E01_DEFINITION,
     prepare_e01_binding_document,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
@@ -23,7 +23,7 @@ _SECRET_DIRECTORY = Path("/run/secrets/magnet-provider")
 # still peer declarations. Give them one product-owned projection before changing
 # this topology or adding another capability; do not restore textual drift tests.
 E01_WIRING = E01DeploymentWiring(
-    capability_key=E01_CAPABILITY.identity.key,
+    capability_key=E01_DEFINITION.identity.implementation_ref,
     binding_config_container_path=_CONFIG_DIRECTORY / "capabilities/e01.toml",
     interpreter_config_container_path=(
         _SECRET_DIRECTORY / "openai-chat-completions.d"
@@ -35,9 +35,9 @@ E01_WIRING = E01DeploymentWiring(
 # Product composition fixes E01's local peers and inputs. Operator policy may
 # parameterize their behavior, but it cannot redirect the selected resources.
 DEFAULT_REGISTRATION = CapabilityRegistration(
-    E01_CAPABILITY,
+    E01_DEFINITION,
     partial(
-        prepare_document_capability_binding,
+        prepare_document_analysis_implementation,
         E01_WIRING.binding_document,
         partial(prepare_e01_binding_document, wiring=E01_WIRING),
     ),

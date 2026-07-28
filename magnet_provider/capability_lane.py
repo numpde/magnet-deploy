@@ -7,10 +7,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
-from magnet_provider.analysis_capability import BoundAnalysisCapability
-from magnet_provider.capability_definition import (
-    CapabilityBindingPreparer,
-    CapabilityDefinition,
+from magnet_provider.analysis_implementation import BoundAnalysisImplementation
+from magnet_provider.analysis_implementation_definition import (
+    AnalysisImplementationPreparer,
+    AnalysisImplementationDefinition,
 )
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.provider_policy import CapabilityLanePolicy
@@ -54,8 +54,8 @@ class CapabilityStatusBoard(Protocol):
 class CapabilityRegistration:
     """Pair one reviewed capability definition with its binding preparation."""
 
-    definition: CapabilityDefinition
-    prepare_binding: CapabilityBindingPreparer
+    definition: AnalysisImplementationDefinition
+    prepare_binding: AnalysisImplementationPreparer
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +71,7 @@ class CapabilityLaneContext:
     """Retain borrowed process ports without acquiring their lifecycle."""
 
     spec: CapabilityLaneSpec
-    capability: BoundAnalysisCapability
+    capability: BoundAnalysisImplementation
     provider_client: ProviderHttpClient
     terminal_intents: TerminalIntentRecoveryStore
     status_board: CapabilityStatusBoard
