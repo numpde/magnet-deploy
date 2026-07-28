@@ -19,6 +19,9 @@ from magnet_provider_products.default.config import decode_default_config
 DEFAULT_PRODUCT_ID = "default"
 _CONFIG_DIRECTORY = Path("/run/config/magnet-provider")
 _SECRET_DIRECTORY = Path("/run/secrets/magnet-provider")
+# TODO(composition): Runtime endpoint paths and model-owned Compose mounts are
+# still peer declarations. Give them one product-owned projection before changing
+# this topology or adding another capability; do not restore textual drift tests.
 E01_WIRING = E01DeploymentWiring(
     capability_key=E01_CAPABILITY.identity.key,
     binding_config_container_path=_CONFIG_DIRECTORY / "capabilities/e01.toml",
