@@ -1,6 +1,5 @@
 implementation_ref = "other"
 runner_ref = "other_runner"
-runner_volume = "runner-session-other"
 runner_image_environment = "OTHER_RUNNER_IMAGE_REF"
 gpu_device_environment = "OTHER_GPU_DEVICE"
 

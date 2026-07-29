@@ -278,19 +278,22 @@ implementation_runner_service() {
     service_output="runner-$2"
 }
 
-product_declares_implementation_fact() {
-    local field=$1 expected=$2 manifest observed
-    for manifest in "${product_implementation_manifests[@]}"; do
-        read_implementation_fact observed "$manifest" "$field" || return
-        [[ "$observed" != "$expected" ]] || return 0
-    done
-    return 1
+implementation_runner_volume() {
+    local -n volume_output=$1
+    volume_output="runner-session-$2"
 }
 
 product_declares_runner_service() {
     local service=$1 ref
     [[ "$service" == runner-?* ]] || return 1
     ref=${service#runner-}
+    [[ -n "${product_implementation_refs_seen[$ref]+declared}" ]]
+}
+
+product_declares_runner_volume() {
+    local volume=$1 ref
+    [[ "$volume" == runner-session-?* ]] || return 1
+    ref=${volume#runner-session-}
     [[ -n "${product_implementation_refs_seen[$ref]+declared}" ]]
 }
 
@@ -383,8 +386,6 @@ claim_render_namespace() {
 
 claim_implementation_render_namespaces() {
     local key=$1 manifest=$2 claims_name=$3 value field
-    read_implementation_fact value "$manifest" runner_volume || return
-    claim_render_namespace "$claims_name" volume "$value" "$key" || return
     for field in runner_image_environment gpu_device_environment \
         binding_config_environment secret_input_environment; do
         read_implementation_fact value "$manifest" "$field" || return
@@ -398,8 +399,6 @@ claim_implementation_render_namespaces() {
 
 seed_provider_render_namespaces() {
     local claims_name=$1 field
-    claim_render_namespace \
-        "$claims_name" volume provider-state provider || return
     for field in IMAGE_PLATFORM PROVIDER_IMAGE_REF PROVIDER_CONFIG_PATH \
         PROVIDER_SIGNING_CREDENTIAL_PATH PROVIDER_DEPLOYMENT \
         PROVIDER_STOP_GRACE_SECONDS PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS \
@@ -715,11 +714,11 @@ compose_inventory_contains() {
 }
 
 require_implementation_compose_topology() {
-    local key=$1 manifest=$2 services=$3 volumes=$4 service volume
+    local key=$1 _manifest=$2 services=$3 volumes=$4 service volume
     implementation_runner_service service "$key"
     compose_inventory_contains "$services" "$service" || fail \
         "provider implementation $key has no $service service in the selected Compose topology"
-    read_implementation_fact volume "$manifest" runner_volume || return
+    implementation_runner_volume volume "$key"
     compose_inventory_contains "$volumes" "$volume" || fail \
         "provider implementation $key has no $volume volume in the selected Compose topology"
 }
@@ -2452,7 +2451,7 @@ require_deployment_resource_ownership() {
         if [[ "$volume_name" == "${project}_provider-state" ]]; then
             expected=provider-state
         elif [[ "$volume_name" == "${project}_${logical}" ]] && \
-            product_declares_implementation_fact runner_volume "$logical"; then
+            product_declares_runner_volume "$logical"; then
             expected=$logical
         else
             continue
