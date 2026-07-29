@@ -1,0 +1,166 @@
+PROVIDER DEPLOYMENT PROJECTION SIMPLIFICATION
+=============================================
+
+Status: agreed implementation plan
+Date: 2026-07-29
+
+Purpose
+-------
+
+Model deployment manifests currently repeat service, volume, and environment
+names already consumed by Compose. The repetition creates peer authorities,
+collision bookkeeping, product-shaped parsing, and tests that preserve source
+spelling instead of deployment behavior.
+
+This work removes those mirrors without introducing a renderer, registry,
+generated environment file, or richer document model.
+
+Current product decision
+------------------------
+
+One analysis implementation has exactly one runner contract and one local
+runner service. This is the current product model, not a promise that the
+deployment layer already supports zero, multiple, remote, or shared runners.
+
+Secret-root layout and example initialization are explicitly deferred. The
+current singular secret-input facts remain until that separate problem has a
+real replacement.
+
+Authority model
+---------------
+
+    ProviderProduct
+        Semantic implementations, analysis kinds, and runner contracts.
+
+    Compose
+        Services, volumes, mounts, dependencies, and resource posture.
+
+    deployment.toml
+        Persisted operator target and GPU choices.
+
+    model deployment manifest
+        Temporary pre-build implementation-to-runner and secret-input facts.
+
+`implementation_ref` is read and validated once at product ingestion. Runner
+service, runner volume, and Compose environment names are then constructed
+from it. They are not read from TOML and are not validated again.
+
+Mechanical TOML boundary
+------------------------
+
+`scripts/toml-to-bash.py` remains a small typed selector:
+
+    string FILE PATH...
+    strings FILE PATH...
+    keys FILE PATH...
+
+It owns TOML parsing, path selection, output-shape checks, safe line rendering,
+and one diagnostic that names the file and selected path. It does not own
+product schemas, naming conventions, defaults, compatibility, or deployment
+policy.
+
+Remove its `closed` mode. Persisted deployment targets still compare their
+`schema_id` through an ordinary string read, because that value selects the
+document semantics. Required values and exact implementation membership remain
+domain checks. Harmless unknown fields are ignored.
+
+Constructive deployment names
+-----------------------------
+
+Private pure Bash operations derive one fact each from an already accepted
+implementation ref:
+
+    implementation_runner_service OUT REF
+    implementation_runner_volume OUT REF
+    implementation_runner_image_environment OUT REF
+    implementation_gpu_device_environment OUT REF
+    implementation_binding_config_environment OUT REF
+
+For `e01`, the projections are:
+
+    runner-e01
+    runner-session-e01
+    E01_RUNNER_IMAGE_REF
+    E01_GPU_DEVICE
+    E01_BINDING_CONFIG_PATH
+
+Do not replace these functions with a multi-output tuple or a `FACT` argument.
+Callers already know which fact they need; a string-dispatched fact vocabulary
+would be another registry.
+
+Effective topology proof
+------------------------
+
+Compose fragments continue to spell their service and volume merge keys. A
+typo there does not necessarily make Compose rendering fail, so deployment
+must check the complete frozen composition before incumbent shutdown:
+
+    docker compose ... config --services
+    docker compose ... config --volumes
+
+Every selected derived runner service and volume must be present. Do not parse
+fragments separately or validate complete YAML. Missing environment inputs are
+left to Compose's required interpolation, which already fails before effects.
+
+Implementation sequence
+-----------------------
+
+1. Remove generic closed-document TOML policing while retaining meaningful
+   target schema, product, membership, path, and GPU checks.
+2. Add the pre-effect effective service and volume proof.
+3. Derive runner service names and delete their manifest representation.
+4. Derive runner volume names and delete their manifest representation.
+5. Derive runner-image environment names and delete their manifest fields.
+6. Derive GPU environment names and delete their manifest fields.
+7. Derive binding-config environment names and delete their manifest fields.
+8. Remove obsolete collision bookkeeping, caches, fixtures, and source-spelling
+   tests with the fact that made each one necessary.
+9. Stop and audit the reduced manifest before changing secrets, examples,
+   paths, or product membership.
+
+Good and bad practice
+---------------------
+
+GOOD
+
+* Read a named TOML value only where a current consumer needs it.
+* Validate raw operator input only when malformed input changes authority,
+  path containment, selected resources, or effect timing.
+* Derive names constructively from one already validated implementation ref.
+* Use Compose's own normalized service and volume outputs before effects.
+* Let missing keys, malformed TOML, invalid exports, and failed Compose
+  interpolation report their natural failure with useful operation context.
+* Keep maps only for mutable selections or resolved artifacts such as target,
+  GPU, image ID, or frozen input generation.
+* Delete a manifest field, its collision claim, and its source-shaped tests in
+  the same coherent slice.
+* Test deployment behavior with one real and one synthetic implementation.
+
+BAD
+
+* Do not mirror the whole manifest in Python, a dataclass, a shell record, or
+  parallel arrays.
+* Do not emit or evaluate shell assignments from TOML.
+* Do not return positional tuples or add a stringly `FACT` dispatch registry.
+* Do not teach the generic TOML adapter about implementations or Compose.
+* Do not add defaults, aliases, compatibility paths, or silent repair.
+* Do not reject harmless unknown fields merely to preserve a closed schema.
+* Do not revalidate derived service, volume, or environment names.
+* Do not write textual drift tests comparing TOML with YAML.
+* Do not parse or validate every Compose field; inspect only facts required
+  before deployment effects.
+* Do not generalize the current E01 secret-input shape in this tranche.
+* Do not delete a small bootstrap manifest by adding a larger discovery
+  framework.
+
+Milestone evidence
+------------------
+
+Focused repository deployment and image-input checks run after each slice.
+The milestone retains one two-implementation composition proof, one pre-effect
+missing-service or missing-volume proof, and existing frozen-generation and
+named-deployment behavior. `make check` closes the completed tranche.
+
+The milestone is complete when model manifests no longer contain service,
+volume, runner-image environment, GPU environment, or binding-config
+environment facts, and no replacement representation of those facts exists.
