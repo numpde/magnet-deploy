@@ -120,6 +120,11 @@ _PROBLEM_PROFILES = {
         "Resource not found",
         None,
     ),
+    408: _ProblemProfile(
+        "urn:nmr-api:problem:request-body-timeout",
+        "Request body timeout",
+        None,
+    ),
     409: _ProblemProfile(
         "urn:nmr-api:problem:operation-conflict",
         "Operation conflict",
@@ -148,6 +153,7 @@ _INPUT_PROBLEM_STATUSES = frozenset({400, 413, 414, 431})
 # the API's problem-document contract. Status is sufficient for availability,
 # but never proves that a mutation did not commit before the failure reached it.
 _UNAVAILABLE_RESPONSE_STATUSES = frozenset({500, 502, 503, 504})
+_REQUEST_BODY_TIMEOUT_STATUS = 408
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -254,9 +260,11 @@ class ProviderHttpClient:
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 limit=limit,
             )
+        valid_problem = _is_valid_problem(status, headers, body)
+        if status == _REQUEST_BODY_TIMEOUT_STATUS and valid_problem:
+            return JobFeedUnavailable()
         if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return JobFeedUnavailable()
-        valid_problem = _is_valid_problem(status, headers, body)
         failure_reason = (
             _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
         )
@@ -375,9 +383,11 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 )
             return body
+        valid_problem = _is_valid_problem(status, headers, body)
+        if status == _REQUEST_BODY_TIMEOUT_STATUS and valid_problem:
+            return unavailable
         if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return unavailable
-        valid_problem = _is_valid_problem(status, headers, body)
         if status == 404 and valid_problem:
             return not_found
         failure_reason = (
@@ -507,11 +517,15 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 )
             return response_body
+        valid_problem = _is_valid_problem(status, headers, response_body)
+        if status == _REQUEST_BODY_TIMEOUT_STATUS and valid_problem:
+            return ExecutionAttemptUnavailable(
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+            )
         if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return ExecutionAttemptUnavailable(
                 ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             )
-        valid_problem = _is_valid_problem(status, headers, response_body)
         if status == 404 and valid_problem:
             return not_found
         if status == 409 and valid_problem:

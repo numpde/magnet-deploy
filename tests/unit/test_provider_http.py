@@ -430,6 +430,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 ),
             ),
+            (_problem_response(408), JobFeedUnavailable()),
             (
                 httpx.Response(401, stream=_BytesStream((b"{}",))),
                 ProviderProtocolFailure(
@@ -511,6 +512,21 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             (404, _problem_response(404), ProviderJobNotFound()),
             (409, _problem_response(409), ExecutionAttemptConflict()),
+            (
+                408,
+                _problem_response(408),
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                ),
+            ),
+            (
+                408,
+                _problem_response(408, request_id_header="request:other"),
+                ProviderProtocolFailure(
+                    ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                ),
+            ),
             *(
                 (
                     status,
@@ -603,6 +619,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
             (_problem_response(404), ProviderJobNotFound()),
+            (_problem_response(408), JobInputReadUnavailable()),
             *(
                 (_unavailable_response(status), JobInputReadUnavailable())
                 for status in (500, 502, 503, 504)
@@ -1220,6 +1237,10 @@ def _problem_response(
             "Authorization denied",
         ),
         404: ("urn:nmr-api:problem:not-found", "Resource not found"),
+        408: (
+            "urn:nmr-api:problem:request-body-timeout",
+            "Request body timeout",
+        ),
         409: ("urn:nmr-api:problem:operation-conflict", "Operation conflict"),
         413: (
             "urn:nmr-api:problem:request-content-too-large",
