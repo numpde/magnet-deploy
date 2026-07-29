@@ -609,13 +609,6 @@ async def _close_analysis_runtimes(
             )
 
 
-def _terminal_intent_path(spec: AnalysisLaneSpec) -> Path:
-    return (
-        _TERMINAL_INTENT_DIRECTORY
-        / spec.implementation.definition.terminal_state_slot
-    )
-
-
 def _open_lane_terminal_intent_store(
     spec: AnalysisLaneSpec,
     provider_client: ProviderHttpClient,
@@ -623,7 +616,8 @@ def _open_lane_terminal_intent_store(
     provider_ref: str,
 ) -> FileTerminalIntentStore:
     return FileTerminalIntentStore(
-        _terminal_intent_path(spec),
+        _TERMINAL_INTENT_DIRECTORY
+        / spec.implementation.definition.terminal_state_slot,
         server_a_origin=provider_client.origin,
         provider_ref=provider_ref,
     )
