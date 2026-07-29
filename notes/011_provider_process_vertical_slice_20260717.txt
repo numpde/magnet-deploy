@@ -88,10 +88,12 @@ Current, implemented boundaries:
 
 The production deployment now consists of:
 
-- `~/repos/magnet-deploy/containers/provider/Dockerfile`, containing only the
-  provider package and its dependency-light typed E01 input;
-- `~/repos/magnet-deploy/compose/provider.yml`, which joins that image to one
-  selected runner through the private UDS volume; and
+- `~/repos/magnet-deploy/containers/provider/Dockerfile`, which installs the
+  materialized generic core, selected product, and selected binding packages;
+- `~/repos/magnet-deploy/compose/provider.yml`, which owns the provider-only
+  service, while each model-local `provider.compose.yml` contributes its
+  implementation's runner dependency, UDS, binding document, and secret
+  mounts; and
 - `make provider/test/runtime TARGET=cpu-x86_64`, which
   drives the production images through an internal-only TLS peer and one real
   checkpoint-backed Job without live credentials or external network access;
@@ -184,10 +186,12 @@ Persisted startup documents
 Deployment lifetime
     One operator-selected `DEPLOYMENT` owns the config and secret paths,
     Compose project, lifecycle lock, provider and selected runner containers,
-    private UDS, and retained terminal-delivery volume. Provider and runner images stay
-    deployment-independent and may be shared. Make remains the host entrypoint:
-    `config` and `up` select deployment, runner, and target; status, logs, and
-    teardown address the deployment alone.
+    private UDS volumes, and retained terminal-delivery volume. Provider and
+    runner images stay deployment-independent and may be shared. Make remains
+    the host entrypoint:
+    the static product selects implementations and runners, while the named
+    deployment document selects one target and optional GPU per implementation.
+    Status, logs, and teardown address the deployment alone.
 
     An explicit `provider/deployment/up` always recreates the provider because its
     stable bind paths hide configuration and credential content changes from
@@ -226,26 +230,16 @@ Deployment lifetime
     `io.magnet.image.input-id`. `org.opencontainers.image.revision` remains
     truthful build provenance, but is not compatibility authority: an image
     built at an older commit is reusable when its complete input ID still
-    matches. `provider/deployment/up` validates both labels and the runner target,
-    then resolves each tag once to an exact local Docker image ID. Preflight,
-    runner reconciliation, provider startup, and final running-container checks
-    all consume those immutable IDs, so a concurrent retag cannot change the
-    selected executables. Before the first runtime effect, `provider/deployment/up`
-    renders the merged Compose model once into an operator-private temporary
-    file and rechecks the clean checkout. Validation and every replacement step
-    consume that captured model, so a checkout change cannot split one
-    replacement across different commands, mounts, devices, or resource policy.
-    The model records mounted paths, not their file contents; startup therefore
-    still reads and validates the live operator configuration and credentials.
-    Compose's checkout label, rather than an image-name prefix, owns
-    stable-project takeover protection.
-
-    Configuration and secrets remain operator-owned live files; deployment
-    does not copy or persist them as another secret bundle. Preflight is
-    advisory for their current bytes, while the replacement provider's own
-    startup validation is authoritative. A future requirement for immutable
-    configuration rollout should introduce an explicitly versioned operator
-    artifact, not an incidental deployment-time snapshot.
+    matches. Before stopping the incumbent, `provider/deployment/up` validates
+    each exact input ID, the provider product contract inventory, and every
+    runner ref, contract ID, and target. It resolves each tag once to an exact
+    local Docker image ID. Preflight, runner reconciliation, provider startup,
+    and final running-container checks all consume those immutable IDs, so a
+    concurrent retag cannot change the selected executables. Before replacement
+    effects, `provider/deployment/up` rechecks the clean checkout and publishes
+    the retained input generation and captured Compose model described under
+    Configuration and credential authority. Compose's checkout label, rather
+    than an image-name prefix, owns stable-project takeover protection.
 
     The terminal slot lives on a project-scoped Docker volume mounted only at
     `~/repos/magnet-deploy/compose/provider.yml`'s provider service. The image
