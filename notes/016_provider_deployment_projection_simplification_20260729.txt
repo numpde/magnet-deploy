@@ -1,18 +1,18 @@
 PROVIDER DEPLOYMENT PROJECTION SIMPLIFICATION
 =============================================
 
-Status: agreed implementation plan
+Status: implemented and verified
 Date: 2026-07-29
 
 Purpose
 -------
 
-Model deployment manifests currently repeat service, volume, and environment
-names already consumed by Compose. The repetition creates peer authorities,
+Model deployment manifests repeated service, volume, and environment names
+already consumed by Compose. The repetition created peer authorities,
 collision bookkeeping, product-shaped parsing, and tests that preserve source
 spelling instead of deployment behavior.
 
-This work removes those mirrors without introducing a renderer, registry,
+This work removed those mirrors without introducing a renderer, registry,
 generated environment file, or richer document model.
 
 Current product decision
@@ -59,7 +59,7 @@ and one diagnostic that names the file and selected path. It does not own
 product schemas, naming conventions, defaults, compatibility, or deployment
 policy.
 
-Remove its `closed` mode. Persisted deployment targets still compare their
+Its `closed` mode is removed. Persisted deployment targets still compare their
 `schema_id` through an ordinary string read, because that value selects the
 document semantics. Required values and exact implementation membership remain
 domain checks. Harmless unknown fields are ignored.
@@ -102,8 +102,8 @@ Every selected derived runner service and volume must be present. Do not parse
 fragments separately or validate complete YAML. Missing environment inputs are
 left to Compose's required interpolation, which already fails before effects.
 
-Implementation sequence
------------------------
+Implemented sequence
+--------------------
 
 1. Remove generic closed-document TOML policing while retaining meaningful
    target schema, product, membership, path, and GPU checks.
@@ -113,7 +113,7 @@ Implementation sequence
 5. Derive runner-image environment names and delete their manifest fields.
 6. Derive GPU environment names and delete their manifest fields.
 7. Derive binding-config environment names and delete their manifest fields.
-8. Remove obsolete collision bookkeeping, caches, fixtures, and source-spelling
+8. Remove obsolete collision bookkeeping, fixtures, and source-spelling
    tests with the fact that made each one necessary.
 9. Stop and audit the reduced manifest before changing secrets, examples,
    paths, or product membership.
@@ -156,11 +156,23 @@ BAD
 Milestone evidence
 ------------------
 
-Focused repository deployment and image-input checks run after each slice.
+Focused repository deployment and image-input checks ran after each slice.
 The milestone retains one two-implementation composition proof, one pre-effect
-missing-service or missing-volume proof, and existing frozen-generation and
-named-deployment behavior. `make check` closes the completed tranche.
+missing-volume proof, and existing frozen-generation and named-deployment
+behavior. `make check` passed on 2026-07-29.
 
-The milestone is complete when model manifests no longer contain service,
+The milestone is complete: model manifests no longer contain service,
 volume, runner-image environment, GPU environment, or binding-config
-environment facts, and no replacement representation of those facts exists.
+environment facts, and no mirrored declaration of those facts exists.
+
+Follow-up boundaries
+--------------------
+
+Selected manifest facts remain cached because runner reconciliation still
+consumes them after the final checkout-revision check and incumbent shutdown.
+Delete that cache only when those consumers receive one immutable selected
+plan.
+
+Standalone runner proof still reads one provider implementation declaration
+through the runner directory. Before runners are shared, it must obtain Compose
+input names without selecting one provider implementation declaration.
