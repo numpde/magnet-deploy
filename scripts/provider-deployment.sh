@@ -285,19 +285,16 @@ implementation_runner_volume() {
 
 implementation_runner_image_environment() {
     local -n environment_output=$1
-    local LC_ALL=C
     environment_output="${2^^}_RUNNER_IMAGE_REF"
 }
 
 implementation_gpu_device_environment() {
     local -n environment_output=$1
-    local LC_ALL=C
     environment_output="${2^^}_GPU_DEVICE"
 }
 
 implementation_binding_config_environment() {
     local -n environment_output=$1
-    local LC_ALL=C
     environment_output="${2^^}_BINDING_CONFIG_PATH"
 }
 
