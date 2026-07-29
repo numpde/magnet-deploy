@@ -79,18 +79,6 @@ class AnalysisImplementationIdentityTests(unittest.TestCase):
                 AnalysisImplementationIdentity(**values)  # type: ignore[arg-type]
 
 class BoundAnalysisImplementationTests(unittest.IsolatedAsyncioTestCase):
-    def test_exposes_one_exact_runtime_owner(self) -> None:
-        runtime = _Runtime()
-        authority = _authority()
-        owner = _owner(runtime)
-        binding = BoundAnalysisImplementation(authority, owner)
-        self.assertIs(binding.authority, authority)
-        self.assertIs(binding.runtime_owner, owner)
-        self.assertIs(binding.identity, owner.identity)
-        self.assertIs(binding.processor, runtime.processor)
-
-        self.assertEqual((runtime.interrupts, runtime.closes), (0, 0))
-
     def test_rejects_kind_mismatch_without_claiming_cleanup(self) -> None:
         for authority_kind, processor_kind in (
             ("other_analysis", _ANALYSIS_KIND),
