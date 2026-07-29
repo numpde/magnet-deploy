@@ -100,7 +100,10 @@ class OpenAIChatEndpointSpec:
         _require_api_key(self.api_key)
         _require_reasoning_effort(self.reasoning_effort)
         url = _chat_completions_url(base_url)
-        require_interpreter_endpoint_identity(self.configuration_id, self.model)
+        require_interpreter_endpoint_identity(
+            configuration_id=self.configuration_id,
+            model=self.model,
+        )
         object.__setattr__(self, "url", url)
 
 

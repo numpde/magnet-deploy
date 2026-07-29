@@ -167,12 +167,16 @@ class InterpreterEndpoint:
     call: InterpreterCall
 
     def __post_init__(self) -> None:
-        require_interpreter_endpoint_identity(self.configuration_id, self.model)
+        require_interpreter_endpoint_identity(
+            configuration_id=self.configuration_id,
+            model=self.model,
+        )
         if not callable(self.call):
             raise TypeError("call must be callable")
 
 
 def require_interpreter_endpoint_identity(
+    *,
     configuration_id: object,
     model: object,
 ) -> None:

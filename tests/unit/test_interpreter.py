@@ -229,12 +229,18 @@ class InterpreterEndpointTests(unittest.TestCase):
                     InterpreterEndpoint(configuration_id, model, call)
 
     def test_prepared_endpoint_identity_uses_the_live_endpoint_contract(self) -> None:
-        require_interpreter_endpoint_identity("only", "model")
+        require_interpreter_endpoint_identity(
+            configuration_id="only",
+            model="model",
+        )
 
         for configuration_id, model in (("UPPER", "model"), ("only", " ")):
             with self.subTest(configuration_id=configuration_id, model=model):
                 with self.assertRaises(TypeError):
-                    require_interpreter_endpoint_identity(configuration_id, model)
+                    require_interpreter_endpoint_identity(
+                        configuration_id=configuration_id,
+                        model=model,
+                    )
 
 
 class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):

@@ -51,7 +51,10 @@ class AnalysisLanePolicy:
         require_generation_id(self.generation_id)
         if type(self.generation_scope) is not CreatedAtWindow:
             raise TypeError("generation_scope must be an exact CreatedAtWindow")
-        _require_feed_bounds(self.feed_page_size, self.feed_maximum_pages)
+        _require_feed_bounds(
+            page_size=self.feed_page_size,
+            maximum_pages=self.feed_maximum_pages,
+        )
         poll = _positive_seconds(
             self.operational_poll_interval_seconds,
             "operational_poll_interval_seconds",
@@ -120,7 +123,7 @@ def _positive_seconds(value: object, name: str) -> float:
     return float(value)
 
 
-def _require_feed_bounds(page_size: object, maximum_pages: object) -> None:
+def _require_feed_bounds(*, page_size: object, maximum_pages: object) -> None:
     if type(page_size) is not int:
         raise TypeError("feed_page_size must be an exact int")
     if not 0 < page_size <= MAX_JOB_FEED_PAGE_ITEMS:
