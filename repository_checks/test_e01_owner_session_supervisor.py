@@ -418,8 +418,8 @@ def _start_private_supervisor(
     return subprocess.Popen(
         [
             sys.executable,
-            str(SUPERVISOR_PATH),
-            "--socket-path",
+            __file__,
+            "private-supervisor",
             str(socket_path),
             "0.05",
             "1",
@@ -511,6 +511,10 @@ def _run_helper(argv: list[str]) -> int:
             if error.worker_returncode != -signal.SIGKILL:
                 return 73
             return OWNER_LOST_EXIT
+    if mode == "private-supervisor":
+        module = _load_supervisor()
+        module.RUNNER_SOCKET_PATH = arguments[0]
+        return module.main(arguments[1:])
     raise ValueError(f"unknown helper mode: {mode}")
 
 
