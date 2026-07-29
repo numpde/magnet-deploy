@@ -667,11 +667,13 @@ class ProviderHttpClient:
                     else _MAX_PROBLEM_BYTES
                 )
                 body = await _read_at_most(response, limit + 1)
+                # A read response is not delivered until its stream releases
+                # the pool connection under the same aggregate deadline.
+                await response.aclose()
         except asyncio.CancelledError:
-            # Cancellation must release the caller promptly, but an acquired
-            # response still owns a pool connection. Retain its cleanup task
-            # until the original delivery deadline bounds it.
             if response is not None:
+                # Cancellation releases the caller promptly. The retained task
+                # still owns any acquired response until the delivery deadline.
                 self._schedule_response_cleanup(response, deadline=deadline)
             raise
         except BaseException:
@@ -683,21 +685,6 @@ class ProviderHttpClient:
                 await asyncio.shield(cleanup)
             raise
         assert response is not None
-        # A successfully read response is not delivered until its stream has
-        # been released. Close failures therefore remain delivery failures.
-        try:
-            async with asyncio.timeout_at(deadline):
-                await response.aclose()
-        except asyncio.CancelledError:
-            self._schedule_response_cleanup(response, deadline=deadline)
-            raise
-        except BaseException:
-            cleanup = self._schedule_response_cleanup(
-                response,
-                deadline=deadline,
-            )
-            await asyncio.shield(cleanup)
-            raise
         if response.status_code != 200:
             _report_non_success_response(response.status_code, response.headers)
         return response.status_code, response.headers, body
