@@ -302,17 +302,21 @@ implementation_binding_config_environment() {
 }
 
 product_declares_runner_service() {
-    local service=$1 ref
-    [[ "$service" == runner-?* ]] || return 1
-    ref=${service#runner-}
-    [[ -n "${product_implementation_refs_seen[$ref]+declared}" ]]
+    local observed=$1 ref expected
+    for ref in "${!product_implementation_refs_seen[@]}"; do
+        implementation_runner_service expected "$ref"
+        [[ "$observed" != "$expected" ]] || return 0
+    done
+    return 1
 }
 
 product_declares_runner_volume() {
-    local volume=$1 ref
-    [[ "$volume" == runner-session-?* ]] || return 1
-    ref=${volume#runner-session-}
-    [[ -n "${product_implementation_refs_seen[$ref]+declared}" ]]
+    local observed=$1 ref expected
+    for ref in "${!product_implementation_refs_seen[@]}"; do
+        implementation_runner_volume expected "$ref"
+        [[ "$observed" != "$expected" ]] || return 0
+    done
+    return 1
 }
 
 retain_product_implementation_manifest() {
