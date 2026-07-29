@@ -165,6 +165,13 @@ The milestone is complete: model manifests no longer contain service,
 volume, runner-image environment, GPU environment, or binding-config
 environment facts, and no mirrored declaration of those facts exists.
 
+The E01 runner contract now also owns its fixed runner-container socket
+endpoint. The supervisor and runner proof consume that contract directly.
+Provider wiring derives its binding document and private session paths from
+the implementation identity and the contract socket basename; the product no
+longer selects those paths. Compose still owns the mounts that realize the
+endpoint, and the real provider/runner composition proof checks that boundary.
+
 Follow-up boundaries
 --------------------
 
