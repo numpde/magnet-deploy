@@ -1020,21 +1020,8 @@ def _prepare_lane_binding(
 def _load_failure_policy(
     definition: AnalysisImplementationDefinition,
 ) -> AnalysisFailurePolicy:
-    raw = _read_failure_policy_input(definition)
     try:
-        return definition.parse_failure_policy(raw)
-    except AnalysisImplementationPreparationError as error:
-        # Bindings own semantic interpretation. Generic code accepts only
-        # their reviewed codes; arbitrary parser text remains a fatal defect.
-        raise _AnalysisImplementationPreparationStartupError(
-            definition.identity,
-            error,
-        ) from None
-
-
-def _read_failure_policy_input(definition: AnalysisImplementationDefinition) -> bytes:
-    try:
-        return _read_regular_file(
+        raw = _read_regular_file(
             definition.failure_policy_path,
             maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
         )
@@ -1045,6 +1032,15 @@ def _read_failure_policy_input(definition: AnalysisImplementationDefinition) -> 
         )
         raise _AnalysisImplementationPreparationStartupError(
             definition.identity, error
+        ) from None
+    try:
+        return definition.parse_failure_policy(raw)
+    except AnalysisImplementationPreparationError as error:
+        # Bindings own semantic interpretation. Generic code accepts only
+        # their reviewed codes; arbitrary parser text remains a fatal defect.
+        raise _AnalysisImplementationPreparationStartupError(
+            definition.identity,
+            error,
         ) from None
 
 
