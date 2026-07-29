@@ -67,7 +67,7 @@ def _document(raw: bytes) -> _Table:
         document = tomllib.loads(raw.decode("utf-8"))
     except (UnicodeError, tomllib.TOMLDecodeError):
         raise ValueError("provider configuration is not valid TOML") from None
-    _require_fields("top level", document, _TOP_LEVEL)
+    _require_fields("top level", document, required=_TOP_LEVEL)
     if document["schema_id"] != SCHEMA_ID:
         raise ValueError("provider configuration schema_id is not supported")
     return document
@@ -77,13 +77,13 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
     server = _closed_table(
         document,
         "server_a",
-        frozenset({"origin", "http_io_timeout_seconds"}),
-        frozenset({"tls_ca_certificate_path"}),
+        required=frozenset({"origin", "http_io_timeout_seconds"}),
+        optional=frozenset({"tls_ca_certificate_path"}),
     )
     shutdown = _closed_table(
         document,
         "shutdown",
-        frozenset({"drain_timeout_seconds"}),
+        required=frozenset({"drain_timeout_seconds"}),
     )
     ca_path = server.get("tls_ca_certificate_path")
     if ca_path is not None and type(ca_path) is not str:
@@ -107,27 +107,32 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
 def _lane_policy(value: object) -> AnalysisLanePolicy:
     if type(value) is not dict:
         raise ValueError("provider configuration implementation must be a table")
-    _require_fields("implementation", value, _LANE_FIELDS)
+    _require_fields("implementation", value, required=_LANE_FIELDS)
     generation = _closed_table(
         value,
         "run_generation",
-        frozenset({"id", "not_before"}),
-        frozenset({"not_after"}),
+        required=frozenset({"id", "not_before"}),
+        optional=frozenset({"not_after"}),
     )
     feed = _closed_table(
         value,
         "feed",
-        frozenset({"page_size", "maximum_pages"}),
+        required=frozenset({"page_size", "maximum_pages"}),
     )
     observation = _closed_table(
         value,
         "attempt_observation",
-        frozenset({"maximum_gap_seconds"}),
+        required=frozenset({"maximum_gap_seconds"}),
     )
     retry = _closed_table(
         value,
         "analysis_unavailable",
-        frozenset({"initial_retry_interval_seconds", "maximum_retry_interval_seconds"}),
+        required=frozenset(
+            {
+                "initial_retry_interval_seconds",
+                "maximum_retry_interval_seconds",
+            }
+        ),
     )
     # Keep the generic lane schema visible here; binding-owned policy never
     # enters this projection.
@@ -164,17 +169,19 @@ def _table(document: _Table, name: str) -> _Table:
 def _closed_table(
     document: _Table,
     name: str,
+    *,
     required: frozenset[str],
     optional: frozenset[str] = frozenset(),
 ) -> _Table:
     value = _table(document, name)
-    _require_fields(name, value, required, optional)
+    _require_fields(name, value, required=required, optional=optional)
     return value
 
 
 def _require_fields(
     name: str,
     value: _Table,
+    *,
     required: frozenset[str],
     optional: frozenset[str] = frozenset(),
 ) -> None:
