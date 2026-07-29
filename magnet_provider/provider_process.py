@@ -721,28 +721,6 @@ async def _run_analysis_lane(
     )
 
 
-def _analysis_lane_operations(
-    resources: tuple[_AnalysisLaneResources, ...],
-    provider_client: ProviderHttpClient,
-    status_board: AnalysisLaneStatusBoard,
-    forced_shutdown: asyncio.Event,
-) -> tuple[tuple[str, _ProcessOperation[int]], ...]:
-    return tuple(
-        (
-            item.identity.implementation_ref,
-            partial(
-                _run_analysis_lane,
-                binding=item.binding,
-                terminal_intents=item.terminal_intents,
-                provider_client=provider_client,
-                status_board=status_board,
-                forced_shutdown=forced_shutdown,
-            ),
-        )
-        for item in resources
-    )
-
-
 async def _publish_provider_hello(
     pace: _Pace,
     *,
@@ -887,8 +865,19 @@ async def _run_provider(
                 )
             )
         operations = (
-            *_analysis_lane_operations(
-                tuple(resources), provider_client, status_board, forced_shutdown
+            *(
+                (
+                    item.identity.implementation_ref,
+                    partial(
+                        _run_analysis_lane,
+                        binding=item.binding,
+                        terminal_intents=item.terminal_intents,
+                        provider_client=provider_client,
+                        status_board=status_board,
+                        forced_shutdown=forced_shutdown,
+                    ),
+                )
+                for item in resources
             ),
             (
                 "hello",

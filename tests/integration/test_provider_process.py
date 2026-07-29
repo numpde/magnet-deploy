@@ -2716,7 +2716,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             product,
             probe.plan,
             probe.open_store,
-            probe.collect_operations,
             probe.run_operations,
         )
         self.assertEqual(result, 0)
@@ -2726,11 +2725,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         product = _multi_implementation_product()
-        error, failure, collect_operations, run_operations, events = (
+        error, failure, run_operations, events = (
             await _second_store_failure_evidence(product)
         )
         self.assertIs(error, failure)
-        collect_operations.assert_not_called()
         run_operations.assert_not_awaited()
         self.assertEqual(events, ["terminal_close"])
 
@@ -4758,7 +4756,6 @@ def _startup_patches(
 def _multi_lane_runtime_patches(
     plan: ProviderExecutionPlan,
     open_store: object,
-    collect_operations: object,
     run_operations: object,
 ):
     return patch.multiple(
@@ -4771,7 +4768,6 @@ def _multi_lane_runtime_patches(
             return_value=_TrackedProviderClient([])
         ),
         FileTerminalIntentStore=open_store,
-        _analysis_lane_operations=collect_operations,
         _run_process_operations=run_operations,
         _publish_status=Mock(),
     )
@@ -4787,18 +4783,11 @@ class _MultiLaneAssemblyProbe:
         )
         self._remaining_stores = iter(self.stores)
         self.opened_paths: list[str] = []
-        self.bound_resources: list[object] = []
         self.lane_start_open_counts: list[int] = []
 
     def open_store(self, path: Path, **_arguments: object) -> object:
         self.opened_paths.append(path.name)
         return next(self._remaining_stores)
-
-    def collect_operations(
-        self, resources: tuple[object, ...], *_arguments: object
-    ) -> object:
-        self.bound_resources.extend(resources)
-        return ()
 
     async def run_operations(
         self, _pace: object, *, operations: object, **_arguments: object
@@ -4809,13 +4798,6 @@ class _MultiLaneAssemblyProbe:
     def assert_evidence(self, test: unittest.TestCase) -> None:
         test.assertEqual(self.opened_paths, self._expected_paths())
         test.assertEqual(self.lane_start_open_counts, [2])
-        test.assertEqual(
-            [
-                item.terminal_intents  # type: ignore[union-attr]
-                for item in self.bound_resources
-            ],
-            list(self.stores),
-        )
         test.assertEqual(self.close_events, ["second_close", "first_close"])
 
     @staticmethod
@@ -5165,14 +5147,11 @@ async def _run_multi_lane_provider(
     product: ProviderProduct,
     plan: ProviderExecutionPlan,
     open_store: object,
-    collect_operations: object,
     run_operations: object,
 ) -> int:
     loop = asyncio.get_running_loop()
     with (
-        _multi_lane_runtime_patches(
-            plan, open_store, collect_operations, run_operations
-        ),
+        _multi_lane_runtime_patches(plan, open_store, run_operations),
         patch.object(loop, "add_signal_handler"),
         patch.object(loop, "remove_signal_handler"),
     ):
@@ -5183,21 +5162,22 @@ async def _run_multi_lane_provider(
 
 async def _second_store_failure_evidence(
     product: ProviderProduct,
-) -> tuple[RuntimeError, RuntimeError, Mock, AsyncMock, list[str]]:
+) -> tuple[RuntimeError, RuntimeError, AsyncMock, list[str]]:
     events: list[str] = []
     failure = RuntimeError("private second store failure")
     open_store = Mock(
         side_effect=(_NoTerminalIntents(events), failure)
     )
-    collect_operations = Mock()
     run_operations = AsyncMock()
     try:
         await _run_multi_lane_provider(
-            product, _multi_implementation_plan(product), open_store,
-            collect_operations, run_operations
+            product,
+            _multi_implementation_plan(product),
+            open_store,
+            run_operations,
         )
     except RuntimeError as error:
-        return error, failure, collect_operations, run_operations, events
+        return error, failure, run_operations, events
     raise AssertionError("second terminal store unexpectedly opened")
 
 
