@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
@@ -16,16 +15,8 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01InterpreterPolicy,
     E01RunnerPolicy,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
-    E01DeploymentWiring,
-)
-
-
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
-_WIRING = E01DeploymentWiring(
-    interpreter_config_container_path=Path("/fixture/endpoints"),
-)
 
 
 def _e01_config() -> E01BindingConfig:
@@ -79,7 +70,7 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
                 f"{_BINDING_MODULE}._endpoint_specs",
                 return_value=(object(),),
             ):
-                prepared = prepare_e01_binding(_e01_config(), _WIRING)
+                prepared = prepare_e01_binding(_e01_config())
             build.assert_not_called()
             constructed = prepared.construct_runtime()
 
@@ -91,7 +82,7 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=(object(),),
         ):
-            prepared = prepare_e01_binding(_e01_config(), _WIRING)
+            prepared = prepare_e01_binding(_e01_config())
         with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient") as http, patch(
             f"{_RUNTIME_MODULE}.E01RunnerBootOwner"
         ) as runner, patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor") as processor:
@@ -109,7 +100,7 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=specs,
         ):
-            prepared_binding = prepare_e01_binding(config, _WIRING)
+            prepared_binding = prepare_e01_binding(config)
             prepared_binding.prepare_runtime(runtime)
 
         prepared = runtime.prepare.call_args.kwargs
@@ -129,9 +120,7 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
             side_effect=failure,
         ), patch(f"{_BINDING_MODULE}.E01Runtime") as construct:
             with self.assertRaises(ValueError) as raised:
-                prepare_e01_binding(
-                    _e01_config(), _WIRING
-                )
+                prepare_e01_binding(_e01_config())
 
         self.assertIs(raised.exception, failure)
         construct.assert_not_called()
@@ -142,7 +131,7 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
             f"{_BINDING_MODULE}.load_openai_chat_endpoint_specs",
             side_effect=ValueError(private),
         ), self.assertRaises(AnalysisImplementationPreparationError) as raised:
-            e01_binding._endpoint_specs(_WIRING)
+            e01_binding._endpoint_specs()
 
         self.assertEqual(raised.exception.stage, "endpoint_specs")
         self.assertEqual(raised.exception.reason, "invalid_configuration")
@@ -162,12 +151,12 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
             autospec=True,
             return_value=endpoints,
         ) as bind:
-            prepared_binding = prepare_e01_binding(config, _WIRING)
+            prepared_binding = prepare_e01_binding(config)
             prepared_binding.prepare_runtime(runtime)
             callback = runtime.prepare.call_args.kwargs["bind_interpreter_endpoints"]
             self.assertIs(callback(http_client=interpreter_http), endpoints)
 
-        prepare.assert_called_once_with(_WIRING)
+        prepare.assert_called_once_with()
         call_policy = config.interpreter.call_policy
         bind.assert_called_once_with(
             specs, call_policy, http_client=interpreter_http

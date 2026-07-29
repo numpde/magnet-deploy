@@ -163,8 +163,8 @@ write_fixture models/other/provider/image-inputs.txt \
 write_fixture models/other/pyproject.toml $'[project]\nname="fixture-other"\n'
 write_fixture secrets/deployments/test/provider.signing.private.json \
     $'{"fixture": true}\n'
-write_fixture secrets/deployments/test/openai-chat-completions.d/.keep ''
-write_fixture secrets/deployments/test/batch-credentials.d/.keep ''
+write_fixture secrets/deployments/test/implementations/e01/openai-chat-completions.d/.keep ''
+write_fixture secrets/deployments/test/implementations/other/batch-credentials.d/.keep ''
 write_fixture localhost-ca.crt $'fixture CA\n'
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
@@ -446,11 +446,11 @@ readonly config_stderr="$work/deployment-config.stderr"
 readonly e01_runner_image_env=E01_RUNNER_IMAGE_REF
 readonly e01_gpu_env=E01_GPU_DEVICE
 readonly e01_binding_env=E01_BINDING_CONFIG_PATH
-readonly e01_secret_env=E01_INTERPRETER_CONFIG_PATH
+readonly e01_secret_env=E01_SECRET_ROOT
 readonly other_runner_image_env=OTHER_RUNNER_IMAGE_REF
 readonly other_gpu_env=OTHER_GPU_DEVICE
 readonly other_binding_env=OTHER_BINDING_CONFIG_PATH
-readonly other_secret_env=OTHER_SECRET_INPUT_PATH
+readonly other_secret_env=OTHER_SECRET_ROOT
 readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_GPU_DEVICE true\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly two_implementation_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nOTHER_GPU_DEVICE true\nOTHER_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
@@ -508,7 +508,7 @@ mapfile -t config_commands < "$docker_log"
     "$(<"$config_stdout")" == *"PROVIDER_CONFIG_PATH=$fixture/config/deployments/test/provider.toml"* && \
     "$(<"$config_stdout")" == *"$e01_binding_env=$fixture/config/deployments/test/capabilities/e01.toml"* && \
     "$(<"$config_stdout")" == *"PROVIDER_SIGNING_CREDENTIAL_PATH=$fixture/secrets/deployments/test/provider.signing.private.json"* && \
-    "$(<"$config_stdout")" == *"$e01_secret_env=$fixture/secrets/deployments/test/openai-chat-completions.d"* ]] ||
+    "$(<"$config_stdout")" == *"$e01_secret_env=$fixture/secrets/deployments/test/implementations/e01"* ]] ||
     fail 'deployment config did not atomically project its exact committed inputs'
 git -C "$fixture" restore -- unrelated.txt
 
@@ -616,26 +616,8 @@ two_config_output="$(<"$config_stdout")"
     "$two_config_output" == *"$e01_gpu_env="$'\n'* && \
     "$two_config_output" == *"$other_gpu_env=GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"* && \
     "$two_config_output" == *"$other_binding_env=$fixture/config/deployments/test/capabilities/other.toml"* && \
-    "$two_config_output" == *"$other_secret_env=$fixture/secrets/deployments/test/batch-credentials.d"* ]] ||
+    "$two_config_output" == *"$other_secret_env=$fixture/secrets/deployments/test/implementations/other"* ]] ||
     fail 'deployment config did not render every implementation in product order'
-
-assert_preview_collision() {
-    local field=$1 value=$2 namespace=$3
-    local manifest="$fixture/models/other/provider/deployment.toml"
-    sed -i "s/^$field = .*/$field = \"$value\"/" "$manifest"
-    run_deployment_config
-    [[ "$config_status" == 2 && ! -s "$config_stdout" && \
-        ! -s "$docker_log" && \
-        "$(<"$config_stderr")" == *"share $namespace: $value"* ]] ||
-        fail "deployment config admitted a shared $namespace namespace"
-    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment-other.toml" \
-        "$manifest"
-}
-
-assert_preview_collision \
-    secret_input_environment E01_BINDING_CONFIG_PATH environment
-assert_preview_collision \
-    secret_input_path openai-chat-completions.d 'secret input path'
 
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
     "$fixture/products/default/provider-deployment.toml"
@@ -709,7 +691,7 @@ assert_file_equals "$input_bundle/config/capabilities/e01.toml" 'e01 = 1' \
     'frozen implementation binding document changed'
 assert_file_equals "$input_bundle/config/server-a-ca.crt" 'fixture CA' \
     'frozen localhost CA certificate changed'
-[[ -f "$input_bundle/secrets/openai-chat-completions.d/.keep" ]] ||
+[[ -f "$input_bundle/secrets/implementations/e01/openai-chat-completions.d/.keep" ]] ||
     fail 'frozen implementation input omitted a directory entry'
 assert_file_contains "$input_bundle/compose.yml" "$input_bundle" \
     'frozen Compose does not mount the retained input generation'
@@ -720,7 +702,7 @@ assert_file_excludes "$input_bundle/compose.yml" \
     "$fixture/secrets/deployments/test/provider.signing.private.json" \
     'frozen Compose still mounts the live signing credential'
 assert_file_excludes "$input_bundle/compose.yml" \
-    "$fixture/secrets/deployments/test/openai-chat-completions.d" \
+    "$fixture/secrets/deployments/test/implementations/e01" \
     'frozen Compose still mounts the live implementation input'
 assert_file_excludes "$input_bundle/compose.yml" "$fixture/localhost-ca.crt" \
     'frozen Compose still mounts the live localhost CA certificate'
@@ -781,7 +763,7 @@ mapfile -t input_bundles < <(
     "$(<"$up_stdout")" == *'runners=2'* && ${#input_bundles[@]} -eq 1 && \
     -f "${input_bundles[0]}/config/deployment.toml" && \
     -f "${input_bundles[0]}/config/capabilities/other.toml" && \
-    -f "${input_bundles[0]}/secrets/batch-credentials.d/.keep" ]] ||
+    -f "${input_bundles[0]}/secrets/implementations/other/batch-credentials.d/.keep" ]] ||
     fail "two-implementation replacement did not retain its complete product inputs: $(<"$up_stderr")"
 assert_file_contains "$docker_log" \
     'up -d --no-deps --no-build --pull never runner-e01 runner-other' \

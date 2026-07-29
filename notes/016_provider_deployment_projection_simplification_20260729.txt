@@ -22,9 +22,10 @@ One analysis implementation has exactly one runner contract and one local
 runner service. This is the current product model, not a promise that the
 deployment layer already supports zero, multiple, remote, or shared runners.
 
-Secret-root layout and example initialization are explicitly deferred. The
-current singular secret-input facts remain until that separate problem has a
-real replacement.
+Each implementation owns a reviewed `secrets/` example tree beside its
+provider code. Deployment initialization copies that tree without replacing
+operator files. Live, frozen, and container paths derive from the
+implementation ref; the binding alone knows the meaning of its children.
 
 Authority model
 ---------------
@@ -39,7 +40,7 @@ Authority model
         Persisted operator target and GPU choices.
 
     model deployment manifest
-        Temporary pre-build implementation-to-runner and secret-input facts.
+        Temporary pre-build implementation-to-runner facts.
 
 `implementation_ref` is read and validated once at product ingestion. Runner
 service, runner volume, and Compose environment names are then constructed
@@ -75,6 +76,7 @@ implementation ref:
     implementation_runner_image_environment OUT REF
     implementation_gpu_device_environment OUT REF
     implementation_binding_config_environment OUT REF
+    implementation_secret_root_environment OUT REF
 
 For `e01`, the projections are:
 
@@ -83,6 +85,7 @@ For `e01`, the projections are:
     E01_RUNNER_IMAGE_REF
     E01_GPU_DEVICE
     E01_BINDING_CONFIG_PATH
+    E01_SECRET_ROOT
 
 Do not replace these functions with a multi-output tuple or a `FACT` argument.
 Callers already know which fact they need; a string-dispatched fact vocabulary
@@ -115,8 +118,10 @@ Implemented sequence
 7. Derive binding-config environment names and delete their manifest fields.
 8. Remove obsolete collision bookkeeping, fixtures, and source-spelling
    tests with the fact that made each one necessary.
-9. Stop and audit the reduced manifest before changing secrets, examples,
-   paths, or product membership.
+9. Derive one private-input root per implementation and remove secret paths,
+   examples, and environment names from the manifest.
+10. Let each implementation's reviewed `secrets/` tree define its example
+    layout without a second manifest.
 
 Good and bad practice
 ---------------------
@@ -149,7 +154,7 @@ BAD
 * Do not write textual drift tests comparing TOML with YAML.
 * Do not parse or validate every Compose field; inspect only facts required
   before deployment effects.
-* Do not generalize the current E01 secret-input shape in this tranche.
+* Do not encode a binding-specific secret subtree in deployment metadata.
 * Do not delete a small bootstrap manifest by adding a larger discovery
   framework.
 
@@ -163,7 +168,9 @@ behavior. `make check` passed on 2026-07-29.
 
 The milestone is complete: model manifests no longer contain service,
 volume, runner-image environment, GPU environment, or binding-config
-environment facts, and no mirrored declaration of those facts exists.
+environment facts. They also no longer describe private-input paths,
+examples, or environment names. No mirrored declaration of those facts
+exists.
 
 The E01 runner contract now also owns its fixed runner-container socket
 endpoint. The supervisor and runner proof consume that contract directly.

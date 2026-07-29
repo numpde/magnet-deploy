@@ -431,6 +431,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             config = root / "config"
             config.mkdir()
+            (root / "secrets").mkdir()
             (config / "provider.toml.example").write_text(
                 "provider config\n", encoding="ascii"
             )
@@ -441,31 +442,23 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             other_template = root / "models/other/provider"
             other_template.mkdir(parents=True)
-            marker_name = f"PWNED_{Path(temporary_directory).name}"
-            other_input_name = (
-                f"other $(touch {marker_name}) `echo` 'quoted' *"
-            )
             other_manifest = other_template / "deployment.toml"
             other_manifest_text = (
                 'implementation_ref = "other"\n'
                 'runner_ref = "other_runner"\n'
-                f'secret_input_path = "{other_input_name}"\n'
-                f'secret_example_template = '
-                f'"secrets/{other_input_name}/20-local.toml.example"\n'
-                'secret_input_environment = "OTHER_INPUT_PATH"\n'
             )
             other_manifest.write_text(other_manifest_text, encoding="ascii")
             (other_template / "other.toml.example").write_text(
                 "other config\n", encoding="ascii"
             )
-            endpoint = root / "secrets/openai-chat-completions.d"
+            endpoint = e01_template / "secrets/openai-chat-completions.d"
             endpoint.mkdir(parents=True)
-            (endpoint / "10-remote.toml.example").write_text(
+            (endpoint / "00-remote.toml.example").write_text(
                 "endpoint config\n", encoding="ascii"
             )
-            other_input = root / "secrets" / other_input_name
-            other_input.mkdir()
-            (other_input / "20-local.toml.example").write_text(
+            other_input = other_template / "secrets/batch-credentials.d"
+            other_input.mkdir(parents=True)
+            (other_input / "00-local.toml.example").write_text(
                 "other input\n", encoding="ascii"
             )
             environment = {
@@ -498,14 +491,13 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             other_config = config / "deployments/local-a/capabilities/other.toml"
             installed_example = (
                 root
-                / "secrets/deployments/local-a/openai-chat-completions.d"
-                / "10-remote.toml.example"
+                / "secrets/deployments/local-a/implementations/e01"
+                / "openai-chat-completions.d/00-remote.toml.example"
             )
             installed_other_example = (
                 root
-                / "secrets/deployments/local-a"
-                / other_input_name
-                / "20-local.toml.example"
+                / "secrets/deployments/local-a/implementations/other"
+                / "batch-credentials.d/00-local.toml.example"
             )
 
             other_config.mkdir(parents=True)
@@ -514,20 +506,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertFalse(provider_config.exists())
             self.assertFalse(e01_config.exists())
             other_config.rmdir()
-
-            collision = other_manifest_text.replace(
-                f'secret_input_path = "{other_input_name}"',
-                'secret_input_path = "openai-chat-completions.d"',
-            ).replace(
-                f'secrets/{other_input_name}/20-local.toml.example',
-                'secrets/openai-chat-completions.d/10-remote.toml.example',
-            )
-            other_manifest.write_text(collision, encoding="ascii")
-            rejected = initialize()
-            self.assertEqual(rejected.returncode, 2, rejected.stderr)
-            self.assertIn("share one input example", rejected.stderr)
-            self.assertFalse(provider_config.exists())
-            other_manifest.write_text(other_manifest_text, encoding="ascii")
 
             first = initialize()
             self.assertEqual(first.returncode, 0, first.stderr)
@@ -540,7 +518,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
             self.assertEqual(other_config.read_text(), "other config\n")
             self.assertEqual(installed_other_example.read_text(), "other input\n")
-            self.assertFalse((Path.cwd() / marker_name).exists())
 
             provider_config.write_text("operator config\n", encoding="ascii")
             provider_config.chmod(0o664)
@@ -551,10 +528,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             e01_config.write_text("operator E01 config\n", encoding="ascii")
             e01_config.chmod(0o664)
             e01_config_inode = e01_config.stat().st_ino
-            (endpoint / "10-remote.toml.example").write_text(
+            (endpoint / "00-remote.toml.example").write_text(
                 "updated endpoint config\n", encoding="ascii"
             )
-            (other_input / "20-local.toml.example").write_text(
+            (other_input / "00-local.toml.example").write_text(
                 "updated other input\n", encoding="ascii"
             )
             second = initialize()
@@ -572,11 +549,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(e01_config.stat().st_ino, e01_config_inode)
             self.assertEqual(
                 installed_example.read_text(),
-                "updated endpoint config\n",
+                "endpoint config\n",
             )
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
             self.assertEqual(
-                installed_other_example.read_text(), "updated other input\n"
+                installed_other_example.read_text(), "other input\n"
             )
             provider_state = file_state(provider_config)
             deployment_targets_state = file_state(deployment_targets)

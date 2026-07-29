@@ -1,6 +1,2 @@
 implementation_ref = "other"
 runner_ref = "other_runner"
-
-secret_input_path = "batch-credentials.d"
-secret_example_template = "secrets/batch-credentials.d/10-worker.toml.example"
-secret_input_environment = "OTHER_SECRET_INPUT_PATH"

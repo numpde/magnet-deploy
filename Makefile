@@ -184,7 +184,7 @@ help:
 		'                                CONFIG_DIR is a host directory mounted read-only at /run/interpreter-config in the test container.' \
 		'                                Evaluate every configured model independently against the measured 1H fixture.' \
 		'                                This lane is potentially billable and is excluded from make check and CI.' \
-		'  Example: CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/openai-chat-completions.d" REPEATS=1' \
+		'  Example: CONFIG_DIR="$(CURDIR)/secrets/deployments/localhost/implementations/e01/openai-chat-completions.d" REPEATS=1' \
 		'' \
 		'Provider dependency lock (networked; also reused by the test image):' \
 		'  make provider/lock/check      Resolve and byte-check requirements.lock without checkout writes.' \

@@ -39,9 +39,9 @@ credential is never replaced silently.
 Do not copy the aggregate `providers.registration.json` or API runtime secrets:
 the former is imported by the API and the latter never belong in the provider.
 Interpreter credentials are separate: copy the initialized deployment's
-`10-remote.toml.example` to an ignored `*.toml` file in the same directory and
-fill in one usable endpoint, for example under
-`secrets/deployments/localhost/openai-chat-completions.d/`.
+`00-remote.toml.example` to an ignored `*.toml` file in the same directory and
+fill in one usable endpoint under
+`secrets/deployments/localhost/implementations/e01/openai-chat-completions.d/`.
 
 Review both `config/deployments/localhost/provider.toml` and
 `config/deployments/localhost/capabilities/e01.toml`. The first document owns
@@ -163,7 +163,7 @@ documented by `make help`.
 
 The model-behavior lane receives the interpreter endpoint directory as
 `CONFIG_DIR`; the production provider container mounts it read-only at
-`/run/secrets/magnet-provider/openai-chat-completions.d/`.
+`/run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d/`.
 
 ## Design map
 

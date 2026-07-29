@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import partial
+from pathlib import Path
 from typing import cast
 
 from magnet_provider.analysis_runtime import AnalysisRuntime
@@ -12,19 +13,18 @@ from magnet_provider.analysis_implementation_definition import (
     PreparedAnalysisRuntime,
 )
 from magnet_provider.controller import AnalysisFailurePolicy
+from magnet_provider.local_input import LocalDocumentSpec
 from magnet_provider.openai_chat_interpreter import (
     OpenAIChatEndpointSpec,
     bind_openai_chat_endpoints,
     load_openai_chat_endpoint_specs,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_config_v1 import (
+    MAXIMUM_DOCUMENT_BYTES,
     parse_e01_binding_config_v1,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01BindingConfig as _E01BindingConfig,
-)
-from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
-    E01DeploymentWiring,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH,
@@ -38,6 +38,23 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
     E01Runtime,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
+    RUNNER_SOCKET_NAME,
+)
+
+
+_IMPLEMENTATION_REF = IDENTITY.implementation_ref
+E01_BINDING_DOCUMENT = LocalDocumentSpec(
+    Path(f"/run/config/magnet-provider/capabilities/{_IMPLEMENTATION_REF}.toml"),
+    MAXIMUM_DOCUMENT_BYTES,
+)
+_INTERPRETER_CONFIG_PATH = Path(
+    f"/run/secrets/magnet-provider/implementations/{_IMPLEMENTATION_REF}/"
+    "openai-chat-completions.d"
+)
+_RUNNER_SOCKET_PATH = (
+    Path("/run/magnet/capabilities") / _IMPLEMENTATION_REF / RUNNER_SOCKET_NAME
+)
 
 
 def _prepare_runtime(
@@ -45,7 +62,6 @@ def _prepare_runtime(
     *,
     config: _E01BindingConfig,
     endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
-    wiring: E01DeploymentWiring,
 ) -> None:
     e01_runtime = cast(E01Runtime, runtime)
     e01_runtime.prepare(
@@ -57,7 +73,7 @@ def _prepare_runtime(
         interpretation_timeout_seconds=(
             config.interpreter.interpretation_timeout_seconds
         ),
-        runner_socket_path=str(wiring.provider_runner_socket_path),
+        runner_socket_path=str(_RUNNER_SOCKET_PATH),
         runner_startup_timeout_seconds=config.runner.startup_timeout_seconds,
         runner_request_timeout_seconds=config.runner.request_timeout_seconds,
     )
@@ -65,24 +81,20 @@ def _prepare_runtime(
 
 def prepare_e01_binding(
     config: _E01BindingConfig,
-    wiring: E01DeploymentWiring,
 ) -> PreparedAnalysisRuntime:
-    endpoint_specs = _endpoint_specs(wiring)
+    endpoint_specs = _endpoint_specs()
     return PreparedAnalysisRuntime(
         construct_runtime=E01Runtime,
         prepare_runtime=partial(
             _prepare_runtime,
             config=config,
             endpoint_specs=endpoint_specs,
-            wiring=wiring,
         ),
     )
 
 
 def prepare_e01_binding_document(
     raw: bytes,
-    *,
-    wiring: E01DeploymentWiring,
 ) -> PreparedAnalysisRuntime:
     try:
         config = parse_e01_binding_config_v1(raw)
@@ -91,18 +103,14 @@ def prepare_e01_binding_document(
             "binding_config",
             "invalid_configuration",
         ) from None
-    return prepare_e01_binding(config, wiring)
+    return prepare_e01_binding(config)
 
 
-def _endpoint_specs(
-    wiring: E01DeploymentWiring,
-) -> tuple[OpenAIChatEndpointSpec, ...]:
+def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:
     # Local parsing failures may contain paths or configured endpoint material.
     # Export only the reviewed stage and reason codes to the generic process.
     try:
-        return load_openai_chat_endpoint_specs(
-            wiring.interpreter_config_container_path
-        )
+        return load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_PATH)
     except ValueError:
         raise AnalysisImplementationPreparationError(
             "endpoint_specs",

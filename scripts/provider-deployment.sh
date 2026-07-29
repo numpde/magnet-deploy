@@ -173,8 +173,7 @@ product_runner_image_environment=
 product_gpu_device_environment=
 product_binding_config_path=
 product_binding_config_environment=
-product_secret_input_path=
-product_secret_input_environment=
+product_secret_root_environment=
 provider_product_id=
 
 retain_product_topology() {
@@ -190,15 +189,13 @@ retain_product_topology() {
 }
 
 retain_product_inputs() {
-    local key=$1 manifest=$2
+    local key=$1
     # The implementation ref fixes its deployed document and reviewed template name.
     product_binding_config_path="capabilities/$key.toml"
     implementation_binding_config_environment \
         product_binding_config_environment "$key"
-    read_implementation_path_component \
-        product_secret_input_path "$manifest" secret_input_path
-    read_implementation_fact \
-        product_secret_input_environment "$manifest" secret_input_environment
+    implementation_secret_root_environment \
+        product_secret_root_environment "$key"
 }
 
 retain_e01_proof_implementation() {
@@ -208,7 +205,7 @@ retain_e01_proof_implementation() {
     [[ "$key" == e01 ]] || fail 'E01 provider proof requires implementation e01'
     read_implementation_fact product_runner_ref "$manifest" runner_ref
     retain_product_topology "$key" "$manifest"
-    retain_product_inputs "$key" "$manifest"
+    retain_product_inputs "$key"
 }
 
 read_toml_string() {
@@ -255,15 +252,6 @@ read_implementation_fact() {
     fact_output=$fact_value
 }
 
-read_implementation_path_component() {
-    local -n component_output=$1
-    local manifest=$2 name=$3 component
-    read_implementation_fact component "$manifest" "$name" || return
-    [[ "$component" != . && "$component" != .. && "$component" != */* ]] ||
-        fail "provider implementation $name must be one path component: $manifest"
-    component_output=$component
-}
-
 visit_provider_implementations() {
     local callback=$1 manifest key
     shift
@@ -298,6 +286,11 @@ implementation_binding_config_environment() {
     environment_output="${2^^}_BINDING_CONFIG_PATH"
 }
 
+implementation_secret_root_environment() {
+    local -n environment_output=$1
+    environment_output="${2^^}_SECRET_ROOT"
+}
+
 product_declares_runner_service() {
     local observed=$1 ref expected
     for ref in "${!product_implementation_refs_seen[@]}"; do
@@ -318,7 +311,7 @@ product_declares_runner_volume() {
 
 retain_product_implementation_manifest() {
     local manifest="$repo_root/$1" key
-    read_implementation_path_component key "$manifest" implementation_ref
+    read_implementation_fact key "$manifest" implementation_ref
     [[ "$key" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && ${#key} -le 128 ]] ||
         fail "provider implementation ref must be bounded lower-snake: $manifest"
     [[ -z "${product_implementation_refs_seen[$key]+declared}" ]] ||
@@ -389,52 +382,6 @@ read_selected_gpu() {
 load_e01_provider_proof() {
     load_provider_product_declaration
     visit_provider_implementations retain_e01_proof_implementation
-}
-
-claim_render_namespace() {
-    local -n claims=$1
-    local kind=$2 value=$3 key=$4 index="$2:$3"
-    [[ -z "${claims[$index]+claimed}" ]] ||
-        fail "provider implementations ${claims[$index]} and $key share $kind: $value"
-    claims[$index]=$key
-}
-
-claim_implementation_render_namespaces() {
-    local key=$1 manifest=$2 claims_name=$3 value
-    implementation_runner_image_environment value "$key"
-    claim_render_namespace \
-        "$claims_name" environment "$value" "$key" || return
-    implementation_gpu_device_environment value "$key"
-    claim_render_namespace \
-        "$claims_name" environment "$value" "$key" || return
-    implementation_binding_config_environment value "$key"
-    claim_render_namespace \
-        "$claims_name" environment "$value" "$key" || return
-    read_implementation_fact value "$manifest" secret_input_environment || return
-    claim_render_namespace \
-        "$claims_name" environment "$value" "$key" || return
-    read_implementation_path_component value "$manifest" secret_input_path || return
-    claim_render_namespace \
-        "$claims_name" 'secret input path' "$value" "$key"
-}
-
-seed_provider_render_namespaces() {
-    local claims_name=$1 field
-    for field in IMAGE_PLATFORM PROVIDER_IMAGE_REF PROVIDER_CONFIG_PATH \
-        PROVIDER_SIGNING_CREDENTIAL_PATH PROVIDER_DEPLOYMENT \
-        PROVIDER_STOP_GRACE_SECONDS PROVIDER_MAXIMUM_SHUTDOWN_DRAIN_SECONDS \
-        PROVIDER_STARTUP_WAIT_SECONDS LOCALHOST_CA_CERTIFICATE_PATH; do
-        claim_render_namespace \
-            "$claims_name" environment "$field" provider || return
-    done
-}
-
-load_provider_product_rendering() {
-    load_provider_product_declaration || return
-    local -A namespaces=()
-    seed_provider_render_namespaces namespaces || return
-    visit_provider_implementations \
-        claim_implementation_render_namespaces namespaces || return
 }
 
 read_runner_compose_environments() {
@@ -542,7 +489,7 @@ visit_selected_implementations() {
 export_product_implementation_inputs() {
     [[ $# -eq 2 ]] || fail 'provider implementation input export is incomplete'
     export "$product_binding_config_environment=$1"
-    export "$product_secret_input_environment=$2"
+    export "$product_secret_root_environment=$2"
 }
 
 export_runner_compose_inputs() {
@@ -661,9 +608,15 @@ freeze_provider_input_directory() (
     shopt -s dotglob nullglob
     local entry
     for entry in "$source"/*; do
-        [[ -f "$entry" && ! -L "$entry" ]] ||
-            fail "provider input directory contains a non-file entry: $entry"
-        freeze_provider_input_file "$entry" "$destination/${entry##*/}" || return
+        if [[ -f "$entry" && ! -L "$entry" ]]; then
+            freeze_provider_input_file \
+                "$entry" "$destination/${entry##*/}" || return
+        elif [[ -d "$entry" && ! -L "$entry" ]]; then
+            freeze_provider_input_directory \
+                "$entry" "$destination/${entry##*/}" || return
+        else
+            fail "provider input tree contains an unsupported entry: $entry"
+        fi
     done
     provider_input_apply_directory_acl "$destination"
 )
@@ -1712,7 +1665,7 @@ run_e01_provider_check() (
     local peer_fixture="$fixture_directory/peer"
     local binding_fixture="$provider_fixture/$product_binding_config_path"
     local implementation_fixture="${binding_fixture%/*}"
-    local interpreter_fixture="$provider_fixture/$product_secret_input_path"
+    local interpreter_fixture="$provider_fixture/openai-chat-completions.d"
     local secret_access="$repo_root/scripts/provider-secret-access.sh"
     require_source_file "$secret_access"
     # shellcheck source=scripts/provider-secret-access.sh
@@ -1764,7 +1717,7 @@ run_e01_provider_check() (
     export PROVIDER_CHECK_FIXTURE_IMAGE_REF="$fixture_image_id"
     export PROVIDER_CONFIG_PATH="$provider_fixture/provider.toml"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$provider_fixture/provider.signing.private.json"
-    export_product_implementation_inputs "$binding_fixture" "$interpreter_fixture"
+    export_product_implementation_inputs "$binding_fixture" "$provider_fixture"
     export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture/server-a-ca.crt"
     export PROVIDER_CHECK_PEER_DIRECTORY="$peer_fixture"
     export PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER="$interpreter_outage_container_path"
@@ -2121,16 +2074,13 @@ render_deployment_composition() (
 )
 
 freeze_implementation_input_bundle() {
-    local key=$1 manifest=$2 live_config=$3 secret_root=$4 stage=$5
-    local secret_component
-    read_implementation_path_component \
-        secret_component "$manifest" secret_input_path || return
+    local key=$1 _manifest=$2 live_config=$3 secret_root=$4 stage=$5
     freeze_provider_input_file \
         "$live_config/capabilities/$key.toml" \
         "$stage/config/capabilities/$key.toml" || return
     freeze_provider_input_directory \
-        "$secret_root/$secret_component" \
-        "$stage/secrets/$secret_component"
+        "$secret_root/implementations/$key" \
+        "$stage/secrets/implementations/$key"
 }
 
 stage_deployment_input_bundle() {
@@ -2152,8 +2102,8 @@ stage_deployment_input_bundle() {
 
     stage_output="$(mktemp -d "$bundle_root/.staging.XXXXXXXXXX")" || return
     bundle_output="$bundle_root/generation-${stage_output##*.staging.}"
-    install -d -m 0700 -- \
-        "$stage_output/config/capabilities" "$stage_output/secrets" || return
+    install -d -m 0700 -- "$stage_output/config/capabilities" \
+        "$stage_output/secrets/implementations" || return
     freeze_provider_input_file \
         "$live_config/provider.toml" "$stage_output/config/provider.toml" || return
     freeze_provider_input_file \
@@ -2172,7 +2122,7 @@ publish_deployment_input_bundle() {
     local stage=$1 bundle=$2
     chmod 0500 -- \
         "$stage" "$stage/config" "$stage/config/capabilities" \
-        "$stage/secrets" || return
+        "$stage/secrets" "$stage/secrets/implementations" || return
     sync -f "$stage" || return
     mv -T -- "$stage" "$bundle" || return
     sync -f "${bundle%/*}"
@@ -2207,17 +2157,14 @@ prune_superseded_input_bundles() (
 )
 
 export_implementation_provider_inputs() {
-    local key=$1 manifest=$2 deployment=$3 secret_component
+    local key=$1 _manifest=$2 deployment=$3
     local binding_environment secret_environment
     local binding="$repo_root/config/deployments/$deployment/capabilities/$key.toml"
-    read_implementation_path_component \
-        secret_component "$manifest" secret_input_path || return
-    local secret="$repo_root/secrets/deployments/$deployment/$secret_component"
+    local secret="$repo_root/secrets/deployments/$deployment/implementations/$key"
     require_source_file "$binding" || return
     require_source_directory "$secret" || return
     implementation_binding_config_environment binding_environment "$key"
-    read_implementation_fact \
-        secret_environment "$manifest" secret_input_environment || return
+    implementation_secret_root_environment secret_environment "$key"
     export "$binding_environment=$binding" "$secret_environment=$secret"
 }
 
@@ -2317,16 +2264,13 @@ append_frozen_implementation_runner() {
 }
 
 append_frozen_implementation_provider() {
-    local key=$1 manifest=$2 bundle=$3 files_name=$4 secret_component
+    local key=$1 manifest=$2 bundle=$3 files_name=$4
     local binding_environment secret_environment
     local -n files=$files_name
-    read_implementation_path_component \
-        secret_component "$manifest" secret_input_path || return
     implementation_binding_config_environment binding_environment "$key"
-    read_implementation_fact secret_environment \
-        "$manifest" secret_input_environment || return
+    implementation_secret_root_environment secret_environment "$key"
     export "$binding_environment=$bundle/config/capabilities/$key.toml" || return
-    export "$secret_environment=$bundle/secrets/$secret_component" || return
+    export "$secret_environment=$bundle/secrets/implementations/$key" || return
     files+=(-f "${manifest%/*}/provider.compose.yml")
 }
 
@@ -2697,7 +2641,7 @@ run_deployment_up() (
 
     local revision
     capture_clean_checkout_revision revision deployment-up
-    load_provider_product_rendering
+    load_provider_product_declaration
 
     local provider_input_id
     status=0
@@ -2969,35 +2913,6 @@ publish_config_if_absent() {
     clear_initialization_stage
 }
 
-refresh_implementation_input_example() {
-    local source=$1 destination=$2
-    if [[ -e "$destination" || -L "$destination" ]]; then
-        [[ -f "$destination" && ! -L "$destination" ]] ||
-            fail "deployment implementation input example is not a regular file: $destination"
-        local comparison_status=0
-        cmp -s -- "$source" "$destination" || comparison_status=$?
-        if (( comparison_status == 130 || comparison_status == 143 )); then
-            exit "$comparison_status"
-        fi
-        (( comparison_status != 0 )) || return 0
-        (( comparison_status == 1 )) ||
-            fail "cannot compare deployment implementation input example: $destination"
-    fi
-
-    create_initialization_stage \
-        "${destination%/*}/.${destination##*/}.tmp.XXXXXX" \
-        "cannot create a staged deployment implementation input beside: $destination"
-    if ! run_initialization_effect \
-        install -m 0600 -- "$source" "$initialization_stage"; then
-        fail "cannot stage deployment implementation input example: $destination"
-    fi
-    if ! run_initialization_effect \
-        mv -fT -- "$initialization_stage" "$destination"; then
-        fail "cannot refresh deployment implementation input example: $destination"
-    fi
-    initialization_stage=''
-}
-
 require_controlled_directory() {
     local path=$1 description=$2 control=$3
     [[ -d "$path" && ! -L "$path" ]] ||
@@ -3054,61 +2969,54 @@ with_implementation_initialization_paths() {
     local key=$1 manifest=$2 callback=$3
     local config_directory=$4 secret_directory=$5
     shift 5
-    local secret_path secret_template
-    read_implementation_path_component secret_path "$manifest" secret_input_path
-    read_implementation_fact secret_template "$manifest" secret_example_template
     local binding_config="$config_directory/capabilities/$key.toml"
-    local input_directory="$secret_directory/$secret_path"
     "$callback" "$key" "${manifest%/*}/$key.toml.example" \
         "$binding_config" "${binding_config%/*}" \
-        "$repo_root/$secret_template" \
-        "$input_directory/${secret_template##*/}" "$input_directory" "$@"
+        "${manifest%/*}/secrets" \
+        "$secret_directory/implementations/$key" "$@"
 }
 
 preflight_implementation_initialization() {
     local key=$1 binding_template=$2 binding_config=$3 implementation_directory=$4
-    local input_template=$5 input_example=$6 input_directory=$7
-    local -n destinations=$8
+    local example_root=$5 input_root=$6
     require_source_file "$binding_template"
-    require_source_file "$input_template"
-    claim_implementation_destination \
-        destinations "$input_example" "$key" 'input example'
+    [[ ! -e "$example_root" && ! -L "$example_root" ]] ||
+        require_source_directory "$example_root"
     preflight_directory "$implementation_directory" \
         "deployment implementation $key config path" owner-write
-    preflight_directory "$input_directory" \
+    preflight_directory "$input_root" \
         "deployment implementation $key input path" owner-write
     preflight_destination_file "$binding_config" \
         "implementation $key binding config" owner
-    preflight_destination_file "$input_example" \
-        "deployment implementation $key input example" owner-write
 }
 
-claim_implementation_destination() {
-    local -n claims=$1
-    local destination=$2 key=$3 description=$4
-    [[ -z "${claims[$destination]+claimed}" ]] || fail \
-        "provider implementations ${claims[$destination]} and $key share one $description: $destination"
-    claims[$destination]=$key
+copy_implementation_secret_examples() {
+    local source=$1 destination=$2
+    if [[ -e "$source" || -L "$source" ]]; then
+        run_initialization_effect \
+            cp -a --no-clobber -- "$source/." "$destination/" || return
+        run_initialization_effect chmod -R u+rwX,go-rwx -- "$destination"
+    fi
 }
 
 publish_implementation_initialization() {
     local key=$1 binding_template=$2 binding_config=$3 implementation_directory=$4
-    local input_template=$5 input_example=$6 input_directory=$7
+    local example_root=$5 input_root=$6
     ensure_directory "$implementation_directory" 0755 \
         "deployment implementation $key config path" owner-write
-    ensure_directory "$input_directory" 0700 \
+    ensure_directory "$input_root" 0700 \
         "deployment implementation $key input path" owner-write
     publish_config_if_absent "$binding_template" "$binding_config"
     normalize_file_control "$binding_config" "implementation $key binding config"
-    refresh_implementation_input_example "$input_template" "$input_example"
+    copy_implementation_secret_examples "$example_root" "$input_root"
 }
 
 describe_implementation_initialization() {
     local key=$1 _binding_template=$2 binding_config=$3
-    local _implementation_directory=$4 _input_template=$5 _input_example=$6
-    local input_directory=$7
-    printf '  Implementation %s:\n    Edit: %s\n    Add input: %s/*.toml\n' "$key" \
-        "${binding_config#"$repo_root/"}" "${input_directory#"$repo_root/"}"
+    local _implementation_directory=$4 example_root=$5 input_root=$6
+    printf '  Implementation %s:\n    Edit: %s\n    Private inputs: %s\n    Reviewed examples: %s\n' \
+        "$key" "${binding_config#"$repo_root/"}" \
+        "${input_root#"$repo_root/"}" "${example_root#"$repo_root/"}"
 }
 
 initialize_deployment() {
@@ -3125,10 +3033,9 @@ initialize_deployment() {
     local secret_parent="$repo_root/secrets/deployments"
     local config_directory="$config_parent/$deployment"
     local secret_directory="$secret_parent/$deployment"
+    local implementation_secret_directory="$secret_directory/implementations"
     local provider_config="$config_directory/provider.toml"
     local deployment_targets="$config_directory/deployment.toml"
-    local -A implementation_input_destinations=()
-
     require_source_file "$provider_targets_example"
     require_deployment_targets "$provider_targets_example"
 
@@ -3139,12 +3046,13 @@ initialize_deployment() {
     preflight_directory "$secret_parent" 'deployment secret parent' owner-write
     preflight_directory "$config_directory" 'deployment config path' owner-write
     preflight_directory "$secret_directory" 'deployment secret path' owner-write
+    preflight_directory "$implementation_secret_directory" \
+        'deployment implementation secret path' owner-write
     preflight_destination_file "$provider_config" 'deployment config' owner
     preflight_destination_file "$deployment_targets" \
         'deployment target selection' owner
     visit_provider_implementations with_implementation_initialization_paths \
-        preflight_implementation_initialization "$config_directory" "$secret_directory" \
-        implementation_input_destinations
+        preflight_implementation_initialization "$config_directory" "$secret_directory"
 
     initialization_started=1
     trap finish_initialization EXIT
@@ -3152,6 +3060,8 @@ initialize_deployment() {
     ensure_directory "$secret_parent" 0700 'deployment secret parent' owner-write
     ensure_directory "$config_directory" 0755 'deployment config path' owner-write
     ensure_directory "$secret_directory" 0700 'deployment secret path' owner-write
+    ensure_directory "$implementation_secret_directory" 0700 \
+        'deployment implementation secret path' owner-write
     publish_config_if_absent "$config_template" "$provider_config"
     normalize_file_control "$provider_config" 'deployment config'
     publish_config_if_absent "$provider_targets_example" "$deployment_targets"
@@ -3518,7 +3428,7 @@ list_deployments() {
 }
 
 case "$action" in
-    config) load_provider_product_rendering ;;
+    config) load_provider_product_declaration ;;
     provider-build) load_provider_product_declaration ;;
     status) load_provider_product_declaration ;;
     runner-logs) load_provider_product_declaration ;;
