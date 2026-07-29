@@ -120,13 +120,20 @@ normal trust roots. Choose the generation deliberately and keep it stable over
 ordinary restarts; changing it creates a new provider attempt-key domain.
 
 Review E01 runner and interpreter deadlines independently in
-`config/deployments/nmr-dapp32-com/capabilities/e01.toml`.
+`config/deployments/nmr-dapp32-com/implementations/e01.toml`.
 
 Install one operator-approved live OpenAI-compatible endpoint as a `*.toml`
 file under
-`secrets/deployments/nmr-dapp32-com/openai-chat-completions.d/`. The checked-in
-`10-remote.toml.example` documents its shape. Reusing another deployment's
-endpoint is an explicit credential-sharing decision, not a default.
+`secrets/deployments/nmr-dapp32-com/implementations/e01/openai-chat-completions.d/`.
+The checked-in
+`models/e_01_jvae_nmrexp/provider/secrets/openai-chat-completions.d/00-remote.toml.example`
+documents its shape. Reusing another deployment's endpoint is an explicit
+credential-sharing decision, not a default.
+
+Deployments created before the implementation-path cutover are not migrated or
+searched automatically. Move the reviewed binding document and endpoint into
+the paths above, or reinitialize and re-enter them, before replacement. The
+deployment command deliberately has no fallback to retired locations.
 
 Keep the live endpoint file operator-only. Deployment startup copies it into the
 private provider-readable input generation used for validation, activation, and

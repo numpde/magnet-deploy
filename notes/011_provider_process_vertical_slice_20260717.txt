@@ -616,15 +616,15 @@ Configuration and credential authority
 --------------------------------------
 
 The executable accepts one argument: the path to a strict provider process
-policy. The selected product separately names each binding document. Live
+policy. Each selected implementation binding owns its document path. Live
 configuration and secrets mount at fixed paths:
 
     /run/config/magnet-provider/provider.toml
-    /run/config/magnet-provider/capabilities/e01.toml
+    /run/config/magnet-provider/implementations/e01.toml
     /run/config/magnet-provider/server-a-ca.crt       localhost modifier only
     /run/secrets/magnet-provider/provider.signing.private.json
-    /run/secrets/magnet-provider/openai-chat-completions.d/*.toml
-    /run/magnet/capabilities/e01/runner.sock
+    /run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d/*.toml
+    /run/magnet/implementations/e01/runner.sock
     /run/magnet-provider/status
 
 The operator-supplied provider TOML owns shared process and generic lane policy:

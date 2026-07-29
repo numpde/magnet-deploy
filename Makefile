@@ -134,7 +134,7 @@ help:
 		'  make provider/deployment/up DEPLOYMENT=<name>' \
 		'                                Select input-matched local images, resolve them once to exact Docker image IDs,' \
 		'                                and validate current startup inputs.' \
-		'                                Then reconcile that runner, start that provider, and verify both running image IDs.' \
+		'                                Then reconcile the selected runners, start the provider, and verify every running image ID.' \
 		'                                Runner startup and provider readiness each have bounded waits.' \
 		'                                Initial health requires a ready runner and one protocol-valid NMR API feed response.' \
 		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
@@ -148,7 +148,7 @@ help:
 		'                                Set [server_a].origin in config/deployments/<name>/provider.toml to the intended URL.' \
 		'                                This modifier neither rewrites nor probes that endpoint.' \
 		'  make provider/deployment/status DEPLOYMENT=<name>' \
-		'                                Show image input ID, build revision, target, container state, checkout, retained volumes, then lifecycle.' \
+		'                                Show provider identity, each implementation runner, checkout, retained volumes, then lifecycle.' \
 		'                                Read-only; an exited provider is reported as exited, not hidden by stale health.' \
 		'  make provider/logs DEPLOYMENT=<name>' \
 		'                                Show the last 200 provider-process log lines, then follow live output.' \
@@ -162,7 +162,7 @@ help:
 		'                                Hold the fake interpreter unavailable, observe unready:analysis, then prove recovery' \
 		'                                and completion inside the same Attempt. Opt-in; excluded from make check.' \
 		'  make provider/deployment/down DEPLOYMENT=<name>' \
-		'                                Stop and remove the provider and runner containers.' \
+		'                                Stop and remove the provider and all selected runner containers.' \
 		'                                Safe to repeat; preserves project volumes and the private terminal-delivery record.' \
 		'                                Also leaves images, configuration, credentials, and model artifacts.' \
 		'' \

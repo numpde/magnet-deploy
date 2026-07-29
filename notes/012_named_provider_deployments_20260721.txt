@@ -7,26 +7,39 @@ config/
   deployments/
     localhost/
       provider.toml
-      capabilities/
+      deployment.toml
+      implementations/
         e01.toml
     prod/
       provider.toml
-      capabilities/
+      deployment.toml
+      implementations/
         e01.toml
 
 secrets/
-  openai-chat-completions.d/
-    10-remote.toml.example
   deployments/
     localhost/
       provider.signing.private.json
-      openai-chat-completions.d/
-        10-openai.toml
+      implementations/
+        e01/
+          openai-chat-completions.d/
+            00-remote.toml.example
+            10-openai.toml
     prod/
       provider.signing.private.json
-      openai-chat-completions.d/
-        10-openai.toml
+      implementations/
+        e01/
+          openai-chat-completions.d/
+            00-remote.toml.example
+            10-openai.toml
 ```
+
+The reviewed E01 endpoint example lives with its implementation at
+`models/e_01_jvae_nmrexp/provider/secrets/openai-chat-completions.d/00-remote.toml.example`.
+Initialization projects that tree into a named deployment without making the
+checked-in example an operator credential. The `10-openai.toml` entries above
+represent operator-created live configuration; initialization does not create
+them.
 
 Each deployment owns:
 
@@ -48,9 +61,11 @@ Operator surface
 
 `make help` is the sole current command authority. The design requires named
 deployment selection for initialization, configuration, startup, status, logs,
-teardown, credential installation, and secret preparation. Only composition
-and startup additionally select a runner and target; the localhost variant is
-an explicit same-host routing and trust overlay on those two operations.
+teardown, credential installation, and secret preparation. The provider product
+selects its implementations and runners; the named deployment's
+`deployment.toml` selects one target and optional GPU device for each
+implementation. The localhost variant is an explicit same-host routing and
+trust overlay on composition and startup.
 
 Smart credential installation
 =============================

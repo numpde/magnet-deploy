@@ -104,6 +104,10 @@ must check the complete frozen composition before incumbent shutdown:
 Every selected derived runner service and volume must be present. Do not parse
 fragments separately or validate complete YAML. Missing environment inputs are
 left to Compose's required interpolation, which already fails before effects.
+The implementation inventory and Compose fragments remain two peer authorities
+at this boundary. The effective rendered-plan check is the narrow guard; a
+third manifest renderer or fragment parser would add authority rather than
+remove it.
 
 Implemented sequence
 --------------------
@@ -122,6 +126,9 @@ Implemented sequence
    examples, and environment names from the manifest.
 10. Let each implementation's reviewed `secrets/` tree define its example
     layout without a second manifest.
+11. Rename operator, frozen-generation, container-config, and runner-session
+    paths from `capabilities` to `implementations` without a compatibility
+    lookup or migration layer.
 
 Good and bad practice
 ---------------------

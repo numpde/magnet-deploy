@@ -66,15 +66,15 @@ Execution
 The operator surface is one explicit lane:
 
     make interpreter/model-behavior \
-      CONFIG_DIR=~/repos/magnet-deploy/secrets/openai-chat-completions.d \
+      CONFIG_DIR=~/repos/magnet-deploy/secrets/deployments/localhost/implementations/e01/openai-chat-completions.d \
       REPEATS=1
 
 `CONFIG_DIR` is an existing absolute directory on the host running Make. The
 lane validates that host path and mounts it read-only as
 `/run/interpreter-config` in the disposable test container; the harness sees
 only that mount path. The intended production provider-container path,
-`/run/secrets/magnet-provider/openai-chat-completions.d/`, belongs to future
-deployment composition and is not the meaning of this test-lane argument.
+`/run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d/`,
+is not the meaning of this test-lane argument.
 
 Load configuration through the production endpoint loader, then evaluate each
 configured endpoint independently. Runtime fallback must not mask or
