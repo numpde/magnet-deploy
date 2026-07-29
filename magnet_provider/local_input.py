@@ -222,7 +222,7 @@ def _open_file(path: Path) -> int:
 
 def _open_directory(path: Path) -> int:
     try:
-        descriptor = os.open(
+        return os.open(
             path,
             os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
         )
@@ -230,25 +230,6 @@ def _open_directory(path: Path) -> int:
         raise LocalInputSnapshotError(
             LocalInputFailureReason.DIRECTORY_UNREADABLE
         ) from None
-    validated = False
-    try:
-        _require_directory_descriptor(descriptor)
-        validated = True
-        return descriptor
-    finally:
-        if not validated:
-            _close_owned(lambda: os.close(descriptor), preserve_failure=True)
-
-
-def _require_directory_descriptor(descriptor: int) -> None:
-    try:
-        is_directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)
-    except OSError:
-        raise LocalInputSnapshotError(
-            LocalInputFailureReason.DIRECTORY_UNREADABLE
-        ) from None
-    if not is_directory:
-        raise LocalInputSnapshotError(LocalInputFailureReason.DIRECTORY_UNREADABLE)
 
 
 def _read_selected_names(

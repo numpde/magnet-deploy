@@ -340,27 +340,6 @@ class LocalDirectorySnapshotTests(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(selected_call[0][2])
 
-    def test_unexpected_directory_validation_failure_closes_descriptor(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            descriptors: list[int] = []
-            original_open = os.open
-
-            def capture_open(*args: object, **kwargs: object) -> int:
-                descriptor = original_open(*args, **kwargs)
-                descriptors.append(descriptor)
-                return descriptor
-
-            with patch("magnet_provider.local_input.os.open", capture_open), patch(
-                "magnet_provider.local_input._require_directory_descriptor",
-                side_effect=RuntimeError("sentinel"),
-            ):
-                with self.assertRaisesRegex(RuntimeError, "sentinel"):
-                    _read_directory(directory)
-
-            with self.assertRaises(OSError):
-                os.fstat(descriptors[0])
-
     def test_directory_close_failure_is_classified_or_preserves_primary(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
