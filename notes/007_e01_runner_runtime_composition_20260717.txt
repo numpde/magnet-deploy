@@ -139,18 +139,13 @@ Compose policy, retry loops, environment parsing, or process control.
 `E01RunnerBootOwner`
 ~~~~~~~~~~~~~~~~~~~~
 
-Add `models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_boot_owner.py` with one concrete
-`E01RunnerBootOwner`. The name limits its authority: it owns the provider's
-current loaded-boot attachment, while Compose owns runner processes. It is
-E01-scoped because E01 is the only current consumer and because it constructs
-`E01Runner`; do not introduce a generic lifecycle base class, runner registry,
-factory, or plug-in framework.
-
-DESIGN-SMELL: The single-consumer premise no longer settles this boundary once
-one provider may compose runners for several analysis kinds. The prohibition
-currently leaves reusable per-runner cancellation and ownership mechanics
-inside the E01 binding; revisiting that seam does not imply a registry, base
-class, or plug-in framework.
+`E01RunnerBootOwner` is the thin E01 adapter over the concrete generic
+`SingleRunnerBootOwner`. The generic owner holds attachment, startup
+interruption, serialized use, retirement, and idempotent close. The adapter
+supplies E01 socket attachment, readiness, frame, and request policy;
+`E01Runner` supplies reuse eligibility. Compose continues to own runner
+processes; no runner registry, inheritance hierarchy, factory, or plug-in
+mechanism is involved.
 
 The owner holds zero or one `E01Runner` and structurally satisfies the existing
 `E01Generator` protocol. Its public surface is deliberately small:
@@ -295,17 +290,14 @@ composition. The real worker's success is the compatibility evidence. No
 parser extracts a value from Python source, and no large generated examples
 dataset enters this repository or an image.
 
-One stable Compose project represents the one deployed runner endpoint for a
-given `RUNNER` on a host. This first implementation intentionally admits only
-one such deployment; add an explicit deployment identity only when a second
-real same-runner deployment exists. CPU and CUDA overlays must refine the same
-single runner service and project-scoped UDS volume. `TARGET` changes the
-implementation of that service; it must not create a second project or permit
-CPU and CUDA supervisors to run concurrently for the same provider.
-
-DESIGN-SMELL: The one-selected-runner rule correctly excludes concurrent CPU
-and CUDA targets for the same runner implementation, but the topology has no
-separate axis for distinct analysis-kind runners owned by one provider.
+One named provider deployment composes one implementation-qualified runner
+service and session volume for each selected analysis implementation. Product
+order determines composition order. CPU and CUDA overlays refine the same
+runner service for one implementation and remain mutually exclusive for that
+implementation. The synthetic two-implementation replacement proof exercises
+distinct service and volume inventories, while real deployments check the
+effective Compose inventories before replacement effects. The production
+product still selects only E01.
 
 The explicit check uses a separate ephemeral project derived from the checkout,
 runner, and target. It disables production restart behavior, owns its own UDS
