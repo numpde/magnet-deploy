@@ -288,9 +288,10 @@ product_declares_implementation_fact() {
 }
 
 product_declares_runner_service() {
-    local service=$1 ref=${1#runner-}
-    [[ "$service" == "runner-$ref" && \
-        -n "${product_implementation_refs_seen[$ref]+declared}" ]]
+    local service=$1 ref
+    [[ "$service" == runner-?* ]] || return 1
+    ref=${service#runner-}
+    [[ -n "${product_implementation_refs_seen[$ref]+declared}" ]]
 }
 
 retain_product_implementation_manifest() {
