@@ -1847,13 +1847,12 @@ async def _run_selected_job(
                 ):
                     return 0
             case InputReadUnavailable() | StartNotDelivered():
-                if not await _wait_after_unavailability(
-                    status_board,
-                    implementation_ref=identity.implementation_ref,
-                    event_code="server_a_unavailable",
-                    poll_interval=poll_interval,
-                    pace=pace,
-                ):
+                status_board.set_feed_available(
+                    identity.implementation_ref,
+                    False,
+                )
+                _event("server_a_unavailable")
+                if await pace(stop_event, poll_interval):
                     return 0
                 return outcome
             case ExistingInProgress() | StartConflict():
@@ -1917,22 +1916,6 @@ async def _wait_for_processor_ready(
         if await pace(stop_event, poll_interval):
             return False
     return False
-
-
-async def _wait_after_unavailability(
-    status_board: AnalysisLaneStatusBoard,
-    *,
-    implementation_ref: str,
-    event_code: str,
-    poll_interval: float,
-    pace: _Pace,
-) -> bool:
-    stop_event = status_board.stop_event
-    status_board.set_feed_available(implementation_ref, False)
-    _event(event_code)
-    if await pace(stop_event, poll_interval):
-        return False
-    return True
 
 
 def _reconciliation_operator_facts(
