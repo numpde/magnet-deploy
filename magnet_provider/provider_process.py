@@ -1111,24 +1111,18 @@ def _construct_run_authority(
     credential: ProviderSigningCredential,
     failure_policy: AnalysisFailurePolicy,
 ) -> RunAuthority:
-    try:
-        generation = RunGenerationIdentity(
-            provider_ref=credential.provider_ref,
-            analysis_kind_ref=definition.identity.analysis_kind_ref,
-            generation_id=policy.generation_id,
-            scope=policy.generation_scope,
-        )
-        return RunAuthority(
-            generation=generation,
-            result_schema_id=definition.result_schema_id,
-            maximum_result_bytes=definition.maximum_result_bytes,
-            failure_policy=failure_policy,
-        )
-    except (TypeError, ValueError) as error:
-        raise _StartupValidationError(
-            stage="run_authority",
-            detail=str(error),
-        ) from None
+    generation = RunGenerationIdentity(
+        provider_ref=credential.provider_ref,
+        analysis_kind_ref=definition.identity.analysis_kind_ref,
+        generation_id=policy.generation_id,
+        scope=policy.generation_scope,
+    )
+    return RunAuthority(
+        generation=generation,
+        result_schema_id=definition.result_schema_id,
+        maximum_result_bytes=definition.maximum_result_bytes,
+        failure_policy=failure_policy,
+    )
 
 
 def _prepare_provider_http_profile(
