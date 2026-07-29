@@ -781,9 +781,6 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(outcome), maximum + 1)
 
     async def test_rejects_untransportable_analysis_kind_locally(self) -> None:
-        class Text(str):
-            pass
-
         async def reject_delivery(_request: httpx.Request) -> httpx.Response:
             raise AssertionError("invalid query reached HTTP delivery")
 
@@ -791,13 +788,12 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             transport=httpx.MockTransport(reject_delivery),
             trust_env=False,
         ) as http_client:
-            for value, error, message in (
-                ("é" * 100, ValueError, "bounded lower-snake key"),
-                (" private ", ValueError, "bounded lower-snake key"),
-                (Text("mol_from_1h_peaks"), TypeError, "must be a string"),
-            ):
+            for value in ("é" * 100, " private "):
                 with self.subTest(value_type=type(value).__name__):
-                    with self.assertRaisesRegex(error, message):
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        "bounded lower-snake key",
+                    ):
                         await _client(http_client).read_job_input(
                             job_ref="job:alpha",
                             analysis_kind_ref=value,

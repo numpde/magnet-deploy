@@ -865,8 +865,6 @@ def _api_request_instance(request_id: str) -> str:
 
 
 def _job_input_query(analysis_kind_ref: str) -> bytes:
-    if type(analysis_kind_ref) is not str:
-        raise TypeError("analysis_kind_ref must be a string")
     if not is_analysis_kind_ref(analysis_kind_ref):
         raise ValueError("analysis_kind_ref must be a bounded lower-snake key")
     encoded = analysis_kind_ref.encode("ascii")
