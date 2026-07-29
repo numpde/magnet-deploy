@@ -1239,7 +1239,7 @@ async def _admit_serially(
             pace=pace,
         ):
             return 0
-        feed_unready = True
+        awaiting_feed_recovery = True
         # Traverse Jobs with prior provider attempts once so current-generation
         # keys replay or are admitted before steady never-attempted polling.
         # Only a clean exhaustion proves it is safe to switch views.
@@ -1252,13 +1252,13 @@ async def _admit_serially(
                 maximum_pages=policy.feed_maximum_pages,
                 provider_client=provider_client,
             )
-            first_feed_outcome = True
+            is_first_feed_outcome = True
             async for feed_outcome in traversal:
                 if stop_event.is_set():
                     return 0
                 if (
-                    first_feed_outcome
-                    and feed_unready
+                    is_first_feed_outcome
+                    and awaiting_feed_recovery
                     and type(feed_outcome) in {JobFeedExhausted, SelectedJob}
                 ):
                     # A fresh feed result is the process root's single readiness
@@ -1267,11 +1267,11 @@ async def _admit_serially(
                     status_board.set_feed_available(
                         implementation.identity.implementation_ref, True
                     )
-                    feed_unready = False
-                first_feed_outcome = False
+                    awaiting_feed_recovery = False
+                is_first_feed_outcome = False
                 match feed_outcome:
                     case JobFeedExhausted():
-                        if feed_unready:
+                        if awaiting_feed_recovery:
                             # The selected-Job path already paced this outage.
                             # Start a fresh traversal now so only a new provider API
                             # response can restore readiness.
@@ -1290,11 +1290,11 @@ async def _admit_serially(
                             identity=implementation.identity,
                         )
                     case JobFeedUnavailable():
-                        if not feed_unready:
+                        if not awaiting_feed_recovery:
                             status_board.set_feed_available(
                                 implementation.identity.implementation_ref, False
                             )
-                        feed_unready = True
+                        awaiting_feed_recovery = True
                         _event("job_feed_unavailable")
                         if await pace(stop_event, poll_interval):
                             return 0
@@ -1318,7 +1318,7 @@ async def _admit_serially(
                             InputReadUnavailable,
                             StartNotDelivered,
                         }:
-                            feed_unready = True
+                            awaiting_feed_recovery = True
                         elif action is not None:
                             return action
                     case _:
