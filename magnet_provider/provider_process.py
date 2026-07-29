@@ -238,7 +238,7 @@ class _ProviderStatusBoard:
         facts.runner_ready = False
         self._publish_projection()
 
-    def set_hold(self, implementation_ref: str, status: str, /) -> None:
+    def set_hold(self, *, implementation_ref: str, status: str) -> None:
         if status not in _HOLD_STATUS_PRECEDENCE:
             raise ValueError("invalid provider hold status")
         self._lane(implementation_ref).hold_status = status
@@ -1904,10 +1904,10 @@ async def _run_selected_job(
             case InputReadUnavailable() | StartNotDelivered():
                 if not await _wait_after_unavailability(
                     status_board,
-                    identity.implementation_ref,
-                    "server_a_unavailable",
-                    poll_interval,
-                    pace,
+                    implementation_ref=identity.implementation_ref,
+                    event_code="server_a_unavailable",
+                    poll_interval=poll_interval,
+                    pace=pace,
                 ):
                     return 0
                 return outcome
@@ -1976,6 +1976,7 @@ async def _wait_for_processor_ready(
 
 async def _wait_after_unavailability(
     status_board: AnalysisLaneStatusBoard,
+    *,
     implementation_ref: str,
     event_code: str,
     poll_interval: float,
@@ -2191,7 +2192,10 @@ async def _hold(
 ) -> int:
     stop_event = status_board.stop_event
     status = _report_hold(outcome, identity=identity)
-    status_board.set_hold(implementation_ref, status)
+    status_board.set_hold(
+        implementation_ref=implementation_ref,
+        status=status,
+    )
     await stop_event.wait()
     return 1
 

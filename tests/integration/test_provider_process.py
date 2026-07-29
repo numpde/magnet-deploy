@@ -1001,7 +1001,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         board = _ready_status_board()
         with patch("magnet_provider.provider_process._publish_status") as publish:
             board.set_terminal_redelivery("e01", True)
-            board.set_hold("e01", "held:reconciliation")
+            board.set_hold(
+                implementation_ref="e01",
+                status="held:reconciliation",
+            )
             board.publish_fatal()
             board.publish_stopping()
 
