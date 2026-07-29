@@ -1,0 +1,94 @@
+PROVIDER HELLO ADOPTION
+=======================
+
+Status: planned against the implemented NMR API hello contract
+Date: 2026-07-29
+
+Purpose
+-------
+
+The provider should periodically publish one human-facing directory snapshot.
+This is presence and presentation evidence. It is not runner readiness, spare
+capacity, execution authorization, a lease, or proof that an analysis can
+succeed.
+
+Upstream state
+--------------
+
+NMR API commit be193fa implements:
+
+    POST /provider/v1/hello
+
+with request schema `nmr.provider.hello_request.v1`. At the time of this note,
+that commit is on the sibling repository's `agent/provider-hello` branch and
+has not reached its `main`. Magnet-deploy still pins 796f58e. Adoption should
+advance the reviewed projection only after the upstream contract is accepted.
+
+Ownership
+---------
+
+The authenticated credential supplies provider identity. The named provider
+deployment owns its display name, service description, and publication
+interval.
+
+Each `AnalysisImplementationDefinition` owns the description paired with its
+existing `analysis_kind_ref`. `ProviderProduct.implementations` is the sole
+source of the aggregate offering list and its stable order.
+
+The runner, deployment target, GPU choice, interpreter endpoints, Compose
+service names, and implementation ref are not hello content.
+
+Runtime boundary
+----------------
+
+One process-owned publisher sends the complete product snapshot immediately
+and then at one configured interval. Repeating the same presentation is a new
+presence observation, so response loss does not require an idempotency key;
+the next complete publication reconciles the directory state.
+
+Delivery unavailability or uncertainty must not stop analysis lanes or become
+a scientific failure. Local request invariants and upstream response-contract
+drift remain process failures. The process parent owns the publisher task and
+must cancel and join it during shutdown.
+
+The HTTP adapter owns signing, canonical request bytes, response bounds, and
+response binding. It does not own publication cadence or retry policy.
+
+Minimal implementation sequence
+-------------------------------
+
+1. Advance the pinned upstream projection to the accepted hello contract.
+2. Add one exact hello request value, response parser, and HTTP-client method.
+3. Add provider presentation and one publication interval to shared operator
+   configuration.
+4. Add one bounded offering description to each implementation definition.
+5. Run one aggregate publisher beside the product lanes under parent-owned
+   cancellation and cleanup.
+6. Prove the exact wire snapshot, response binding, product order, repeated
+   publication, transient-failure independence, and task joining.
+
+Anti-slop guardrails
+--------------------
+
+Do not add freshness, leases, capacity, runner health, backoff tiers, partial
+updates, arbitrary metadata, or per-lane publishers. NMR API has not assigned
+those meanings to hello.
+
+Do not introduce packaged-markdown machinery, a registry, a discovery plug-in,
+or a family of hello exception types before a real consumer requires them. A
+bounded string is sufficient for current presentation text.
+
+Do not duplicate the upstream JSON Schema in local field-validation tests.
+Use the reviewed upstream projection for wire admissibility, and keep local
+tests on request identity, aggregation, lifecycle, and failure behavior.
+
+Changing the closed process configuration requires an explicit pre-release
+decision about the current `v1-2` bytes. Do not add a fallback decoder merely
+to avoid making that decision.
+
+Non-goals
+---------
+
+Hello does not change Job selection, feed admission, Attempt authority,
+terminal recovery, result delivery, or the one-implementation-per-analysis-kind
+product rule. Public provider discovery remains NMR API work.
