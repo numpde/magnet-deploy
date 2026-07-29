@@ -1,6 +1,5 @@
 implementation_ref = "e01"
 runner_ref = "test_runner"
-runner_service = "runner-e01"
 runner_volume = "runner-session-e01"
 runner_image_environment = "E01_RUNNER_IMAGE_REF"
 gpu_device_environment = "E01_GPU_DEVICE"

@@ -632,7 +632,6 @@ assert_preview_collision() {
         "$manifest"
 }
 
-assert_preview_collision runner_service provider service
 assert_preview_collision runner_volume runner-session-e01 volume
 assert_preview_collision \
     runner_image_environment E01_RUNNER_IMAGE_REF environment

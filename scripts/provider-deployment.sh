@@ -178,8 +178,8 @@ product_secret_input_environment=
 provider_product_id=
 
 retain_product_topology() {
-    local manifest=$1
-    read_implementation_fact product_runner_service "$manifest" runner_service
+    local key=$1 manifest=$2
+    implementation_runner_service product_runner_service "$key"
     read_implementation_fact \
         product_runner_image_environment "$manifest" runner_image_environment
     read_implementation_fact \
@@ -208,7 +208,7 @@ retain_e01_proof_implementation() {
     local key=$1 manifest=$2
     [[ "$key" == e01 ]] || fail 'E01 provider proof requires implementation e01'
     read_implementation_fact product_runner_ref "$manifest" runner_ref
-    retain_product_topology "$manifest"
+    retain_product_topology "$key" "$manifest"
     retain_product_inputs "$key" "$manifest"
 }
 
@@ -273,6 +273,11 @@ visit_provider_implementations() {
     done
 }
 
+implementation_runner_service() {
+    local -n service_output=$1
+    service_output="runner-$2"
+}
+
 product_declares_implementation_fact() {
     local field=$1 expected=$2 manifest observed
     for manifest in "${product_implementation_manifests[@]}"; do
@@ -280,6 +285,12 @@ product_declares_implementation_fact() {
         [[ "$observed" != "$expected" ]] || return 0
     done
     return 1
+}
+
+product_declares_runner_service() {
+    local service=$1 ref=${1#runner-}
+    [[ "$service" == "runner-$ref" && \
+        -n "${product_implementation_refs_seen[$ref]+declared}" ]]
 }
 
 retain_product_implementation_manifest() {
@@ -371,8 +382,6 @@ claim_render_namespace() {
 
 claim_implementation_render_namespaces() {
     local key=$1 manifest=$2 claims_name=$3 value field
-    read_implementation_fact value "$manifest" runner_service || return
-    claim_render_namespace "$claims_name" service "$value" "$key" || return
     read_implementation_fact value "$manifest" runner_volume || return
     claim_render_namespace "$claims_name" volume "$value" "$key" || return
     for field in runner_image_environment gpu_device_environment \
@@ -388,7 +397,6 @@ claim_implementation_render_namespaces() {
 
 seed_provider_render_namespaces() {
     local claims_name=$1 field
-    claim_render_namespace "$claims_name" service provider provider || return
     claim_render_namespace \
         "$claims_name" volume provider-state provider || return
     for field in IMAGE_PLATFORM PROVIDER_IMAGE_REF PROVIDER_CONFIG_PATH \
@@ -707,7 +715,7 @@ compose_inventory_contains() {
 
 require_implementation_compose_topology() {
     local key=$1 manifest=$2 services=$3 volumes=$4 service volume
-    read_implementation_fact service "$manifest" runner_service || return
+    implementation_runner_service service "$key"
     compose_inventory_contains "$services" "$service" || fail \
         "provider implementation $key has no $service service in the selected Compose topology"
     read_implementation_fact volume "$manifest" runner_volume || return
@@ -2412,7 +2420,7 @@ require_deployment_resource_ownership() {
             ((provider_count += 1))
             (( provider_count <= 1 )) || fail \
                 'Cannot begin provider replacement: the project has multiple durable provider services. No existing provider was stopped.'
-        elif product_declares_implementation_fact runner_service "$service"; then
+        elif product_declares_runner_service "$service"; then
             ((runner_counts[$service] += 1))
             (( runner_counts[$service] <= 1 )) || fail \
                 "Cannot begin provider replacement: the project has multiple durable $service services. No existing provider was stopped."
@@ -2600,17 +2608,17 @@ stop_provider_and_require_stable_stop() {
 }
 
 append_implementation_runner_service() {
-    local _key=$1 manifest=$2 _target=$3 _gpu=$4 services_name=$5 service
+    local key=$1 _manifest=$2 _target=$3 _gpu=$4 services_name=$5 service
     local -n service_output=$services_name
-    read_implementation_fact service "$manifest" runner_service || return
+    implementation_runner_service service "$key"
     service_output+=("$service")
 }
 
 verify_implementation_runner_image() {
-    local key=$1 manifest=$2 _target=$3 _gpu=$4
+    local key=$1 _manifest=$2 _target=$3 _gpu=$4
     local project=$5 composition=$6 images_name=$7 deployment=$8 service
     local -n images=$images_name
-    read_implementation_fact service "$manifest" runner_service || return
+    implementation_runner_service service "$key"
     require_running_service_image \
         "$project" "$composition" "$service" "${images[$key]}" \
         'The provider is stopped or absent; provider startup was not attempted.' \
@@ -3233,11 +3241,9 @@ run_deployment_down() {
 }
 
 retain_status_runner() {
-    local _key=$1 manifest=$2 counts_name=$3 service
+    local key=$1 _manifest=$2 counts_name=$3 service
     local -n counts=$counts_name
-    read_implementation_fact service "$manifest" runner_service || return
-    [[ "$service" != provider && -z "${counts[$service]+declared}" ]] ||
-        fail "provider product repeats status service: $service"
+    implementation_runner_service service "$key"
     counts[$service]=0
 }
 
@@ -3470,21 +3476,6 @@ append_implementation_choice() {
     choice_output+=("$key")
 }
 
-runner_service_for_implementation() {
-    local -n service_output=$1
-    local selected=$2 manifest key matched_service
-    for manifest in "${product_implementation_manifests[@]}"; do
-        read_implementation_fact key "$manifest" implementation_ref || return
-        [[ "$key" != "$selected" ]] || {
-            read_implementation_fact \
-                matched_service "$manifest" runner_service || return
-            service_output=$matched_service
-            return 0
-        }
-    done
-    fail 'IMPLEMENTATION must select one declared provider implementation'
-}
-
 follow_runner_logs() {
     local -a choices=()
     visit_provider_implementations append_implementation_choice choices || return
@@ -3492,7 +3483,9 @@ follow_runner_logs() {
     resolve_operator_input implementation IMPLEMENTATION \
         "${IMPLEMENTATION_INPUT_ORIGIN:-}" "${IMPLEMENTATION_INPUT:-}" \
         "${choices[@]}" || return
-    runner_service_for_implementation service "$implementation" || return
+    [[ -n "${product_implementation_refs_seen[$implementation]+declared}" ]] ||
+        fail 'IMPLEMENTATION must select one declared provider implementation'
+    implementation_runner_service service "$implementation"
     follow_deployment_logs runner "$service" "$implementation"
 }
 
