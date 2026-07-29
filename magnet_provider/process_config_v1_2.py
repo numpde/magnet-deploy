@@ -108,12 +108,6 @@ def _lane_policy(value: object) -> AnalysisLanePolicy:
     if type(value) is not dict:
         raise ValueError("provider configuration implementation must be a table")
     _require_fields("implementation", value, _LANE_FIELDS)
-    return _construct_lane_policy(value, *_lane_policy_tables(value))
-
-
-def _lane_policy_tables(
-    value: _Table,
-) -> tuple[_Table, _Table, _Table, _Table]:
     generation = _closed_table(
         value,
         "run_generation",
@@ -135,16 +129,6 @@ def _lane_policy_tables(
         "analysis_unavailable",
         frozenset({"initial_retry_interval_seconds", "maximum_retry_interval_seconds"}),
     )
-    return generation, feed, observation, retry
-
-
-def _construct_lane_policy(
-    value: _Table,
-    generation: _Table,
-    feed: _Table,
-    observation: _Table,
-    retry: _Table,
-) -> AnalysisLanePolicy:
     # Keep the generic lane schema visible here; binding-owned policy never
     # enters this projection.
     return AnalysisLanePolicy(

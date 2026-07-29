@@ -52,8 +52,22 @@ class AnalysisLanePolicy:
         if type(self.generation_scope) is not CreatedAtWindow:
             raise TypeError("generation_scope must be an exact CreatedAtWindow")
         _require_feed_bounds(self.feed_page_size, self.feed_maximum_pages)
-        poll, gap = _cadence_intervals(self)
-        initial, maximum = _retry_intervals(self)
+        poll = _positive_seconds(
+            self.operational_poll_interval_seconds,
+            "operational_poll_interval_seconds",
+        )
+        gap = _positive_seconds(
+            self.maximum_cancellation_observation_gap_seconds,
+            "maximum_cancellation_observation_gap_seconds",
+        )
+        initial = _positive_seconds(
+            self.analysis_unavailable_initial_retry_interval_seconds,
+            "analysis_unavailable_initial_retry_interval_seconds",
+        )
+        maximum = _positive_seconds(
+            self.analysis_unavailable_maximum_retry_interval_seconds,
+            "analysis_unavailable_maximum_retry_interval_seconds",
+        )
         if maximum < initial:
             raise ValueError("analysis retry maximum must not be below its initial value")
         object.__setattr__(self, "operational_poll_interval_seconds", poll)
@@ -115,29 +129,3 @@ def _require_feed_bounds(page_size: object, maximum_pages: object) -> None:
         raise TypeError("feed_maximum_pages must be an exact int")
     if maximum_pages < 1:
         raise ValueError("feed_maximum_pages must be positive")
-
-
-def _cadence_intervals(policy: AnalysisLanePolicy) -> tuple[float, float]:
-    return (
-        _positive_seconds(
-            policy.operational_poll_interval_seconds,
-            "operational_poll_interval_seconds",
-        ),
-        _positive_seconds(
-            policy.maximum_cancellation_observation_gap_seconds,
-            "maximum_cancellation_observation_gap_seconds",
-        ),
-    )
-
-
-def _retry_intervals(policy: AnalysisLanePolicy) -> tuple[float, float]:
-    return (
-        _positive_seconds(
-            policy.analysis_unavailable_initial_retry_interval_seconds,
-            "analysis_unavailable_initial_retry_interval_seconds",
-        ),
-        _positive_seconds(
-            policy.analysis_unavailable_maximum_retry_interval_seconds,
-            "analysis_unavailable_maximum_retry_interval_seconds",
-        ),
-    )
