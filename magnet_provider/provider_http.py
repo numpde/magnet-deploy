@@ -357,7 +357,7 @@ class ProviderHttpClient:
     ):
         if type(command) is not PreparedAttemptStart:
             raise TypeError("command must be an exact PreparedAttemptStart")
-        return await self._body_mutation(
+        return await self._attempt_mutation(
             method="POST",
             path=_ATTEMPT_START_PATH,
             body=command.canonical_body,
@@ -459,7 +459,7 @@ class ProviderHttpClient:
     ):
         if type(command) is not PreparedAttemptComplete:
             raise TypeError("command must be an exact PreparedAttemptComplete")
-        return await self._body_mutation(
+        return await self._attempt_mutation(
             method="POST",
             path=_ATTEMPT_COMPLETE_PATH,
             body=command.canonical_body,
@@ -480,7 +480,7 @@ class ProviderHttpClient:
     ):
         if type(command) is not PreparedAttemptFail:
             raise TypeError("command must be an exact PreparedAttemptFail")
-        return await self._body_mutation(
+        return await self._attempt_mutation(
             method="POST",
             path=_ATTEMPT_FAIL_PATH,
             body=command.canonical_body,
@@ -505,7 +505,7 @@ class ProviderHttpClient:
             raise TypeError(
                 "command must be an exact PreparedAttemptProgress"
             )
-        return await self._body_mutation(
+        return await self._attempt_mutation(
             method="PUT",
             path=_ATTEMPT_PROGRESS_PATH.format(
                 execution_attempt_ref=command.execution_attempt_ref,
@@ -515,7 +515,7 @@ class ProviderHttpClient:
             not_found=ExecutionAttemptNotFound(),
         )
 
-    async def _body_mutation(
+    async def _attempt_mutation(
         self,
         *,
         method: str,
