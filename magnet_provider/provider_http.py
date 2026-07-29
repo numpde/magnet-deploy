@@ -237,6 +237,8 @@ class ProviderHttpClient:
     ) -> datetime | ProviderHelloUnavailable:
         """Publish one complete presentation or report delivery unavailability."""
 
+        if type(command) is not PreparedProviderHello:
+            raise TypeError("command must be an exact PreparedProviderHello")
         request = self._signed_request(
             method="POST",
             path=_PROVIDER_HELLO_PATH,

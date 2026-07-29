@@ -4,6 +4,7 @@ import asyncio
 from base64 import urlsafe_b64encode
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from hashlib import sha256
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -77,7 +78,7 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.method, "POST")
         self.assertEqual(request.url.raw_path, b"/provider/v1/hello")
         self.assertEqual(await request.aread(), command.canonical_body)
-        self.assertIn("content-digest", request.headers)
+        _assert_json_body_signature(self, request)
 
     async def test_feed_get_emits_exact_first_and_continuation_targets(self) -> None:
         captured: list[httpx.Request] = []
@@ -262,29 +263,10 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             captured[1].headers["signature-input"],
         )
         request = captured[0]
-        digest = request.headers["content-digest"]
+        self.assertEqual(request.method, "POST")
         self.assertEqual(request.url.raw_path, b"/provider/v1/execution-attempts/start")
         self.assertEqual(request.headers["content-type"], "application/json")
-        _assert_signature(
-            self,
-            request,
-            components=(
-                "@method",
-                "@authority",
-                "@path",
-                "@query",
-                "content-type",
-                "content-digest",
-            ),
-            values={
-                "@method": "POST",
-                "@authority": _AUTHORITY,
-                "@path": "/provider/v1/execution-attempts/start",
-                "@query": "?",
-                "content-type": "application/json",
-                "content-digest": digest,
-            },
-        )
+        _assert_json_body_signature(self, request)
 
     async def test_progress_put_signs_the_path_identity_and_exact_body(self) -> None:
         captured: list[httpx.Request] = []
@@ -317,7 +299,7 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.assertEqual(await request.aread(), command.canonical_body)
-        _assert_progress_signature(self, request, nonce=_NONCE)
+        _assert_json_body_signature(self, request, nonce=_NONCE)
 
     async def test_concurrent_progress_requests_keep_independent_signatures(
         self,
@@ -369,7 +351,7 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
         for request in barrier.requests:
             command = expected_requests[request.url.path]
             self.assertEqual(await request.aread(), command.canonical_body)
-            _assert_progress_signature(
+            _assert_json_body_signature(
                 self, request, nonce=nonce_by_text[_signature_nonce(request)]
             )
 
@@ -387,6 +369,11 @@ class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
             failure_message="model unavailable",
         )
         cases = (
+            (
+                "publish_hello",
+                start_command,
+                "command must be an exact PreparedProviderHello",
+            ),
             (
                 "start_attempt",
                 fail_command,
@@ -555,17 +542,15 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mutation_maps_problem_facts_and_unavailability(self) -> None:
         cases = (
-            (404, _problem_response(404), ProviderJobNotFound()),
-            (409, _problem_response(409), ExecutionAttemptConflict()),
+            (_problem_response(404), ProviderJobNotFound()),
+            (_problem_response(409), ExecutionAttemptConflict()),
             (
-                408,
                 _problem_response(408),
                 ExecutionAttemptUnavailable(
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
                 ),
             ),
             (
-                408,
                 _problem_response(408, request_id_header="request:other"),
                 ProviderProtocolFailure(
                     ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
@@ -574,7 +559,6 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             ),
             *(
                 (
-                    status,
                     _unavailable_response(status),
                     ExecutionAttemptUnavailable(
                         ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
@@ -583,7 +567,6 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 for status in (500, 502, 503, 504)
             ),
             (
-                404,
                 _problem_response(404, request_id_header="request:other"),
                 ProviderProtocolFailure(
                     ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
@@ -591,7 +574,6 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
             (
-                409,
                 httpx.Response(409, stream=_BytesStream((b"{}",))),
                 ProviderProtocolFailure(
                     ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
@@ -599,8 +581,11 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         )
-        for status, response, expected in cases:
-            with self.subTest(status=status, expected=type(expected).__name__):
+        for response, expected in cases:
+            with self.subTest(
+                status=response.status_code,
+                expected=type(expected).__name__,
+            ):
                 outcome = await _start_with_response(response)
                 self.assertEqual(outcome, expected)
 
@@ -1402,13 +1387,21 @@ def _assert_signature(
     _PRIVATE_KEY.public_key().verify(signature, signature_base)
 
 
-def _assert_progress_signature(
+def _assert_json_body_signature(
     case: unittest.TestCase,
     request: httpx.Request,
     *,
-    nonce: bytes,
+    nonce: bytes = _NONCE,
 ) -> None:
     digest = request.headers["content-digest"]
+    parsed_digest = parse_structured_field(
+        digest.encode("ascii"),
+        tltype="dictionary",
+    )
+    case.assertEqual(
+        parsed_digest["sha-256"][0],
+        sha256(request.content).digest(),
+    )
     _assert_signature(
         case,
         request,
@@ -1421,7 +1414,7 @@ def _assert_progress_signature(
             "content-digest",
         ),
         values={
-            "@method": "PUT",
+            "@method": request.method,
             "@authority": _AUTHORITY,
             "@path": request.url.path,
             "@query": "?",
