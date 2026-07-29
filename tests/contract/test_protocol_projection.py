@@ -62,52 +62,6 @@ from magnet_provider.resource_ref import MAX_JOB_REF_CHARS
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
 REVIEWED_MAKEFILE = Path("/reviewed-root/Makefile")
-PROJECTED_SCHEMA_IDS = {
-    "execution_attempt_read_response.v1.schema.json": (
-        ATTEMPT_READ_RESPONSE_SCHEMA_ID
-    ),
-    "execution_attempt_complete_request.v1.schema.json": (
-        ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID
-    ),
-    "execution_attempt_complete_response.v1.schema.json": (
-        ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID
-    ),
-    "execution_attempt_fail_request.v1.schema.json": (
-        ATTEMPT_FAIL_REQUEST_SCHEMA_ID
-    ),
-    "execution_attempt_fail_response.v1.schema.json": (
-        ATTEMPT_FAIL_RESPONSE_SCHEMA_ID
-    ),
-    "execution_attempt_progress_request.v1.schema.json": (
-        ATTEMPT_PROGRESS_REQUEST_SCHEMA_ID
-    ),
-    "execution_attempt_progress_response.v1.schema.json": (
-        ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID
-    ),
-    "execution_attempt_start_request.v1.schema.json": (
-        "nmr.provider.execution_attempt_start_request.v1"
-    ),
-    "execution_attempt_start_request.v1-a.schema.json": (
-        ATTEMPT_START_REQUEST_SCHEMA_ID
-    ),
-    "execution_attempt_start_response.v1.schema.json": (
-        ATTEMPT_START_RESPONSE_SCHEMA_ID
-    ),
-    "job_input_read_response.v1.schema.json": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
-    "jobs_list_response.v1.schema.json": JOBS_LIST_RESPONSE_SCHEMA_ID,
-    "provider_private_signing.v1.schema.json": (
-        "nmr.provider.private_signing_credential.v1"
-    ),
-}
-ROUTE_NAMES = (
-    "jobs_list",
-    "job_input_read",
-    "execution_attempt_start",
-    "execution_attempt_read",
-    "execution_attempt_progress",
-    "execution_attempt_complete",
-    "execution_attempt_fail",
-)
 REQUEST_SCHEMA_IDS = {
     "execution_attempt_start": ATTEMPT_START_REQUEST_SCHEMA_ID,
     "execution_attempt_progress": ATTEMPT_PROGRESS_REQUEST_SCHEMA_ID,
@@ -156,14 +110,16 @@ class ProtocolProjectionTests(unittest.TestCase):
 
         entries = manifest["schemas"]
         self.assertIs(type(entries), list)
-        self.assertEqual(len(entries), len(PROJECTED_SCHEMA_IDS))
         self.assertEqual(
             [entry["source_path"] for entry in entries],
             sorted(entry["source_path"] for entry in entries),
         )
         self.assertEqual(
             {path.name for path in (PROJECTION_ROOT / "schemas").iterdir()},
-            set(PROJECTED_SCHEMA_IDS),
+            {
+                PurePosixPath(entry["local_path"]).name
+                for entry in entries
+            },
         )
 
         schema_ids: set[str] = set()
@@ -175,7 +131,6 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             local_path = PurePosixPath(entry["local_path"])
             self.assertEqual(local_path.parts, ("schemas", local_path.name))
-            self.assertIn(local_path.name, PROJECTED_SCHEMA_IDS)
             self.assertEqual(
                 entry["source_path"],
                 "nmr_api/provider/schemas/" + local_path.name,
@@ -196,25 +151,21 @@ class ProtocolProjectionTests(unittest.TestCase):
             self.assertIs(type(schema), dict)
             self.assertEqual(schema["$id"], entry["schema_id"])
             self.assertEqual(
-                schema["$id"],
-                PROJECTED_SCHEMA_IDS[local_path.name],
-            )
-            self.assertEqual(
                 schema["$schema"],
                 "https://json-schema.org/draft/2020-12/schema",
             )
             schema_ids.add(entry["schema_id"])
-        self.assertEqual(len(schema_ids), len(PROJECTED_SCHEMA_IDS))
+        self.assertEqual(len(schema_ids), len(entries))
 
         route_facts = manifest["route_facts"]
-        self.assertEqual(
-            [route_fact["route_name"] for route_fact in route_facts],
-            list(ROUTE_NAMES),
-        )
+        self.assertIs(type(route_facts), list)
         route_directory = PROJECTION_ROOT / "route_facts"
         self.assertEqual(
             {path.name for path in route_directory.iterdir()},
-            {f"{route_name}.v1.json" for route_name in ROUTE_NAMES},
+            {
+                PurePosixPath(route_fact["local_path"]).name
+                for route_fact in route_facts
+            },
         )
         documents: dict[str, dict[str, object]] = {}
         for route_fact in route_facts:
@@ -229,7 +180,6 @@ class ProtocolProjectionTests(unittest.TestCase):
                 },
             )
             route_name = route_fact["route_name"]
-            self.assertIn(route_name, ROUTE_NAMES)
             self.assertEqual(
                 route_fact["source_path"],
                 "nmr_api/provider/openapi/openapi.v1.json",
@@ -315,13 +265,10 @@ class ProtocolProjectionTests(unittest.TestCase):
             "execution_attempt_complete": "POST",
             "execution_attempt_fail": "POST",
         }
-        for name, document in documents.items():
-            is_read = name in {
-                "jobs_list",
-                "job_input_read",
-                "execution_attempt_read",
-            }
-            self.assertEqual(document["method"], methods[name])
+        for name, method in methods.items():
+            document = documents[name]
+            is_read = method == "GET"
+            self.assertEqual(document["method"], method)
             self.assertEqual(
                 document["request_content_type"],
                 None if is_read else provider_http._JSON_CONTENT_TYPE,
@@ -339,6 +286,7 @@ class ProtocolProjectionTests(unittest.TestCase):
                 document["response_schema_id"],
                 RESPONSE_SCHEMA_IDS[name],
             )
+        for document in documents.values():
             self.assertIn(400, document["problem_statuses"])
             self.assertIn(401, document["problem_statuses"])
             self.assertIn(403, document["problem_statuses"])

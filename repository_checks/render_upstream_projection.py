@@ -16,6 +16,7 @@ from magnet_provider.canonical_json import (
 SCHEMA_SOURCE_DIRECTORY = Path("nmr_api/provider/schemas")
 OPENAPI_SOURCE = Path("nmr_api/provider/openapi/openapi.v1.json")
 ROUTE_NAMES = (
+    "provider_hello",
     "jobs_list",
     "job_input_read",
     "execution_attempt_start",
@@ -35,6 +36,8 @@ SCHEMA_FILENAMES = (
     "execution_attempt_start_request.v1-a.schema.json",
     "execution_attempt_start_request.v1.schema.json",
     "execution_attempt_start_response.v1.schema.json",
+    "hello_request.v1.schema.json",
+    "hello_response.v1.schema.json",
     "job_input_read_response.v1.schema.json",
     "jobs_list_response.v1.schema.json",
     "provider_private_signing.v1.schema.json",
