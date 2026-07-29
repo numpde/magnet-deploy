@@ -604,7 +604,7 @@ class ProtocolProjectionTests(unittest.TestCase):
         )
         self.assertEqual(
             properties["description"]["maxLength"],
-            provider_hello_contract._MAX_DESCRIPTION_CHARACTERS,
+            provider_hello_contract.MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
         )
         self.assertEqual(
             offering["maxItems"],
@@ -616,7 +616,7 @@ class ProtocolProjectionTests(unittest.TestCase):
         )
         self.assertEqual(
             offering_properties["description"]["maxLength"],
-            provider_hello_contract._MAX_DESCRIPTION_CHARACTERS,
+            provider_hello_contract.MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
         )
         self.assertEqual(
             properties["schema_id"]["const"],

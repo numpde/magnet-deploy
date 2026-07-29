@@ -44,6 +44,7 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_DEFINITION
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     RESULT_SCHEMA_ID,
@@ -65,10 +66,6 @@ _PROVIDER_REF = "provider:fw-a"
 _EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 _HELLO_DISPLAY_NAME = "Fixture provider"
 _HELLO_SERVICE_DESCRIPTION = "Fixture service"
-_HELLO_DESCRIPTION_PATH = Path(
-    "/reviewed-root/models/e_01_jvae_nmrexp/provider/"
-    "magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md"
-)
 _SOURCE_PATH = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/provider/proof/fixtures/"
     "mestrec_peak_table.txt"
@@ -375,7 +372,7 @@ class _ServerAHandler(_BaseHandler):
             analysis_offerings=(
                 ProviderHelloAnalysisOffering(
                     analysis_kind_ref=ANALYSIS_KIND_REF,
-                    description=_HELLO_DESCRIPTION_PATH.read_text(
+                    description=E01_DEFINITION.hello_description_path.read_text(
                         encoding="utf-8"
                     ),
                 ),

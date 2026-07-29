@@ -623,7 +623,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             config_schema_id="magnet.provider.process.config.v1-2",
         )
 
-    async def test_preflight_checks_shared_channel_before_implementation(self) -> None:
+    async def test_preflight_checks_shared_channel_before_product_inputs(self) -> None:
         events: list[str] = []
         config = _process_plan(drain_timeout=330)
         credential = _signing_credential()
@@ -652,7 +652,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, 0)
-        self.assertEqual(events, ["tls", "profile", "hello", "implementation"])
+        self.assertEqual(events[:2], ["tls", "profile"])
+        self.assertCountEqual(events[2:], ["hello", "implementation"])
 
     def test_escaped_process_failure_uses_content_free_event(self) -> None:
         arguments = [

@@ -20,7 +20,7 @@ PROVIDER_HELLO_RESPONSE_SCHEMA_ID = "nmr.provider.hello_response.v1"
 MAX_PROVIDER_HELLO_RESPONSE_BYTES = 65_536
 
 _MAX_DISPLAY_NAME_CHARACTERS = 128
-_MAX_DESCRIPTION_CHARACTERS = 1_024
+MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS = 1_024
 _MAX_ANALYSIS_OFFERINGS = 64
 _RESPONSE_FIELDS = {"accepted_at", "provider_ref", "schema_id"}
 
@@ -48,7 +48,7 @@ class ProviderHelloAnalysisOffering:
             raise ProviderHelloError("invalid_analysis_kind_ref")
         _require_text(
             self.description,
-            maximum_characters=_MAX_DESCRIPTION_CHARACTERS,
+            maximum_characters=MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
             reason="invalid_analysis_description",
         )
 
@@ -77,7 +77,7 @@ def prepare_provider_hello(
     )
     _require_text(
         description,
-        maximum_characters=_MAX_DESCRIPTION_CHARACTERS,
+        maximum_characters=MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
         reason="invalid_description",
     )
     if type(analysis_offerings) is not tuple:

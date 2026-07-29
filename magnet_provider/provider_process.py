@@ -99,6 +99,7 @@ from magnet_provider.local_input import (
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.provider_hello import (
+    MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
     PreparedProviderHello,
     ProviderHelloAnalysisOffering,
     ProviderHelloUnavailable,
@@ -149,7 +150,6 @@ _STATUS_VALUES = frozenset(
     (*_LANE_STATUS_PRECEDENCE, "ready", "stopping", "unready:fatal")
 )
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
-_HELLO_DESCRIPTION_MAX_BYTES = 4_096
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _OPERATOR_FACT_VALUE = re.compile(r"[A-Za-z0-9._:@/-]{1,256}", re.ASCII)
 _HoldOutcome: TypeAlias = (
@@ -1024,7 +1024,9 @@ def _prepare_product_hello(
             ),
             description=_read_regular_file(
                 implementation.definition.hello_description_path,
-                maximum_bytes=_HELLO_DESCRIPTION_MAX_BYTES,
+                maximum_bytes=(
+                    4 * MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS
+                ),
             ).decode("utf-8"),
         )
         for implementation in product.implementations
