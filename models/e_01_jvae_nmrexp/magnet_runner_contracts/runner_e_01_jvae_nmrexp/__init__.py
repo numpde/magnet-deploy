@@ -1,1 +1,1 @@
-"""Shared E01 runner identity."""
+"""Shared E01 runner identity and wire contract."""

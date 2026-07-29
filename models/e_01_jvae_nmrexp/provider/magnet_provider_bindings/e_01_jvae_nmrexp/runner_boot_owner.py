@@ -15,7 +15,7 @@ from magnet_provider.runner_session import (
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
+from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     open_ready_runner_session,
 )
 

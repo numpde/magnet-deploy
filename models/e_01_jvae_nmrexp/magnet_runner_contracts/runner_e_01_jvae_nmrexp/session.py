@@ -25,11 +25,6 @@ from magnet_provider.runner_session import (
     receive_runner_document,
     send_runner_document,
 )
-from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
-    RUNNER_CONTRACT_ID,
-)
-
-
 READY_SCHEMA_ID = "magnet.e01.runner.ready.v1"
 GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v1"
 GENERATE_RESPONSE_SCHEMA_ID = "magnet.e01.runner.generate.response.v1"

@@ -9,7 +9,7 @@ from typing import cast
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_session import (
+from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MAX_FRAME_BYTES,
     MAX_REQUEST_ID,
