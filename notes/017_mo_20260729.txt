@@ -1,0 +1,16 @@
+- Use `$delegated-repo-change`.
+- Pursue the requested outcome end-to-end.
+- Change one authority, fact, or consumer edge at a time.
+- Never broaden a slice merely to make it coherent, complete, or green.
+- Permit deliberate non-green slices only with the exact expected failure and immediate closure slice named.
+- Treat authored monoblocks over 15 LOC as an immediate smell.
+- Have independent peers investigate and audit each slice.
+- Keep all edits and adjudication coordinator-owned.
+- Prefer deletion, derivation, and natural failure over wrappers, mirrors, validation, fallback, or compatibility.
+- Run the narrowest relevant maintained check.
+- Commit whenever a slice is meaningful, staging explicit files.
+- Do not push automatically.
+- Stop if an important decision cannot be resolved through evidence and best-engineering judgment.
+- Never sacrifice maintainability, ownership clarity, or honest failure merely to reach the goal.
+- When blocked by such a decision, state the evidence, alternatives, and exact decision required.
+- Stop at milestones only to reassess; otherwise continue end-to-end.
