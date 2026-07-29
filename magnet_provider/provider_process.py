@@ -1509,6 +1509,182 @@ def _terminal_recovery_failed(
     return 1
 
 
+@dataclass(slots=True)
+class _SelectedJobControl:
+    """Own process callbacks for one Job.
+
+    Callback failures remain here until ``run_one`` releases its resources and
+    returns the reconciliation evidence that must accompany the failure.
+    """
+
+    identity: AnalysisImplementationIdentity
+    status_board: AnalysisLaneStatusBoard
+    policy: AnalysisLanePolicy
+    pace: _Pace
+    terminal_retry_error: Exception | None = field(init=False, default=None)
+    operation_control_error: Exception | None = field(init=False, default=None)
+    _announced_terminal_retry_events: set[str] = field(
+        init=False, default_factory=set
+    )
+    _attempt_observation_unready: bool = field(init=False, default=False)
+    _analysis_unready: bool = field(init=False, default=False)
+    _analysis_retry_count: int = field(init=False, default=0)
+    _next_analysis_retry_interval: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        self._next_analysis_retry_interval = (
+            self.policy.analysis_unavailable_initial_retry_interval_seconds
+        )
+
+    def _retain_operation_control_error(self, error: Exception) -> None:
+        if self.operation_control_error is None:
+            self.operation_control_error = error
+
+    async def report_attempt_observation_availability(
+        self, available: bool
+    ) -> bool:
+        try:
+            if not available and not self._attempt_observation_unready:
+                self._attempt_observation_unready = True
+                _event("attempt_observation_unavailable")
+            elif available and self._attempt_observation_unready:
+                self._attempt_observation_unready = False
+                _event("attempt_observation_recovered")
+            self.status_board.set_attempt_observation_available(
+                self.identity.implementation_ref, available
+            )
+            return True
+        except Exception as error:
+            # Let the controller join analysis and observation before this
+            # process root propagates its own status-publication failure.
+            self._retain_operation_control_error(error)
+            return False
+
+    async def report_analysis_availability(self, available: bool) -> bool:
+        try:
+            if not available and not self._analysis_unready:
+                self._analysis_unready = True
+                _event(
+                    "analysis_unavailable",
+                    **_implementation_event_facts(self.identity),
+                )
+            elif available and self._analysis_unready:
+                self._analysis_unready = False
+                _event(
+                    "analysis_recovered",
+                    retry_count=str(self._analysis_retry_count),
+                    **_implementation_event_facts(self.identity),
+                )
+            self.status_board.set_analysis_available(
+                self.identity.implementation_ref, available
+            )
+            return True
+        except Exception as error:
+            self._retain_operation_control_error(error)
+            # Once the processor has recovered, preserve its completed outcome.
+            # The process root propagates this operational failure after
+            # run_one has performed the authoritative terminal operation.
+            return available
+
+    async def wait_before_analysis_retry(self) -> bool:
+        try:
+            self._analysis_retry_count += 1
+            interval = self._next_analysis_retry_interval
+            self._next_analysis_retry_interval = min(
+                self.policy.analysis_unavailable_maximum_retry_interval_seconds,
+                interval * 2,
+            )
+            return not await self.pace(None, interval)
+        except Exception as error:
+            self._retain_operation_control_error(error)
+            return False
+
+    async def wait_before_attempt_observation(self) -> bool:
+        try:
+            # None makes this a delay, not a stop-aware admission wait. An
+            # already-started Attempt remains owned throughout graceful drain.
+            return not await self.pace(
+                None, self.policy.operational_poll_interval_seconds
+            )
+        except Exception as error:
+            # Pacing is process-owned control. Do not let an adapter failure
+            # cross the controller boundary disguised as processor failure.
+            self._retain_operation_control_error(error)
+            return False
+
+    def _announce_terminal_retry(self, event_code: str, **facts: str) -> None:
+        if event_code in self._announced_terminal_retry_events:
+            return
+        first_retry_event = not self._announced_terminal_retry_events
+        _event(event_code, **facts)
+        self._announced_terminal_retry_events.add(event_code)
+        if first_retry_event:
+            self.status_board.set_terminal_redelivery(
+                self.identity.implementation_ref, True
+            )
+
+    async def wait_before_terminal_retention_retry(
+        self, store_unavailability: TerminalIntentUnavailable
+    ) -> bool:
+        try:
+            self._announce_terminal_retry(
+                "terminal_retention_unavailable",
+                operation=store_unavailability.operation,
+                reason=store_unavailability.reason,
+            )
+            # Before retention, no durable command exists for a successor.
+            # Declining the retry lets the controller preserve that exact fact
+            # in reconciliation rather than pretend replay is possible.
+            return not await self.pace(
+                None, self.policy.operational_poll_interval_seconds
+            )
+        except Exception as error:
+            # Let run_one release its input and exact terminal command before
+            # the process root propagates its own status/pacing failure.
+            self.terminal_retry_error = error
+            return False
+
+    async def wait_before_terminal_retirement_retry(
+        self, store_unavailability: TerminalIntentUnavailable
+    ) -> bool:
+        try:
+            self._announce_terminal_retry(
+                "terminal_retirement_unavailable",
+                operation=store_unavailability.operation,
+                reason=store_unavailability.reason,
+            )
+            # The exact command is already durable. A forced cutoff can leave
+            # it for startup recovery without weakening delivery evidence.
+            if await self.pace(
+                None, self.policy.operational_poll_interval_seconds
+            ):
+                raise _TerminalRetryCutoff
+            return True
+        except _TerminalRetryCutoff:
+            raise
+        except Exception as error:
+            # Let run_one classify and detach its private frame first. The
+            # durable command remains intact for startup recovery.
+            self.terminal_retry_error = error
+            return False
+
+    async def wait_before_terminal_redelivery(self) -> bool:
+        try:
+            self._announce_terminal_retry("terminal_delivery_unavailable")
+            if await self.pace(
+                None, self.policy.operational_poll_interval_seconds
+            ):
+                raise _TerminalRetryCutoff
+            return True
+        except _TerminalRetryCutoff:
+            raise
+        except Exception as error:
+            # Let run_one classify and detach its private frame first. The
+            # durable command remains intact for startup recovery.
+            self.terminal_retry_error = error
+            return False
+
+
 async def _run_selected_job(
     selection: SelectedJob,
     *,
@@ -1533,156 +1709,12 @@ async def _run_selected_job(
     identity = implementation.identity
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
-    announced_terminal_retry_events: set[str] = set()
-    terminal_retry_error: Exception | None = None
-    attempt_observation_unready = False
-    operation_control_error: Exception | None = None
-    analysis_unready = False
-    analysis_retry_count = 0
-    next_analysis_retry_interval = (
-        policy.analysis_unavailable_initial_retry_interval_seconds
+    control = _SelectedJobControl(
+        identity=identity,
+        status_board=status_board,
+        policy=policy,
+        pace=pace,
     )
-
-    def retain_operation_control_error(error: Exception) -> None:
-        nonlocal operation_control_error
-        if operation_control_error is None:
-            operation_control_error = error
-
-    async def report_attempt_observation_availability(
-        available: bool,
-    ) -> bool:
-        nonlocal attempt_observation_unready
-        try:
-            if not available and not attempt_observation_unready:
-                attempt_observation_unready = True
-                _event("attempt_observation_unavailable")
-            elif available and attempt_observation_unready:
-                attempt_observation_unready = False
-                _event("attempt_observation_recovered")
-            status_board.set_attempt_observation_available(identity.implementation_ref, available)
-            return True
-        except Exception as error:
-            # Let the controller join analysis and observation before this
-            # process root propagates its own status-publication failure.
-            retain_operation_control_error(error)
-            return False
-
-    async def report_analysis_availability(available: bool) -> bool:
-        nonlocal analysis_unready
-        try:
-            if not available and not analysis_unready:
-                analysis_unready = True
-                _event(
-                    "analysis_unavailable",
-                    **_implementation_event_facts(identity),
-                )
-            elif available and analysis_unready:
-                analysis_unready = False
-                _event(
-                    "analysis_recovered",
-                    retry_count=str(analysis_retry_count),
-                    **_implementation_event_facts(identity),
-                )
-            status_board.set_analysis_available(identity.implementation_ref, available)
-            return True
-        except Exception as error:
-            retain_operation_control_error(error)
-            # Once the processor has recovered, preserve its completed outcome.
-            # The process root propagates this operational failure after
-            # run_one has performed the authoritative terminal operation.
-            return available
-
-    async def wait_before_analysis_retry() -> bool:
-        nonlocal analysis_retry_count, next_analysis_retry_interval
-        try:
-            analysis_retry_count += 1
-            interval = next_analysis_retry_interval
-            next_analysis_retry_interval = min(
-                policy.analysis_unavailable_maximum_retry_interval_seconds,
-                interval * 2,
-            )
-            return not await pace(None, interval)
-        except Exception as error:
-            retain_operation_control_error(error)
-            return False
-
-    async def wait_before_attempt_observation() -> bool:
-        try:
-            # None makes this a delay, not a stop-aware admission wait. An
-            # already-started Attempt remains owned throughout graceful drain.
-            return not await pace(None, poll_interval)
-        except Exception as error:
-            # Pacing is process-owned control. Do not let an adapter failure
-            # cross the controller boundary disguised as processor failure.
-            retain_operation_control_error(error)
-            return False
-
-    def announce_terminal_retry(event_code: str, **facts: str) -> None:
-        if event_code in announced_terminal_retry_events:
-            return
-        first_retry_event = not announced_terminal_retry_events
-        _event(event_code, **facts)
-        announced_terminal_retry_events.add(event_code)
-        if first_retry_event:
-            status_board.set_terminal_redelivery(identity.implementation_ref, True)
-
-    async def wait_before_terminal_retention_retry(
-        store_unavailability: TerminalIntentUnavailable,
-    ) -> bool:
-        nonlocal terminal_retry_error
-        try:
-            announce_terminal_retry(
-                "terminal_retention_unavailable",
-                operation=store_unavailability.operation,
-                reason=store_unavailability.reason,
-            )
-            # Before retention, no durable command exists for a successor.
-            # Declining the retry lets the controller preserve that exact fact
-            # in reconciliation rather than pretending a replay is possible.
-            return not await pace(None, poll_interval)
-        except Exception as error:
-            # Let run_one release its input and exact terminal command before
-            # the process root propagates its own status/pacing failure.
-            terminal_retry_error = error
-            return False
-
-    async def wait_before_terminal_retirement_retry(
-        store_unavailability: TerminalIntentUnavailable,
-    ) -> bool:
-        nonlocal terminal_retry_error
-        try:
-            announce_terminal_retry(
-                "terminal_retirement_unavailable",
-                operation=store_unavailability.operation,
-                reason=store_unavailability.reason,
-            )
-            # The exact command is already durable. A forced cutoff can leave
-            # it for startup recovery without weakening delivery evidence.
-            if await pace(None, poll_interval):
-                raise _TerminalRetryCutoff
-            return True
-        except _TerminalRetryCutoff:
-            raise
-        except Exception as error:
-            # Let run_one classify and detach its private frame first. The
-            # durable command remains intact for startup recovery.
-            terminal_retry_error = error
-            return False
-
-    async def wait_before_terminal_redelivery() -> bool:
-        nonlocal terminal_retry_error
-        try:
-            announce_terminal_retry("terminal_delivery_unavailable")
-            if await pace(None, poll_interval):
-                raise _TerminalRetryCutoff
-            return True
-        except _TerminalRetryCutoff:
-            raise
-        except Exception as error:
-            # Let run_one classify and detach its private frame first. The
-            # durable command remains intact for startup recovery.
-            terminal_retry_error = error
-            return False
 
     while not stop_event.is_set():
         try:
@@ -1694,24 +1726,26 @@ async def _run_selected_job(
                 analysis_processor=implementation.processor,
                 terminal_intents=terminal_intents,
                 report_attempt_observation_availability=(
-                    report_attempt_observation_availability
+                    control.report_attempt_observation_availability
                 ),
                 wait_before_attempt_observation=(
-                    wait_before_attempt_observation
+                    control.wait_before_attempt_observation
                 ),
-                report_analysis_availability=report_analysis_availability,
-                wait_before_analysis_retry=wait_before_analysis_retry,
+                report_analysis_availability=(
+                    control.report_analysis_availability
+                ),
+                wait_before_analysis_retry=control.wait_before_analysis_retry,
                 maximum_cancellation_observation_gap_seconds=(
                     policy.maximum_cancellation_observation_gap_seconds
                 ),
                 wait_before_terminal_retention_retry=(
-                    wait_before_terminal_retention_retry
+                    control.wait_before_terminal_retention_retry
                 ),
                 wait_before_terminal_redelivery=(
-                    wait_before_terminal_redelivery
+                    control.wait_before_terminal_redelivery
                 ),
                 wait_before_terminal_retirement_retry=(
-                    wait_before_terminal_retirement_retry
+                    control.wait_before_terminal_retirement_retry
                 ),
             )
         except _TerminalRetryCutoff:
@@ -1726,15 +1760,15 @@ async def _run_selected_job(
                 )
             ):
                 return 1
-            if terminal_retry_error is not None:
+            if control.terminal_retry_error is not None:
                 if error.reconciliation is not None:
                     _report_hold(error.reconciliation, identity=identity)
-                raise terminal_retry_error
+                raise control.terminal_retry_error
             if error.reconciliation is None:
                 raise
-            if operation_control_error is not None:
+            if control.operation_control_error is not None:
                 _report_hold(error.reconciliation, identity=identity)
-                raise operation_control_error
+                raise control.operation_control_error
             # The controller has already removed private command/input data
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
@@ -1744,22 +1778,22 @@ async def _run_selected_job(
                 error.reconciliation,
                 identity=identity,
             )
-        if terminal_retry_error is not None:
+        if control.terminal_retry_error is not None:
             if type(outcome) not in {
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             }:
                 raise FatalRunError("terminal_retry_outcome")
             _report_hold(outcome, identity=identity)
-            raise terminal_retry_error
-        if operation_control_error is not None:
+            raise control.terminal_retry_error
+        if control.operation_control_error is not None:
             if type(outcome) in {
                 AnalysisReconciliationNeeded,
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             }:
                 _report_hold(outcome, identity=identity)
-            raise operation_control_error
+            raise control.operation_control_error
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt() | JobCancelled():
                 if type(outcome) is JobCancelled:
