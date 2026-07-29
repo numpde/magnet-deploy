@@ -1,6 +1,5 @@
 implementation_ref = "e01"
 runner_ref = "test_runner"
-gpu_device_environment = "E01_GPU_DEVICE"
 
 binding_config_environment = "E01_BINDING_CONFIG_PATH"
 secret_input_path = "openai-chat-completions.d"

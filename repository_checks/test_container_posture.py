@@ -449,7 +449,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             other_manifest_text = (
                 'implementation_ref = "other"\n'
                 'runner_ref = "other_runner"\n'
-                'gpu_device_environment = "OTHER_GPU_DEVICE"\n'
                 'binding_config_environment = "OTHER_CONFIG_PATH"\n'
                 f'secret_input_path = "{other_input_name}"\n'
                 f'secret_example_template = '
