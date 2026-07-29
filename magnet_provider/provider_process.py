@@ -1377,16 +1377,7 @@ async def _admit_serially(
                             terminal_intents=terminal_intents,
                             status_board=status_board,
                             forced_shutdown=forced_shutdown,
-                            poll_interval=poll_interval,
-                            analysis_retry_initial_interval=(
-                                policy.analysis_unavailable_initial_retry_interval_seconds
-                            ),
-                            analysis_retry_maximum_interval=(
-                                policy.analysis_unavailable_maximum_retry_interval_seconds
-                            ),
-                            maximum_cancellation_observation_gap=(
-                                policy.maximum_cancellation_observation_gap_seconds
-                            ),
+                            policy=policy,
                             pace=pace,
                         )
                         if type(action) in {
@@ -1592,10 +1583,7 @@ async def _run_selected_job(
     terminal_intents: TerminalIntentRecoveryStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
-    poll_interval: float,
-    analysis_retry_initial_interval: float,
-    analysis_retry_maximum_interval: float,
-    maximum_cancellation_observation_gap: float,
+    policy: AnalysisLanePolicy,
     pace: _Pace,
 ) -> int | None | InputReadUnavailable | StartNotDelivered:
     """Own process status and pacing around one controller lifecycle.
@@ -1610,13 +1598,16 @@ async def _run_selected_job(
 
     identity = implementation.identity
     stop_event = status_board.stop_event
+    poll_interval = policy.operational_poll_interval_seconds
     announced_terminal_retry_events: set[str] = set()
     terminal_retry_error: Exception | None = None
     attempt_observation_unready = False
     operation_control_error: Exception | None = None
     analysis_unready = False
     analysis_retry_count = 0
-    next_analysis_retry_interval = analysis_retry_initial_interval
+    next_analysis_retry_interval = (
+        policy.analysis_unavailable_initial_retry_interval_seconds
+    )
 
     def retain_operation_control_error(error: Exception) -> None:
         nonlocal operation_control_error
@@ -1673,7 +1664,7 @@ async def _run_selected_job(
             analysis_retry_count += 1
             interval = next_analysis_retry_interval
             next_analysis_retry_interval = min(
-                analysis_retry_maximum_interval,
+                policy.analysis_unavailable_maximum_retry_interval_seconds,
                 interval * 2,
             )
             return not await pace(None, interval)
@@ -1777,7 +1768,7 @@ async def _run_selected_job(
                 report_analysis_availability=report_analysis_availability,
                 wait_before_analysis_retry=wait_before_analysis_retry,
                 maximum_cancellation_observation_gap_seconds=(
-                    maximum_cancellation_observation_gap
+                    policy.maximum_cancellation_observation_gap_seconds
                 ),
                 wait_before_terminal_retention_retry=(
                     wait_before_terminal_retention_retry

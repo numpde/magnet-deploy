@@ -1149,10 +1149,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=store,
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=pace,
             )
 
@@ -1232,10 +1229,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     terminal_intents=_NoTerminalIntents(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
-                    poll_interval=5,
-                    analysis_retry_initial_interval=5,
-                    analysis_retry_maximum_interval=60,
-                    maximum_cancellation_observation_gap=45,
+                    policy=_lane_policy(),
                     pace=pace,
                 )
 
@@ -1281,10 +1275,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=pace,
             )
 
@@ -1515,10 +1506,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=asyncio.Event(),
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=pace,
             )
 
@@ -2012,10 +2000,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         terminal_intents=_NoTerminalIntents(),
                         status_board=_ready_status_board(stop_event=stop),
                         forced_shutdown=asyncio.Event(),
-                        poll_interval=5,
-                        analysis_retry_initial_interval=5,
-                        analysis_retry_maximum_interval=60,
-                        maximum_cancellation_observation_gap=45,
+                        policy=_lane_policy(),
                         pace=AsyncMock(),
                     )
                 self.assertEqual(result, 1)
@@ -2059,10 +2044,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=AsyncMock(),
             )
 
@@ -2135,10 +2117,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=pace,
             )
 
@@ -2196,10 +2175,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=asyncio.Event(),
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=pace,
             )
 
@@ -2243,10 +2219,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     terminal_intents=_NoTerminalIntents(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
-                    poll_interval=5,
-                    analysis_retry_initial_interval=5,
-                    analysis_retry_maximum_interval=60,
-                    maximum_cancellation_observation_gap=45,
+                    policy=_lane_policy(),
                     pace=AsyncMock(),
                 )
 
@@ -4031,10 +4004,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=force_cutoff,
             )
 
@@ -4110,10 +4080,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=force_cutoff,
             )
 
@@ -4171,10 +4138,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=Store(),  # type: ignore[arg-type]
                 status_board=_ready_status_board(),
                 forced_shutdown=forced,
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=AsyncMock(),
             )
 
@@ -4228,10 +4192,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 terminal_intents=Store(),  # type: ignore[arg-type]
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
-                poll_interval=5,
-                analysis_retry_initial_interval=5,
-                analysis_retry_maximum_interval=60,
-                maximum_cancellation_observation_gap=45,
+                policy=_lane_policy(),
                 pace=AsyncMock(),
             )
 
