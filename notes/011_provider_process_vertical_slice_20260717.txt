@@ -310,32 +310,20 @@ only extra authority is one host-owned outage marker visible read-only to the
 fake interpreter.
 
 
-One serial loop
----------------
+One serial lane per implementation
+----------------------------------
 
-At most one Job is active. One stop waiter may coexist with the admission task;
-there is no pool, scheduler, per-Job task registry, or speculative prefetch.
-The shape is deliberately direct:
-
-    load process configuration and signing identity
-    construct the upstream API client and claim the terminal slot
-    recover and retire a retained terminal command, if present
-    load the analysis failure policy and derive run authority
-    construct the interpreter, runner owner, and processor
-    attach to a loaded runner, but remain unready for the provider API
-    traverse the provider-attempted Job view and publish ready only after its
-      first protocol-valid feed result
-    exhaust the provider-attempted Job view once
-    until stop or a terminal process state:
-        create one bounded never-attempted Job traversal
-        for each yielded fact:
-            selected Job -> run_one(...), then classify its outcome
-            traversal terminal -> classify it and end this traversal
-        pace interruptibly before the next traversal when allowed
-    stop admission
-    drain the one active operation until one absolute deadline
-    if forced, interrupt it by closing its resource owners
-    classify what completed, join resources, and exit truthfully
+Each selected implementation admits at most one Job at a time. There is no
+pool, scheduler, per-Job task registry, or speculative prefetch. The process
+opens every terminal store in product order before starting operations. Each
+lane then recovers its retained terminal command before loading its failure
+policy, preparing its binding and authority, and acquiring runtime resources.
+It traverses provider-attempted Jobs once, then repeatedly traverses
+never-attempted Jobs and invokes `run_one(...)` serially. A product hello
+publisher runs beside the lanes. On stop, one parent fence drains all operations
+to one deadline; forced shutdown interrupts the shared HTTP channel and every
+published runtime. Final cleanup joins those resources and closes every
+terminal store before the process returns.
 
 The initial attempted-Job traversal lets the current generation replay its
 existing keys or admit a Job previously attempted only by an older generation.
@@ -628,6 +616,7 @@ The operator-supplied provider TOML owns shared process and generic lane policy:
 - feed page size, page budget, and polling pace;
 - initial and maximum nominal retry intervals for `AnalysisUnavailable`; each
   actual wait applies the process root's normal jitter;
+- provider hello display name, description, and publication interval;
 - active-operation shutdown drain timeout.
 
 The independently versioned E01 binding document owns its runner startup and
@@ -636,7 +625,14 @@ Generic process parsing does not know those fields.
 
 The separately packaged E01 failure-policy TOML is code-owned product policy:
 it decides which classified E01 occurrences are submitted to the API and owns
-their fixed public messages. It is loaded once for each provider process.
+their fixed public messages. Runtime loads each implementation's policy when
+that lane prepares after retained-terminal recovery; preflight prepares every
+implementation immediately.
+
+Each implementation definition names its `about/hello.md` presentation file.
+The publisher rereads those files in product order for every complete hello;
+hello delivery is best-effort presence evidence and does not gate lane
+readiness.
 
 The process policy identifies the selected product and keys every generic lane
 policy by implementation ref. Required values have no ambient fallback or guessed
@@ -831,9 +827,9 @@ Add files only with these consumers:
 Extend the existing signed provider client, Makefile, and
 `scripts/provider-deployment.sh` only at their existing boundaries. The thin
 product entry point delegates to the generic runtime and must not duplicate
-lifecycle mechanics. Operator actions should remain the clear `config`, `up`,
-`status`, `check`, and `down` family, with concrete
-`RUNNER=e_01_jvae_nmrexp TARGET=cpu-x86_64` and CUDA examples in `make help`.
+lifecycle mechanics. Named deployment actions select only `DEPLOYMENT`; the
+deployment document owns per-implementation targets and GPUs. Standalone runner
+build and proof actions retain explicit `RUNNER` and `TARGET` inputs.
 
 Do not add `polling.py`, `ProviderRuntime`, settings package, status service,
 generic process manager, port registry, or test-only production interface.
