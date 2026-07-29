@@ -392,7 +392,6 @@ class _AnalysisImplementationPreparationStartupError(_StartupValidationError):
     ) -> None:
         self.identity = identity
         self.preparation_stage = error.stage
-        self.reason = error.reason
         super().__init__("analysis_implementation_preparation", error.reason)
 
 
@@ -401,8 +400,7 @@ class _InvalidAnalysisRuntimeOwnerStartupError(_StartupValidationError):
 
     def __init__(self, identity: AnalysisImplementationIdentity) -> None:
         self.identity = identity
-        self.reason = "invalid_runtime_owner"
-        super().__init__("analysis_implementation", self.reason)
+        super().__init__("analysis_implementation", "invalid_runtime_owner")
 
 
 def _report_cleanup_failure(
@@ -2482,7 +2480,7 @@ def main(
                     error.identity.implementation_ref,
                     error.identity.analysis_kind_ref,
                     error.preparation_stage,
-                    error.reason,
+                    error.detail,
                 )
                 return 2
             except _InvalidAnalysisRuntimeOwnerStartupError as error:
@@ -2493,7 +2491,7 @@ def main(
                     error.stage,
                     error.identity.implementation_ref,
                     error.identity.analysis_kind_ref,
-                    error.reason,
+                    error.detail,
                 )
                 return 2
             except _StartupValidationError as error:

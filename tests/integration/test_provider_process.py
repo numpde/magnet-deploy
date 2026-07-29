@@ -2578,7 +2578,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             raised.exception.identity,
             spec.implementation.definition.identity,
         )
-        self.assertEqual(raised.exception.reason, "invalid_runtime_owner")
+        self.assertEqual(raised.exception.detail, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
         self.assertIn(
@@ -2602,7 +2602,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             raised.exception.identity,
             spec.implementation.definition.identity,
         )
-        self.assertEqual(raised.exception.reason, "invalid_runtime_owner")
+        self.assertEqual(raised.exception.detail, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
         serve.assert_not_awaited()
 
