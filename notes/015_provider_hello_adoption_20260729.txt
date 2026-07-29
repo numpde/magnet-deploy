@@ -1,7 +1,7 @@
 PROVIDER HELLO ADOPTION
 =======================
 
-Status: planned against the implemented NMR API hello contract
+Status: transport implemented; process publication pending
 Date: 2026-07-29
 
 Purpose
@@ -15,14 +15,14 @@ succeed.
 Upstream state
 --------------
 
-NMR API commit be193fa implements:
+The reviewed upstream projection at NMR API commit 7c3f2a1 implements:
 
     POST /provider/v1/hello
 
-with request schema `nmr.provider.hello_request.v1`. At the time of this note,
-that commit is on the sibling repository's `agent/provider-hello` branch and
-has not reached its `main`. Magnet-deploy still pins 796f58e. Adoption should
-advance the reviewed projection only after the upstream contract is accepted.
+with request schema `nmr.provider.hello_request.v1`. Magnet-deploy projects
+that route and its request and response schemas, prepares the exact canonical
+request, validates the identity-bound receipt, and exposes the signed HTTP
+client operation. The process does not yet publish it.
 
 Ownership
 ---------
@@ -31,9 +31,15 @@ The authenticated credential supplies provider identity. The named provider
 deployment owns its display name, service description, and publication
 interval.
 
-Each `AnalysisImplementationDefinition` owns the description paired with its
-existing `analysis_kind_ref`. `ProviderProduct.implementations` is the sole
-source of the aggregate offering list and its stable order.
+Each `AnalysisImplementationDefinition` will own the path to an
+`about/hello.md` description paired with its existing `analysis_kind_ref`. The
+process will read that file for every publication. Changes made through an
+independently authorized container or mount mechanism will therefore be
+observed without restarting the process; this design does not grant that
+mutation authority. The file is presentation text; Markdown rendering is not
+part of the provider contract.
+`ProviderProduct.implementations` is the sole source of the aggregate offering
+list and its stable order.
 
 The runner, deployment target, GPU choice, interpreter endpoints, Compose
 service names, and implementation ref are not hello content.
@@ -57,15 +63,18 @@ response binding. It does not own publication cadence or retry policy.
 Minimal implementation sequence
 -------------------------------
 
-1. Advance the pinned upstream projection to the accepted hello contract.
-2. Add one exact hello request value, response parser, and HTTP-client method.
+1. [done] Advance the pinned upstream projection to the accepted hello contract.
+2. [done] Add one exact hello request value, response parser, and HTTP-client
+   method.
 3. Add provider presentation and one publication interval to shared operator
    configuration.
-4. Add one bounded offering description to each implementation definition.
+4. Add one reloadable offering-description path to each implementation
+   definition; the existing request validator owns the description bound.
 5. Run one aggregate publisher beside the product lanes under parent-owned
    cancellation and cleanup.
-6. Prove the exact wire snapshot, response binding, product order, repeated
-   publication, transient-failure independence, and task joining.
+6. Prove product order, repeated file reads and publication, transient-failure
+   independence, and task joining. Existing transport and projection tests own
+   the exact wire and response-binding proofs.
 
 Anti-slop guardrails
 --------------------
@@ -75,8 +84,10 @@ updates, arbitrary metadata, or per-lane publishers. NMR API has not assigned
 those meanings to hello.
 
 Do not introduce packaged-markdown machinery, a registry, a discovery plug-in,
-or a family of hello exception types before a real consumer requires them. A
-bounded string is sufficient for current presentation text.
+or a family of hello exception types before a real consumer requires them. The
+publisher should reuse the process-owned bounded regular-file reader and the
+existing hello request validator; it sends the text without interpreting
+Markdown.
 
 Do not duplicate the upstream JSON Schema in local field-validation tests.
 Use the reviewed upstream projection for wire admissibility, and keep local
