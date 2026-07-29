@@ -869,9 +869,10 @@ async def _run_provider(
         for handled_signal in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(handled_signal, stop_event.set)
             installed_signal_handlers.append(handled_signal)
-        provider_client = _construct_provider_client(
-            provider_http_profile,
-            server_http=server_http,
+        provider_client = ProviderHttpClient(
+            http_client=server_http,
+            profile=provider_http_profile,
+            clock=lambda: int(time.time()),
         )
         for spec in plan.lanes:
             resources.append(
@@ -1156,20 +1157,6 @@ def _prepare_provider_http_profile(
             stage="provider_client",
             detail=str(error),
         ) from None
-
-
-def _construct_provider_client(
-    profile: ProviderHttpProfile,
-    *,
-    server_http: httpx.AsyncClient,
-) -> ProviderHttpClient:
-    """Construct the sole signed Server A channel without making a request."""
-
-    return ProviderHttpClient(
-        http_client=server_http,
-        profile=profile,
-        clock=lambda: int(time.time()),
-    )
 
 
 def _load_server_tls_trust(

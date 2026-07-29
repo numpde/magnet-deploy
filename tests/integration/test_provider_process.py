@@ -2849,7 +2849,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "remove_signal_handler",
             side_effect=remove_handler,
         ) as remove_signal, patch(
-            "magnet_provider.provider_process._construct_provider_client"
+            "magnet_provider.provider_process.ProviderHttpClient"
         ) as construct, patch(
             "magnet_provider.provider_process._event"
         ) as event:
@@ -2946,7 +2946,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._open_server_http_client",
             return_value=server,
         ), patch(
-            "magnet_provider.provider_process._construct_provider_client",
+            "magnet_provider.provider_process.ProviderHttpClient",
             return_value=provider,
         ), patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding._endpoint_specs",
@@ -3137,7 +3137,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process.httpx.AsyncClient",
         ) as construct_interpreter_http, patch(
-            "magnet_provider.provider_process._construct_provider_client",
+            "magnet_provider.provider_process.ProviderHttpClient",
             return_value=provider,
         ), patch.object(
             asyncio.get_running_loop(),
@@ -4744,7 +4744,7 @@ def _startup_patches(
         _open_server_http_client=Mock(
             return_value=_TrackedCloseOwner("server", events=events)
         ),
-        _construct_provider_client=Mock(
+        ProviderHttpClient=Mock(
             return_value=_TrackedProviderClient(events)
         ),
         _prepare_product_hello=Mock(return_value=sentinel.hello_command),
@@ -4767,7 +4767,7 @@ def _multi_lane_runtime_patches(
             return_value=(plan, _signing_credential())
         ),
         _open_server_http_client=Mock(return_value=_TrackedCloseOwner("server")),
-        _construct_provider_client=Mock(
+        ProviderHttpClient=Mock(
             return_value=_TrackedProviderClient([])
         ),
         FileTerminalIntentStore=open_store,
@@ -4943,7 +4943,7 @@ class _MultiLaneActivationFailureProbe:
             "_open_server_http_client": Mock(
                 return_value=_TrackedCloseOwner("server")
             ),
-            "_construct_provider_client": Mock(
+            "ProviderHttpClient": Mock(
                 return_value=_TrackedProviderClient([])
             ),
             "FileTerminalIntentStore": Mock(side_effect=self.stores),
@@ -5119,7 +5119,7 @@ class _MultiLaneCutoffProbe:
                 return_value=(self.plan, _signing_credential())
             ),
             "_open_server_http_client": Mock(return_value=self.server),
-            "_construct_provider_client": Mock(
+            "ProviderHttpClient": Mock(
                 return_value=_TrackedProviderClient(
                     self.events,
                     hello_published=self.hello_published,
