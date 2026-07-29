@@ -399,17 +399,7 @@ read_runner_compose_environments() {
 read_runner_identity() {
     local -n identity_ref_output=$1 identity_contract_output=$2
     local root=$3 runner=$4
-    local locator="$root/models/$runner/runner/identity-source.txt"
-    require_source_file "$locator"
-    local -a locator_lines=()
-    mapfile -t locator_lines < "$locator"
-    [[ ${#locator_lines[@]} -eq 1 && -n "${locator_lines[0]}" ]] ||
-        fail "runner identity source must be one nonempty line: $runner"
-    local relative_source=${locator_lines[0]} source
-    source="$(realpath -e -- "$root/$relative_source")" ||
-        fail "runner identity source is unavailable: $runner"
-    [[ "$source" == "$root"/* ]] ||
-        fail "runner identity source escapes its captured root: $runner"
+    local source="$root/models/$runner/magnet_runner_contracts/runner_$runner/identity.py"
     require_source_file "$source"
     local rendered status=0
     rendered="$(python3 -B -P -c \

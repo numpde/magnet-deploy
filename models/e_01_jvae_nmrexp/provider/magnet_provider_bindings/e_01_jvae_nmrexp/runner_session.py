@@ -25,7 +25,7 @@ from magnet_provider.runner_session import (
     receive_runner_document,
     send_runner_document,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
+from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
     RUNNER_CONTRACT_ID,
 )
 

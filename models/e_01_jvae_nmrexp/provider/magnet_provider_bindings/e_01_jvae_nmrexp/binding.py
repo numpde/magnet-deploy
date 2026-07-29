@@ -38,7 +38,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
     E01Runtime,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
+from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
     RUNNER_SOCKET_NAME,
 )
 

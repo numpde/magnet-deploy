@@ -1,7 +1,7 @@
 """Own the provider-side identity of the E01 analysis implementation."""
 
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
+from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
     RUNNER_CONTRACT_ID,
     RUNNER_REF,
 )

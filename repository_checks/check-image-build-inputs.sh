@@ -98,12 +98,10 @@ write_fixture models/test_runner/runner/common.py $'COMMON=1\n'
 write_fixture models/test_runner/runner/serve.compose.yml $'services:\n  runner: {}\n'
 write_fixture models/test_runner/runner/serve-check.compose.yml \
     $'services:\n  provider-check: {}\n'
-write_fixture models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py \
+write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
-write_fixture models/test_runner/runner/identity-source.txt \
-    $'models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py\n'
 write_fixture models/test_runner/runner/image-inputs.txt \
-    $'models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nmodels/test_runner/runner/identity-source.txt\nshared/protocol.py\n'
+    $'models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py\nmodels/test_runner/runner/Dockerfile.runner\nmodels/test_runner/runner/common.py\nshared/protocol.py\n'
 write_fixture models/test_runner/runner/targets/cpu/requirements.lock $'cpu==1\n'
 write_fixture models/test_runner/runner/targets/cpu/serve.compose.yml \
     $'services:\n  runner: {}\n'
@@ -113,12 +111,10 @@ write_fixture models/test_runner/runner/targets/cuda/serve.compose.yml \
 write_fixture models/other_runner/runner/Dockerfile.runner $'FROM scratch\n'
 write_fixture models/other_runner/runner/check-inputs.sh $'#!/bin/sh\nexit 0\n'
 chmod 0755 "$fixture/models/other_runner/runner/check-inputs.sh"
-write_fixture models/other_runner/provider/magnet_provider_bindings/other_runner/identity.py \
+write_fixture models/other_runner/magnet_runner_contracts/runner_other_runner/identity.py \
     $'RUNNER_REF = "other_runner"\nRUNNER_CONTRACT_ID = "fixture.other-runner.v1"\n'
-write_fixture models/other_runner/runner/identity-source.txt \
-    $'models/other_runner/provider/magnet_provider_bindings/other_runner/identity.py\n'
 write_fixture models/other_runner/runner/image-inputs.txt \
-    $'models/other_runner/provider/magnet_provider_bindings/other_runner/identity.py\nmodels/other_runner/runner/Dockerfile.runner\nmodels/other_runner/runner/identity-source.txt\nmodels/other_runner/runner/worker.py\n'
+    $'models/other_runner/magnet_runner_contracts/runner_other_runner/identity.py\nmodels/other_runner/runner/Dockerfile.runner\nmodels/other_runner/runner/worker.py\n'
 write_fixture models/other_runner/runner/worker.py $'WORKER=1\n'
 write_fixture models/other_runner/runner/serve.compose.yml \
     $'services:\n  runner-other: {}\n'
@@ -423,14 +419,14 @@ run_runner_build FAKE_DOCKER_RUNNER_CONTRACT_ID=fixture.other-contract.v1
     "$(<"$runner_stderr")" == *'requires contract fixture.test-runner.v1'* ]] ||
     fail 'runner build accepted an image with the wrong contract label'
 
-write_fixture models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py \
+write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "other_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
 commit_fixture 'mismatch runner identity' >/dev/null
 run_runner_build
 [[ "$runner_build_status" == 2 && ! -s "$docker_log" && \
     "$(<"$runner_stderr")" == *'captured identity selects other_runner'* ]] ||
     fail 'runner build admitted a captured identity for another runner'
-write_fixture models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py \
+write_fixture models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     $'RUNNER_REF = "test_runner"\nRUNNER_CONTRACT_ID = "fixture.test-runner.v1"\n'
 revision=$(commit_fixture 'restore runner identity')
 
@@ -888,10 +884,9 @@ captured_cpu_id="$(
 [[ "$captured_cpu_id" == "$cpu_id" ]] ||
     fail 'runner ID and materialized context disagree'
 printf '%s\n' \
-    models/test_runner/provider/magnet_provider_bindings/test_runner/identity.py \
+    models/test_runner/magnet_runner_contracts/runner_test_runner/identity.py \
     models/test_runner/runner/Dockerfile.runner \
     models/test_runner/runner/common.py \
-    models/test_runner/runner/identity-source.txt \
     models/test_runner/runner/targets/cpu/requirements.lock \
     shared/protocol.py > "$work/expected-paths"
 find "$work/context" -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort \

@@ -16,6 +16,7 @@ dependencies = [
 where = [".", "provider"]
 include = [
     "magnet.stairway.e_01_jvae_nmrexp.client_input",
+    "magnet_runner_contracts.runner_e_01_jvae_nmrexp",
     "magnet_provider_bindings.e_01_jvae_nmrexp",
 ]
 namespaces = true
