@@ -208,16 +208,8 @@ class ProviderHttpClient:
     ) -> None:
         if type(profile) is not ProviderHttpProfile:
             raise TypeError("profile must be an exact ProviderHttpProfile")
-        if not callable(clock):
-            raise TypeError("clock must be callable")
-        if nonce_source is not None and not callable(nonce_source):
-            raise TypeError("nonce_source must be callable")
-        self._origin = profile.origin
-        self._authority = profile.authority
         self._http_client = http_client
-        self._credential_ref = profile.credential_ref
-        self._private_key = profile.private_key
-        self._http_io_timeout_seconds = profile.http_io_timeout_seconds
+        self._profile = profile
         self._clock = clock
         self._response_cleanup_tasks: set[asyncio.Task[None]] = set()
         self._nonce_source = (
@@ -228,7 +220,7 @@ class ProviderHttpClient:
     def origin(self) -> str:
         """Return the canonical destination identity used for signed requests."""
 
-        return self._origin
+        return self._profile.origin
 
     async def publish_hello(
         self,
@@ -604,11 +596,11 @@ class ProviderHttpClient:
         except UnicodeError:
             raise ValueError("signed request target must be ASCII") from None
         raw_target = path_bytes + (b"?" + query if query else b"")
-        url = self._origin + raw_target.decode("ascii")
+        url = self._profile.origin + raw_target.decode("ascii")
         headers = {"Accept": f"{_JSON_CONTENT_TYPE}, {_PROBLEM_CONTENT_TYPE}"}
         values = {
             "@method": method,
-            "@authority": self._authority,
+            "@authority": self._profile.authority,
             "@path": path,
             "@query": "?" + query_text,
         }
@@ -636,7 +628,7 @@ class ProviderHttpClient:
             "created": created,
             "expires": created + _SIGNATURE_LIFETIME_SECONDS,
             "nonce": nonce_text,
-            "keyid": self._credential_ref,
+            "keyid": self._profile.credential_ref,
             "tag": _SIGNATURE_TAG,
         }
         member = ([(component, {}) for component in components], parameters)
@@ -645,7 +637,7 @@ class ProviderHttpClient:
             [f'"{component}": {values[component]}' for component in components]
             + [f'"@signature-params": {serialize_structured_field([member])}']
         ).encode("ascii")
-        signature = self._private_key.sign(signature_base)
+        signature = self._profile.private_key.sign(signature_base)
         headers["Signature-Input"] = signature_input
         headers["Signature"] = serialize_structured_field(
             {_SIGNATURE_LABEL: (signature, {})}
@@ -656,7 +648,7 @@ class ProviderHttpClient:
         # different bytes under a signature for the original values.
         if (
             request.url.raw_path != raw_target
-            or _single_header(request.headers, "host") != self._authority
+            or _single_header(request.headers, "host") != self._profile.authority
         ):
             raise RuntimeError(
                 "HTTP client rewrote the signed request target"
@@ -671,7 +663,8 @@ class ProviderHttpClient:
     ) -> tuple[int, httpx.Headers, bytes]:
         response: httpx.Response | None = None
         deadline = (
-            asyncio.get_running_loop().time() + self._http_io_timeout_seconds
+            asyncio.get_running_loop().time()
+            + self._profile.http_io_timeout_seconds
         )
         try:
             async with asyncio.timeout_at(deadline):
@@ -910,7 +903,7 @@ def _require_http_io_timeout(value: object) -> float:
     ):
         raise ValueError(
             "http_io_timeout_seconds must be positive and below the "
-            "300-second signature lifetime"
+            f"{_SIGNATURE_LIFETIME_SECONDS}-second signature lifetime"
         )
     return float(value)
 
