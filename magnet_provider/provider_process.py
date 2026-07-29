@@ -367,7 +367,7 @@ class _StartupValidationError(RuntimeError):
     they can enter the production log.
     """
 
-    def __init__(self, stage: str, detail: str) -> None:
+    def __init__(self, *, stage: str, detail: str) -> None:
         # Stages are local ownership labels, not a centrally enumerated state
         # machine. Their shared grammar keeps direct log rendering safe without
         # making every new startup boundary update a second authority.
@@ -392,7 +392,10 @@ class _AnalysisImplementationPreparationStartupError(_StartupValidationError):
     ) -> None:
         self.identity = identity
         self.preparation_stage = error.stage
-        super().__init__("analysis_implementation_preparation", error.reason)
+        super().__init__(
+            stage="analysis_implementation_preparation",
+            detail=error.reason,
+        )
 
 
 class _InvalidAnalysisRuntimeOwnerStartupError(_StartupValidationError):
@@ -400,7 +403,10 @@ class _InvalidAnalysisRuntimeOwnerStartupError(_StartupValidationError):
 
     def __init__(self, identity: AnalysisImplementationIdentity) -> None:
         self.identity = identity
-        super().__init__("analysis_implementation", "invalid_runtime_owner")
+        super().__init__(
+            stage="analysis_implementation",
+            detail="invalid_runtime_owner",
+        )
 
 
 def _report_cleanup_failure(
@@ -941,7 +947,7 @@ def _bind_analysis_implementation(
         return BoundAnalysisImplementation(authority, runtime_owner)
     except (TypeError, ValueError):
         raise _InvalidAnalysisRuntimeOwnerStartupError(
-            runtime_owner.identity
+            runtime_owner.identity,
         ) from None
 
 
@@ -1003,13 +1009,19 @@ def _load_startup_inputs(
             maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
         )
     except (TypeError, ValueError) as error:
-        raise _StartupValidationError("provider_config", str(error)) from None
+        raise _StartupValidationError(
+            stage="provider_config",
+            detail=str(error),
+        ) from None
     try:
         credential = _load_signing_credential(_SIGNING_CREDENTIAL_PATH)
     except (TypeError, ValueError) as error:
         # The credential parser deliberately names only structural or
         # cryptographic defects; it never renders key or identity values.
-        raise _StartupValidationError("signing_credential", str(error)) from None
+        raise _StartupValidationError(
+            stage="signing_credential",
+            detail=str(error),
+        ) from None
     return config, credential
 
 
@@ -1078,7 +1090,10 @@ def _construct_run_authority(
             failure_policy=failure_policy,
         )
     except (TypeError, ValueError) as error:
-        raise _StartupValidationError("run_authority", str(error)) from None
+        raise _StartupValidationError(
+            stage="run_authority",
+            detail=str(error),
+        ) from None
 
 
 def _prepare_provider_http_profile(
@@ -1095,7 +1110,10 @@ def _prepare_provider_http_profile(
             http_io_timeout_seconds=config.server_a_http_io_timeout_seconds,
         )
     except (TypeError, ValueError) as error:
-        raise _StartupValidationError("provider_client", str(error)) from None
+        raise _StartupValidationError(
+            stage="provider_client",
+            detail=str(error),
+        ) from None
 
 
 def _construct_provider_client(
@@ -1128,8 +1146,8 @@ def _load_server_tls_trust(
             verify = ssl.create_default_context(cadata=raw.decode("ascii"))
         except (UnicodeError, ValueError, ssl.SSLError):
             raise _StartupValidationError(
-                "server_a_tls_trust",
-                "Server A TLS CA certificate is unreadable or invalid",
+                stage="server_a_tls_trust",
+                detail="Server A TLS CA certificate is unreadable or invalid",
             ) from None
     return verify
 

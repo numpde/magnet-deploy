@@ -186,7 +186,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             _event("fatal_run", failure_reason="first\nforged_event=ready")
 
     def test_startup_stages_are_open_but_log_safe(self) -> None:
-        future = _StartupValidationError("future_stage", "safe detail")
+        future = _StartupValidationError(
+            stage="future_stage",
+            detail="safe detail",
+        )
         self.assertEqual(future.stage, "future_stage")
 
         for stage in (True, "", "Upper", "with space", "line\nbreak", "a" * 65):
@@ -194,7 +197,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 ValueError,
                 "bounded safe token",
             ):
-                _StartupValidationError(stage, "safe detail")  # type: ignore[arg-type]
+                _StartupValidationError(
+                    stage=stage,  # type: ignore[arg-type]
+                    detail="safe detail",
+                )
 
     def test_cleanup_deduplication_is_implementation_scoped(self) -> None:
         failures = set()
@@ -3136,8 +3142,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         def load_failure_policy(*_args: object) -> object:
             events.append("failure_policy_load")
             raise _StartupValidationError(
-                "analysis_failure_policy",
-                "analysis failure policy is not valid TOML",
+                stage="analysis_failure_policy",
+                detail="analysis failure policy is not valid TOML",
             )
 
         pace = AsyncMock(return_value=False)
