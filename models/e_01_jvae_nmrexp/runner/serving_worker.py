@@ -41,7 +41,6 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     receive_document,
     send_document,
     validate_generate_request,
-    validate_generate_response,
 )
 from magnet_provider.runner_session import RunnerSessionClosed
 
@@ -224,10 +223,6 @@ def _serve_loaded(
                 },
             )
             return EXECUTION_FAILURE_STATUS
-        # Validate the same E01 terminal contract as the peer before any
-        # programmer-created malformed response can cross the process boundary.
-        # This sits outside the classified model-failure catch deliberately.
-        validate_generate_response(response_json, request_json)
         send_document(connection, response_json)
         _LOGGER.info(
             "event=request_succeeded request_id=%d candidates=%d "

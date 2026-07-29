@@ -147,9 +147,9 @@ def validate_generate_response(
     request: JsonValue,
     /,
 ) -> RunnerTerminalOutcome:
-    """Validate one terminal response against the exact request it resolves."""
+    """Validate an untrusted response against the locally sent request snapshot."""
 
-    request_json = validate_generate_request(request)
+    request_json = cast(dict[str, JsonValue], request)
     if type(response) is not dict:
         raise RunnerSessionError("invalid_generate_response_shape")
     schema_id = response.get("schema_id")
@@ -166,7 +166,7 @@ def validate_generate_response(
 
 
 def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
-    """Validate the dependency-light E01 command envelope and decode policy.
+    """Validate a received E01 command envelope and decode policy.
 
     Model-input decoding and loaded-vocabulary checks execute only in the heavy
     runner; this function owns only facts both E01 peers must agree on.

@@ -15,7 +15,6 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     MAX_REQUEST_ID,
     MAX_SEED,
     encode_model_input,
-    validate_generate_request,
     validate_generate_response,
 )
 from magnet_provider.runner_session import RunnerSession, RunnerTerminalOutcome
@@ -66,15 +65,13 @@ class E01Runner:
         if self._next_request_id > MAX_REQUEST_ID:
             raise RuntimeError("E01 runner request ids are exhausted")
 
-        request = validate_generate_request(
-            {
-                "decode": _decode_policy(),
-                "model_input": encode_model_input(client_input),
-                "request_id": self._next_request_id,
-                "schema_id": GENERATE_REQUEST_SCHEMA_ID,
-                "seed": _seed_for(provider_attempt_key),
-            }
-        )
+        request: dict[str, JsonValue] = {
+            "decode": _decode_policy(),
+            "model_input": encode_model_input(client_input),
+            "request_id": self._next_request_id,
+            "schema_id": GENERATE_REQUEST_SCHEMA_ID,
+            "seed": _seed_for(provider_attempt_key),
+        }
         # IDs only correlate requests within one boot; a later local framing
         # rejection may leave a harmless gap.
         self._next_request_id += 1
