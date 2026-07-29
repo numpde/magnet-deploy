@@ -53,11 +53,22 @@ from magnet_provider.job_input import (
     JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
     JOB_INPUT_SCHEMA_ID,
 )
+from magnet_provider.provider_hello import (
+    PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
+    ProviderHelloAnalysisOffering,
+    prepare_provider_hello,
+)
 
 
 _JOB_REF = "job:provider-e2e"
 _PROVIDER_REF = "provider:fw-a"
 _EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
+_HELLO_DISPLAY_NAME = "Fixture provider"
+_HELLO_SERVICE_DESCRIPTION = "Fixture service"
+_HELLO_DESCRIPTION_PATH = Path(
+    "/reviewed-root/models/e_01_jvae_nmrexp/provider/"
+    "magnet_provider_bindings/e_01_jvae_nmrexp/about/hello.md"
+)
 _SOURCE_PATH = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/provider/proof/fixtures/"
     "mestrec_peak_table.txt"
@@ -119,6 +130,11 @@ def _initialize(output: Path) -> None:
 
 
 def _write_provider_config(provider: Path) -> None:
+    hello = (
+        f'[hello]\ndisplay_name = "{_HELLO_DISPLAY_NAME}"\n'
+        f'description = "{_HELLO_SERVICE_DESCRIPTION}"\n'
+        "publication_interval_seconds = 60\n\n"
+    ).encode("utf-8")
     _write(
         provider / "provider.toml",
         b'schema_id = "magnet.provider.process.config.v1-2"\n'
@@ -130,11 +146,8 @@ def _write_provider_config(provider: Path) -> None:
         b'"/run/config/magnet-provider/server-a-ca.crt"\n\n'
         b"[shutdown]\n"
         b"drain_timeout_seconds = 330\n\n"
-        b"[hello]\n"
-        b'display_name = "Fixture provider"\n'
-        b'description = "Fixture service"\n'
-        b"publication_interval_seconds = 60\n\n"
-        b"[implementations.e01]\n"
+        + hello
+        + b"[implementations.e01]\n"
         b"operational_poll_interval_seconds = 1\n\n"
         b"[implementations.e01.run_generation]\n"
         b'id = "provider-e2e"\n'
@@ -338,6 +351,9 @@ class _ServerAHandler(_BaseHandler):
             target = urlsplit(self.path)
             self._require_signature(body=True)
             body, document = self._read_json()
+            if target.path == "/provider/v1/hello":
+                self._hello(body)
+                return
             if target.path == "/provider/v1/execution-attempts/start":
                 self._start(body, document)
                 return
@@ -350,6 +366,31 @@ class _ServerAHandler(_BaseHandler):
             # interpreter prompts, and model input must not enter test logs.
             self.server.fail("invalid_peer_post")
             self._send_error()
+
+    def _hello(self, body: bytes) -> None:
+        expected = prepare_provider_hello(
+            provider_ref=_PROVIDER_REF,
+            display_name=_HELLO_DISPLAY_NAME,
+            description=_HELLO_SERVICE_DESCRIPTION,
+            analysis_offerings=(
+                ProviderHelloAnalysisOffering(
+                    analysis_kind_ref=ANALYSIS_KIND_REF,
+                    description=_HELLO_DESCRIPTION_PATH.read_text(
+                        encoding="utf-8"
+                    ),
+                ),
+            ),
+        )
+        if expected.canonical_body != body:
+            raise ValueError
+        self._send_json(
+            {
+                "accepted_at": "2026-07-17T01:00:00Z",
+                "provider_ref": _PROVIDER_REF,
+                "schema_id": PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
+            }
+        )
+        self.server.observe_hello()
 
     def do_PUT(self) -> None:
         try:
@@ -509,7 +550,7 @@ class _ServerAHandler(_BaseHandler):
                 "schema_id": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
             }
         )
-        self.server.succeed()
+        self.server.observe_completion()
 
     def _progress(self, body: bytes, document: object) -> None:
         """Require each complete progress snapshot in scenario order."""
@@ -618,14 +659,32 @@ class _ServerAServer(ThreadingHTTPServer):
         self.state = _State(unavailability_expected=unavailability_expected)
         self.failure: str | None = None
         self.completed = False
+        self._hello_observed = False
+        self._job_completed = False
+        self._observation_lock = threading.Lock()
 
     def fail(self, reason: str) -> None:
         if self.failure is None:
             self.failure = reason
         threading.Thread(target=self.shutdown, daemon=True).start()
 
-    def succeed(self) -> None:
-        self.completed = True
+    def observe_hello(self) -> None:
+        self._observe(hello=True)
+
+    def observe_completion(self) -> None:
+        self._observe(hello=False)
+
+    def _observe(self, *, hello: bool) -> None:
+        with self._observation_lock:
+            if hello:
+                self._hello_observed = True
+            else:
+                self._job_completed = True
+            if self.completed or not (
+                self._hello_observed and self._job_completed
+            ):
+                return
+            self.completed = True
         threading.Thread(target=self.shutdown, daemon=True).start()
 
 
@@ -679,7 +738,10 @@ def _serve(*, directory: Path, unavailability_marker: Path) -> int:
     if not server.completed:
         print("provider-e2e fixture stopped before completion", flush=True)
         return 1
-    print("provider process completed one E01 Job through its HTTP client", flush=True)
+    print(
+        "provider process published hello and completed one E01 Job",
+        flush=True,
+    )
     return 0
 
 
