@@ -242,7 +242,8 @@ read_toml_keys() {
 read_implementation_fact() {
     local -n fact_output=$1
     local manifest=$2 name=$3 fact_value index="$2"$'\t'"$3"
-    # Preflight and publication must use the same reviewed declaration value.
+    # Retain selected facts across the last clean-checkout check: runner
+    # reconciliation still consumes them after the incumbent has stopped.
     if [[ -n "${product_implementation_fact_cache[$index]+cached}" ]]; then
         fact_output=${product_implementation_fact_cache[$index]}
         return 0
@@ -2699,6 +2700,7 @@ run_deployment_up() (
 
     local revision
     capture_clean_checkout_revision revision deployment-up
+    load_provider_product_rendering
 
     local provider_input_id
     status=0
@@ -3526,7 +3528,6 @@ case "$action" in
     provider-check|provider-interpreter-outage-check)
         load_e01_provider_proof
         ;;
-    up) load_provider_product_rendering ;;
     init) load_provider_product_declaration ;;
 esac
 
