@@ -252,10 +252,8 @@ class ProviderHttpClient:
             if not _has_valid_success_envelope(headers):
                 raise ProviderHelloError("invalid_success_envelope")
             return parse_provider_hello_response(body, command=command)
-        if status in _UNAVAILABLE_RESPONSE_STATUSES:
-            return ProviderHelloUnavailable()
         problem = _validated_problem_profile(status, headers, body)
-        if status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None:
+        if _is_unavailable_response(status, problem):
             return ProviderHelloUnavailable()
         reason = (
             "request_rejected" if problem is not None else "unexpected_response"
@@ -302,9 +300,7 @@ class ProviderHttpClient:
                 limit=limit,
             )
         problem = _validated_problem_profile(status, headers, body)
-        if status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None:
-            return JobFeedUnavailable()
-        if status in _UNAVAILABLE_RESPONSE_STATUSES:
+        if _is_unavailable_response(status, problem):
             return JobFeedUnavailable()
         return _protocol_failure(
             problem,
@@ -419,9 +415,7 @@ class ProviderHttpClient:
                 )
             return body
         problem = _validated_problem_profile(status, headers, body)
-        if status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None:
-            return unavailable
-        if status in _UNAVAILABLE_RESPONSE_STATUSES:
+        if _is_unavailable_response(status, problem):
             return unavailable
         if status == 404 and problem is not None:
             return not_found
@@ -547,13 +541,14 @@ class ProviderHttpClient:
                 )
             return response_body
         problem = _validated_problem_profile(status, headers, response_body)
-        if status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None:
-            return ExecutionAttemptUnavailable(
+        if _is_unavailable_response(status, problem):
+            certainty = (
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                if status == _REQUEST_BODY_TIMEOUT_STATUS
+                else ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             )
-        if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                certainty
             )
         if status == 404 and problem is not None:
             return not_found
@@ -824,6 +819,15 @@ def _protocol_failure(
     return ProviderProtocolFailure(
         ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
         unexpected_certainty,
+    )
+
+
+def _is_unavailable_response(
+    status: int,
+    problem: _ProblemProfile | None,
+) -> bool:
+    return status in _UNAVAILABLE_RESPONSE_STATUSES or (
+        status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None
     )
 
 
