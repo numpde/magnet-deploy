@@ -1693,8 +1693,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             stop,
             Path("/unused"),
             AsyncMock(),
+            policy=replace(_lane_policy(), feed_maximum_pages=1),
         )
-        arguments["maximum_pages"] = 1
         with (
             self.assertLogs(
                 "magnet_provider.provider_process",
@@ -1744,8 +1744,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             asyncio.Event(),
             Path("/unused"),
             AsyncMock(),
+            policy=replace(_lane_policy(), feed_maximum_pages=1),
         )
-        arguments["maximum_pages"] = 1
 
         def publish(_path: Path, value: str) -> None:
             if value == "unready:feed_capacity":
@@ -4239,54 +4239,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         event.assert_called_once()
         self.assertEqual(event.call_args.args[0], "reconciliation_required")
 
-    async def test_serve_projects_lane_admission_facts(self) -> None:
-        policy = replace(
-            _lane_policy(),
-            feed_page_size=17,
-            feed_maximum_pages=19,
-            operational_poll_interval_seconds=23,
-            maximum_cancellation_observation_gap_seconds=29,
-            analysis_unavailable_initial_retry_interval_seconds=31,
-            analysis_unavailable_maximum_retry_interval_seconds=37,
-        )
-        lane = _e01_lane_context(policy)
-        admit = AsyncMock(return_value=0)
-
-        with patch("magnet_provider.provider_process._admit_serially", admit):
-            result = await _serve(
-                lane=lane,
-                forced_shutdown=asyncio.Event(),
-            )
-
-        self.assertEqual(result, 0)
-        arguments = admit.call_args.kwargs
-        self.assertIs(arguments["implementation"], lane.implementation)
-        self.assertIs(arguments["provider_client"], lane.provider_client)
-        self.assertIs(arguments["terminal_intents"], lane.terminal_intents)
-        self.assertIs(arguments["status_board"], lane.status_board)
-        projected_policy = {
-            name: arguments[name]
-            for name in (
-                "page_size",
-                "maximum_pages",
-                "poll_interval",
-                "maximum_cancellation_observation_gap",
-                "analysis_retry_initial_interval",
-                "analysis_retry_maximum_interval",
-            )
-        }
-        self.assertEqual(
-            projected_policy,
-            {
-                "page_size": 17,
-                "maximum_pages": 19,
-                "poll_interval": 23,
-                "maximum_cancellation_observation_gap": 29,
-                "analysis_retry_initial_interval": 31,
-                "analysis_retry_maximum_interval": 37,
-            },
-        )
-
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
         analysis_started = asyncio.Event()
         release_admission = asyncio.Event()
@@ -4699,12 +4651,7 @@ def _admission_operation(
             implementation=implementation,
             provider_client=provider_client,  # type: ignore[arg-type]
             terminal_intents=_NoTerminalIntents(),
-            page_size=50,
-            maximum_pages=2,
-            poll_interval=5,
-            analysis_retry_initial_interval=5,
-            analysis_retry_maximum_interval=60,
-            maximum_cancellation_observation_gap=45,
+            policy=_lane_policy(),
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             pace=pace,
@@ -5757,17 +5704,13 @@ def _admission_arguments(
     pace: object,
     *,
     analysis_processor: object | None = None,
+    policy: AnalysisLanePolicy | None = None,
 ) -> dict[str, object]:
     return {
         "implementation": _implementation_for_processor(analysis_processor),
         "provider_client": provider,
         "terminal_intents": _NoTerminalIntents(),
-        "page_size": 50,
-        "maximum_pages": 2,
-        "poll_interval": 5.0,
-        "analysis_retry_initial_interval": 5.0,
-        "analysis_retry_maximum_interval": 60.0,
-        "maximum_cancellation_observation_gap": 45.0,
+        "policy": _lane_policy() if policy is None else policy,
         "status_board": _status_board(status, stop),
         "forced_shutdown": asyncio.Event(),
         "pace": pace,

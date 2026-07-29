@@ -1172,18 +1172,7 @@ async def _serve(
         implementation=implementation,
         provider_client=lane.provider_client,
         terminal_intents=lane.terminal_intents,
-        page_size=policy.feed_page_size,
-        maximum_pages=policy.feed_maximum_pages,
-        poll_interval=policy.operational_poll_interval_seconds,
-        analysis_retry_initial_interval=(
-            policy.analysis_unavailable_initial_retry_interval_seconds
-        ),
-        analysis_retry_maximum_interval=(
-            policy.analysis_unavailable_maximum_retry_interval_seconds
-        ),
-        maximum_cancellation_observation_gap=(
-            policy.maximum_cancellation_observation_gap_seconds
-        ),
+        policy=policy,
         status_board=lane.status_board,
         forced_shutdown=forced_shutdown,
         pace=lane.pace,
@@ -1299,12 +1288,7 @@ async def _admit_serially(
     implementation: BoundAnalysisImplementation,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
-    page_size: int,
-    maximum_pages: int,
-    poll_interval: float,
-    analysis_retry_initial_interval: float,
-    analysis_retry_maximum_interval: float,
-    maximum_cancellation_observation_gap: float,
+    policy: AnalysisLanePolicy,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: _Pace,
@@ -1312,6 +1296,7 @@ async def _admit_serially(
     """Consume complete feed traversals while admitting at most one Job."""
 
     stop_event = status_board.stop_event
+    poll_interval = policy.operational_poll_interval_seconds
     try:
         if not await _wait_for_processor_ready(
             implementation,
@@ -1329,8 +1314,8 @@ async def _admit_serially(
             traversal = traverse_job_feed(
                 implementation.authority.generation,
                 has_provider_execution_attempt=has_provider_execution_attempt,
-                page_limit=page_size,
-                maximum_pages=maximum_pages,
+                page_limit=policy.feed_page_size,
+                maximum_pages=policy.feed_maximum_pages,
                 provider_client=provider_client,
             )
             first_feed_outcome = True
@@ -1394,13 +1379,13 @@ async def _admit_serially(
                             forced_shutdown=forced_shutdown,
                             poll_interval=poll_interval,
                             analysis_retry_initial_interval=(
-                                analysis_retry_initial_interval
+                                policy.analysis_unavailable_initial_retry_interval_seconds
                             ),
                             analysis_retry_maximum_interval=(
-                                analysis_retry_maximum_interval
+                                policy.analysis_unavailable_maximum_retry_interval_seconds
                             ),
                             maximum_cancellation_observation_gap=(
-                                maximum_cancellation_observation_gap
+                                policy.maximum_cancellation_observation_gap_seconds
                             ),
                             pace=pace,
                         )
