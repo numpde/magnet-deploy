@@ -1063,7 +1063,8 @@ def _read_failure_policy_input(definition: AnalysisImplementationDefinition) -> 
         )
     except ValueError:
         error = AnalysisImplementationPreparationError(
-            "failure_policy", "input_unavailable"
+            stage="failure_policy",
+            reason="input_unavailable",
         )
         raise _AnalysisImplementationPreparationStartupError(
             definition.identity, error

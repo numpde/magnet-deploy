@@ -362,7 +362,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             side_effect=_AnalysisImplementationPreparationStartupError(
                 _FIXTURE_IDENTITY,
                 AnalysisImplementationPreparationError(
-                    "endpoint_specs", "invalid_configuration"
+                    stage="endpoint_specs",
+                    reason="invalid_configuration",
                 ),
             ),
         ), patch(
@@ -498,7 +499,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             _lane_policy(),
             Mock(
                 side_effect=AnalysisImplementationPreparationError(
-                    "endpoint_specs", "invalid_configuration"
+                    stage="endpoint_specs",
+                    reason="invalid_configuration",
                 )
             ),
         )

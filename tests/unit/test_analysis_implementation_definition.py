@@ -59,9 +59,15 @@ class AnalysisImplementationPreparationErrorTests(unittest.TestCase):
         invalid = ("", "Upper", "two words", "line\nbreak", "a" * 65)
         for value in invalid:
             with self.subTest(value=value), self.assertRaises(ValueError):
-                AnalysisImplementationPreparationError(value, "invalid_configuration")
+                AnalysisImplementationPreparationError(
+                    stage=value,
+                    reason="invalid_configuration",
+                )
             with self.subTest(value=value), self.assertRaises(ValueError):
-                AnalysisImplementationPreparationError("endpoint_specs", value)
+                AnalysisImplementationPreparationError(
+                    stage="endpoint_specs",
+                    reason=value,
+                )
 
     def test_document_preparer_exports_only_closed_mechanical_reason(self) -> None:
         document = LocalDocumentSpec(Path("/config/binding.toml"), 64)

@@ -100,8 +100,8 @@ def prepare_e01_binding_document(
         config = parse_e01_binding_config_v1(raw)
     except (TypeError, ValueError):
         raise AnalysisImplementationPreparationError(
-            "binding_config",
-            "invalid_configuration",
+            stage="binding_config",
+            reason="invalid_configuration",
         ) from None
     return prepare_e01_binding(config)
 
@@ -113,8 +113,8 @@ def _endpoint_specs() -> tuple[OpenAIChatEndpointSpec, ...]:
         return load_openai_chat_endpoint_specs(_INTERPRETER_CONFIG_PATH)
     except ValueError:
         raise AnalysisImplementationPreparationError(
-            "endpoint_specs",
-            "invalid_configuration",
+            stage="endpoint_specs",
+            reason="invalid_configuration",
         ) from None
 
 
@@ -125,8 +125,8 @@ def _parse_failure_policy(raw: bytes) -> AnalysisFailurePolicy:
         return parse_e01_analysis_failure_policy(raw)
     except ValueError:
         raise AnalysisImplementationPreparationError(
-            "failure_policy",
-            "invalid_configuration",
+            stage="failure_policy",
+            reason="invalid_configuration",
         ) from None
 
 

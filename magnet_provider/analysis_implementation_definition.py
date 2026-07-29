@@ -49,7 +49,7 @@ class AnalysisImplementationPreparationError(RuntimeError):
     not cross this boundary; the generic process receives only reviewed codes.
     """
 
-    def __init__(self, stage: str, reason: str) -> None:
+    def __init__(self, *, stage: str, reason: str) -> None:
         _validate_preparation_evidence(stage, "stage")
         _validate_preparation_evidence(reason, "reason")
         self.stage = stage
@@ -90,8 +90,8 @@ def prepare_document_analysis_implementation(
         )
     except LocalInputSnapshotError as error:
         raise AnalysisImplementationPreparationError(
-            "binding_document",
-            error.reason.value,
+            stage="binding_document",
+            reason=error.reason.value,
         ) from None
     return prepare(raw)
 
