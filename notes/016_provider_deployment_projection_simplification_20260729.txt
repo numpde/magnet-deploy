@@ -188,5 +188,10 @@ Delete that cache only when those consumers receive one immutable selected
 plan.
 
 Standalone runner proof still reads one provider implementation declaration
-through the runner directory. Before runners are shared, it must obtain Compose
-input names without selecting one provider implementation declaration.
+through the runner directory. That lookup is valid under the current
+rule that runners are not shared between implementations; replace it only if
+that product rule changes.
+
+The implementation-owned secret tree is a direct cutover. Existing operator
+files at retired paths must be moved or reinitialized deliberately; deployment
+code must not search old paths or silently select fallback credentials.

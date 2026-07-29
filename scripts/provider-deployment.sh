@@ -387,6 +387,9 @@ load_e01_provider_proof() {
 read_runner_compose_environments() {
     local -n image_environment=$1 gpu_environment=$2
     local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml" key
+    # Standalone proof relies on the current rule that runners are not shared
+    # between implementations. Shared runners need their own Compose-input
+    # authority rather than a reverse lookup through provider declarations.
     require_source_file "$toml_to_bash"
     read_implementation_fact key "$manifest" implementation_ref || return
     implementation_runner_image_environment image_environment "$key"
@@ -699,6 +702,9 @@ require_implementation_compose_topology() {
 
 require_selected_compose_topology() {
     local project=$1 composition=$2 services volumes
+    # Manifests select implementations while Compose owns merge keys. Check the
+    # effective plan here until one authority directly projects that topology;
+    # parsing fragments separately would create a third representation.
     services="$(run_captured_deployment_compose \
         60s "$project" "$composition" config --services)" ||
         exit_external_failure "$?" \
