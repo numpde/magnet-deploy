@@ -67,8 +67,8 @@ Minimal implementation sequence
 2. [done] Add one exact hello request value, response parser, and HTTP-client
    method.
 3. Add provider presentation and one publication interval to shared operator
-   configuration.
-4. Add one reloadable offering-description path to each implementation
+   configuration. The presentation is present; add cadence with its publisher.
+4. [done] Add one reloadable offering-description path to each implementation
    definition; the existing request validator owns the description bound.
 5. Run one aggregate publisher beside the product lanes under parent-owned
    cancellation and cleanup.

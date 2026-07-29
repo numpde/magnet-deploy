@@ -98,6 +98,11 @@ from magnet_provider.local_input import (
     read_bounded_regular_file,
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
+from magnet_provider.provider_hello import (
+    PreparedProviderHello,
+    ProviderHelloAnalysisOffering,
+    prepare_provider_hello,
+)
 from magnet_provider.provider_policy import (
     AnalysisLanePolicy,
     ProviderSharedPolicy,
@@ -143,6 +148,7 @@ _STATUS_VALUES = frozenset(
     (*_LANE_STATUS_PRECEDENCE, "ready", "stopping", "unready:fatal")
 )
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
+_HELLO_DESCRIPTION_MAX_BYTES = 4_096
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _OPERATOR_FACT_VALUE = re.compile(r"[A-Za-z0-9._:@/-]{1,256}", re.ASCII)
 _HoldOutcome: TypeAlias = (
@@ -953,6 +959,7 @@ async def _validate_startup(
     # deliberately leaves connection-pool ownership to runtime activation.
     _load_server_tls_trust(plan.shared)
     _prepare_provider_http_profile(plan.shared, credential)
+    _prepare_product_hello(product, plan.shared, credential)
     # Shared prerequisites precede implementation-owned reads in runtime too. This
     # keeps competing-invalid-input precedence identical without moving model
     # preparation ahead of retained-terminal recovery in the live path.
@@ -964,6 +971,33 @@ async def _validate_startup(
         config_schema_id=plan.config_schema_id,
     )
     return 0
+
+
+def _prepare_product_hello(
+    product: ProviderProduct,
+    policy: ProviderSharedPolicy,
+    credential: ProviderSigningCredential,
+) -> PreparedProviderHello:
+    """Read the product's current human-facing presentation in product order."""
+
+    offerings = tuple(
+        ProviderHelloAnalysisOffering(
+            analysis_kind_ref=(
+                implementation.definition.identity.analysis_kind_ref
+            ),
+            description=_read_regular_file(
+                implementation.definition.hello_description_path,
+                maximum_bytes=_HELLO_DESCRIPTION_MAX_BYTES,
+            ).decode("utf-8"),
+        )
+        for implementation in product.implementations
+    )
+    return prepare_provider_hello(
+        provider_ref=credential.provider_ref,
+        display_name=policy.hello_display_name,
+        description=policy.hello_description,
+        analysis_offerings=offerings,
+    )
 
 
 def _load_startup_inputs(

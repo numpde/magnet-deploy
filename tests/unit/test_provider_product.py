@@ -43,6 +43,7 @@ def _definition(
         failure_policy_path=Path(f"/{implementation_ref}.policy.toml"),
         parse_failure_policy=Mock(),
         terminal_state_slot=f"terminal-intent.{implementation_ref}.v1.json",
+        hello_description_path=Path(f"/{implementation_ref}.hello.md"),
     )
 
 
@@ -72,6 +73,8 @@ def _shared_policy() -> ProviderSharedPolicy:
         server_a_http_io_timeout_seconds=1,
         server_a_tls_ca_certificate_path=None,
         shutdown_drain_timeout_seconds=1,
+        hello_display_name="Fixture provider",
+        hello_description="Fixture service",
     )
 
 

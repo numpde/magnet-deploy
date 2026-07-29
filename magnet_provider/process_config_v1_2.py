@@ -13,7 +13,14 @@ from magnet_provider.run_generation import CreatedAtWindow
 SCHEMA_ID = "magnet.provider.process.config.v1-2"
 _Table = dict[str, object]
 _TOP_LEVEL = frozenset(
-    {"schema_id", "product_id", "server_a", "shutdown", "implementations"}
+    {
+        "schema_id",
+        "product_id",
+        "server_a",
+        "shutdown",
+        "hello",
+        "implementations",
+    }
 )
 _LANE_FIELDS = frozenset(
     {
@@ -85,6 +92,11 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         "shutdown",
         required=frozenset({"drain_timeout_seconds"}),
     )
+    hello = _closed_table(
+        document,
+        "hello",
+        required=frozenset({"display_name", "description"}),
+    )
     ca_path = server.get("tls_ca_certificate_path")
     if ca_path is not None and type(ca_path) is not str:
         raise ValueError("provider configuration Server A TLS path is invalid")
@@ -101,6 +113,8 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         shutdown_drain_timeout_seconds=(  # type: ignore[arg-type]
             shutdown["drain_timeout_seconds"]
         ),
+        hello_display_name=hello["display_name"],  # type: ignore[arg-type]
+        hello_description=hello["description"],  # type: ignore[arg-type]
     )
 
 

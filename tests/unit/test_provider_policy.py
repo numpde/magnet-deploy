@@ -83,6 +83,8 @@ def _shared(**changes: object) -> ProviderSharedPolicy:
         "server_a_http_io_timeout_seconds": 30,
         "server_a_tls_ca_certificate_path": None,
         "shutdown_drain_timeout_seconds": 330,
+        "hello_display_name": "Fixture provider",
+        "hello_description": "Fixture service",
         **changes,
     }
     return ProviderSharedPolicy(**values)  # type: ignore[arg-type]

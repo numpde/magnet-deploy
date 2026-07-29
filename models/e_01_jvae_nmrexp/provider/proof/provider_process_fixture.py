@@ -130,6 +130,9 @@ def _write_provider_config(provider: Path) -> None:
         b'"/run/config/magnet-provider/server-a-ca.crt"\n\n'
         b"[shutdown]\n"
         b"drain_timeout_seconds = 330\n\n"
+        b"[hello]\n"
+        b'display_name = "Fixture provider"\n'
+        b'description = "Fixture service"\n\n'
         b"[implementations.e01]\n"
         b"operational_poll_interval_seconds = 1\n\n"
         b"[implementations.e01.run_generation]\n"

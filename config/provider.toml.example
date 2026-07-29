@@ -15,6 +15,10 @@ http_io_timeout_seconds = 30
 # maximum reserves time before Docker's hard stop for owner cleanup and joins.
 drain_timeout_seconds = 330
 
+[hello]
+display_name = "Magnet provider"
+description = "Runs reviewed Magnet analysis implementations."
+
 [implementations.e01]
 # This cadence intentionally governs ordinary operational retries throughout
 # this lane; it is not merely a feed polling interval.

@@ -137,4 +137,5 @@ E01_DEFINITION = AnalysisImplementationDefinition(
     failure_policy_path=POLICY_PATH,
     parse_failure_policy=_parse_failure_policy,
     terminal_state_slot="terminal-intent.v1.json",
+    hello_description_path=Path(__file__).with_name("about") / "hello.md",
 )

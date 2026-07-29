@@ -38,6 +38,7 @@ def _definition_values() -> dict[str, object]:
         "failure_policy_path": Path("/reviewed/failure-policy.toml"),
         "parse_failure_policy": _callable,
         "terminal_state_slot": "terminal-intent.fixture.v1.json",
+        "hello_description_path": Path("/reviewed/about/hello.md"),
     }
 
 

@@ -104,6 +104,7 @@ class AnalysisImplementationDefinition:
     failure_policy_path: Path
     parse_failure_policy: FailurePolicyParser
     terminal_state_slot: str
+    hello_description_path: Path
 
     def __post_init__(self) -> None:
         if (

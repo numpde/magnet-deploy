@@ -86,6 +86,7 @@ _UNIX_DEFINITION = AnalysisImplementationDefinition(
     Path("/fixture/unix-policy.toml"),
     lambda _raw: _FAILURE_POLICY,
     "terminal-intent.unix-fixture.v1.json",
+    Path("/fixture/unix-hello.md"),
 )
 _SPOOL_DEFINITION = AnalysisImplementationDefinition(
     _SPOOL_IDENTITY,
@@ -94,12 +95,15 @@ _SPOOL_DEFINITION = AnalysisImplementationDefinition(
     Path("/fixture/spool-policy.toml"),
     lambda _raw: _FAILURE_POLICY,
     "terminal-intent.spool-fixture.v1.json",
+    Path("/fixture/spool-hello.md"),
 )
 _SHARED_POLICY = ProviderSharedPolicy(
     server_a_origin="https://api.example.test",
     server_a_http_io_timeout_seconds=30,
     server_a_tls_ca_certificate_path=None,
     shutdown_drain_timeout_seconds=330,
+    hello_display_name="Fixture provider",
+    hello_description="Fixture service",
 )
 _LANE_POLICY = AnalysisLanePolicy(
     generation_id="fixture-generation",

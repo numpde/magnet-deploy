@@ -12,12 +12,14 @@ from magnet_provider.run_generation import CreatedAtWindow, require_generation_i
 
 @dataclass(frozen=True, slots=True)
 class ProviderSharedPolicy:
-    """Retain intrinsically valid process-wide transport and drain policy."""
+    """Retain process-wide transport, drain, and presentation policy."""
 
     server_a_origin: str
     server_a_http_io_timeout_seconds: float
     server_a_tls_ca_certificate_path: Path | None
     shutdown_drain_timeout_seconds: float
+    hello_display_name: str
+    hello_description: str
 
     def __post_init__(self) -> None:
         _require_text(self.server_a_origin, "server_a_origin")

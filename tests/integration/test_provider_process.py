@@ -634,6 +634,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._prepare_provider_http_profile",
             side_effect=record("profile", object()),
         ), patch(
+            "magnet_provider.provider_process._prepare_product_hello",
+            side_effect=record("hello", object()),
+        ), patch(
             "magnet_provider.provider_process._prepare_lane_binding",
             side_effect=record("implementation", (object(), object())),
         ):
@@ -642,7 +645,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, 0)
-        self.assertEqual(events, ["tls", "profile", "implementation"])
+        self.assertEqual(events, ["tls", "profile", "hello", "implementation"])
 
     def test_escaped_process_failure_uses_content_free_event(self) -> None:
         arguments = [
@@ -2715,6 +2718,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._load_server_tls_trust"
         ), patch(
             "magnet_provider.provider_process._prepare_provider_http_profile"
+        ), patch(
+            "magnet_provider.provider_process._prepare_product_hello"
         ), patch(
             "magnet_provider.provider_process._prepare_lane_binding",
             prepare,
@@ -5121,6 +5126,7 @@ def _fixture_definition() -> AnalysisImplementationDefinition:
         failure_policy_path=Path("/fixture.failure-policy.toml"),
         parse_failure_policy=Mock(return_value=_FIXTURE_FAILURE_POLICY),
         terminal_state_slot="terminal-intent.fixture.v1.json",
+        hello_description_path=Path("/fixture/hello.md"),
     )
 
 
@@ -5598,6 +5604,8 @@ def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
         server_a_http_io_timeout_seconds=30,
         server_a_tls_ca_certificate_path=None,
         shutdown_drain_timeout_seconds=drain_timeout,
+        hello_display_name="Fixture provider",
+        hello_description="Fixture service",
     )
 
 
@@ -5671,6 +5679,10 @@ http_io_timeout_seconds = 30
 
 [shutdown]
 drain_timeout_seconds = 330
+
+[hello]
+display_name = "Fixture provider"
+description = "Fixture service"
 
 [implementations.e01]
 operational_poll_interval_seconds = 5
