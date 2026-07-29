@@ -176,8 +176,12 @@ product_binding_config_environment=
 product_secret_root_environment=
 provider_product_id=
 
-retain_product_topology() {
+retain_e01_proof_implementation() {
+    [[ -z "$product_compose" ]] ||
+        fail 'E01 provider proof requires an E01-only product'
     local key=$1 manifest=$2
+    [[ "$key" == e01 ]] || fail 'E01 provider proof requires implementation e01'
+    read_implementation_fact product_runner_ref "$manifest" runner_ref
     implementation_runner_service product_runner_service "$key"
     implementation_runner_image_environment \
         product_runner_image_environment "$key"
@@ -186,26 +190,11 @@ retain_product_topology() {
     # Each model owns the provider and proof contributions beside its manifest.
     product_compose="${manifest%/*}/provider.compose.yml"
     product_check_compose="${manifest%/*}/provider-check.compose.yml"
-}
-
-retain_product_inputs() {
-    local key=$1
-    # The implementation ref fixes its deployed document and reviewed template name.
     product_binding_config_path="implementations/$key.toml"
     implementation_binding_config_environment \
         product_binding_config_environment "$key"
     implementation_secret_root_environment \
         product_secret_root_environment "$key"
-}
-
-retain_e01_proof_implementation() {
-    [[ -z "$product_compose" ]] ||
-        fail 'E01 provider proof requires an E01-only product'
-    local key=$1 manifest=$2
-    [[ "$key" == e01 ]] || fail 'E01 provider proof requires implementation e01'
-    read_implementation_fact product_runner_ref "$manifest" runner_ref
-    retain_product_topology "$key" "$manifest"
-    retain_product_inputs "$key"
 }
 
 read_toml_string() {
@@ -477,12 +466,6 @@ visit_selected_implementations() {
         read_implementation_target target gpu "$source" "$key" || return
         "$callback" "$key" "$manifest" "$target" "$gpu" "$@" || return
     done
-}
-
-export_product_implementation_inputs() {
-    [[ $# -eq 2 ]] || fail 'provider implementation input export is incomplete'
-    export "$product_binding_config_environment=$1"
-    export "$product_secret_root_environment=$2"
 }
 
 export_runner_compose_inputs() {
@@ -1713,7 +1696,8 @@ run_e01_provider_check() (
     export PROVIDER_CHECK_FIXTURE_IMAGE_REF="$fixture_image_id"
     export PROVIDER_CONFIG_PATH="$provider_fixture/provider.toml"
     export PROVIDER_SIGNING_CREDENTIAL_PATH="$provider_fixture/provider.signing.private.json"
-    export_product_implementation_inputs "$binding_fixture" "$provider_fixture"
+    export "$product_binding_config_environment=$binding_fixture"
+    export "$product_secret_root_environment=$provider_fixture"
     export PROVIDER_CHECK_SERVER_A_CA_CERTIFICATE="$provider_fixture/server-a-ca.crt"
     export PROVIDER_CHECK_PEER_DIRECTORY="$peer_fixture"
     export PROVIDER_CHECK_INTERPRETER_UNAVAILABILITY_MARKER="$interpreter_outage_container_path"
