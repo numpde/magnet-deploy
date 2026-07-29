@@ -135,7 +135,6 @@ from magnet_provider.provider_process import (
     _run_with_shutdown_drain,
     _recover_terminal_intent,
     _join_task,
-    _serve_terminal_recovery,
     _validate_startup,
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
@@ -2314,7 +2313,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         admit = AsyncMock(side_effect=lambda **_kwargs: events.append("admit") or 7)
 
         with (
-            patch("magnet_provider.provider_process._serve_terminal_recovery", recovery),
+            patch("magnet_provider.provider_process._recover_terminal_intent", recovery),
             patch("magnet_provider.provider_process._admit_serially", admit),
         ):
             result = await _run_analysis_lane(
@@ -2324,7 +2323,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, 7)
         self.assertEqual(events, ["recover", "bind", "admit"])
-        self.assertIs(recovery.call_args.kwargs["spec"], binding.spec)
 
     async def test_lane_executor_recovery_exit_leaves_lane_unbound(self) -> None:
         for recovery_exit in (0, 1):
@@ -2333,7 +2331,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 recovery = AsyncMock(return_value=recovery_exit)
                 with (
                     patch(
-                        "magnet_provider.provider_process._serve_terminal_recovery",
+                        "magnet_provider.provider_process._recover_terminal_intent",
                         recovery,
                     ),
                     patch("magnet_provider.provider_process._admit_serially") as admit,
@@ -2357,7 +2355,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         binding = _lane_executor_binding()
         with (
             patch(
-                "magnet_provider.provider_process._serve_terminal_recovery",
+                "magnet_provider.provider_process._recover_terminal_intent",
                 side_effect=stop_after_recovery,
             ),
             patch("magnet_provider.provider_process._admit_serially") as admit,
@@ -2654,7 +2652,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             _startup_patches(events, spec),
             _definition_process_patches(admit, events, E01_DEFINITION),
             patch(
-                "magnet_provider.provider_process._serve_terminal_recovery",
+                "magnet_provider.provider_process._recover_terminal_intent",
                 recovery,
             ),
             patch(
@@ -3533,15 +3531,19 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         second_binding.bind.return_value = second_implementation
         first_store, second_store = object(), object()
         provider_client = object()
+
         async def recover(**arguments: object) -> int | None:
             self.assertIs(arguments["provider_client"], provider_client)
-            spec = arguments["spec"]
-            if spec is first_binding.spec:
+            identity = arguments["identity"]
+            if identity is first_binding.spec.implementation.definition.identity:
                 self.assertIs(arguments["terminal_intents"], first_store)
                 first_recovering.set()
                 await stop.wait()
                 return 0
-            self.assertIs(spec, second_binding.spec)
+            self.assertIs(
+                identity,
+                second_binding.spec.implementation.definition.identity,
+            )
             self.assertIs(arguments["terminal_intents"], second_store)
             await first_recovering.wait()
             return None
@@ -3586,7 +3588,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 operation(second_binding, second_store, status_board),
             )
             with patch(
-                "magnet_provider.provider_process._serve_terminal_recovery",
+                "magnet_provider.provider_process._recover_terminal_intent",
                 side_effect=recover,
             ) as recovery_call, patch(
                 "magnet_provider.provider_process._admit_serially",
@@ -3638,28 +3640,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(finished.is_set())
         self.assertTrue(child.done())
         self.assertFalse(child.cancelled())
-
-    async def test_terminal_recovery_derives_identity_from_lane_spec(self) -> None:
-        policy = replace(_lane_policy(), operational_poll_interval_seconds=23)
-        spec = _lane_spec(E01_DEFINITION, policy, Mock())
-        store = _NoTerminalIntents()
-        recover = AsyncMock(return_value=None)
-        arguments = _terminal_recovery_service_arguments(spec, store)
-
-        with patch(
-            "magnet_provider.provider_process._recover_terminal_intent", recover
-        ):
-            result = await _serve_terminal_recovery(  # type: ignore[arg-type]
-                **arguments
-            )
-
-        self.assertIsNone(result)
-        recover.assert_awaited_once()
-        self.assertIs(
-            recover.call_args.kwargs["identity"],
-            spec.implementation.definition.identity,
-        )
-        self.assertEqual(recover.call_args.kwargs["poll_interval"], 23)
 
     async def test_terminal_store_reports_first_cause_per_phase(self) -> None:
         claim_outcomes = iter(
@@ -4712,7 +4692,7 @@ def _startup_patches(
             return_value=_TrackedProviderClient(events)
         ),
         FileTerminalIntentStore=Mock(side_effect=construct_terminal_store),
-        _serve_terminal_recovery=AsyncMock(
+        _recover_terminal_intent=AsyncMock(
             side_effect=lambda **_arguments: events.append("terminal_recovery")
         ),
     )
@@ -4850,8 +4830,13 @@ class _MultiLaneActivationFailureProbe:
     def _fail_activation(self, _runtime: object) -> None:
         raise self.failure
 
-    async def recover(self, *, spec: AnalysisLaneSpec, **_arguments: object):
-        if spec.implementation.definition is self.definitions[1]:
+    async def recover(
+        self,
+        *,
+        identity: AnalysisImplementationIdentity,
+        **_arguments: object,
+    ):
+        if identity is self.definitions[1].identity:
             await self.live_serving.wait()
         return None
 
@@ -4918,7 +4903,7 @@ class _MultiLaneActivationFailureProbe:
 
     def _lane_replacements(self) -> dict[str, object]:
         return {
-            "_serve_terminal_recovery": AsyncMock(side_effect=self.recover),
+            "_recover_terminal_intent": AsyncMock(side_effect=self.recover),
             "_admit_serially": AsyncMock(side_effect=self.admit),
             "_publish_status": Mock(),
         }
@@ -5540,20 +5525,6 @@ def _retained_recovery_arguments(
         "forced_shutdown": asyncio.Event(),
         "poll_interval": 1,
         "pace": AsyncMock(),
-    }
-
-
-def _terminal_recovery_service_arguments(
-    spec: AnalysisLaneSpec, store: object
-) -> dict[str, object]:
-    stop = asyncio.Event()
-    return {
-        "spec": spec,
-        "terminal_intents": store,
-        "provider_client": object(),
-        "status_board": _status_board(Path("/unused"), stop),
-        "pace": AsyncMock(return_value=True),
-        "forced_shutdown": asyncio.Event(),
     }
 
 

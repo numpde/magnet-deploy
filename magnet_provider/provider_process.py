@@ -690,13 +690,14 @@ async def _run_analysis_lane(
     stop_event = status_board.stop_event
     # Retained API work does not require new-analysis authority or model
     # resources. Retire that older obligation before invoking the binder.
-    recovery_exit = await _serve_terminal_recovery(
-        spec=spec,
+    recovery_exit = await _recover_terminal_intent(
+        identity=spec.implementation.definition.identity,
         terminal_intents=terminal_intents,
         provider_client=provider_client,
         status_board=status_board,
-        pace=pace,
         forced_shutdown=forced_shutdown,
+        poll_interval=spec.policy.operational_poll_interval_seconds,
+        pace=pace,
     )
     if recovery_exit is not None:
         return recovery_exit
@@ -1234,28 +1235,6 @@ async def _run_with_shutdown_drain(
             cutoff_event.set()
             await force_close()
             await _join_task(operation_task)
-
-
-async def _serve_terminal_recovery(
-    *,
-    spec: AnalysisLaneSpec,
-    terminal_intents: FileTerminalIntentStore,
-    provider_client: ProviderHttpClient,
-    status_board: AnalysisLaneStatusBoard,
-    pace: _Pace,
-    forced_shutdown: asyncio.Event,
-) -> int | None:
-    """Recover durable delivery inside the process-owned drain fence."""
-
-    return await _recover_terminal_intent(
-        identity=spec.implementation.definition.identity,
-        terminal_intents=terminal_intents,
-        provider_client=provider_client,
-        status_board=status_board,
-        forced_shutdown=forced_shutdown,
-        poll_interval=spec.policy.operational_poll_interval_seconds,
-        pace=pace,
-    )
 
 
 async def _admit_serially(
