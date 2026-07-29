@@ -1439,7 +1439,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "magnet_provider.provider_process.run_one",
                     AsyncMock(
                         side_effect=(
-                            AnalysisProcessorUnavailable("attempt"),
+                            AnalysisProcessorUnavailable(),
                             StaleSelection(),
                         )
                     ),
@@ -1491,7 +1491,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             patch(
                 "magnet_provider.provider_process.run_one",
                 new=AsyncMock(
-                    return_value=AnalysisProcessorUnavailable("attempt")
+                    return_value=AnalysisProcessorUnavailable()
                 ),
             ),
             patch(
@@ -1569,7 +1569,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         scripted_run = AsyncMock(
             side_effect=(
-                InputReadUnavailable("attempt"),
+                InputReadUnavailable(),
                 AttemptFailReceipt(
                     execution_attempt_ref=(
                         "execution_attempt:sha256:" + "2" * 64
@@ -4333,7 +4333,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         async def run_selected(*_args: object, **_kwargs: object) -> object:
             analysis_started.set()
             await release_admission.wait()
-            return AnalysisProcessorUnavailable("attempt")
+            return AnalysisProcessorUnavailable()
 
         with tempfile.TemporaryDirectory() as directory:
             status_path = Path(directory) / "status"

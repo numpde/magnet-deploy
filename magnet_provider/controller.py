@@ -301,20 +301,12 @@ class StaleSelection:
 
 @dataclass(frozen=True, slots=True)
 class InputReadUnavailable:
-    provider_attempt_key: str
-
-    def __post_init__(self) -> None:
-        _require_attempt_key(self.provider_attempt_key)
+    """Server A could not provide the selected Job input."""
 
 
 @dataclass(frozen=True, slots=True)
 class AnalysisProcessorUnavailable:
     """The processor could not become ready before attempt admission."""
-
-    provider_attempt_key: str
-
-    def __post_init__(self) -> None:
-        _require_attempt_key(self.provider_attempt_key)
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,10 +346,7 @@ class StartConflict:
 
 @dataclass(frozen=True, slots=True)
 class StartNotDelivered:
-    provider_attempt_key: str
-
-    def __post_init__(self) -> None:
-        _require_attempt_key(self.provider_attempt_key)
+    """Attempt start was proven not committed and may be retried."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1446,7 +1435,7 @@ async def _run_one_lifecycle(
             f"provider_input_delivery:{input_read_outcome.reason.value}"
         ) from None
     if type(input_read_outcome) is JobInputReadUnavailable:
-        return InputReadUnavailable(attempt_key)
+        return InputReadUnavailable()
     if type(input_read_outcome) is ProviderJobNotFound:
         return StaleSelection()
     try:
@@ -1468,7 +1457,7 @@ async def _run_one_lifecycle(
     if type(processor_ready) is not bool:
         raise FatalRunError("analysis_processor_readiness_result")
     if not processor_ready:
-        return AnalysisProcessorUnavailable(attempt_key)
+        return AnalysisProcessorUnavailable()
 
     start_command = prepare_attempt_start(
         job_ref=feed.job_ref,
@@ -1502,7 +1491,7 @@ async def _run_one_lifecycle(
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
             return StartReconciliationNeeded(attempt_key)
-        return StartNotDelivered(attempt_key)
+        return StartNotDelivered()
     if type(start_outcome) is ProviderJobNotFound:
         return StaleSelection()
     if type(start_outcome) is ExecutionAttemptConflict:

@@ -1121,25 +1121,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     analysis_processor=processor,
                 )
 
-                self.assertEqual(
-                    tuple(field.name for field in fields(start_outcome)),
-                    ("commit_certainty",),
-                )
                 self.assertIs(type(result), expected_type)
-                self.assertEqual(
-                    tuple(field.name for field in fields(result)),
-                    (
-                        ("provider_attempt_key", "protocol_failure_reason")
-                        if expected_type is StartReconciliationNeeded
-                        else ("provider_attempt_key",)
-                    ),
-                )
                 if type(result) is StartReconciliationNeeded:
                     self.assertIsNone(result.protocol_failure_reason)
-                self.assertEqual(
-                    result.provider_attempt_key,
-                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
-                )
+                    self.assertEqual(
+                        result.provider_attempt_key,
+                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                    )
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.complete_command)
@@ -1209,37 +1197,19 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_input_read_unavailability_returns_one_retryable_fact(self) -> None:
+    async def test_input_read_unavailability_returns_retryable_marker(self) -> None:
         calls: list[str] = []
         client_outcome = JobInputReadUnavailable()
         client = _ProtocolScript(calls, input_read_outcomes=(client_outcome,))
         processor = _AnalysisScript(calls, AnalysisIndeterminate())
-        authority = _authority()
-
         result = await self._run_one(
             _selection(),
-            authority=authority,
+            authority=_authority(),
             provider_client=client,
             analysis_processor=processor,
         )
 
-        self.assertEqual(fields(client_outcome), ())
         self.assertIs(type(result), InputReadUnavailable)
-        self.assertEqual(
-            tuple(field.name for field in fields(result)),
-            ("provider_attempt_key",),
-        )
-        self.assertEqual(
-            result.provider_attempt_key,
-            provider_attempt_key(
-                provider_ref=PROVIDER_REF,
-                run_generation_fingerprint=run_generation_fingerprint(
-                    authority.generation
-                ),
-                job_ref=JOB_REF,
-                input_fingerprint=INPUT_FINGERPRINT,
-            ),
-        )
         self.assertEqual(calls, ["input.read"])
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.start_command)
