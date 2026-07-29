@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import FrozenInstanceError
 import json
-import os
 from pathlib import Path
 import tempfile
 import traceback

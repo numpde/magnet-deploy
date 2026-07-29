@@ -7,7 +7,6 @@ from magnet_provider.analysis_implementation_definition import AnalysisImplement
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
-    E01_DEFINITION,
     prepare_e01_binding,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (

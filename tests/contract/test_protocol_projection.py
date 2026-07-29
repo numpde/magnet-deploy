@@ -8,23 +8,15 @@ import unittest
 
 from magnet_provider.attempt_start import (
     ATTEMPT_START_REQUEST_SCHEMA_ID,
-    ATTEMPT_START_RESPONSE_SCHEMA_ID,
     MAX_ATTEMPT_START_RESPONSE_BYTES,
 )
 from magnet_provider.attempt_read import (
-    ATTEMPT_READ_RESPONSE_SCHEMA_ID,
     MAX_ATTEMPT_READ_RESPONSE_BYTES,
 )
 from magnet_provider.attempt_progress import (
-    ATTEMPT_PROGRESS_REQUEST_SCHEMA_ID,
-    ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
     MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
 )
 from magnet_provider.attempt_outcome import (
-    ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
-    ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
-    ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
-    ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
     MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
     MAX_CANONICAL_RESULT_BYTES,
@@ -46,7 +38,6 @@ from magnet_provider.job_input import (
 )
 from magnet_provider import provider_hello as provider_hello_contract
 from magnet_provider import provider_http
-from magnet_provider import provider_process
 from magnet_provider import protocol_values
 from magnet_provider import startup_documents
 from magnet_provider import analysis_kind_ref as analysis_kind_contract

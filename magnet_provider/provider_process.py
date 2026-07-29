@@ -36,7 +36,6 @@ from magnet_provider.analysis_implementation import (
     NamedAnalysisRuntimeOwner,
 )
 from magnet_provider.analysis_runtime import (
-    AnalysisRuntime,
     AnalysisRuntimeCleanupError,
 )
 from magnet_provider.attempt_outcome import (

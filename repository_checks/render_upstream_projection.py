@@ -381,15 +381,6 @@ def _required_text(document: dict[str, object], field: str) -> str:
     return value
 
 
-def _optional_text(document: dict[str, object], field: str) -> str | None:
-    value = document.get(field)
-    if value is None:
-        return None
-    if type(value) is not str or not value:
-        raise ValueError(f"upstream OpenAPI {field} has drifted")
-    return value
-
-
 def _nonnegative_int(document: dict[str, object], field: str) -> int:
     value = document.get(field)
     if type(value) is not int or value < 0:

@@ -1233,7 +1233,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 self.assertIn("No container was intentionally changed", completed.stderr)
 
     def test_docker_context_is_deny_by_default(self) -> None:
-        lines = _policy_lines(REVIEWED_ROOT / ".dockerignore")
+        lines = _policy_lines_from_text(
+            (REVIEWED_ROOT / ".dockerignore").read_text(encoding="utf-8")
+        )
         self.assertEqual(lines[0], "*")
         admissions = [line for line in lines if line.startswith("!")]
         allowed_roots = {
@@ -1524,10 +1526,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, runner_lock_compose)
-
-def _policy_lines(path: Path) -> list[str]:
-    return _policy_lines_from_text(path.read_text(encoding="utf-8"))
-
 
 def _copy_default_product_deployment(root: Path) -> None:
     sources = (

@@ -84,10 +84,6 @@ from magnet_provider.controller import (
     StaleSelection,
     TerminalReconciliationReason,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
-    MAX_RESULT_BYTES,
-    RESULT_SCHEMA_ID,
-)
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_DEFINITION,
@@ -5621,10 +5617,6 @@ async def _join_test_task(task: asyncio.Task[object]) -> object:
         task.cancel()
         await _join_task(task)
         raise
-
-
-class _ProviderIdentity:
-    origin = "https://api.example.test"
 
 
 def _admission_arguments(
