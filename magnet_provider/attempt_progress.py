@@ -174,9 +174,7 @@ def _render_body(
     )
 
 
-def _validate_command(value: object) -> None:
-    if type(value) is not PreparedAttemptProgress:
-        raise AttemptProgressError("command_type")
+def _validate_command(value: PreparedAttemptProgress) -> None:
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_phase(value.phase)
     _require_condition_code(value.condition_code)

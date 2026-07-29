@@ -205,9 +205,7 @@ def parse_attempt_start_response(
     )
 
 
-def _validate_prepared(value: object) -> None:
-    if type(value) is not PreparedAttemptStart:
-        raise AttemptStartError("command_type")
+def _validate_prepared(value: PreparedAttemptStart) -> None:
     _require_job_ref(value.job_ref)
     _require_provider_ref(value.provider_ref)
     _require_attempt_key(value.provider_attempt_key)
@@ -221,9 +219,7 @@ def _validate_prepared(value: object) -> None:
         raise AttemptStartError("canonical_body_mismatch")
 
 
-def _validate_response(value: object) -> None:
-    if type(value) is not ValidatedStartResponse:
-        raise AttemptStartError("validated_response_type")
+def _validate_response(value: ValidatedStartResponse) -> None:
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_job_ref(value.job_ref)
     _require_analysis_kind_ref(value.analysis_kind_ref)

@@ -390,9 +390,7 @@ def parse_attempt_fail_response(
     )
 
 
-def _validate_complete_command(value: object) -> None:
-    if type(value) is not PreparedAttemptComplete:
-        raise AttemptOutcomeError("complete_command_type")
+def _validate_complete_command(value: PreparedAttemptComplete) -> None:
     if type(value.canonical_body) is not bytes:
         raise AttemptOutcomeError("canonical_body_type")
     expected = _complete_body(
@@ -423,9 +421,7 @@ def _parse_persisted_request(
     return document
 
 
-def _validate_fail_command(value: object) -> None:
-    if type(value) is not PreparedAttemptFail:
-        raise AttemptOutcomeError("fail_command_type")
+def _validate_fail_command(value: PreparedAttemptFail) -> None:
     if type(value.canonical_body) is not bytes:
         raise AttemptOutcomeError("canonical_body_type")
     expected = _fail_body(
@@ -437,9 +433,7 @@ def _validate_fail_command(value: object) -> None:
         raise AttemptOutcomeError("canonical_body_mismatch")
 
 
-def _validate_complete_response(value: object) -> None:
-    if type(value) is not ValidatedCompleteResponse:
-        raise AttemptOutcomeError("validated_complete_response_type")
+def _validate_complete_response(value: ValidatedCompleteResponse) -> None:
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_analysis_result_ref(value.analysis_result_ref)
     require_result_schema_id(value.result_schema_id)
@@ -454,9 +448,7 @@ def _validate_complete_response(value: object) -> None:
         raise AttemptOutcomeError("replayed_type")
 
 
-def _validate_complete_receipt(value: object) -> None:
-    if type(value) is not AttemptCompleteReceipt:
-        raise AttemptOutcomeError("complete_receipt_type")
+def _validate_complete_receipt(value: AttemptCompleteReceipt) -> None:
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_analysis_result_ref(value.analysis_result_ref)
     _require_utc_datetime("committed_at", value.committed_at)
@@ -464,9 +456,7 @@ def _validate_complete_receipt(value: object) -> None:
         raise AttemptOutcomeError("replayed_type")
 
 
-def _validate_fail_receipt(value: object) -> None:
-    if type(value) is not AttemptFailReceipt:
-        raise AttemptOutcomeError("fail_receipt_type")
+def _validate_fail_receipt(value: AttemptFailReceipt) -> None:
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_utc_datetime("committed_at", value.committed_at)
     if type(value.replayed) is not bool:
