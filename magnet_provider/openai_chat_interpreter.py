@@ -9,7 +9,7 @@ interpreter and its injected capability.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 import json
 import math
 from pathlib import Path
@@ -90,25 +90,18 @@ _TOOLS = [
 @dataclass(frozen=True, slots=True, kw_only=True)
 class OpenAIChatEndpointSpec:
     configuration_id: str
-    url: str = field(repr=False)
+    base_url: InitVar[str] = field(repr=False)
     api_key: str = field(repr=False)
     model: str
     reasoning_effort: str | None
+    url: str = field(init=False, repr=False)
 
-    def __post_init__(self) -> None:
-        require_interpreter_endpoint_identity(self.configuration_id, self.model)
-        _require_endpoint_url(self.url)
+    def __post_init__(self, base_url: str) -> None:
         _require_api_key(self.api_key)
         _require_reasoning_effort(self.reasoning_effort)
-
-
-@dataclass(frozen=True, slots=True)
-class _ParsedEndpointConfig:
-    configuration_id: object
-    url: str = field(repr=False)
-    api_key: str = field(repr=False)
-    model: object
-    reasoning_effort: str | None
+        url = _chat_completions_url(base_url)
+        require_interpreter_endpoint_identity(self.configuration_id, self.model)
+        object.__setattr__(self, "url", url)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -360,8 +353,7 @@ def load_openai_chat_endpoint_specs(
     raw_configs = _snapshot_endpoint_configs(Path(directory))
     if not raw_configs:
         raise ValueError("interpreter configuration directory has no TOML files")
-    configs = tuple(_parse_config(raw) for raw in raw_configs)
-    specs = tuple(_prepare_endpoint_spec(config) for config in configs)
+    specs = tuple(_parse_config(raw) for raw in raw_configs)
     configuration_ids = [spec.configuration_id for spec in specs]
     if len(set(configuration_ids)) != len(configuration_ids):
         raise ValueError("interpreter configuration IDs must be unique")
@@ -430,29 +422,15 @@ def _raise_config_snapshot_error(reason: LocalInputFailureReason) -> Never:
     raise ValueError("interpreter configuration directory is unreadable") from None
 
 
-def _parse_config(raw: bytes) -> _ParsedEndpointConfig:
+def _parse_config(raw: bytes) -> OpenAIChatEndpointSpec:
     document = _parse_config_document(raw)
-    api_key = document["api_key"]
-    reasoning_effort = document.get("reasoning_effort")
-    _require_api_key(api_key)
-    _require_reasoning_effort(reasoning_effort)
-    return _ParsedEndpointConfig(
-        configuration_id=document["id"],
-        url=_chat_completions_url(document["base_url"]),
-        api_key=cast(str, api_key),
-        model=document["model"],
-        reasoning_effort=cast(str | None, reasoning_effort),
-    )
-
-
-def _prepare_endpoint_spec(config: _ParsedEndpointConfig) -> OpenAIChatEndpointSpec:
     try:
         return OpenAIChatEndpointSpec(
-            configuration_id=cast(str, config.configuration_id),
-            url=config.url,
-            api_key=config.api_key,
-            model=cast(str, config.model),
-            reasoning_effort=config.reasoning_effort,
+            configuration_id=cast(str, document["id"]),
+            base_url=cast(str, document["base_url"]),
+            api_key=cast(str, document["api_key"]),
+            model=cast(str, document["model"]),
+            reasoning_effort=cast(str | None, document.get("reasoning_effort")),
         )
     except TypeError:
         raise ValueError("invalid interpreter endpoint identity") from None
@@ -520,19 +498,6 @@ def _chat_completions_url(value: object) -> str:
         return str(httpx.URL(canonical + "/chat/completions"))
     except httpx.InvalidURL:
         raise ValueError("invalid interpreter base URL") from None
-
-
-def _require_endpoint_url(value: object) -> None:
-    if type(value) is not str or not value.endswith("/chat/completions"):
-        raise ValueError("invalid interpreter endpoint URL")
-    try:
-        canonical = _chat_completions_url(
-            value.removesuffix("/chat/completions")
-        )
-    except ValueError:
-        raise ValueError("invalid interpreter endpoint URL") from None
-    if canonical != value:
-        raise ValueError("invalid interpreter endpoint URL")
 
 
 def _require_timeout(value: object, field_name: str) -> float:

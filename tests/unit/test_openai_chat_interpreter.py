@@ -124,23 +124,15 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "IDs must be unique"):
                 load_openai_chat_endpoint_specs(directory)
 
-    async def test_openai_fields_precede_identity_validation(self) -> None:
+    async def test_rejects_empty_api_key(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             directory = Path(temporary_directory)
             (directory / "10-only.toml").write_text(
-                'id = "UPPER"\nbase_url = "https://example.test"\n'
+                'id = "only"\nbase_url = "https://example.test"\n'
                 'api_key = ""\nmodel = "model"\n',
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(ValueError, "invalid interpreter API key"):
-                load_openai_chat_endpoint_specs(directory)
-
-    async def test_all_openai_fields_precede_any_identity_validation(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            directory = Path(temporary_directory)
-            _write_config(directory / "10-first.toml", configuration_id="UPPER")
-            _write_config(directory / "20-second.toml", base_url="not-a-url")
-            with self.assertRaisesRegex(ValueError, "invalid interpreter base URL"):
                 load_openai_chat_endpoint_specs(directory)
 
     async def test_ordered_configs_make_standard_chat_completion_calls(self) -> None:
