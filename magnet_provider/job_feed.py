@@ -332,8 +332,8 @@ def _parse_created_at(value: object) -> datetime:
 def _jobs_follow_feed_order(jobs: tuple[SelectedJob, ...]) -> bool:
     return all(
         _job_feed_order_key_precedes(
-            _job_feed_order_key(previous),
-            _job_feed_order_key(current),
+            previous=_job_feed_order_key(previous),
+            current=_job_feed_order_key(current),
         )
         for previous, current in zip(jobs, jobs[1:], strict=False)
     )
@@ -363,8 +363,8 @@ def _validate_page_for_scan(
         previous_last_key is not None
         and page.jobs
         and not _job_feed_order_key_precedes(
-            previous_last_key,
-            _job_feed_order_key(page.jobs[0]),
+            previous=previous_last_key,
+            current=_job_feed_order_key(page.jobs[0]),
         )
     ):
         raise JobFeedError("invalid_job_order")
@@ -382,6 +382,7 @@ def _job_feed_order_key(job: SelectedJob) -> _JobFeedOrderKey:
 
 
 def _job_feed_order_key_precedes(
+    *,
     previous: _JobFeedOrderKey,
     current: _JobFeedOrderKey,
 ) -> bool:
