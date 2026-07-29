@@ -1385,8 +1385,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             status = Path(directory) / "status"
             scripted_run = AsyncMock(
                 side_effect=(
-                    SelectionNotAdmitted("analysis_kind_mismatch"),
-                    SelectionNotAdmitted("analysis_kind_mismatch"),
+                    SelectionNotAdmitted(),
+                    SelectionNotAdmitted(),
                 )
             )
             with patch(
@@ -1443,7 +1443,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     AsyncMock(
                         side_effect=(
                             AnalysisProcessorUnavailable("attempt"),
-                            StaleSelection("input_read"),
+                            StaleSelection(),
                         )
                     ),
                 ) as scripted_run,
@@ -1697,7 +1697,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             patch(
                 "magnet_provider.provider_process.run_one",
                 AsyncMock(
-                    return_value=SelectionNotAdmitted("analysis_kind_mismatch")
+                    return_value=SelectionNotAdmitted()
                 ),
             ) as run_one,
             patch(
@@ -1753,9 +1753,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             patch(
                 "magnet_provider.provider_process.run_one",
                 AsyncMock(
-                    return_value=SelectionNotAdmitted(
-                        "analysis_kind_mismatch"
-                    )
+                    return_value=SelectionNotAdmitted()
                 ),
             ),
             patch(

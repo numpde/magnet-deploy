@@ -83,6 +83,7 @@ from magnet_provider.controller import (
     RunAuthority,
     ReportedFailurePublication,
     SelectedJob,
+    SelectionNotAdmitted,
     StartConflict,
     StartNotDelivered,
     StartReconciliationNeeded,
@@ -301,7 +302,11 @@ def _authority(
     )
 
 
-def _selection() -> SelectedJob:
+def _selection(
+    *,
+    analysis_kind_ref: str = ANALYSIS_KIND_REF,
+    created_at: datetime = CREATED_AT,
+) -> SelectedJob:
     return SelectedJob(
         input_facts=AdmittedFeedInputFacts(
             job_ref=JOB_REF,
@@ -309,8 +314,8 @@ def _selection() -> SelectedJob:
             input_fingerprint=INPUT_FINGERPRINT,
             input_byte_length=len(JOB_INPUT_BYTES),
         ),
-        analysis_kind_ref=ANALYSIS_KIND_REF,
-        created_at=CREATED_AT,
+        analysis_kind_ref=analysis_kind_ref,
+        created_at=created_at,
     )
 
 
@@ -1177,7 +1182,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         client.start_command.provider_attempt_key,  # type: ignore[union-attr]
                     )
                 else:
-                    self.assertEqual(result, StaleSelection("start"))
+                    self.assertEqual(result, StaleSelection())
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.complete_command)
@@ -1197,7 +1202,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(fields(client_outcome), ())
-        self.assertEqual(result, StaleSelection("input_read"))
+        self.assertEqual(result, StaleSelection())
         self.assertEqual(calls, ["input.read"])
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.start_command)
@@ -1315,6 +1320,27 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(caught.exception.reason, reason)
                 self.assertEqual(calls, [])
                 self.assertIsNone(client.start_command)
+
+    async def test_out_of_scope_selection_is_rejected_before_effects(self) -> None:
+        selections = (
+            _selection(analysis_kind_ref="other_analysis"),
+            _selection(created_at=datetime(2026, 7, 12, tzinfo=UTC)),
+        )
+        for selection in selections:
+            calls: list[str] = []
+            processor = _AnalysisScript(calls, AnalysisIndeterminate())
+            processor.ensure_ready = AsyncMock(  # type: ignore[method-assign]
+                side_effect=AssertionError("unexpected processor use")
+            )
+            result = await self._run_one(
+                selection,
+                authority=_authority(),
+                provider_client=_ProtocolScript(calls),
+                analysis_processor=processor,
+            )
+            self.assertIs(type(result), SelectionNotAdmitted)
+            self.assertEqual(calls, [])
+            self.assertEqual(processor.requests, [])
 
     async def test_invalid_input_read_outcomes_detach_controller_traceback(
         self,

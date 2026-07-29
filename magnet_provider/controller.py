@@ -92,8 +92,6 @@ from magnet_provider.terminal_intent import (
 )
 
 
-_SELECTION_REASONS = {"analysis_kind_mismatch", "created_at_outside_generation"}
-_STALE_STAGES = {"input_read", "start"}
 _SAFE_CODED_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
 _LOGGER = logging.getLogger(__name__)
@@ -293,20 +291,12 @@ class ExistingTerminal:
 
 @dataclass(frozen=True, slots=True)
 class SelectionNotAdmitted:
-    reason: str
-
-    def __post_init__(self) -> None:
-        if type(self.reason) is not str or self.reason not in _SELECTION_REASONS:
-            raise ControllerValueError("selection_reason")
+    """The selected Job falls outside this implementation's authority."""
 
 
 @dataclass(frozen=True, slots=True)
 class StaleSelection:
-    stage: str
-
-    def __post_init__(self) -> None:
-        if type(self.stage) is not str or self.stage not in _STALE_STAGES:
-            raise ControllerValueError("stale_stage")
+    """The selected Job disappeared before its Attempt could be admitted."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1429,9 +1419,9 @@ async def _run_one_lifecycle(
     maximum_result_bytes = authority.maximum_result_bytes
     failure_policy = authority.failure_policy
     if not run_generation_admits(generation, created_at=selection.created_at):
-        return SelectionNotAdmitted("created_at_outside_generation")
+        return SelectionNotAdmitted()
     if selected_analysis_kind != analysis_kind_ref:
-        return SelectionNotAdmitted("analysis_kind_mismatch")
+        return SelectionNotAdmitted()
 
     processor_analysis_kind_ref = analysis_processor.analysis_kind_ref
     if not is_analysis_kind_ref(processor_analysis_kind_ref):
@@ -1458,7 +1448,7 @@ async def _run_one_lifecycle(
     if type(input_read_outcome) is JobInputReadUnavailable:
         return InputReadUnavailable(attempt_key)
     if type(input_read_outcome) is ProviderJobNotFound:
-        return StaleSelection("input_read")
+        return StaleSelection()
     try:
         job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
     except JobInputError as exc:
@@ -1514,7 +1504,7 @@ async def _run_one_lifecycle(
             return StartReconciliationNeeded(attempt_key)
         return StartNotDelivered(attempt_key)
     if type(start_outcome) is ProviderJobNotFound:
-        return StaleSelection("start")
+        return StaleSelection()
     if type(start_outcome) is ExecutionAttemptConflict:
         return StartConflict(attempt_key)
     try:
