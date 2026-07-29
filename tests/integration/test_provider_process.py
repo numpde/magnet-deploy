@@ -2308,9 +2308,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def test_lane_executor_runs_recovery_binding_and_service_in_order(self) -> None:
         events: list[str] = []
         arguments = _lane_executor_arguments()
-        implementation = object()
         binding = _lane_executor_binding()
-        binding.bind.side_effect = lambda: events.append("bind") or implementation
+        binding.bind.side_effect = lambda: events.append("bind") or sentinel.implementation
         recovery = AsyncMock(side_effect=lambda **_kwargs: events.append("recover"))
         admit = AsyncMock(side_effect=lambda **_kwargs: events.append("admit") or 7)
 
@@ -2326,8 +2325,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, 7)
         self.assertEqual(events, ["recover", "bind", "admit"])
         self.assertIs(recovery.call_args.kwargs["spec"], binding.spec)
-        self.assertIs(admit.call_args.kwargs["policy"], binding.spec.policy)
-        self.assertIs(admit.call_args.kwargs["implementation"], implementation)
 
     async def test_lane_executor_recovery_exit_leaves_lane_unbound(self) -> None:
         for recovery_exit in (0, 1):

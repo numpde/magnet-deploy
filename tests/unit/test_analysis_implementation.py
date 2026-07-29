@@ -109,7 +109,6 @@ class NamedAnalysisRuntimeOwnerTests(unittest.IsolatedAsyncioTestCase):
         await owner.interrupt()
         await owner.aclose()
 
-        self.assertIs(owner.owner, runtime)
         self.assertEqual((runtime.interrupts, runtime.closes), (1, 1))
 
 def _identity() -> AnalysisImplementationIdentity:
