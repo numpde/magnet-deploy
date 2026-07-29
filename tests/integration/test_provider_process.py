@@ -2655,7 +2655,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             product,
             probe.plan,
             probe.open_store,
-            probe.make_operation,
+            probe.collect_operations,
             probe.run_lanes,
         )
         self.assertEqual(result, 0)
@@ -2665,11 +2665,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         product = _multi_implementation_product()
-        error, failure, make_operation, run_lanes, events = (
+        error, failure, collect_operations, run_lanes, events = (
             await _second_store_failure_evidence(product)
         )
         self.assertIs(error, failure)
-        make_operation.assert_not_called()
+        collect_operations.assert_not_called()
         run_lanes.assert_not_awaited()
         self.assertEqual(events, ["terminal_close"])
 
@@ -4679,7 +4679,7 @@ def _startup_patches(
 def _multi_lane_runtime_patches(
     plan: ProviderExecutionPlan,
     open_store: object,
-    make_operation: object,
+    collect_operations: object,
     run_lanes: object,
 ):
     return patch.multiple(
@@ -4692,7 +4692,7 @@ def _multi_lane_runtime_patches(
             return_value=_TrackedProviderClient([])
         ),
         FileTerminalIntentStore=open_store,
-        _analysis_lane_operation=make_operation,
+        _analysis_lane_operations=collect_operations,
         _run_lane_collection=run_lanes,
         _publish_status=Mock(),
     )
@@ -4700,7 +4700,6 @@ def _multi_lane_runtime_patches(
 
 class _MultiLaneAssemblyProbe:
     def __init__(self, product: ProviderProduct) -> None:
-        self.product = product
         self.plan = _multi_implementation_plan(product)
         self.close_events: list[str] = []
         self.stores = (
@@ -4710,24 +4709,22 @@ class _MultiLaneAssemblyProbe:
         self._remaining_stores = iter(self.stores)
         self.opened_paths: list[str] = []
         self.bound_resources: list[object] = []
-        self.operations = (sentinel.first_lane, sentinel.second_lane)
-        self.submitted_operations: object | None = None
         self.lane_start_open_counts: list[int] = []
 
     def open_store(self, path: Path, **_arguments: object) -> object:
         self.opened_paths.append(path.name)
         return next(self._remaining_stores)
 
-    def make_operation(self, resources: object, *_arguments: object) -> object:
-        operation = self.operations[len(self.bound_resources)]
-        self.bound_resources.append(resources)
-        return operation
+    def collect_operations(
+        self, resources: tuple[object, ...], *_arguments: object
+    ) -> object:
+        self.bound_resources.extend(resources)
+        return ()
 
     async def run_lanes(
         self, _pace: object, *, operations: object, **_arguments: object
     ) -> int:
         self.lane_start_open_counts.append(len(self.opened_paths))
-        self.submitted_operations = operations
         return 0
 
     def assert_evidence(self, test: unittest.TestCase) -> None:
@@ -4739,12 +4736,6 @@ class _MultiLaneAssemblyProbe:
                 for item in self.bound_resources
             ],
             list(self.stores),
-        )
-        keys = tuple(
-            item.definition.identity.implementation_ref for item in self.product.implementations
-        )
-        test.assertEqual(
-            self.submitted_operations, tuple(zip(keys, self.operations))
         )
         test.assertEqual(self.close_events, ["second_close", "first_close"])
 
@@ -4924,6 +4915,10 @@ class _MultiLaneCutoffProbe:
             self.events, self.forced_events
         )
         self.runtimes = self._runtimes()
+        self.stores = {
+            item.implementation_ref: _NoTerminalIntents(self.events)
+            for item in self.identities
+        }
 
     @staticmethod
     def _product_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
@@ -4961,6 +4956,10 @@ class _MultiLaneCutoffProbe:
             raise AssertionError("lane binding must retain its exact owner")
         implementation = binding.bind()
         identity = implementation.identity
+        if arguments["terminal_intents"] is not self.stores[
+            identity.implementation_ref
+        ]:
+            raise AssertionError("lane must retain its terminal-intent store")
         if implementation.runtime_owner is not binding.runtime_owner:
             raise AssertionError("binding must publish the activated runtime")
         forced_shutdown = self._require_cutoff(arguments, pace)
@@ -5032,7 +5031,6 @@ class _MultiLaneCutoffProbe:
         )
 
     def _boundary_replacements(self) -> dict[str, object]:
-        stores = tuple(_NoTerminalIntents(self.events) for _ in self.identities)
         return {
             "_load_startup_inputs": Mock(
                 return_value=(self.plan, _signing_credential())
@@ -5041,7 +5039,7 @@ class _MultiLaneCutoffProbe:
             "_construct_provider_client": Mock(
                 return_value=_TrackedProviderClient(self.events)
             ),
-            "FileTerminalIntentStore": Mock(side_effect=stores),
+            "FileTerminalIntentStore": Mock(side_effect=tuple(self.stores.values())),
             "_prepare_lane_binding": Mock(side_effect=self.prepare_binding),
         }
 
@@ -5079,13 +5077,13 @@ async def _run_multi_lane_provider(
     product: ProviderProduct,
     plan: ProviderExecutionPlan,
     open_store: object,
-    make_operation: object,
+    collect_operations: object,
     run_lanes: object,
 ) -> int:
     loop = asyncio.get_running_loop()
     with (
         _multi_lane_runtime_patches(
-            plan, open_store, make_operation, run_lanes
+            plan, open_store, collect_operations, run_lanes
         ),
         patch.object(loop, "add_signal_handler"),
         patch.object(loop, "remove_signal_handler"),
@@ -5103,15 +5101,15 @@ async def _second_store_failure_evidence(
     open_store = Mock(
         side_effect=(_NoTerminalIntents(events), failure)
     )
-    make_operation = Mock()
+    collect_operations = Mock()
     run_lanes = AsyncMock()
     try:
         await _run_multi_lane_provider(
             product, _multi_implementation_plan(product), open_store,
-            make_operation, run_lanes
+            collect_operations, run_lanes
         )
     except RuntimeError as error:
-        return error, failure, make_operation, run_lanes, events
+        return error, failure, collect_operations, run_lanes, events
     raise AssertionError("second terminal store unexpectedly opened")
 
 
