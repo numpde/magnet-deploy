@@ -7,13 +7,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
-from magnet_provider.analysis_implementation import BoundAnalysisImplementation
 from magnet_provider.analysis_implementation_definition import (
     ProductAnalysisImplementation,
 )
-from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.provider_policy import AnalysisLanePolicy
-from magnet_provider.terminal_intent import TerminalIntentRecoveryStore
 
 
 AnalysisLanePace: TypeAlias = Callable[
@@ -57,15 +54,3 @@ class AnalysisLaneSpec:
 
     implementation: ProductAnalysisImplementation
     policy: AnalysisLanePolicy
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisLaneContext:
-    """Retain borrowed process ports without acquiring their lifecycle."""
-
-    policy: AnalysisLanePolicy
-    implementation: BoundAnalysisImplementation
-    provider_client: ProviderHttpClient
-    terminal_intents: TerminalIntentRecoveryStore
-    status_board: AnalysisLaneStatusBoard
-    pace: AnalysisLanePace

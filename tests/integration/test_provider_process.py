@@ -51,10 +51,7 @@ from magnet_provider.analysis_implementation_definition import (
     PreparedAnalysisRuntime,
     ProductAnalysisImplementation,
 )
-from magnet_provider.analysis_lane import (
-    AnalysisLaneContext,
-    AnalysisLaneSpec,
-)
+from magnet_provider.analysis_lane import AnalysisLaneSpec
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
@@ -138,7 +135,6 @@ from magnet_provider.provider_process import (
     _run_with_shutdown_drain,
     _recover_terminal_intent,
     _join_task,
-    _serve,
     _serve_terminal_recovery,
     _validate_startup,
 )
@@ -160,7 +156,7 @@ _RUNTIME_ORDER_EVENTS = (
     "authority",
     "construct",
     "prepare",
-    "serve",
+    "admit",
 )
 _FIXTURE_IDENTITY = AnalysisImplementationIdentity(
     "fixture",
@@ -2313,17 +2309,14 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         events: list[str] = []
         arguments = _lane_executor_arguments()
         implementation = object()
-        lane = object()
         binding = _lane_executor_binding()
         binding.bind.side_effect = lambda: events.append("bind") or implementation
         recovery = AsyncMock(side_effect=lambda **_kwargs: events.append("recover"))
-        context = Mock(side_effect=lambda **_kwargs: events.append("context") or lane)
-        serve = AsyncMock(side_effect=lambda **_kwargs: events.append("serve") or 7)
+        admit = AsyncMock(side_effect=lambda **_kwargs: events.append("admit") or 7)
 
         with (
             patch("magnet_provider.provider_process._serve_terminal_recovery", recovery),
-            patch("magnet_provider.provider_process.AnalysisLaneContext", context),
-            patch("magnet_provider.provider_process._serve", serve),
+            patch("magnet_provider.provider_process._admit_serially", admit),
         ):
             result = await _run_analysis_lane(
                 binding=binding,
@@ -2331,11 +2324,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, 7)
-        self.assertEqual(events, ["recover", "bind", "context", "serve"])
+        self.assertEqual(events, ["recover", "bind", "admit"])
         self.assertIs(recovery.call_args.kwargs["spec"], binding.spec)
-        self.assertIs(context.call_args.kwargs["policy"], binding.spec.policy)
-        self.assertIs(context.call_args.kwargs["implementation"], implementation)
-        self.assertIs(serve.call_args.kwargs["lane"], lane)
+        self.assertIs(admit.call_args.kwargs["policy"], binding.spec.policy)
+        self.assertIs(admit.call_args.kwargs["implementation"], implementation)
 
     async def test_lane_executor_recovery_exit_leaves_lane_unbound(self) -> None:
         for recovery_exit in (0, 1):
@@ -2347,10 +2339,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                         "magnet_provider.provider_process._serve_terminal_recovery",
                         recovery,
                     ),
-                    patch(
-                        "magnet_provider.provider_process.AnalysisLaneContext"
-                    ) as context,
-                    patch("magnet_provider.provider_process._serve") as serve,
+                    patch("magnet_provider.provider_process._admit_serially") as admit,
                 ):
                     result = await _run_analysis_lane(
                         binding=binding,
@@ -2359,8 +2348,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(result, recovery_exit)
                 binding.bind.assert_not_called()
-                context.assert_not_called()
-                serve.assert_not_called()
+                admit.assert_not_called()
 
     async def test_lane_executor_observed_stop_leaves_lane_unbound(self) -> None:
         stop = asyncio.Event()
@@ -2375,8 +2363,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process._serve_terminal_recovery",
                 side_effect=stop_after_recovery,
             ),
-            patch("magnet_provider.provider_process.AnalysisLaneContext") as context,
-            patch("magnet_provider.provider_process._serve") as serve,
+            patch("magnet_provider.provider_process._admit_serially") as admit,
         ):
             result = await _run_analysis_lane(
                 binding=binding,
@@ -2385,8 +2372,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, 0)
         binding.bind.assert_not_called()
-        context.assert_not_called()
-        serve.assert_not_called()
+        admit.assert_not_called()
 
     async def test_lane_collection_starts_and_joins_every_lane(self) -> None:
         stop = asyncio.Event()
@@ -2549,10 +2535,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def test_binding_failure_closes_unbound_runtime_before_serving(self) -> None:
         events: list[str] = []
         runtime = _mismatched_runtime()
-        serve = AsyncMock()
+        admit = AsyncMock()
         spec = _analysis_definition(runtime, events)
         with self.assertRaises(_InvalidAnalysisRuntimeOwnerStartupError) as raised:
-            await _run_with_definition(spec, serve, events)
+            await _run_with_definition(spec, admit, events)
 
         self.assertIs(
             raised.exception.identity,
@@ -2560,7 +2546,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(raised.exception.detail, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
-        serve.assert_not_awaited()
+        admit.assert_not_awaited()
         self.assertIn(
             "terminal_path:/var/lib/magnet-provider/terminal-intent.fixture.v1.json",
             events,
@@ -2573,10 +2559,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime = _ready_runtime()
         runtime.interrupt = None
         spec = _analysis_definition(runtime, events)
-        serve = AsyncMock()
+        admit = AsyncMock()
 
         with self.assertRaises(_InvalidAnalysisRuntimeOwnerStartupError) as raised:
-            await _run_with_definition(spec, serve, events)
+            await _run_with_definition(spec, admit, events)
 
         self.assertIs(
             raised.exception.identity,
@@ -2584,7 +2570,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(raised.exception.detail, "invalid_runtime_owner")
         runtime.aclose.assert_awaited_once_with()
-        serve.assert_not_awaited()
+        admit.assert_not_awaited()
 
     async def test_construct_failure_claims_no_runtime_owner(self) -> None:
         runtime = _ready_runtime()
@@ -2609,12 +2595,12 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         private = ValueError("/private/path?api_key=secret\nforged")
         prepare = Mock(side_effect=private)
         spec = _definition_with_runtime(runtime, prepare)
-        serve = AsyncMock()
+        admit = AsyncMock()
 
         with self.assertLogs(
             "magnet_provider.provider_process", level="ERROR"
         ) as logs, self.assertRaises(ValueError) as raised:
-            await _run_with_definition(spec, serve, events)
+            await _run_with_definition(spec, admit, events)
 
         self.assertIs(raised.exception, private)
         self.assertEqual(
@@ -2627,7 +2613,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         runtime.aclose.assert_awaited_once_with()
-        serve.assert_not_awaited()
+        admit.assert_not_awaited()
         prepare.assert_called_once_with(runtime)
 
     async def test_injected_product_preserves_complete_runtime_order(self) -> None:
@@ -2635,21 +2621,22 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         runtime = _ready_runtime()
         spec = _analysis_definition(runtime, events)
 
-        async def serve_lane(**arguments: object) -> int:
-            events.append("serve")
-            arguments["lane"].status_board.stop_event.set()  # type: ignore[union-attr]
+        async def admit_lane(**arguments: object) -> int:
+            events.append("admit")
+            arguments["status_board"].stop_event.set()  # type: ignore[union-attr]
             return 0
 
-        serve = AsyncMock(side_effect=serve_lane)
+        admit = AsyncMock(side_effect=admit_lane)
 
-        exit_code = await _run_with_definition(spec, serve, events)
+        exit_code = await _run_with_definition(spec, admit, events)
 
         self.assertEqual(exit_code, 0)
-        lane = serve.call_args.kwargs["lane"]
-        self.assertIs(lane.policy, spec.policy)
-        self.assertIs(lane.implementation.runtime_owner.owner, runtime)
+        arguments = admit.call_args.kwargs
+        self.assertIs(arguments["policy"], spec.policy)
+        implementation = arguments["implementation"]
+        self.assertIs(implementation.runtime_owner.owner, runtime)
         self.assertIs(
-            lane.implementation.identity,
+            implementation.identity,
             spec.implementation.definition.identity,
         )
         self.assertEqual(
@@ -2662,13 +2649,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         events: list[str] = []
         spec = _v1_2_spec()
         product = _product(E01_DEFINITION)
-        serve = AsyncMock()
+        admit = AsyncMock()
         recovery = AsyncMock(return_value=1)
         loop = asyncio.get_running_loop()
 
         with (
             _startup_patches(events, spec),
-            _definition_process_patches(serve, events, E01_DEFINITION),
+            _definition_process_patches(admit, events, E01_DEFINITION),
             patch(
                 "magnet_provider.provider_process._serve_terminal_recovery",
                 recovery,
@@ -2676,9 +2663,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             patch(
                 "magnet_provider.analysis_implementation_definition.read_bounded_regular_file"
             ) as read_binding_document,
-            patch(
-                "magnet_provider.provider_process.AnalysisLaneContext"
-            ) as context,
             patch.object(loop, "add_signal_handler"),
             patch.object(loop, "remove_signal_handler"),
         ):
@@ -2688,27 +2672,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, 1)
         recovery.assert_awaited_once()
-        context.assert_not_called()
-        serve.assert_not_awaited()
+        admit.assert_not_awaited()
         self.assertNotIn("authority", events)
         read_binding_document.assert_not_called()
-
-    async def test_lane_context_failure_closes_bound_runtime(self) -> None:
-        events: list[str] = []
-        runtime = _ready_runtime()
-        spec = _analysis_definition(runtime, events)
-        serve = AsyncMock()
-        failure = RuntimeError("private lane context failure")
-
-        with patch(
-            "magnet_provider.provider_process.AnalysisLaneContext",
-            side_effect=failure,
-        ), self.assertRaises(RuntimeError) as raised:
-            await _run_with_definition(spec, serve, events)
-
-        self.assertIs(raised.exception, failure)
-        runtime.aclose.assert_awaited_once_with()
-        serve.assert_not_awaited()
 
     async def test_runtime_opens_every_store_before_starting_lanes(self) -> None:
         product = _multi_implementation_product()
@@ -2958,10 +2924,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding.E01Runtime",
             return_value=runtime,
         ), patch(
-            "magnet_provider.provider_process._serve",
+            "magnet_provider.provider_process._admit_serially",
             new_callable=AsyncMock,
             side_effect=primary,
-        ) as serve, patch.object(
+        ) as admit, patch.object(
             loop,
             "add_signal_handler",
         ), patch.object(
@@ -2987,13 +2953,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call_policy.request_timeout_seconds, 25.0)
         self.assertEqual(call_policy.turn_timeout_seconds, 60.0)
         self.assertIs(bind_endpoints.call_args.kwargs["http_client"], interpreter)
-        implementation = serve.call_args.kwargs["lane"].implementation
+        implementation = admit.call_args.kwargs["implementation"]
         self.assertIs(implementation.authority, authority)
         self.assertIs(implementation.runtime_owner.owner, runtime)
         self.assertIs(implementation.processor, processor)
         self.assertIs(implementation.identity, E01_DEFINITION.identity)
-        self.assertNotIn("analysis_runtime", serve.call_args.kwargs)
-        self.assertNotIn("analysis_processor", serve.call_args.kwargs)
+        self.assertNotIn("analysis_runtime", admit.call_args.kwargs)
+        self.assertNotIn("analysis_processor", admit.call_args.kwargs)
         runtime.aclose.assert_awaited_once_with()
         self.assertLess(
             events.index("terminal_load"), events.index("failure_policy")
@@ -3583,12 +3549,11 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             await first_recovering.wait()
             return None
 
-        async def serve(**arguments: object) -> int:
+        async def admit(**arguments: object) -> int:
             self.assertFalse(stop.is_set())
-            lane = arguments["lane"]
-            self.assertIs(lane.policy, second_binding.spec.policy)
-            self.assertIs(lane.implementation, second_implementation)
-            self.assertIs(lane.terminal_intents, second_store)
+            self.assertIs(arguments["policy"], second_binding.spec.policy)
+            self.assertIs(arguments["implementation"], second_implementation)
+            self.assertIs(arguments["terminal_intents"], second_store)
             second_serving.set()
             await stop.wait()
             return 0
@@ -3627,9 +3592,9 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process._serve_terminal_recovery",
                 side_effect=recover,
             ) as recovery_call, patch(
-                "magnet_provider.provider_process._serve",
-                side_effect=serve,
-            ) as serve_call:
+                "magnet_provider.provider_process._admit_serially",
+                side_effect=admit,
+            ) as admit_call:
                 pace = AsyncMock()
                 result = await _run_collection_until(
                     pace,  # type: ignore[arg-type]
@@ -3643,7 +3608,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovery_call.await_count, 2)
         first_binding.bind.assert_not_called()
         second_binding.bind.assert_called_once_with()
-        serve_call.assert_awaited_once()
+        admit_call.assert_awaited_once()
         pace.assert_not_awaited()
 
 
@@ -4240,20 +4205,16 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 status_board = _status_board(status_path, stop)
 
                 async def serve(operation_pace: object) -> int:
-                    lane = _lane_context(
-                        _bound_implementation(
+                    return await _admit_serially(
+                        implementation=_bound_implementation(
                             _CloseOwner(processor=_ReadyProcessor())
                         ),
-                        provider,
-                        _NoTerminalIntents(),
-                        status_path,
-                        stop,
-                        operation_pace,
-                        _lane_policy(),
-                    )
-                    return await _serve(
-                        lane=lane,
+                        provider_client=provider,
+                        terminal_intents=_NoTerminalIntents(),
+                        policy=_lane_policy(),
+                        status_board=status_board,
                         forced_shutdown=asyncio.Event(),
+                        pace=operation_pace,  # type: ignore[arg-type]
                     )
 
                 serving = asyncio.create_task(
@@ -4698,38 +4659,6 @@ def _blocking_lane(
     return block
 
 
-def _lane_context(
-    implementation: BoundAnalysisImplementation,
-    provider_client: object,
-    terminal_intents: object,
-    status_path: Path,
-    stop_event: asyncio.Event,
-    pace: object,
-    policy: AnalysisLanePolicy,
-) -> AnalysisLaneContext:
-    return AnalysisLaneContext(
-        policy=policy,
-        implementation=implementation,
-        provider_client=provider_client,  # type: ignore[arg-type]
-        terminal_intents=terminal_intents,  # type: ignore[arg-type]
-        status_board=_status_board(status_path, stop_event),
-        pace=pace,  # type: ignore[arg-type]
-    )
-
-
-def _e01_lane_context(policy: AnalysisLanePolicy) -> AnalysisLaneContext:
-    runtime = _CloseOwner(processor=_ReadyProcessor())
-    return _lane_context(
-        _bound_implementation(runtime),
-        object(),
-        _NoTerminalIntents(),
-        Path("/unused"),
-        asyncio.Event(),
-        AsyncMock(return_value=True),
-        policy,
-    )
-
-
 def _e01_cleanup_facts() -> dict[str, str]:
     return _cleanup_facts(E01_DEFINITION.identity)
 
@@ -4929,8 +4858,13 @@ class _MultiLaneActivationFailureProbe:
             await self.live_serving.wait()
         return None
 
-    async def serve(self, *, lane: object, **_arguments: object) -> int:
-        identity = lane.implementation.identity  # type: ignore[union-attr]
+    async def admit(
+        self,
+        *,
+        implementation: BoundAnalysisImplementation,
+        **_arguments: object,
+    ) -> int:
+        identity = implementation.identity
         if identity is not self.definitions[0].identity:
             raise AssertionError("failed runtime must not enter service")
         self.live_serving.set()
@@ -4988,7 +4922,7 @@ class _MultiLaneActivationFailureProbe:
     def _lane_replacements(self) -> dict[str, object]:
         return {
             "_serve_terminal_recovery": AsyncMock(side_effect=self.recover),
-            "_serve": AsyncMock(side_effect=self.serve),
+            "_admit_serially": AsyncMock(side_effect=self.admit),
             "_publish_status": Mock(),
         }
 
@@ -5393,14 +5327,14 @@ def _ready_runtime() -> Mock:
 
 async def _run_with_definition(
     spec: AnalysisLaneSpec,
-    serve: AsyncMock,
+    admit: AsyncMock,
     events: list[str],
 ) -> int:
     definition = spec.implementation.definition
     loop = asyncio.get_running_loop()
     with (
         _startup_patches(events, spec),
-        _definition_process_patches(serve, events, definition),
+        _definition_process_patches(admit, events, definition),
         patch.object(loop, "add_signal_handler"),
         patch.object(loop, "remove_signal_handler"),
     ):
@@ -5411,7 +5345,7 @@ async def _run_with_definition(
 
 
 def _definition_process_patches(
-    serve: AsyncMock,
+    admit: AsyncMock,
     events: list[str],
     definition: AnalysisImplementationDefinition,
 ):
@@ -5428,7 +5362,7 @@ def _definition_process_patches(
         _load_failure_policy=Mock(side_effect=load_policy),
         _construct_run_authority=Mock(side_effect=construct_authority),
         _publish_status=Mock(),
-        _serve=serve,
+        _admit_serially=admit,
     )
 
 

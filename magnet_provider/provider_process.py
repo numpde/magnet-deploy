@@ -51,7 +51,6 @@ from magnet_provider.analysis_implementation_definition import (
     PreparedAnalysisRuntime,
 )
 from magnet_provider.analysis_lane import (
-    AnalysisLaneContext,
     AnalysisLanePace as _Pace,
     AnalysisLaneSpec,
     AnalysisLaneStatusBoard,
@@ -710,18 +709,14 @@ async def _run_analysis_lane(
     if stop_event.is_set():
         return 0
 
-    implementation = binding.bind()
-    lane = AnalysisLaneContext(
+    return await _admit_serially(
+        implementation=binding.bind(),
         policy=spec.policy,
-        implementation=implementation,
         provider_client=provider_client,
         terminal_intents=terminal_intents,
         status_board=status_board,
-        pace=pace,
-    )
-    return await _serve(
-        lane=lane,
         forced_shutdown=forced_shutdown,
+        pace=pace,
     )
 
 
@@ -1156,26 +1151,6 @@ def _open_server_http_client(
         timeout=None,
         trust_env=False,
         verify=verify,
-    )
-
-
-async def _serve(
-    *,
-    lane: AnalysisLaneContext,
-    forced_shutdown: asyncio.Event,
-) -> int:
-    """Serve admission inside the process-owned drain fence."""
-
-    implementation = lane.implementation
-    policy = lane.policy
-    return await _admit_serially(
-        implementation=implementation,
-        provider_client=lane.provider_client,
-        terminal_intents=lane.terminal_intents,
-        policy=policy,
-        status_board=lane.status_board,
-        forced_shutdown=forced_shutdown,
-        pace=lane.pace,
     )
 
 
