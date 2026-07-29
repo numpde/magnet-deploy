@@ -26,7 +26,7 @@ import ssl
 import sys
 import tempfile
 import time
-from typing import cast, TypeAlias, TypeVar
+from typing import cast, NoReturn, TypeAlias, TypeVar
 
 import httpx
 
@@ -309,7 +309,7 @@ class _ProcessOperationFailed(RuntimeError):
 
 
 class _LaneCollectionStop(RuntimeError):
-    """A lane exited before the process entered its shared stop state."""
+    """One lane decided the collection outcome and its siblings must stop."""
 
 
 class _LaneExitedEarly(RuntimeError):
@@ -320,12 +320,14 @@ class _LaneExitedEarly(RuntimeError):
 class _LaneCollectionState:
     stop_event: asyncio.Event
     owner: asyncio.Task[object] | None
-    results: list[int]
-    failures: list[BaseException | None]
+    # None remains for a lane interrupted after a sibling decided the outcome.
+    outcomes: list[int | BaseException | None]
     stopping_siblings: asyncio.Event = field(default_factory=asyncio.Event)
 
-    def stop_siblings(self, index: int, failure: BaseException | None) -> None:
-        self.failures[index] = failure
+    def record_outcome_and_stop_siblings(
+        self, index: int, outcome: int | BaseException
+    ) -> NoReturn:
+        self.outcomes[index] = outcome
         self.stopping_siblings.set()
         raise _LaneCollectionStop
 
@@ -333,24 +335,29 @@ class _LaneCollectionState:
         self, index: int, operation: _ProcessOperation[int], pace: _Pace
     ) -> None:
         try:
-            self.results[index] = await operation(pace)
+            exit_code = await operation(pace)
         except asyncio.CancelledError as error:
             if self.owner is not None and self.owner.cancelling():
                 raise
             if self.stopping_siblings.is_set():
                 raise
-            self.stop_siblings(index, error)
+            self.record_outcome_and_stop_siblings(index, error)
         except Exception as error:
-            self.stop_siblings(index, error)
-        if not self.stop_event.is_set():
-            failure = _LaneExitedEarly() if self.results[index] == 0 else None
-            self.stop_siblings(index, failure)
+            self.record_outcome_and_stop_siblings(index, error)
+        if self.stop_event.is_set():
+            self.outcomes[index] = exit_code
+            return
+        outcome = _LaneExitedEarly() if exit_code == 0 else exit_code
+        self.record_outcome_and_stop_siblings(index, outcome)
 
     def result(self) -> int:
-        for failure in self.failures:
-            if failure is not None:
-                raise failure
-        return 1 if any(self.results) else 0
+        has_nonzero_exit = False
+        for outcome in self.outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
+            if outcome is not None and outcome != 0:
+                has_nonzero_exit = True
+        return 1 if has_nonzero_exit else 0
 
 
 class _TerminalRetryCutoff(RuntimeError):
@@ -781,7 +788,6 @@ async def _run_lane_collection(
     state = _LaneCollectionState(
         stop_event,
         asyncio.current_task(),
-        [0] * len(operations),
         [None] * len(operations),
     )
 
