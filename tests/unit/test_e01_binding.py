@@ -24,10 +24,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.deployment_wiring import (
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
 _WIRING = E01DeploymentWiring(
-    binding_config_container_path=Path("/fixture/e01.toml"),
     interpreter_config_container_path=Path("/fixture/endpoints"),
-    provider_session_directory=Path("/fixture/provider-session"),
-    runner_socket_name="runner.sock",
 )
 
 
@@ -118,7 +115,7 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
         prepared = runtime.prepare.call_args.kwargs
         self.assertEqual(
             prepared["runner_socket_path"],
-            "/fixture/provider-session/runner.sock",
+            "/run/magnet/capabilities/e01/runner.sock",
         )
         self.assertEqual(prepared["interpretation_timeout_seconds"], 240.0)
         self.assertEqual(prepared["runner_startup_timeout_seconds"], 45.0)

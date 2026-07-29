@@ -19,18 +19,11 @@ from magnet_provider_products.default.config import decode_default_config
 
 
 DEFAULT_PRODUCT_ID = "default"
-_CONFIG_DIRECTORY = Path("/run/config/magnet-provider")
 _SECRET_DIRECTORY = Path("/run/secrets/magnet-provider")
-# TODO(composition): Runtime endpoint paths and model-owned Compose mounts are
-# still peer declarations. Give them one product-owned projection before changing
-# this topology or adding another implementation; do not restore textual drift tests.
 E01_WIRING = E01DeploymentWiring(
-    binding_config_container_path=_CONFIG_DIRECTORY / "capabilities/e01.toml",
     interpreter_config_container_path=(
         _SECRET_DIRECTORY / "openai-chat-completions.d"
     ),
-    provider_session_directory=Path("/run/magnet/capabilities/e01"),
-    runner_socket_name="runner.sock",
 )
 # Product composition fixes E01's local peers and inputs. Operator policy may
 # parameterize their behavior, but it cannot redirect the selected resources.
