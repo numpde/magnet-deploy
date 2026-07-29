@@ -132,6 +132,10 @@ if [ "${1:-}" = compose ]; then
             printf '%s' "${FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT:-}"
             exit "${FAKE_DOCKER_COMPOSE_SERVICES_STATUS:-0}"
             ;;
+        *" config --volumes "*)
+            printf '%s' "${FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT:-}"
+            exit "${FAKE_DOCKER_COMPOSE_VOLUMES_STATUS:-0}"
+            ;;
         *" config "*)
             if [ -n "${FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH:-}" ]; then
                 printf '\n# concurrent composition drift\n' >> \

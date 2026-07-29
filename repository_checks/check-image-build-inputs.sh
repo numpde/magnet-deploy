@@ -673,10 +673,22 @@ run_deployment_up() {
         FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$provider_contract_inventory" \
         FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$cpu_variables" \
         FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$provider_echo_names" \
+        FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\n' \
+        FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\nrunner-session-e01\n' \
         FAKE_DOCKER_RUNNING_CONTAINERS="$singleton_running_containers" \
         FAKE_DOCKER_CONTAINER_IMAGES="$singleton_container_images" "$@"
     up_status=$deployment_action_status
 }
+
+run_deployment_up \
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\n'
+[[ "$up_status" != 0 && \
+    "$(<"$up_stderr")" == *'runner-session-e01 volume'* ]] ||
+    fail 'provider replacement accepted incomplete runner topology'
+assert_file_excludes "$docker_log" ' run --name ' \
+    'topology rejection started the provider validator'
+assert_file_excludes "$docker_log" ' stop provider' \
+    'topology rejection stopped the incumbent provider'
 
 run_deployment_up \
     FAKE_DOCKER_COMPOSE_RUN_STATUS=7 \
@@ -762,6 +774,8 @@ run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$two_provider_inventory" \
     FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_capability_variables" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_capability_echo_names" \
+    FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\nrunner-other\n' \
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\nrunner-session-e01\nrunner-session-other\n' \
     FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH="$fixture/config/deployments/test/deployment.toml"
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \

@@ -697,6 +697,38 @@ run_captured_deployment_compose() {
         --project-directory "$repo_root" -f "$composition" "$@"
 }
 
+compose_inventory_contains() {
+    local inventory=$1 expected=$2 observed
+    while IFS= read -r observed; do
+        [[ "$observed" != "$expected" ]] || return 0
+    done <<< "$inventory"
+    return 1
+}
+
+require_implementation_compose_topology() {
+    local key=$1 manifest=$2 services=$3 volumes=$4 service volume
+    read_implementation_fact service "$manifest" runner_service || return
+    compose_inventory_contains "$services" "$service" || fail \
+        "provider implementation $key has no $service service in the selected Compose topology"
+    read_implementation_fact volume "$manifest" runner_volume || return
+    compose_inventory_contains "$volumes" "$volume" || fail \
+        "provider implementation $key has no $volume volume in the selected Compose topology"
+}
+
+require_selected_compose_topology() {
+    local project=$1 composition=$2 services volumes
+    services="$(run_captured_deployment_compose \
+        60s "$project" "$composition" config --services)" ||
+        exit_external_failure "$?" \
+        'Cannot begin provider replacement: Docker Compose could not list the selected services. No existing provider was stopped.'
+    volumes="$(run_captured_deployment_compose \
+        60s "$project" "$composition" config --volumes)" ||
+        exit_external_failure "$?" \
+        'Cannot begin provider replacement: Docker Compose could not list the selected volumes. No existing provider was stopped.'
+    visit_provider_implementations require_implementation_compose_topology \
+        "$services" "$volumes"
+}
+
 require_running_service_image() {
     local project=$1 composition=$2 service=$3 expected_image=$4
     local effect_state=$5 deployment=$6
@@ -2758,6 +2790,8 @@ run_deployment_up() (
     fi
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: the private Compose snapshot could not be frozen as one nonempty read-only regular file. No existing provider was stopped.'
+    require_selected_compose_topology \
+        "$project" "$bundle_stage/compose.yml"
     status=0
     publish_deployment_input_bundle \
         "$bundle_stage" "$bundle_directory" || status=$?
