@@ -41,7 +41,7 @@ class LocalDocumentSpec:
     maximum_bytes: int
 
     def __post_init__(self) -> None:
-        _require_request(self.path, self.maximum_bytes)
+        _require_request(path=self.path, maximum_bytes=self.maximum_bytes)
         if not self.path.is_absolute():
             raise ValueError("local document path must be absolute")
 
@@ -54,8 +54,8 @@ def read_bounded_regular_file(
 ) -> bytes:
     """Read one leaf without following it or blocking on a special file."""
 
-    _require_request(path, maximum_bytes)
-    raw = _read_open_file(_open_file(path), maximum_bytes)
+    _require_request(path=path, maximum_bytes=maximum_bytes)
+    raw = _read_open_file(_open_file(path), maximum_bytes=maximum_bytes)
     if len(raw) > maximum_bytes:
         raise LocalInputSnapshotError(LocalInputFailureReason.TOO_LARGE)
     return raw
@@ -78,24 +78,25 @@ def read_ordered_bounded_regular_files(
     """
 
     _require_directory_request(
-        directory,
-        filename_suffix,
-        maximum_directory_entries,
-        maximum_files,
-        maximum_file_bytes,
+        directory=directory,
+        filename_suffix=filename_suffix,
+        maximum_directory_entries=maximum_directory_entries,
+        maximum_files=maximum_files,
+        maximum_file_bytes=maximum_file_bytes,
     )
     return _read_directory_snapshot(
         _open_directory(directory),
         filename_suffix,
-        maximum_directory_entries,
-        maximum_files,
-        maximum_file_bytes,
+        maximum_entries=maximum_directory_entries,
+        maximum_files=maximum_files,
+        maximum_file_bytes=maximum_file_bytes,
     )
 
 
 def _read_directory_snapshot(
     descriptor: int,
     suffix: str,
+    *,
     maximum_entries: int,
     maximum_files: int,
     maximum_file_bytes: int,
@@ -103,7 +104,11 @@ def _read_directory_snapshot(
     operation_succeeded = False
     try:
         snapshot = _snapshot_selected_files(
-            descriptor, suffix, maximum_entries, maximum_files, maximum_file_bytes
+            descriptor,
+            suffix,
+            maximum_entries=maximum_entries,
+            maximum_files=maximum_files,
+            maximum_file_bytes=maximum_file_bytes,
         )
         operation_succeeded = True
         return snapshot
@@ -118,20 +123,24 @@ def _read_directory_snapshot(
 def _snapshot_selected_files(
     descriptor: int,
     suffix: str,
+    *,
     maximum_entries: int,
     maximum_files: int,
     maximum_file_bytes: int,
 ) -> tuple[bytes, ...]:
     names = _read_selected_names(
-        descriptor, suffix, maximum_entries, maximum_files
+        descriptor,
+        suffix,
+        maximum_entries=maximum_entries,
+        maximum_files=maximum_files,
     )
     return tuple(
-        _read_directory_file(descriptor, name, maximum_file_bytes)
+        _read_directory_file(descriptor, name, maximum_bytes=maximum_file_bytes)
         for name in names
     )
 
 
-def _require_request(path: object, maximum_bytes: object) -> None:
+def _require_request(*, path: object, maximum_bytes: object) -> None:
     if not isinstance(path, Path):
         raise TypeError("path must be a Path")
     if type(maximum_bytes) is not int:
@@ -141,13 +150,14 @@ def _require_request(path: object, maximum_bytes: object) -> None:
 
 
 def _require_directory_request(
+    *,
     directory: object,
     filename_suffix: object,
     maximum_directory_entries: object,
     maximum_files: object,
     maximum_file_bytes: object,
 ) -> None:
-    _require_request(directory, maximum_file_bytes)
+    _require_request(path=directory, maximum_bytes=maximum_file_bytes)
     if type(filename_suffix) is not str or not filename_suffix:
         raise ValueError("filename_suffix must be non-empty text")
     _require_positive_limit("maximum_directory_entries", maximum_directory_entries)
@@ -159,7 +169,7 @@ def _require_positive_limit(name: str, value: object) -> None:
         raise ValueError(f"{name} must be a positive exact int")
 
 
-def _read_open_file(descriptor: int, maximum_bytes: int) -> bytes:
+def _read_open_file(descriptor: int, *, maximum_bytes: int) -> bytes:
     source = _open_regular_source(descriptor)
     read_succeeded = False
     try:
@@ -244,6 +254,7 @@ def _require_directory_descriptor(descriptor: int) -> None:
 def _read_selected_names(
     descriptor: int,
     suffix: str,
+    *,
     maximum_entries: int,
     maximum_files: int,
 ) -> tuple[str, ...]:
@@ -253,12 +264,18 @@ def _read_selected_names(
         raise LocalInputSnapshotError(
             LocalInputFailureReason.DIRECTORY_UNREADABLE
         ) from None
-    return _select_and_close(entries, suffix, maximum_entries, maximum_files)
+    return _select_and_close(
+        entries,
+        suffix,
+        maximum_entries=maximum_entries,
+        maximum_files=maximum_files,
+    )
 
 
 def _select_and_close(
     entries: os.ScandirIterator[str],
     suffix: str,
+    *,
     maximum_entries: int,
     maximum_files: int,
 ) -> tuple[str, ...]:
@@ -267,8 +284,8 @@ def _select_and_close(
         names = _select_names_or_unreadable(
             entries,
             suffix,
-            maximum_entries,
-            maximum_files,
+            maximum_entries=maximum_entries,
+            maximum_files=maximum_files,
         )
         scan_succeeded = True
     finally:
@@ -283,11 +300,17 @@ def _select_and_close(
 def _select_names_or_unreadable(
     entries: Iterable[os.DirEntry[str]],
     suffix: str,
+    *,
     maximum_entries: int,
     maximum_files: int,
 ) -> list[str]:
     try:
-        return _select_names(entries, suffix, maximum_entries, maximum_files)
+        return _select_names(
+            entries,
+            suffix,
+            maximum_entries=maximum_entries,
+            maximum_files=maximum_files,
+        )
     except OSError:
         raise LocalInputSnapshotError(
             LocalInputFailureReason.DIRECTORY_UNREADABLE
@@ -297,6 +320,7 @@ def _select_names_or_unreadable(
 def _select_names(
     entries: Iterable[os.DirEntry[str]],
     suffix: str,
+    *,
     maximum_entries: int,
     maximum_files: int,
 ) -> list[str]:
@@ -313,14 +337,19 @@ def _select_names(
     return selected
 
 
-def _read_directory_file(descriptor: int, name: str, maximum_bytes: int) -> bytes:
+def _read_directory_file(
+    descriptor: int,
+    name: str,
+    *,
+    maximum_bytes: int,
+) -> bytes:
     try:
         file_descriptor = os.open(
             name,
             os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK,
             dir_fd=descriptor,
         )
-        raw = _read_open_file(file_descriptor, maximum_bytes)
+        raw = _read_open_file(file_descriptor, maximum_bytes=maximum_bytes)
     except (OSError, LocalInputSnapshotError):
         raise LocalInputSnapshotError(
             LocalInputFailureReason.INVALID_SELECTED_FILE
