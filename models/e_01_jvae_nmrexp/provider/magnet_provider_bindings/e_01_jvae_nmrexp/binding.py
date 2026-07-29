@@ -45,7 +45,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
 
 _IMPLEMENTATION_REF = IDENTITY.implementation_ref
 E01_BINDING_DOCUMENT = LocalDocumentSpec(
-    Path(f"/run/config/magnet-provider/capabilities/{_IMPLEMENTATION_REF}.toml"),
+    Path(f"/run/config/magnet-provider/implementations/{_IMPLEMENTATION_REF}.toml"),
     MAXIMUM_DOCUMENT_BYTES,
 )
 _INTERPRETER_CONFIG_PATH = Path(
@@ -53,7 +53,7 @@ _INTERPRETER_CONFIG_PATH = Path(
     "openai-chat-completions.d"
 )
 _RUNNER_SOCKET_PATH = (
-    Path("/run/magnet/capabilities") / _IMPLEMENTATION_REF / RUNNER_SOCKET_NAME
+    Path("/run/magnet/implementations") / _IMPLEMENTATION_REF / RUNNER_SOCKET_NAME
 )
 
 

@@ -487,8 +487,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
 
             provider_config = config / "deployments/local-a/provider.toml"
             deployment_targets = config / "deployments/local-a/deployment.toml"
-            e01_config = config / "deployments/local-a/capabilities/e01.toml"
-            other_config = config / "deployments/local-a/capabilities/other.toml"
+            e01_config = config / "deployments/local-a/implementations/e01.toml"
+            other_config = config / "deployments/local-a/implementations/other.toml"
             installed_example = (
                 root
                 / "secrets/deployments/local-a/implementations/e01"

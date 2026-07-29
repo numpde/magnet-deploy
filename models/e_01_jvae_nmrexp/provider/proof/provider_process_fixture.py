@@ -112,9 +112,9 @@ def _initialize(output: Path) -> None:
         mode=0o600,
     )
     _write_provider_config(provider)
-    capabilities = provider / "capabilities"
-    capabilities.mkdir(mode=0o700)
-    _write_e01_binding_config(capabilities)
+    implementations = provider / "implementations"
+    implementations.mkdir(mode=0o700)
+    _write_e01_binding_config(implementations)
     _write_tls_material(peer=peer, provider=provider)
 
 
@@ -148,9 +148,9 @@ def _write_provider_config(provider: Path) -> None:
     )
 
 
-def _write_e01_binding_config(capabilities: Path) -> None:
+def _write_e01_binding_config(implementations: Path) -> None:
     _write(
-        capabilities / "e01.toml",
+        implementations / "e01.toml",
         b'schema_id = "magnet.provider.binding.e01.config.v1"\n\n'
         b"[runner]\n"
         b"startup_timeout_seconds = 45\n"

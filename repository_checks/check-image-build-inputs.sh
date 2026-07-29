@@ -145,9 +145,9 @@ cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
     "$fixture/config/deployments/test/deployment.toml"
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
-write_fixture config/deployments/test/capabilities/e01.toml $'e01 = 1\n'
+write_fixture config/deployments/test/implementations/e01.toml $'e01 = 1\n'
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/binding-config-other.toml" \
-    "$fixture/config/deployments/test/capabilities/other.toml"
+    "$fixture/config/deployments/test/implementations/other.toml"
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
     $'services:\n  provider: {}\n'
 write_fixture models/e_01_jvae_nmrexp/provider/binding.py $'BINDING=1\n'
@@ -506,7 +506,7 @@ mapfile -t config_commands < "$docker_log"
     "$(<"$config_stdout")" == *"$e01_runner_image_env=$runner_reference"* && \
     "$(<"$config_stdout")" == *"PROVIDER_DEPLOYMENT=test"* && \
     "$(<"$config_stdout")" == *"PROVIDER_CONFIG_PATH=$fixture/config/deployments/test/provider.toml"* && \
-    "$(<"$config_stdout")" == *"$e01_binding_env=$fixture/config/deployments/test/capabilities/e01.toml"* && \
+    "$(<"$config_stdout")" == *"$e01_binding_env=$fixture/config/deployments/test/implementations/e01.toml"* && \
     "$(<"$config_stdout")" == *"PROVIDER_SIGNING_CREDENTIAL_PATH=$fixture/secrets/deployments/test/provider.signing.private.json"* && \
     "$(<"$config_stdout")" == *"$e01_secret_env=$fixture/secrets/deployments/test/implementations/e01"* ]] ||
     fail 'deployment config did not atomically project its exact committed inputs'
@@ -615,7 +615,7 @@ two_config_output="$(<"$config_stdout")"
     "$two_config_output" == *"$other_runner_image_env=$other_reference"* && \
     "$two_config_output" == *"$e01_gpu_env="$'\n'* && \
     "$two_config_output" == *"$other_gpu_env=GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"* && \
-    "$two_config_output" == *"$other_binding_env=$fixture/config/deployments/test/capabilities/other.toml"* && \
+    "$two_config_output" == *"$other_binding_env=$fixture/config/deployments/test/implementations/other.toml"* && \
     "$two_config_output" == *"$other_secret_env=$fixture/secrets/deployments/test/implementations/other"* ]] ||
     fail 'deployment config did not render every implementation in product order'
 
@@ -687,7 +687,7 @@ assert_file_equals "$input_bundle/config/provider.toml" 'config = 1' \
     'frozen provider config changed after the live config was edited'
 assert_file_equals "$input_bundle/secrets/provider.signing.private.json" \
     '{"fixture": true}' 'frozen signing credential changed'
-assert_file_equals "$input_bundle/config/capabilities/e01.toml" 'e01 = 1' \
+assert_file_equals "$input_bundle/config/implementations/e01.toml" 'e01 = 1' \
     'frozen implementation binding document changed'
 assert_file_equals "$input_bundle/config/server-a-ca.crt" 'fixture CA' \
     'frozen localhost CA certificate changed'
@@ -762,7 +762,7 @@ mapfile -t input_bundles < <(
 [[ "$up_status" == 0 && ! -s "$up_stderr" && \
     "$(<"$up_stdout")" == *'runners=2'* && ${#input_bundles[@]} -eq 1 && \
     -f "${input_bundles[0]}/config/deployment.toml" && \
-    -f "${input_bundles[0]}/config/capabilities/other.toml" && \
+    -f "${input_bundles[0]}/config/implementations/other.toml" && \
     -f "${input_bundles[0]}/secrets/implementations/other/batch-credentials.d/.keep" ]] ||
     fail "two-implementation replacement did not retain its complete product inputs: $(<"$up_stderr")"
 assert_file_contains "$docker_log" \

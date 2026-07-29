@@ -7,10 +7,10 @@ services:
       runner-e01:
         condition: service_started
     volumes:
-      - runner-session-e01:/run/magnet/capabilities/e01
+      - runner-session-e01:/run/magnet/implementations/e01
       - type: bind
         source: "${E01_BINDING_CONFIG_PATH:?set E01_BINDING_CONFIG_PATH through make}"
-        target: /run/config/magnet-provider/capabilities/e01.toml
+        target: /run/config/magnet-provider/implementations/e01.toml
         read_only: true
       - type: bind
         source: "${E01_SECRET_ROOT:?set E01_SECRET_ROOT through make}"

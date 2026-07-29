@@ -41,7 +41,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
             lane.implementation.prepare()
 
         read.assert_called_once_with(
-            Path("/run/config/magnet-provider/capabilities/e01.toml"),
+            Path("/run/config/magnet-provider/implementations/e01.toml"),
             maximum_bytes=8192,
         )
 

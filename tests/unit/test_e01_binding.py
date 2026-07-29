@@ -106,7 +106,7 @@ class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
         prepared = runtime.prepare.call_args.kwargs
         self.assertEqual(
             prepared["runner_socket_path"],
-            "/run/magnet/capabilities/e01/runner.sock",
+            "/run/magnet/implementations/e01/runner.sock",
         )
         self.assertEqual(prepared["interpretation_timeout_seconds"], 240.0)
         self.assertEqual(prepared["runner_startup_timeout_seconds"], 45.0)

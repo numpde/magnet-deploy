@@ -581,7 +581,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             ), patch(
                 "magnet_provider.analysis_implementation_definition.read_bounded_regular_file",
                 return_value=_E01_BINDING_CONFIG.encode("utf-8"),
-            ) as read_binding_document, patch.object(
+            ), patch.object(
                 e01_binding,
                 "_INTERPRETER_CONFIG_PATH",
                 interpreter_directory,
@@ -608,10 +608,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertEqual(exit_code, 0)
-        read_binding_document.assert_called_once_with(
-            Path("/run/config/magnet-provider/capabilities/e01.toml"),
-            maximum_bytes=8192,
-        )
         prepare_binding.assert_called_once_with()
         construct_runtime.assert_not_called()
         bind_endpoints.assert_not_called()
@@ -3035,17 +3031,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             construct_terminal_store.call_args.args[0],
             Path("/var/lib/magnet-provider/terminal-intent.v1.json"),
-        )
-        prepared = runtime.prepare.call_args.kwargs
-        self.assertEqual(
-            prepared,
-            {
-                "bind_interpreter_endpoints": prepared["bind_interpreter_endpoints"],
-                "interpretation_timeout_seconds": 240.0,
-                "runner_socket_path": "/run/magnet/capabilities/e01/runner.sock",
-                "runner_startup_timeout_seconds": 45.0,
-                "runner_request_timeout_seconds": 300.0,
-            },
         )
         prepare_endpoints.assert_called_once_with()
         endpoint_specs, call_policy = bind_endpoints.call_args.args

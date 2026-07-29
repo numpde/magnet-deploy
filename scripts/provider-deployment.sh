@@ -191,7 +191,7 @@ retain_product_topology() {
 retain_product_inputs() {
     local key=$1
     # The implementation ref fixes its deployed document and reviewed template name.
-    product_binding_config_path="capabilities/$key.toml"
+    product_binding_config_path="implementations/$key.toml"
     implementation_binding_config_environment \
         product_binding_config_environment "$key"
     implementation_secret_root_environment \
@@ -2082,8 +2082,8 @@ render_deployment_composition() (
 freeze_implementation_input_bundle() {
     local key=$1 _manifest=$2 live_config=$3 secret_root=$4 stage=$5
     freeze_provider_input_file \
-        "$live_config/capabilities/$key.toml" \
-        "$stage/config/capabilities/$key.toml" || return
+        "$live_config/implementations/$key.toml" \
+        "$stage/config/implementations/$key.toml" || return
     freeze_provider_input_directory \
         "$secret_root/implementations/$key" \
         "$stage/secrets/implementations/$key"
@@ -2108,7 +2108,7 @@ stage_deployment_input_bundle() {
 
     stage_output="$(mktemp -d "$bundle_root/.staging.XXXXXXXXXX")" || return
     bundle_output="$bundle_root/generation-${stage_output##*.staging.}"
-    install -d -m 0700 -- "$stage_output/config/capabilities" \
+    install -d -m 0700 -- "$stage_output/config/implementations" \
         "$stage_output/secrets/implementations" || return
     freeze_provider_input_file \
         "$live_config/provider.toml" "$stage_output/config/provider.toml" || return
@@ -2127,7 +2127,7 @@ stage_deployment_input_bundle() {
 publish_deployment_input_bundle() {
     local stage=$1 bundle=$2
     chmod 0500 -- \
-        "$stage" "$stage/config" "$stage/config/capabilities" \
+        "$stage" "$stage/config" "$stage/config/implementations" \
         "$stage/secrets" "$stage/secrets/implementations" || return
     sync -f "$stage" || return
     mv -T -- "$stage" "$bundle" || return
@@ -2165,7 +2165,7 @@ prune_superseded_input_bundles() (
 export_implementation_provider_inputs() {
     local key=$1 _manifest=$2 deployment=$3
     local binding_environment secret_environment
-    local binding="$repo_root/config/deployments/$deployment/capabilities/$key.toml"
+    local binding="$repo_root/config/deployments/$deployment/implementations/$key.toml"
     local secret="$repo_root/secrets/deployments/$deployment/implementations/$key"
     require_source_file "$binding" || return
     require_source_directory "$secret" || return
@@ -2275,7 +2275,7 @@ append_frozen_implementation_provider() {
     local -n files=$files_name
     implementation_binding_config_environment binding_environment "$key"
     implementation_secret_root_environment secret_environment "$key"
-    export "$binding_environment=$bundle/config/capabilities/$key.toml" || return
+    export "$binding_environment=$bundle/config/implementations/$key.toml" || return
     export "$secret_environment=$bundle/secrets/implementations/$key" || return
     files+=(-f "${manifest%/*}/provider.compose.yml")
 }
@@ -2975,7 +2975,7 @@ with_implementation_initialization_paths() {
     local key=$1 manifest=$2 callback=$3
     local config_directory=$4 secret_directory=$5
     shift 5
-    local binding_config="$config_directory/capabilities/$key.toml"
+    local binding_config="$config_directory/implementations/$key.toml"
     "$callback" "$key" "${manifest%/*}/$key.toml.example" \
         "$binding_config" "${binding_config%/*}" \
         "${manifest%/*}/secrets" \
