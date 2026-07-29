@@ -2205,9 +2205,7 @@ async def _join_after_cancel(
     return failed, owner_cancelled
 
 
-def _validate_selection(value: object) -> None:
-    if type(value) is not SelectedJob:
-        raise ControllerValueError("selection_type")
+def _validate_selection(value: SelectedJob) -> None:
     if type(value.input_facts) is not AdmittedFeedInputFacts:
         raise ControllerValueError("input_facts_type")
     _require_analysis_kind_ref(value.analysis_kind_ref)
@@ -2215,9 +2213,7 @@ def _validate_selection(value: object) -> None:
         raise ControllerValueError("created_at")
 
 
-def _validate_authority(value: object) -> None:
-    if type(value) is not RunAuthority:
-        raise ControllerValueError("authority_type")
+def _validate_authority(value: RunAuthority) -> None:
     if type(value.generation) is not RunGenerationIdentity:
         raise ControllerValueError("run_generation_type")
     transport_maximum = _maximum_result_bytes_for_schema(value.result_schema_id)
@@ -2231,17 +2227,13 @@ def _validate_authority(value: object) -> None:
         raise ControllerValueError("analysis_failure_policy_type")
 
 
-def _validate_analysis_request(value: object) -> None:
-    if type(value) is not AnalysisRequest:
-        raise ControllerValueError("analysis_request_type")
+def _validate_analysis_request(value: AnalysisRequest) -> None:
     _require_attempt_key(value.provider_attempt_key)
     if type(value.job_input) is not VerifiedJobInput:
         raise ControllerValueError("verified_job_input_type")
 
 
-def _validate_failure(value: object) -> None:
-    if type(value) is not AnalysisFailed:
-        raise ControllerValueError("analysis_failure_type")
+def _validate_failure(value: AnalysisFailed) -> None:
     try:
         require_failure_code(value.failure_code)
         require_failure_message(value.failure_message)
@@ -2249,10 +2241,9 @@ def _validate_failure(value: object) -> None:
         raise ControllerValueError("invalid_analysis_failure") from None
 
 
-def _validate_classified_failure(value: object) -> None:
+def _validate_classified_failure(value: ClassifiedAnalysisFailure) -> None:
     if (
-        type(value) is not ClassifiedAnalysisFailure
-        or type(value.kind) is not str
+        type(value.kind) is not str
         or _SAFE_CODED_REASON.fullmatch(value.kind) is None
     ):
         raise ControllerValueError("invalid_classified_analysis_failure")
@@ -2263,10 +2254,9 @@ def _validate_classified_failure(value: object) -> None:
         raise ControllerValueError("invalid_classified_analysis_failure") from None
 
 
-def _validate_failure_rule(value: object) -> None:
+def _validate_failure_rule(value: AnalysisFailureRule) -> None:
     if (
-        type(value) is not AnalysisFailureRule
-        or type(value.kind) is not str
+        type(value.kind) is not str
         or _SAFE_CODED_REASON.fullmatch(value.kind) is None
     ):
         raise ControllerValueError("invalid_analysis_failure_rule")
@@ -2277,8 +2267,8 @@ def _validate_failure_rule(value: object) -> None:
         raise ControllerValueError("invalid_analysis_failure_publication")
 
 
-def _validate_failure_policy(value: object) -> None:
-    if type(value) is not AnalysisFailurePolicy or type(value.rules) is not tuple:
+def _validate_failure_policy(value: AnalysisFailurePolicy) -> None:
+    if type(value.rules) is not tuple:
         raise ControllerValueError("analysis_failure_policy_type")
     if not value.rules or any(
         type(rule) is not AnalysisFailureRule for rule in value.rules
@@ -2289,19 +2279,14 @@ def _validate_failure_policy(value: object) -> None:
         raise ControllerValueError("analysis_failure_policy_duplicate_kind")
 
 
-def _validate_success(value: object) -> None:
-    if type(value) is not AnalysisSucceeded:
-        raise ControllerValueError("analysis_success_type")
+def _validate_success(value: AnalysisSucceeded) -> None:
     _maximum_result_bytes_for_schema(value.result_schema_id)
     if type(value.canonical_result) is not bytes or not value.canonical_result:
         raise ControllerValueError("invalid_analysis_result")
 
 
-def _validate_analysis_unavailability(value: object) -> None:
-    if (
-        type(value) is not AnalysisUnavailable
-        or not is_attempt_progress_condition_code(value.kind)
-    ):
+def _validate_analysis_unavailability(value: AnalysisUnavailable) -> None:
+    if not is_attempt_progress_condition_code(value.kind):
         raise ControllerValueError("invalid_analysis_unavailability")
 
 
