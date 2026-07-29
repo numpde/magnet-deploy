@@ -119,7 +119,6 @@ from magnet_provider.provider_process import (
     _load_startup_inputs,
     _load_server_tls_trust,
     _load_signing_credential,
-    _open_lane_terminal_intent_store,
     _prepare_analysis_implementation,
     _prepare_lane_binding,
     _prepare_provider_http_profile,
@@ -2282,28 +2281,6 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
-    def test_lane_spec_opens_its_exact_terminal_store(self) -> None:
-        spec = _lane_spec(E01_DEFINITION, _lane_policy(), Mock())
-        provider = Mock(origin="https://api.example.test")
-        terminal_store = object()
-
-        with patch(
-            "magnet_provider.provider_process.FileTerminalIntentStore",
-            return_value=terminal_store,
-        ) as open_store:
-            opened = _open_lane_terminal_intent_store(  # type: ignore[arg-type]
-                spec,
-                provider,
-                provider_ref="provider:nmr-core",
-            )
-
-        self.assertIs(opened, terminal_store)
-        open_store.assert_called_once_with(
-            Path("/var/lib/magnet-provider/terminal-intent.v1.json"),
-            server_a_origin="https://api.example.test",
-            provider_ref="provider:nmr-core",
-        )
-
     async def test_lane_executor_runs_recovery_binding_and_service_in_order(self) -> None:
         events: list[str] = []
         arguments = _lane_executor_arguments()
@@ -2938,9 +2915,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertIs(raised.exception, primary)
-        self.assertEqual(
-            construct_terminal_store.call_args.args[0],
+        construct_terminal_store.assert_called_once_with(
             Path("/var/lib/magnet-provider/terminal-intent.v1.json"),
+            server_a_origin="https://api.example.test",
+            provider_ref="provider:nmr-core",
         )
         prepare_endpoints.assert_called_once_with()
         endpoint_specs, call_policy = bind_endpoints.call_args.args

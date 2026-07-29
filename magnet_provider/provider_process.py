@@ -608,20 +608,6 @@ async def _close_analysis_runtimes(
             )
 
 
-def _open_lane_terminal_intent_store(
-    spec: AnalysisLaneSpec,
-    provider_client: ProviderHttpClient,
-    *,
-    provider_ref: str,
-) -> FileTerminalIntentStore:
-    return FileTerminalIntentStore(
-        _TERMINAL_INTENT_DIRECTORY
-        / spec.implementation.definition.terminal_state_slot,
-        server_a_origin=provider_client.origin,
-        provider_ref=provider_ref,
-    )
-
-
 @dataclass(slots=True)
 class _AnalysisRuntimeBinding:
     spec: AnalysisLaneSpec
@@ -866,9 +852,10 @@ async def _run_provider(
             resources.append(
                 _AnalysisLaneResources(
                     _AnalysisRuntimeBinding(spec, credential),
-                    _open_lane_terminal_intent_store(
-                        spec,
-                        provider_client,
+                    FileTerminalIntentStore(
+                        _TERMINAL_INTENT_DIRECTORY
+                        / spec.implementation.definition.terminal_state_slot,
+                        server_a_origin=provider_client.origin,
                         provider_ref=credential.provider_ref,
                     ),
                 )
