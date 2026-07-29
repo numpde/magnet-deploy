@@ -49,9 +49,9 @@ class E01Runtime:
             raise RuntimeError("E01 runtime preparation is not available")
         endpoints = self._prepare_interpreter(bind_interpreter_endpoints)
         runner = self._prepare_runner(
-            runner_socket_path,
-            runner_startup_timeout_seconds,
-            runner_request_timeout_seconds,
+            socket_path=runner_socket_path,
+            startup_timeout=runner_startup_timeout_seconds,
+            request_timeout=runner_request_timeout_seconds,
         )
         processor = self._construct_processor(
             endpoints, runner, interpretation_timeout_seconds
@@ -93,6 +93,7 @@ class E01Runtime:
 
     def _prepare_runner(
         self,
+        *,
         socket_path: str,
         startup_timeout: float,
         request_timeout: float,

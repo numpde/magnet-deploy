@@ -642,7 +642,7 @@ class _OpenAIServer(ThreadingHTTPServer):
         self.server_a.fail(reason)
 
 
-def _serve(directory: Path, unavailability_marker: Path) -> int:
+def _serve(*, directory: Path, unavailability_marker: Path) -> int:
     # Sample the proof obligation before either server starts. The OpenAI server
     # retains the path solely as the live availability control.
     server = _ServerAServer(
@@ -717,7 +717,10 @@ def main() -> int:
         or not arguments.unavailability_marker.is_absolute()
     ):
         parser.error("absolute unavailability marker is required for serve")
-    return _serve(arguments.directory, arguments.unavailability_marker)
+    return _serve(
+        directory=arguments.directory,
+        unavailability_marker=arguments.unavailability_marker,
+    )
 
 
 if __name__ == "__main__":

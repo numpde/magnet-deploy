@@ -29,7 +29,7 @@ _INTERPRETER_FIELDS = frozenset(
 def parse_e01_binding_config_v1(raw: bytes, /) -> E01BindingConfig:
     document = _document(raw)
     runner, interpreter = _policy_tables(document)
-    return _binding_config(runner, interpreter)
+    return _binding_config(runner=runner, interpreter=interpreter)
 
 
 def _document(raw: bytes) -> dict[str, object]:
@@ -55,6 +55,7 @@ def _policy_tables(
 
 
 def _binding_config(
+    *,
     runner: dict[str, object],
     interpreter: dict[str, object],
 ) -> E01BindingConfig:
