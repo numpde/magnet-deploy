@@ -1185,6 +1185,8 @@ async def _run_with_shutdown_drain(
             drain = asyncio.timeout(shutdown_drain_timeout)
             try:
                 async with drain:
+                    # Drain waits for termination only. Classify the task's
+                    # result below through the same process-failure boundary.
                     await asyncio.wait((operation_task,))
             except TimeoutError:
                 _event("shutdown_forced")
