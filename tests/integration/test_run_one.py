@@ -2487,7 +2487,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         class RejectingStore(_MemoryTerminalIntentStore):
             def retain(self, **_arguments: object) -> TerminalIntent:
-                raise TerminalIntentError("retain", "filesystem_unavailable")
+                raise TerminalIntentError(operation="retain", reason="filesystem_unavailable")
 
         with self.assertLogs("magnet_provider.controller", level="WARNING") as logs:
             with self.assertRaises(FatalRunError) as raised:
@@ -2537,9 +2537,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ) -> TerminalIntent:
                 if self.retention_failures:
                     self.retention_failures -= 1
-                    raise TerminalIntentUnavailable(
-                        "retain", "filesystem_unavailable"
-                    )
+                    raise TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable")
                 return super().retain(
                     provider_attempt_key=provider_attempt_key,
                     job_ref=job_ref,
@@ -2549,9 +2547,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             def clear(self, intent: TerminalIntent, /) -> None:
                 if self.retirement_failures:
                     self.retirement_failures -= 1
-                    raise TerminalIntentUnavailable(
-                        "clear", "filesystem_unavailable"
-                    )
+                    raise TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable")
                 super().clear(intent)
 
         async def wait_before_retention_retry(
@@ -2629,9 +2625,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         calls: list[str] = []
 
         class UnavailableStore(_MemoryTerminalIntentStore):
-            failure = TerminalIntentUnavailable(
-                "retain", "filesystem_unavailable"
-            )
+            failure = TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable")
             attempted: tuple[str, str, TerminalCommand] | None = None
 
             def retain(
@@ -2703,9 +2697,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         calls: list[str] = []
 
         class UnavailableStore(_MemoryTerminalIntentStore):
-            failure = TerminalIntentUnavailable(
-                "clear", "filesystem_unavailable"
-            )
+            failure = TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable")
 
             def clear(self, intent: TerminalIntent, /) -> None:
                 raise self.failure

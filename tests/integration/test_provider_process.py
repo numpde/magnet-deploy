@@ -2103,12 +2103,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
             ):
                 raise AssertionError("terminal retry port is not callable")
-            retention = TerminalIntentUnavailable(
-                "retain", "filesystem_unavailable"
-            )
-            retirement = TerminalIntentUnavailable(
-                "clear", "directory_sync_failed"
-            )
+            retention = TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable")
+            retirement = TerminalIntentUnavailable(operation="clear", reason="directory_sync_failed")
             self.assertTrue(await wait_before_retention(retention))
             self.assertTrue(await wait_before_retention(retention))
             self.assertTrue(await wait_before_redelivery())
@@ -2937,7 +2933,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         class FailingTerminalStore(_NoTerminalIntents):
             def close(self) -> None:
                 events.append("terminal_close")
-                raise TerminalIntentUnavailable("close", "filesystem_unavailable")
+                raise TerminalIntentUnavailable(operation="close", reason="filesystem_unavailable")
 
         def remove_handler(handled_signal: signal.Signals) -> bool:
             events.append(f"signal_remove:{handled_signal.name}")
@@ -3094,12 +3090,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             intent: TerminalIntent | None = retained
             clear_outcomes = iter(
                 (
-                    TerminalIntentUnavailable(
-                        "clear", "directory_sync_failed"
-                    ),
-                    TerminalIntentUnavailable(
-                        "clear", "filesystem_unavailable"
-                    ),
+                    TerminalIntentUnavailable(operation="clear", reason="directory_sync_failed"),
+                    TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable"),
                     None,
                 )
             )
@@ -3734,16 +3726,16 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def test_terminal_store_reports_first_cause_per_phase(self) -> None:
         claim_outcomes = iter(
             (
-                TerminalIntentUnavailable("claim", "filesystem_unavailable"),
-                TerminalIntentUnavailable("claim", "filesystem_unavailable"),
+                TerminalIntentUnavailable(operation="claim", reason="filesystem_unavailable"),
+                TerminalIntentUnavailable(operation="claim", reason="filesystem_unavailable"),
                 None,
             )
         )
         load_outcomes = iter(
             (
-                TerminalIntentUnavailable("load", "pending_sync_failed"),
-                TerminalIntentUnavailable("load", "record_unreadable"),
-                TerminalIntentUnavailable("load", "pending_sync_failed"),
+                TerminalIntentUnavailable(operation="load", reason="pending_sync_failed"),
+                TerminalIntentUnavailable(operation="load", reason="record_unreadable"),
+                TerminalIntentUnavailable(operation="load", reason="pending_sync_failed"),
                 None,
             )
         )
@@ -4013,9 +4005,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             if not callable(wait_before_retry):
                 raise AssertionError("terminal retry callback is not callable")
             retry = await wait_before_retry(
-                TerminalIntentUnavailable(
-                    "retain", "filesystem_unavailable"
-                )
+                TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable")
             )
             self.assertFalse(retry)
             raise FatalRunError(
@@ -4098,9 +4088,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             if not callable(wait_before_retry):
                 raise AssertionError("terminal retry callback is not callable")
             await wait_before_retry(
-                TerminalIntentUnavailable(
-                    "clear", "filesystem_unavailable"
-                )
+                TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable")
             )
             raise AssertionError("forced retirement cutoff did not stop")
 

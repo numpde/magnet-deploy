@@ -57,7 +57,7 @@ TerminalCommand: TypeAlias = PreparedAttemptComplete | PreparedAttemptFail
 class TerminalIntentError(RuntimeError):
     """A durable terminal obligation could not be trusted or changed."""
 
-    def __init__(self, operation: str, reason: str) -> None:
+    def __init__(self, *, operation: str, reason: str) -> None:
         self.operation = operation
         self.reason = reason
         super().__init__(f"terminal intent {operation} failed: {reason}")
@@ -109,15 +109,15 @@ class TerminalIntent:
 
     def __post_init__(self) -> None:
         if not _is_bounded_origin(self.server_a_origin):
-            raise TerminalIntentError("construct", "invalid_server_a_origin")
+            raise TerminalIntentError(operation="construct", reason="invalid_server_a_origin")
         if not is_provider_ref(self.provider_ref):
-            raise TerminalIntentError("construct", "invalid_provider_ref")
+            raise TerminalIntentError(operation="construct", reason="invalid_provider_ref")
         if not is_bounded_provider_attempt_key(self.provider_attempt_key):
-            raise TerminalIntentError("construct", "invalid_provider_attempt_key")
+            raise TerminalIntentError(operation="construct", reason="invalid_provider_attempt_key")
         if not is_job_ref(self.job_ref):
-            raise TerminalIntentError("construct", "invalid_job_ref")
+            raise TerminalIntentError(operation="construct", reason="invalid_job_ref")
         if type(self.command) not in (PreparedAttemptComplete, PreparedAttemptFail):
-            raise TerminalIntentError("construct", "invalid_command_type")
+            raise TerminalIntentError(operation="construct", reason="invalid_command_type")
 
 
 class FileTerminalIntentStore:
@@ -131,9 +131,9 @@ class FileTerminalIntentStore:
         provider_ref: str,
     ) -> None:
         if not isinstance(path, Path) or not path.is_absolute():
-            raise TerminalIntentError("construct", "invalid_path")
+            raise TerminalIntentError(operation="construct", reason="invalid_path")
         if not _is_bounded_origin(server_a_origin) or not is_provider_ref(provider_ref):
-            raise TerminalIntentError("construct", "invalid_current_identity")
+            raise TerminalIntentError(operation="construct", reason="invalid_current_identity")
         self._path = path
         self._pending_path = path.with_name(path.name + ".pending")
         self._lock_path = path.with_name(path.name + ".lock")
@@ -143,17 +143,17 @@ class FileTerminalIntentStore:
 
     def acquire_runtime_ownership(self) -> None:
         if self._lock_descriptor is not None:
-            raise TerminalIntentError("claim", "already_claimed")
+            raise TerminalIntentError(operation="claim", reason="already_claimed")
         self._require_directory("claim")
         descriptor = self._open_lock()
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             _close_quietly(descriptor)
-            raise TerminalIntentError("claim", "already_owned") from None
+            raise TerminalIntentError(operation="claim", reason="already_owned") from None
         except OSError:
             _close_quietly(descriptor)
-            raise TerminalIntentUnavailable("claim", "filesystem_unavailable") from None
+            raise TerminalIntentUnavailable(operation="claim", reason="filesystem_unavailable") from None
         self._lock_descriptor = descriptor
 
     def close(self) -> None:
@@ -165,13 +165,13 @@ class FileTerminalIntentStore:
         try:
             os.close(descriptor)
         except OSError:
-            raise TerminalIntentUnavailable("close", "filesystem_unavailable") from None
+            raise TerminalIntentUnavailable(operation="close", reason="filesystem_unavailable") from None
 
     def load(self) -> TerminalIntent | None:
         self._require_runtime_owner("load")
         raw, pending = self._read_slots("load")
         if raw is not None and pending is not None:
-            raise TerminalIntentError("load", "ambiguous_records")
+            raise TerminalIntentError(operation="load", reason="ambiguous_records")
         if pending is not None:
             try:
                 intent = self._decode_current(pending, operation="load")
@@ -189,9 +189,7 @@ class FileTerminalIntentStore:
                 os.replace(self._pending_path, self._path)
                 self._sync_directory("load")
             except OSError:
-                raise TerminalIntentUnavailable(
-                    "load", "filesystem_unavailable"
-                ) from None
+                raise TerminalIntentUnavailable(operation="load", reason="filesystem_unavailable") from None
             return intent
         if raw is None:
             # Absence may be the visible result of an unlink whose directory
@@ -223,12 +221,12 @@ class FileTerminalIntentStore:
         )
         encoded = _encode_intent(intent)
         if len(encoded) > MAX_TERMINAL_INTENT_BYTES:
-            raise TerminalIntentError("retain", "record_too_large")
+            raise TerminalIntentError(operation="retain", reason="record_too_large")
         existing = self.load()
         if existing is not None:
             if existing == intent:
                 return intent
-            raise TerminalIntentError("retain", "slot_occupied")
+            raise TerminalIntentError(operation="retain", reason="slot_occupied")
 
         descriptor = -1
         try:
@@ -250,7 +248,7 @@ class FileTerminalIntentStore:
             os.replace(self._pending_path, self._path)
             self._sync_directory("retain")
         except FileExistsError:
-            raise TerminalIntentError("retain", "pending_record_exists") from None
+            raise TerminalIntentError(operation="retain", reason="pending_record_exists") from None
         except OSError:
             # Best-effort cleanup makes a transient pre-fsync write retryable.
             # If cleanup fails, the visible pending record forces the next load
@@ -263,12 +261,8 @@ class FileTerminalIntentStore:
             except (OSError, TerminalIntentUnavailable):
                 # A later load converges whichever pending/absent state became
                 # visible; the caller must retry rather than guess here.
-                raise TerminalIntentUnavailable(
-                    "retain", "incomplete_record"
-                ) from None
-            raise TerminalIntentUnavailable(
-                "retain", "filesystem_unavailable"
-            ) from None
+                raise TerminalIntentUnavailable(operation="retain", reason="incomplete_record") from None
+            raise TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable") from None
         finally:
             if descriptor >= 0:
                 _close_quietly(descriptor)
@@ -277,27 +271,25 @@ class FileTerminalIntentStore:
     def clear(self, intent: TerminalIntent, /) -> None:
         self._require_runtime_owner("clear")
         if type(intent) is not TerminalIntent:
-            raise TerminalIntentError("clear", "intent_type")
+            raise TerminalIntentError(operation="clear", reason="intent_type")
         existing = self.load()
         if existing is None:
             # Runtime load already made the empty-slot state crash-durable.
             return
         if existing != intent:
-            raise TerminalIntentError("clear", "record_mismatch")
+            raise TerminalIntentError(operation="clear", reason="record_mismatch")
         try:
             os.unlink(self._path)
             self._sync_directory("clear")
         except OSError:
-            raise TerminalIntentUnavailable(
-                "clear", "filesystem_unavailable"
-            ) from None
+            raise TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable") from None
 
     def _decode_current(self, raw: bytes, *, operation: str) -> TerminalIntent:
         intent = _decode_intent(raw, operation=operation)
         if intent.server_a_origin != self._server_a_origin:
-            raise TerminalIntentError(operation, "server_a_origin_mismatch")
+            raise TerminalIntentError(operation=operation, reason="server_a_origin_mismatch")
         if intent.provider_ref != self._provider_ref:
-            raise TerminalIntentError(operation, "provider_ref_mismatch")
+            raise TerminalIntentError(operation=operation, reason="provider_ref_mismatch")
         return intent
 
     def _open_lock(self) -> int:
@@ -326,26 +318,20 @@ class FileTerminalIntentStore:
                     errno.ELOOP,
                     errno.EPERM,
                 }:
-                    raise TerminalIntentError("claim", "unsafe_lock") from None
-                raise TerminalIntentUnavailable(
-                    "claim", "filesystem_unavailable"
-                ) from None
+                    raise TerminalIntentError(operation="claim", reason="unsafe_lock") from None
+                raise TerminalIntentUnavailable(operation="claim", reason="filesystem_unavailable") from None
         except OSError:
-            raise TerminalIntentUnavailable(
-                "claim", "filesystem_unavailable"
-            ) from None
+            raise TerminalIntentUnavailable(operation="claim", reason="filesystem_unavailable") from None
         try:
             if created:
                 os.fchmod(descriptor, 0o600)
             lock_stat = os.fstat(descriptor)
         except OSError:
             _close_quietly(descriptor)
-            raise TerminalIntentUnavailable(
-                "claim", "filesystem_unavailable"
-            ) from None
+            raise TerminalIntentUnavailable(operation="claim", reason="filesystem_unavailable") from None
         if not _is_private_regular_file(lock_stat):
             _close_quietly(descriptor)
-            raise TerminalIntentError("claim", "unsafe_lock")
+            raise TerminalIntentError(operation="claim", reason="unsafe_lock")
         return descriptor
 
     def _read_record(
@@ -365,31 +351,25 @@ class FileTerminalIntentStore:
             return None
         except OSError as error:
             if error.errno in {errno.EACCES, errno.ELOOP, errno.EPERM}:
-                raise TerminalIntentError(operation, "unsafe_record") from None
-            raise TerminalIntentUnavailable(
-                operation, "record_unreadable"
-            ) from None
+                raise TerminalIntentError(operation=operation, reason="unsafe_record") from None
+            raise TerminalIntentUnavailable(operation=operation, reason="record_unreadable") from None
         try:
             if not _is_private_regular_file(os.fstat(descriptor)):
-                raise TerminalIntentError(operation, "unsafe_record")
+                raise TerminalIntentError(operation=operation, reason="unsafe_record")
             with os.fdopen(descriptor, "rb") as file:
                 descriptor = -1
                 raw = file.read(MAX_TERMINAL_INTENT_BYTES + 1)
                 if len(raw) > MAX_TERMINAL_INTENT_BYTES:
-                    raise TerminalIntentError(operation, "record_too_large")
+                    raise TerminalIntentError(operation=operation, reason="record_too_large")
                 if ensure_durable:
                     try:
                         os.fsync(file.fileno())
                     except OSError:
-                        raise TerminalIntentUnavailable(
-                            operation, "pending_sync_failed"
-                        ) from None
+                        raise TerminalIntentUnavailable(operation=operation, reason="pending_sync_failed") from None
         except TerminalIntentError:
             raise
         except OSError:
-            raise TerminalIntentUnavailable(
-                operation, "record_unreadable"
-            ) from None
+            raise TerminalIntentUnavailable(operation=operation, reason="record_unreadable") from None
         finally:
             if descriptor >= 0:
                 _close_quietly(descriptor)
@@ -419,9 +399,7 @@ class FileTerminalIntentStore:
         except (OSError, TerminalIntentUnavailable):
             # Retrying load safely observes either the pending file or its
             # absence and stabilizes that visible state before continuing.
-            raise TerminalIntentUnavailable(
-                "load", "incomplete_pending_discard_unconfirmed"
-            ) from None
+            raise TerminalIntentUnavailable(operation="load", reason="incomplete_pending_discard_unconfirmed") from None
 
     def _require_directory(self, operation: str) -> None:
         """Require a private owned directory for safe name-based replacement."""
@@ -429,21 +407,19 @@ class FileTerminalIntentStore:
         try:
             directory_stat = os.stat(self._path.parent, follow_symlinks=False)
         except (FileNotFoundError, NotADirectoryError, PermissionError):
-            raise TerminalIntentError(operation, "directory_unavailable") from None
+            raise TerminalIntentError(operation=operation, reason="directory_unavailable") from None
         except OSError:
-            raise TerminalIntentUnavailable(
-                operation, "filesystem_unavailable"
-            ) from None
+            raise TerminalIntentUnavailable(operation=operation, reason="filesystem_unavailable") from None
         if (
             not stat.S_ISDIR(directory_stat.st_mode)
             or stat.S_IMODE(directory_stat.st_mode) != 0o700
             or directory_stat.st_uid != os.geteuid()
         ):
-            raise TerminalIntentError(operation, "unsafe_directory")
+            raise TerminalIntentError(operation=operation, reason="unsafe_directory")
 
     def _require_runtime_owner(self, operation: str) -> None:
         if self._lock_descriptor is None:
-            raise TerminalIntentError(operation, "runtime_owner_required")
+            raise TerminalIntentError(operation=operation, reason="runtime_owner_required")
 
     def _sync_directory(self, operation: str) -> None:
         try:
@@ -456,9 +432,7 @@ class FileTerminalIntentStore:
             finally:
                 os.close(descriptor)
         except OSError:
-            raise TerminalIntentUnavailable(
-                operation, "directory_sync_failed"
-            ) from None
+            raise TerminalIntentUnavailable(operation=operation, reason="directory_sync_failed") from None
 
 
 def _encode_intent(intent: TerminalIntent) -> bytes:
@@ -477,7 +451,7 @@ def _encode_intent(intent: TerminalIntent) -> bytes:
 
 def _decode_intent(raw: bytes, *, operation: str) -> TerminalIntent:
     if type(raw) is not bytes:
-        raise TerminalIntentError(operation, "record_type")
+        raise TerminalIntentError(operation=operation, reason="record_type")
     try:
         document = parse_canonical_json_bytes(raw)
     except CanonicalJsonDecodeError as error:
@@ -486,14 +460,14 @@ def _decode_intent(raw: bytes, *, operation: str) -> TerminalIntent:
             if error.reason in {"invalid_json", "invalid_utf8"}
             else "invalid_record_json"
         )
-        raise TerminalIntentError(operation, reason) from None
+        raise TerminalIntentError(operation=operation, reason=reason) from None
     if type(document) is not dict or set(document) != _RECORD_FIELDS:
-        raise TerminalIntentError(operation, "invalid_record_shape")
+        raise TerminalIntentError(operation=operation, reason="invalid_record_shape")
     if document["schema_id"] != TERMINAL_INTENT_SCHEMA_ID:
-        raise TerminalIntentError(operation, "wrong_record_schema_id")
+        raise TerminalIntentError(operation=operation, reason="wrong_record_schema_id")
     command_document = document["command"]
     if type(command_document) is not dict:
-        raise TerminalIntentError(operation, "invalid_terminal_command")
+        raise TerminalIntentError(operation=operation, reason="invalid_terminal_command")
     canonical_body = canonical_json_bytes(command_document)
     try:
         match command_document.get("schema_id"):
@@ -502,11 +476,9 @@ def _decode_intent(raw: bytes, *, operation: str) -> TerminalIntent:
             case value if value == ATTEMPT_FAIL_REQUEST_SCHEMA_ID:
                 command = restore_attempt_fail(canonical_body)
             case _:
-                raise TerminalIntentError(operation, "unknown_terminal_command")
+                raise TerminalIntentError(operation=operation, reason="unknown_terminal_command")
     except AttemptOutcomeError:
-        raise TerminalIntentError(
-            operation, "invalid_terminal_command"
-        ) from None
+        raise TerminalIntentError(operation=operation, reason="invalid_terminal_command") from None
     try:
         return TerminalIntent(
             server_a_origin=document["server_a_origin"],
@@ -516,7 +488,7 @@ def _decode_intent(raw: bytes, *, operation: str) -> TerminalIntent:
             command=command,
         )
     except TerminalIntentError:
-        raise TerminalIntentError(operation, "invalid_record_values") from None
+        raise TerminalIntentError(operation=operation, reason="invalid_record_values") from None
 
 
 def _is_private_regular_file(value: os.stat_result) -> bool:
