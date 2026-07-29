@@ -179,8 +179,6 @@ async def _join_cleanup(task: asyncio.Task[tuple[str, ...]]) -> tuple[str, ...]:
             await asyncio.shield(task)
         except asyncio.CancelledError:
             cancelled = True
-        except Exception:
-            break
     result = task.result()
     if cancelled:
         raise asyncio.CancelledError()
