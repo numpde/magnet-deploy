@@ -14,9 +14,6 @@ state/
 *.key
 *.pem
 secrets/*
-!secrets/openai-chat-completions.d/
-secrets/openai-chat-completions.d/*
-!secrets/openai-chat-completions.d/*.example
 config/deployments/
 .requirements.lock.tmp.*
 .idea
