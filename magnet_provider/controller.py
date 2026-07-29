@@ -205,8 +205,6 @@ class AnalysisFailurePolicy:
     ) -> AnalysisFailed | None:
         """Return an authorized API pair, or ``None`` for a local hold."""
 
-        if type(failure) is not ClassifiedAnalysisFailure:
-            raise ControllerValueError("classified_analysis_failure_type")
         for rule in self.rules:
             if rule.kind != failure.kind:
                 continue
@@ -223,10 +221,6 @@ class AnalysisFailurePolicy:
                     return AnalysisFailed(
                         failure_code,
                         failure.reported_message,
-                    )
-                case _:
-                    raise ControllerValueError(
-                        "invalid_analysis_failure_publication"
                     )
         raise ControllerValueError("analysis_failure_kind_unknown")
 
