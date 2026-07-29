@@ -19,6 +19,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProce
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
     E01RunnerBootOwner,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
+    RUNNER_SOCKET_PATH,
+)
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
     InterpreterToolInvocation,
@@ -29,7 +32,6 @@ from magnet_provider.runner_session import RunnerTerminalOutcome
 
 
 _INPUT_PATH = Path(__file__).with_name("serve-check-input.json")
-_SOCKET_PATH = "/run/magnet/runner.sock"
 _SOURCE_TEXT = "E01 composition check input"
 
 
@@ -37,7 +39,7 @@ async def _check() -> None:
     semantic_value = json.loads(_INPUT_PATH.read_bytes())
     interpreted = Client1HNmrInput.from_json_dict(semantic_value)
     owner = E01RunnerBootOwner(
-        socket_path=_SOCKET_PATH,
+        socket_path=RUNNER_SOCKET_PATH,
         # This proof owns the measured provider-attach boundary. Inference may
         # still consume the independent request timeout below.
         startup_timeout=45,

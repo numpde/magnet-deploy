@@ -20,6 +20,9 @@ import sys
 from collections.abc import Sequence
 
 from magnet_provider.owner_session_endpoint import open_owner_session_directory
+from magnet_provider_bindings.e_01_jvae_nmrexp.runner_contract import (
+    RUNNER_SOCKET_PATH,
+)
 
 
 _SUPERVISOR_LOCK_NAME = ".owner-session.lock"
@@ -380,9 +383,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the fence as the container's small pre-model process."""
     _configure_logging()
     arguments = tuple(sys.argv[1:] if argv is None else argv)
-    if len(arguments) < 6 or arguments[0] != "--socket-path" or arguments[4] != "--":
+    if len(arguments) < 4 or arguments[2] != "--":
         raise SystemExit(
-            "usage: owner_session_supervisor.py --socket-path ABSOLUTE_PATH "
+            "usage: owner_session_supervisor.py "
             "TERMINATE_GRACE_SECONDS KILL_WAIT_SECONDS -- WORKER [ARG ...]"
         )
     shutdown_read_fd, shutdown_write_fd = os.pipe2(os.O_CLOEXEC | os.O_NONBLOCK)
@@ -394,10 +397,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             for signal_number in (signal.SIGINT, signal.SIGTERM)
         }
         return serve_one_owned_worker(
-            socket_path=arguments[1],
-            worker_argv=arguments[5:],
-            terminate_grace_seconds=float(arguments[2]),
-            kill_wait_seconds=float(arguments[3]),
+            socket_path=RUNNER_SOCKET_PATH,
+            worker_argv=arguments[3:],
+            terminate_grace_seconds=float(arguments[0]),
+            kill_wait_seconds=float(arguments[1]),
             shutdown_fd=shutdown_read_fd,
         )
     except OwnerSessionLost as error:
