@@ -193,8 +193,14 @@ behavior or establish a supported CUDA/runtime-driver matrix.
 Model-specific Dockerfiles, entrypoints, verification and serving commands
 remain under the declaration. Generic owner-session attachment, framing,
 terminal categories, and uncertainty live flat under `magnet_provider/`.
-The dependency-light E01 schemas and payload validators remain under
-`models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/`; the heavy worker remains in the model-owned runner.
+The dependency-light E01 identity, schemas, and payload validators live in the
+model-local `magnet_runner_contracts.runner_e_01_jvae_nmrexp` package shared by
+the provider binding and runner. The heavy worker remains in the model-owned
+runner.
+Runner-specific shared contracts follow
+`models/<runner_ref>/magnet_runner_contracts/runner_<runner_ref>/`;
+dependency-free `identity.py` is the predictable host/build identity source,
+so no locator file or runner registry is needed.
 This is a narrow mechanics seam, not a generic runner registry or codec.
 
 There is deliberately no target-selection manifest/parser, registry, plugin

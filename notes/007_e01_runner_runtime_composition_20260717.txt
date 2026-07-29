@@ -37,7 +37,7 @@ Current facts
   deterministic seed, applies the fixed E01 decode policy, correlates requests,
   and retires the session after a classified model execution failure. It does
   not discover or replace a boot.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_session.py` owns the E01
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/session.py` owns the E01
   readiness and request/response wire contracts. Its float-free model-input
   adapter decodes through the existing `Client1HNmrInput` constructor rather
   than maintaining a second semantic parser or value. It delegates private
@@ -484,6 +484,10 @@ lifecycles.
 
 Expected implementation tree
 ----------------------------
+
+    models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/
+      identity.py                       shared runner and endpoint identity
+      session.py                        shared E01 wire schemas and validators
 
     models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/
       runner.py                         existing one-boot request adapter
