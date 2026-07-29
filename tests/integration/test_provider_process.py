@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 import io
+import json
 import logging
 from pathlib import Path
 import signal
@@ -102,7 +103,7 @@ from magnet_provider.provider_process import (
     _InvalidAnalysisRuntimeOwnerStartupError,
     _AnalysisImplementationPreparationStartupError,
     _AnalysisRuntimeBinding,
-    _LaneExitedEarly,
+    _OperationExitedEarly,
     _ProviderStatusBoard,
     _ProcessOperationFailed,
     _StartupValidationError,
@@ -121,14 +122,16 @@ from magnet_provider.provider_process import (
     _load_signing_credential,
     _prepare_analysis_implementation,
     _prepare_lane_binding,
+    _prepare_product_hello,
     _prepare_provider_http_profile,
     main,
+    _publish_provider_hello,
     _publish_status,
     _read_regular_file,
     _read_status,
     _report_cleanup_failure,
     _run_analysis_lane,
-    _run_lane_collection,
+    _run_process_operations,
     _run_provider,
     _run_selected_job,
     _run_with_shutdown_drain,
@@ -137,6 +140,10 @@ from magnet_provider.provider_process import (
     _validate_startup,
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_hello import (
+    PreparedProviderHello,
+    ProviderHelloUnavailable,
+)
 from magnet_provider.provider_product import ProviderExecutionPlan, ProviderProduct
 from magnet_provider_products.default import PRODUCT
 from magnet_provider.startup_documents import (
@@ -2284,6 +2291,56 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    def test_hello_preparation_reloads_descriptions_in_product_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths = (root / "first.md", root / "second.md")
+            for path, text in zip(paths, ("first old", "second old"), strict=True):
+                path.write_text(text, encoding="utf-8")
+            product = _product_with_hello_descriptions(paths)
+            first = _prepare_product_hello(
+                product,
+                _shared_policy(drain_timeout=330),
+                _signing_credential().provider_ref,
+            )
+            for path, text in zip(paths, ("first new", "second new"), strict=True):
+                path.write_text(text, encoding="utf-8")
+            second = _prepare_product_hello(
+                product,
+                _shared_policy(drain_timeout=330),
+                _signing_credential().provider_ref,
+            )
+
+        self.assertEqual(
+            [_hello_descriptions(first), _hello_descriptions(second)],
+            [["first old", "second old"], ["first new", "second new"]],
+        )
+
+    async def test_hello_unavailability_repeats_at_configured_cadence(self) -> None:
+        client = Mock()
+        client.publish_hello = AsyncMock(
+            side_effect=(ProviderHelloUnavailable(), sentinel.receipt)
+        )
+        pace = AsyncMock(side_effect=(False, True))
+        stop = asyncio.Event()
+        with patch(
+            "magnet_provider.provider_process._prepare_product_hello",
+            return_value=sentinel.command,
+        ), patch("magnet_provider.provider_process._event") as event:
+            result = await _publish_provider_hello(
+                pace,
+                product=_product(),
+                policy=_shared_policy(drain_timeout=330),
+                provider_ref=_signing_credential().provider_ref,
+                provider_client=client,
+                stop_event=stop,
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(client.publish_hello.await_count, 2)
+        self.assertEqual(pace.await_args_list, [call(stop, 60.0), call(stop, 60.0)])
+        event.assert_called_once_with("provider_hello_unavailable")
+
     async def test_lane_executor_runs_recovery_binding_and_service_in_order(self) -> None:
         events: list[str] = []
         arguments = _lane_executor_arguments()
@@ -2349,7 +2406,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         binding.bind.assert_not_called()
         admit.assert_not_called()
 
-    async def test_lane_collection_starts_and_joins_every_lane(self) -> None:
+    async def test_process_operations_starts_and_joins_every_operation(self) -> None:
         stop = asyncio.Event()
         all_started = asyncio.Event()
         started: set[str] = set()
@@ -2370,7 +2427,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             (key, operation(key)) for key in ("fixture_one", "fixture_two")
         )
         collection = asyncio.create_task(
-            _run_lane_collection(
+            _run_process_operations(
                 AsyncMock(),  # type: ignore[arg-type]
                 operations=operations,
                 stop_event=stop,
@@ -2380,7 +2437,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(all_started.wait(), timeout=1)
             active_names = {task.get_name() for task in asyncio.all_tasks()}
             self.assertTrue(
-                {"provider-lane:fixture_one", "provider-lane:fixture_two"}
+                {"provider-operation:fixture_one", "provider-operation:fixture_two"}
                 <= active_names
             )
         finally:
@@ -2390,9 +2447,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, 0)
         self.assertEqual(set(joined), {"fixture_one", "fixture_two"})
         remaining_names = {task.get_name() for task in asyncio.all_tasks()}
-        self.assertFalse(any(name.startswith("provider-lane:") for name in remaining_names))
+        self.assertFalse(any(name.startswith("provider-operation:") for name in remaining_names))
 
-    async def test_lane_collection_rejects_early_exit_after_joining_sibling(
+    async def test_process_operations_rejects_early_exit_after_joining_sibling(
         self,
     ) -> None:
         sibling_started = asyncio.Event()
@@ -2412,14 +2469,14 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             return 0
 
         collection = asyncio.create_task(
-            _run_lane_collection(
+            _run_process_operations(
                 AsyncMock(),  # type: ignore[arg-type]
                 operations=(("blocking", block), ("early", exit_early)),
                 stop_event=asyncio.Event(),
             )
         )
         try:
-            with self.assertRaises(_LaneExitedEarly):
+            with self.assertRaises(_OperationExitedEarly):
                 await _join_test_task(collection)
         finally:
             emergency_release.set()
@@ -2428,7 +2485,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(sibling_joined.is_set())
 
-    async def test_lane_collection_classifies_self_cancellation(self) -> None:
+    async def test_process_operations_classifies_self_cancellation(self) -> None:
         sibling_started = asyncio.Event()
         sibling_joined = asyncio.Event()
         emergency_release = asyncio.Event()
@@ -2451,7 +2508,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             raise AssertionError("self-cancelled lane resumed")
 
         collection = asyncio.create_task(
-            _run_lane_collection(
+            _run_process_operations(
                 AsyncMock(),  # type: ignore[arg-type]
                 operations=(("blocking", block), ("cancelled", cancel_self)),
                 stop_event=asyncio.Event(),
@@ -2467,7 +2524,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(sibling_joined.is_set())
 
-    async def test_lane_collection_joins_sibling_after_raw_failure(self) -> None:
+    async def test_process_operations_joins_sibling_after_raw_failure(self) -> None:
         sibling_started = asyncio.Event()
         sibling_joined = asyncio.Event()
         emergency_release = asyncio.Event()
@@ -2488,7 +2545,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(raised.exception, failure)
         self.assertTrue(sibling_joined.is_set())
 
-    async def test_lane_collection_joins_sibling_after_nonzero_result(self) -> None:
+    async def test_process_operations_joins_sibling_after_nonzero_result(self) -> None:
         sibling_started = asyncio.Event()
         sibling_joined = asyncio.Event()
         emergency_release = asyncio.Event()
@@ -2659,7 +2716,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             probe.plan,
             probe.open_store,
             probe.collect_operations,
-            probe.run_lanes,
+            probe.run_operations,
         )
         self.assertEqual(result, 0)
         probe.assert_evidence(self)
@@ -2668,12 +2725,12 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         product = _multi_implementation_product()
-        error, failure, collect_operations, run_lanes, events = (
+        error, failure, collect_operations, run_operations, events = (
             await _second_store_failure_evidence(product)
         )
         self.assertIs(error, failure)
         collect_operations.assert_not_called()
-        run_lanes.assert_not_awaited()
+        run_operations.assert_not_awaited()
         self.assertEqual(events, ["terminal_close"])
 
     def test_unexpected_store_close_failure_does_not_strand_earlier_store(
@@ -2964,7 +3021,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             event.call_args_list,
             [
-                call("analysis_lanes_failed"),
+                call("provider_operations_failed"),
                 call("status_publish_failed"),
                 call("cleanup_failed", operation="server_http_close"),
                 call(
@@ -4435,10 +4492,23 @@ class _TrackedEndpointOwner:
 
 
 class _TrackedProviderClient:
-    def __init__(self, events: list[str], *, fail: bool = False) -> None:
+    def __init__(
+        self,
+        events: list[str],
+        *,
+        hello_published: asyncio.Event | None = None,
+        fail: bool = False,
+    ) -> None:
         self._events = events
+        self._hello_published = hello_published
         self._fail = fail
         self.origin = "https://api.example.test"
+
+    async def publish_hello(self, _command: object) -> object:
+        self._events.append("hello_publish")
+        if self._hello_published is not None:
+            self._hello_published.set()
+        return sentinel.hello_receipt
 
     async def join_response_cleanup(self) -> None:
         self._events.append("provider_join")
@@ -4565,7 +4635,7 @@ async def _run_collection_until(
     *observations: asyncio.Event,
 ) -> int:
     collection = asyncio.create_task(
-        _run_lane_collection(pace, operations=operations, stop_event=stop)
+        _run_process_operations(pace, operations=operations, stop_event=stop)
     )
     try:
         for observation in observations:
@@ -4586,7 +4656,7 @@ async def _run_with_blocked_sibling(
         sibling_started, sibling_joined, emergency_release
     )
     collection = asyncio.create_task(
-        _run_lane_collection(
+        _run_process_operations(
             AsyncMock(),
             operations=(("blocking", block), ("trigger", trigger)),
             stop_event=asyncio.Event(),
@@ -4595,7 +4665,9 @@ async def _run_with_blocked_sibling(
     try:
         result = await _join_test_task(collection)
         if type(result) is not int:
-            raise AssertionError("lane collection returned a non-integer result")
+            raise AssertionError(
+                "process operation group returned a non-integer result"
+            )
         return result
     finally:
         emergency_release.set()
@@ -4674,6 +4746,7 @@ def _startup_patches(
         _construct_provider_client=Mock(
             return_value=_TrackedProviderClient(events)
         ),
+        _prepare_product_hello=Mock(return_value=sentinel.hello_command),
         FileTerminalIntentStore=Mock(side_effect=construct_terminal_store),
         _recover_terminal_intent=AsyncMock(
             side_effect=lambda **_arguments: events.append("terminal_recovery")
@@ -4685,7 +4758,7 @@ def _multi_lane_runtime_patches(
     plan: ProviderExecutionPlan,
     open_store: object,
     collect_operations: object,
-    run_lanes: object,
+    run_operations: object,
 ):
     return patch.multiple(
         "magnet_provider.provider_process",
@@ -4698,7 +4771,7 @@ def _multi_lane_runtime_patches(
         ),
         FileTerminalIntentStore=open_store,
         _analysis_lane_operations=collect_operations,
-        _run_lane_collection=run_lanes,
+        _run_process_operations=run_operations,
         _publish_status=Mock(),
     )
 
@@ -4726,7 +4799,7 @@ class _MultiLaneAssemblyProbe:
         self.bound_resources.extend(resources)
         return ()
 
-    async def run_lanes(
+    async def run_operations(
         self, _pace: object, *, operations: object, **_arguments: object
     ) -> int:
         self.lane_start_open_counts.append(len(self.opened_paths))
@@ -4912,6 +4985,7 @@ class _MultiLaneCutoffProbe:
             item.definition.identity for item in self.product.implementations
         )
         self.events: list[str] = []
+        self.hello_published = asyncio.Event()
         self.started = self._events_by_identity()
         self.interrupted = self._events_by_identity()
         self.forced_events: list[asyncio.Event] = []
@@ -5018,7 +5092,10 @@ class _MultiLaneCutoffProbe:
                 maximum_shutdown_drain_seconds=330,
             )
         )
-        await asyncio.gather(*(item.wait() for item in self.started.values()))
+        await asyncio.gather(
+            *(item.wait() for item in self.started.values()),
+            self.hello_published.wait(),
+        )
         self._signal_stop()
         return await serving
 
@@ -5042,8 +5119,12 @@ class _MultiLaneCutoffProbe:
             ),
             "_open_server_http_client": Mock(return_value=self.server),
             "_construct_provider_client": Mock(
-                return_value=_TrackedProviderClient(self.events)
+                return_value=_TrackedProviderClient(
+                    self.events,
+                    hello_published=self.hello_published,
+                )
             ),
+            "_prepare_product_hello": Mock(return_value=sentinel.hello_command),
             "FileTerminalIntentStore": Mock(side_effect=tuple(self.stores.values())),
             "_prepare_lane_binding": Mock(side_effect=self.prepare_binding),
         }
@@ -5066,6 +5147,7 @@ class _MultiLaneCutoffProbe:
 
     def assert_evidence(self, test: unittest.TestCase) -> None:
         test.assertIs(self.forced_events[0], self.forced_events[1])
+        test.assertEqual(self.events.count("hello_publish"), 1)
         server_close = self.events.index("server_close")
         for identity in self.identities:
             interrupt = f"{identity.implementation_ref}_interrupt"
@@ -5083,12 +5165,12 @@ async def _run_multi_lane_provider(
     plan: ProviderExecutionPlan,
     open_store: object,
     collect_operations: object,
-    run_lanes: object,
+    run_operations: object,
 ) -> int:
     loop = asyncio.get_running_loop()
     with (
         _multi_lane_runtime_patches(
-            plan, open_store, collect_operations, run_lanes
+            plan, open_store, collect_operations, run_operations
         ),
         patch.object(loop, "add_signal_handler"),
         patch.object(loop, "remove_signal_handler"),
@@ -5107,14 +5189,14 @@ async def _second_store_failure_evidence(
         side_effect=(_NoTerminalIntents(events), failure)
     )
     collect_operations = Mock()
-    run_lanes = AsyncMock()
+    run_operations = AsyncMock()
     try:
         await _run_multi_lane_provider(
             product, _multi_implementation_plan(product), open_store,
-            collect_operations, run_lanes
+            collect_operations, run_operations
         )
     except RuntimeError as error:
-        return error, failure, collect_operations, run_lanes, events
+        return error, failure, collect_operations, run_operations, events
     raise AssertionError("second terminal store unexpectedly opened")
 
 
@@ -5245,6 +5327,27 @@ def _multi_implementation_product() -> ProviderProduct:
         ),
         decode_document=Mock(),
     )
+
+
+def _product_with_hello_descriptions(
+    paths: tuple[Path, ...],
+) -> ProviderProduct:
+    product = _multi_implementation_product()
+    implementations = tuple(
+        ProductAnalysisImplementation(
+            replace(item.definition, hello_description_path=path),
+            item.prepare,
+        )
+        for item, path in zip(product.implementations, paths, strict=True)
+    )
+    return replace(product, implementations=implementations)
+
+
+def _hello_descriptions(command: PreparedProviderHello) -> list[str]:
+    document = json.loads(command.canonical_body)
+    return [
+        offering["description"] for offering in document["analysis_offerings"]
+    ]
 
 
 def _multi_implementation_plan(
@@ -5606,6 +5709,7 @@ def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
         shutdown_drain_timeout_seconds=drain_timeout,
         hello_display_name="Fixture provider",
         hello_description="Fixture service",
+        hello_publication_interval_seconds=60,
     )
 
 
@@ -5683,6 +5787,7 @@ drain_timeout_seconds = 330
 [hello]
 display_name = "Fixture provider"
 description = "Fixture service"
+publication_interval_seconds = 60
 
 [implementations.e01]
 operational_poll_interval_seconds = 5

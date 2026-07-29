@@ -104,6 +104,7 @@ _SHARED_POLICY = ProviderSharedPolicy(
     shutdown_drain_timeout_seconds=330,
     hello_display_name="Fixture provider",
     hello_description="Fixture service",
+    hello_publication_interval_seconds=60,
 )
 _LANE_POLICY = AnalysisLanePolicy(
     generation_id="fixture-generation",

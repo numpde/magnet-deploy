@@ -132,7 +132,8 @@ def _write_provider_config(provider: Path) -> None:
         b"drain_timeout_seconds = 330\n\n"
         b"[hello]\n"
         b'display_name = "Fixture provider"\n'
-        b'description = "Fixture service"\n\n'
+        b'description = "Fixture service"\n'
+        b"publication_interval_seconds = 60\n\n"
         b"[implementations.e01]\n"
         b"operational_poll_interval_seconds = 1\n\n"
         b"[implementations.e01.run_generation]\n"

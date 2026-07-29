@@ -1,7 +1,7 @@
 PROVIDER HELLO ADOPTION
 =======================
 
-Status: transport implemented; process publication pending
+Status: process publication implemented; Compose proof pending
 Date: 2026-07-29
 
 Purpose
@@ -22,7 +22,8 @@ The reviewed upstream projection at NMR API commit 7c3f2a1 implements:
 with request schema `nmr.provider.hello_request.v1`. Magnet-deploy projects
 that route and its request and response schemas, prepares the exact canonical
 request, validates the identity-bound receipt, and exposes the signed HTTP
-client operation. The process does not yet publish it.
+client operation. The provider process now publishes it beside its analysis
+lanes.
 
 Ownership
 ---------
@@ -66,15 +67,16 @@ Minimal implementation sequence
 1. [done] Advance the pinned upstream projection to the accepted hello contract.
 2. [done] Add one exact hello request value, response parser, and HTTP-client
    method.
-3. Add provider presentation and one publication interval to shared operator
-   configuration. The presentation is present; add cadence with its publisher.
+3. [done] Add provider presentation and one publication interval to shared
+   operator configuration.
 4. [done] Add one reloadable offering-description path to each implementation
    definition; the existing request validator owns the description bound.
-5. Run one aggregate publisher beside the product lanes under parent-owned
-   cancellation and cleanup.
-6. Prove product order, repeated file reads and publication, transient-failure
-   independence, and task joining. Existing transport and projection tests own
-   the exact wire and response-binding proofs.
+5. [done] Run one aggregate publisher beside the product lanes under
+   parent-owned cancellation and cleanup.
+6. Product order, repeated file reads and publication, transient-failure
+   independence, and task joining have in-process proofs. Add the real Compose
+   route observation before closing the adoption. Existing transport and
+   projection tests own the exact wire and response-binding proofs.
 
 Anti-slop guardrails
 --------------------

@@ -15,6 +15,7 @@ class ProviderSharedPolicyTests(unittest.TestCase):
 
         self.assertIs(type(policy.server_a_http_io_timeout_seconds), float)
         self.assertIs(type(policy.shutdown_drain_timeout_seconds), float)
+        self.assertIs(type(policy.hello_publication_interval_seconds), float)
 
     def test_rejects_invalid_origin_and_trust_path(self) -> None:
         invalid = (("server_a_origin", " origin "), ("server_a_origin", object()))
@@ -29,6 +30,7 @@ class ProviderSharedPolicyTests(unittest.TestCase):
         fields = (
             "server_a_http_io_timeout_seconds",
             "shutdown_drain_timeout_seconds",
+            "hello_publication_interval_seconds",
         )
         for field in fields:
             for value in invalid:
@@ -85,6 +87,7 @@ def _shared(**changes: object) -> ProviderSharedPolicy:
         "shutdown_drain_timeout_seconds": 330,
         "hello_display_name": "Fixture provider",
         "hello_description": "Fixture service",
+        "hello_publication_interval_seconds": 60,
         **changes,
     }
     return ProviderSharedPolicy(**values)  # type: ignore[arg-type]

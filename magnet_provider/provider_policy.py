@@ -20,6 +20,7 @@ class ProviderSharedPolicy:
     shutdown_drain_timeout_seconds: float
     hello_display_name: str
     hello_description: str
+    hello_publication_interval_seconds: float
 
     def __post_init__(self) -> None:
         _require_text(self.server_a_origin, "server_a_origin")
@@ -32,8 +33,15 @@ class ProviderSharedPolicy:
             self.shutdown_drain_timeout_seconds,
             "shutdown_drain_timeout_seconds",
         )
+        hello_interval = _positive_seconds(
+            self.hello_publication_interval_seconds,
+            "hello_publication_interval_seconds",
+        )
         object.__setattr__(self, "server_a_http_io_timeout_seconds", http_timeout)
         object.__setattr__(self, "shutdown_drain_timeout_seconds", drain_timeout)
+        object.__setattr__(
+            self, "hello_publication_interval_seconds", hello_interval
+        )
 
 
 @dataclass(frozen=True, slots=True)

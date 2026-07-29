@@ -18,6 +18,7 @@ drain_timeout_seconds = 330
 [hello]
 display_name = "Magnet provider"
 description = "Runs reviewed Magnet analysis implementations."
+publication_interval_seconds = 3600
 
 [implementations.e01]
 # This cadence intentionally governs ordinary operational retries throughout

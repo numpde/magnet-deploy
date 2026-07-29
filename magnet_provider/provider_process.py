@@ -101,6 +101,7 @@ from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfil
 from magnet_provider.provider_hello import (
     PreparedProviderHello,
     ProviderHelloAnalysisOffering,
+    ProviderHelloUnavailable,
     prepare_provider_hello,
 )
 from magnet_provider.provider_policy import (
@@ -314,19 +315,19 @@ class _ProcessOperationFailed(RuntimeError):
     """A process-owned operation could not reach its native result."""
 
 
-class _LaneCollectionStop(RuntimeError):
-    """One lane decided the collection outcome and its siblings must stop."""
+class _OperationGroupStop(RuntimeError):
+    """One process operation decided the outcome and its siblings must stop."""
 
 
-class _LaneExitedEarly(RuntimeError):
-    """An analysis lane returned while the provider was still serving."""
+class _OperationExitedEarly(RuntimeError):
+    """A process operation returned while the provider was still serving."""
 
 
 @dataclass(slots=True)
-class _LaneCollectionState:
+class _OperationGroupState:
     stop_event: asyncio.Event
     owner: asyncio.Task[object] | None
-    # None remains for a lane interrupted after a sibling decided the outcome.
+    # None remains when a sibling interruption prevents a native outcome.
     outcomes: list[int | BaseException | None]
     stopping_siblings: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -335,7 +336,7 @@ class _LaneCollectionState:
     ) -> NoReturn:
         self.outcomes[index] = outcome
         self.stopping_siblings.set()
-        raise _LaneCollectionStop
+        raise _OperationGroupStop
 
     async def run(
         self, index: int, operation: _ProcessOperation[int], pace: _Pace
@@ -353,7 +354,7 @@ class _LaneCollectionState:
         if self.stop_event.is_set():
             self.outcomes[index] = exit_code
             return
-        outcome = _LaneExitedEarly() if exit_code == 0 else exit_code
+        outcome = _OperationExitedEarly() if exit_code == 0 else exit_code
         self.record_outcome_and_stop_siblings(index, outcome)
 
     def result(self) -> int:
@@ -742,6 +743,28 @@ def _analysis_lane_operations(
     )
 
 
+async def _publish_provider_hello(
+    pace: _Pace,
+    *,
+    product: ProviderProduct,
+    policy: ProviderSharedPolicy,
+    provider_ref: str,
+    provider_client: ProviderHttpClient,
+    stop_event: asyncio.Event,
+) -> int:
+    """Publish the current product presentation until process shutdown."""
+
+    while not stop_event.is_set():
+        outcome = await provider_client.publish_hello(
+            _prepare_product_hello(product, policy, provider_ref)
+        )
+        if type(outcome) is ProviderHelloUnavailable:
+            _event("provider_hello_unavailable")
+        if await pace(stop_event, policy.hello_publication_interval_seconds):
+            return 0
+    return 0
+
+
 async def _finalize_provider(
     server_http: httpx.AsyncClient,
     provider_client: ProviderHttpClient | None,
@@ -783,15 +806,15 @@ def _remove_signal_handlers(
             _report_cleanup_failure(failures, operation="signal_handler_remove")
 
 
-async def _run_lane_collection(
+async def _run_process_operations(
     pace: _Pace,
     *,
     operations: tuple[tuple[str, _ProcessOperation[int]], ...],
     stop_event: asyncio.Event,
 ) -> int:
-    """Join every lane and preserve product-order failure identity."""
+    """Join every process operation and preserve declared failure precedence."""
 
-    state = _LaneCollectionState(
+    state = _OperationGroupState(
         stop_event,
         asyncio.current_task(),
         [None] * len(operations),
@@ -801,9 +824,10 @@ async def _run_lane_collection(
         async with asyncio.TaskGroup() as tasks:
             for index, (key, operation) in enumerate(operations):
                 tasks.create_task(
-                    state.run(index, operation, pace), name=f"provider-lane:{key}"
+                    state.run(index, operation, pace),
+                    name=f"provider-operation:{key}",
                 )
-    except* _LaneCollectionStop:
+    except* _OperationGroupStop:
         pass
     return state.result()
 
@@ -861,8 +885,21 @@ async def _run_provider(
                     ),
                 )
             )
-        operations = _analysis_lane_operations(
-            tuple(resources), provider_client, status_board, forced_shutdown
+        operations = (
+            *_analysis_lane_operations(
+                tuple(resources), provider_client, status_board, forced_shutdown
+            ),
+            (
+                "hello",
+                partial(
+                    _publish_provider_hello,
+                    product=product,
+                    policy=plan.shared,
+                    provider_ref=credential.provider_ref,
+                    provider_client=provider_client,
+                    stop_event=stop_event,
+                ),
+            ),
         )
 
         async def force_close() -> None:
@@ -881,13 +918,13 @@ async def _run_provider(
         try:
             exit_code = await _run_with_shutdown_drain(
                 partial(
-                    _run_lane_collection,
+                    _run_process_operations,
                     operations=operations,
                     stop_event=stop_event,
                 ),
                 pace=_paced_wait,
-                task_name="provider-analysis-lanes",
-                task_failure_event="analysis_lanes_failed",
+                task_name="provider-operations",
+                task_failure_event="provider_operations_failed",
                 status_board=status_board,
                 shutdown_drain_timeout=(
                     plan.shared.shutdown_drain_timeout_seconds
@@ -959,7 +996,7 @@ async def _validate_startup(
     # deliberately leaves connection-pool ownership to runtime activation.
     _load_server_tls_trust(plan.shared)
     _prepare_provider_http_profile(plan.shared, credential)
-    _prepare_product_hello(product, plan.shared, credential)
+    _prepare_product_hello(product, plan.shared, credential.provider_ref)
     # Shared prerequisites precede implementation-owned reads in runtime too. This
     # keeps competing-invalid-input precedence identical without moving model
     # preparation ahead of retained-terminal recovery in the live path.
@@ -976,7 +1013,7 @@ async def _validate_startup(
 def _prepare_product_hello(
     product: ProviderProduct,
     policy: ProviderSharedPolicy,
-    credential: ProviderSigningCredential,
+    provider_ref: str,
 ) -> PreparedProviderHello:
     """Read the product's current human-facing presentation in product order."""
 
@@ -993,7 +1030,7 @@ def _prepare_product_hello(
         for implementation in product.implementations
     )
     return prepare_provider_hello(
-        provider_ref=credential.provider_ref,
+        provider_ref=provider_ref,
         display_name=policy.hello_display_name,
         description=policy.hello_description,
         analysis_offerings=offerings,

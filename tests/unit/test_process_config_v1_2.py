@@ -44,6 +44,7 @@ drain_timeout_seconds = 330
 [hello]
 display_name = "Fixture provider"
 description = "Fixture service"
+publication_interval_seconds = 60
 """
     return (
         shared + "".join(_lane(ref) for ref in implementation_refs)
@@ -63,6 +64,7 @@ class ProcessConfigV12Tests(unittest.TestCase):
             ("first-generation", "second-generation"),
         )
         self.assertEqual(decoded.shared.hello_display_name, "Fixture provider")
+        self.assertEqual(decoded.shared.hello_publication_interval_seconds, 60.0)
 
     def test_rejects_product_and_implementation_set_drift(self) -> None:
         cases = (

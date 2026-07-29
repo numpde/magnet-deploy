@@ -95,7 +95,9 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
     hello = _closed_table(
         document,
         "hello",
-        required=frozenset({"display_name", "description"}),
+        required=frozenset(
+            {"display_name", "description", "publication_interval_seconds"}
+        ),
     )
     ca_path = server.get("tls_ca_certificate_path")
     if ca_path is not None and type(ca_path) is not str:
@@ -115,6 +117,9 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
         ),
         hello_display_name=hello["display_name"],  # type: ignore[arg-type]
         hello_description=hello["description"],  # type: ignore[arg-type]
+        hello_publication_interval_seconds=(  # type: ignore[arg-type]
+            hello["publication_interval_seconds"]
+        ),
     )
 
 
