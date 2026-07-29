@@ -23,7 +23,6 @@ from magnet_provider.attempt_outcome import (
     MAX_CANONICAL_RESULT_BYTES,
     PreparedAttemptComplete,
     PreparedAttemptFail,
-    ValidatedCompleteResponse,
     prepare_attempt_fail,
 )
 from magnet_provider.attempt_progress import (
@@ -39,7 +38,6 @@ from magnet_provider.attempt_start import (
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
     PreparedAttemptStart,
     StartDisposition,
-    ValidatedStartResponse,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
@@ -207,22 +205,6 @@ def _drifting_progress_response(command: PreparedAttemptProgress) -> bytes:
             "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
             "updated_at": "2026-07-13T12:34:58Z",
         }
-    )
-
-
-def _validated_start_response(
-    *,
-    state: str = "in_progress",
-    job_ref: str = JOB_REF,
-) -> ValidatedStartResponse:
-    return ValidatedStartResponse(
-        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-        job_ref=job_ref,
-        analysis_kind_ref=ANALYSIS_KIND_REF,
-        provider_ref=PROVIDER_REF,
-        state=state,
-        started_at=datetime(2026, 7, 13, 12, 34, 56, 123456, tzinfo=UTC),
-        replayed=False,
     )
 
 
@@ -4016,37 +3998,25 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 b"private malformed response",
                 "invalid_start_response:invalid_response_json",
                 InvalidStartResponseEvidence,
-                None,
             ),
             (
                 _start_response(job_ref="job:other"),
                 "drifting_start_response:job_ref_mismatch",
                 DriftingStartResponseEvidence,
-                _validated_start_response(job_ref="job:other"),
             ),
             (
                 _start_response(state="succeeded"),
                 "drifting_start_response:fresh_terminal_state",
                 DriftingStartResponseEvidence,
-                _validated_start_response(state="succeeded"),
             ),
             (
                 _start_response(state="failed"),
                 "drifting_start_response:fresh_terminal_state",
                 DriftingStartResponseEvidence,
-                _validated_start_response(state="failed"),
             ),
         )
-        for (
-            start_response,
-            reason,
-            evidence_type,
-            expected_response,
-        ) in cases:
-            with self.subTest(
-                reason=reason,
-                state=(None if expected_response is None else expected_response.state),
-            ):
+        for start_response, reason, evidence_type in cases:
+            with self.subTest(reason=reason):
                 calls: list[str] = []
                 client = _ProtocolScript(
                     calls,
@@ -4077,16 +4047,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     evidence.provider_attempt_key,
                     client.start_command.provider_attempt_key,  # type: ignore[union-attr]
                 )
-                if type(evidence) is InvalidStartResponseEvidence:
-                    self.assertFalse(hasattr(evidence, "response"))
-                    self.assertEqual(
-                        tuple(field.name for field in fields(evidence)),
-                        ("reason", "provider_attempt_key"),
-                    )
-                else:
-                    self.assertIs(type(evidence), DriftingStartResponseEvidence)
-                    self.assertIsNotNone(expected_response)
-                    self.assertEqual(evidence.response, expected_response)
+                self.assertFalse(hasattr(evidence, "response"))
                 self.assertNotIn("private", str(caught))
                 self.assertNotIn("private", repr(caught))
                 self.assertIsNone(caught.__cause__)
@@ -4189,48 +4150,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     client.complete_command.canonical_body,  # type: ignore[union-attr]
                     expected_body,
                 )
-                if type(evidence) is InvalidCompleteResponseEvidence:
-                    self.assertEqual(
-                        tuple(field.name for field in fields(evidence)),
-                        (
-                            "reason",
-                            "provider_attempt_key",
-                            "execution_attempt_ref",
-                            "terminal_command_sha256",
-                        ),
-                    )
-                    self.assertFalse(hasattr(evidence, "response"))
-                else:
-                    self.assertIs(type(evidence), DriftingCompleteResponseEvidence)
-                    self.assertEqual(
-                        tuple(field.name for field in fields(evidence)),
-                        (
-                            "reason",
-                            "provider_attempt_key",
-                            "execution_attempt_ref",
-                            "terminal_command_sha256",
-                            "response",
-                        ),
-                    )
-                    self.assertEqual(
-                        evidence.response,
-                        ValidatedCompleteResponse(
-                            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                            analysis_result_ref=ANALYSIS_RESULT_REF,
-                            result_schema_id=RESULT_SCHEMA_ID,
-                            result_fingerprint=RESULT_FINGERPRINT,
-                            result_byte_length=len(CANONICAL_RESULT) + 1,
-                            committed_at=datetime(
-                                2026,
-                                7,
-                                13,
-                                12,
-                                35,
-                                tzinfo=UTC,
-                            ),
-                            replayed=False,
-                        ),
-                    )
+                self.assertFalse(hasattr(evidence, "response"))
                 self.assertNotIn("private", str(caught))
                 self.assertNotIn("private", repr(caught))
                 self.assertNotIn("private", repr(evidence))

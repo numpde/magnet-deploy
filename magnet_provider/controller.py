@@ -34,7 +34,6 @@ from magnet_provider.attempt_outcome import (
     InvalidFailResponse,
     PreparedAttemptComplete,
     PreparedAttemptFail,
-    ValidatedCompleteResponse,
     MAX_CANONICAL_RESULT_BYTES,
     require_result_schema_id,
     parse_attempt_complete_response,
@@ -67,7 +66,6 @@ from magnet_provider.attempt_start import (
     PreparedAttemptStart,
     StartDisposition,
     StartResponseDrift,
-    ValidatedStartResponse,
     is_execution_attempt_ref,
     parse_attempt_start_response,
     prepare_attempt_start,
@@ -469,13 +467,10 @@ class InvalidStartResponseEvidence:
 class DriftingStartResponseEvidence:
     reason: str
     provider_attempt_key: str
-    response: ValidatedStartResponse
 
     def __post_init__(self) -> None:
         _validate_response_reason(self.reason)
         _require_attempt_key(self.provider_attempt_key)
-        if type(self.response) is not ValidatedStartResponse:
-            raise ControllerValueError("validated_start_response_type")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -508,13 +503,10 @@ class DriftingCompleteResponseEvidence:
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
-    response: ValidatedCompleteResponse
 
     def __post_init__(self) -> None:
         _validate_response_reason(self.reason)
         _validate_terminal_evidence_fields(self)
-        if type(self.response) is not ValidatedCompleteResponse:
-            raise ControllerValueError("validated_complete_response_type")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1063,7 +1055,6 @@ async def _deliver_terminal_intent(
                     provider_attempt_key=attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                     terminal_command_sha256=command_sha256,
-                    response=exc.response,
                 ),
             ) from None
         _LOGGER.info(
@@ -1516,7 +1507,6 @@ async def _run_one_lifecycle(
             reconciliation=DriftingStartResponseEvidence(
                 reason=exc.reason,
                 provider_attempt_key=attempt_key,
-                response=exc.response,
             ),
         ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
