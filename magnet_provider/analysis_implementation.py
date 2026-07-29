@@ -36,6 +36,12 @@ class NamedAnalysisRuntimeOwner:
     identity: AnalysisImplementationIdentity
     owner: AnalysisRuntime
 
+    def __post_init__(self) -> None:
+        if not callable(getattr(self.owner, "interrupt", None)):
+            raise TypeError("runtime.interrupt must be callable")
+        if not callable(getattr(self.owner, "aclose", None)):
+            raise TypeError("runtime.aclose must be callable")
+
     async def interrupt(self) -> None:
         await self.owner.interrupt()
 
@@ -90,7 +96,7 @@ def _require_key(name: str, value: object, contract: re.Pattern[str]) -> None:
 def _validate_binding(
     binding: BoundAnalysisImplementation,
 ) -> ProviderAnalysisProcessor:
-    processor = _require_runtime(binding.runtime_owner.owner)
+    processor = _require_processor(binding.runtime_owner.owner)
     _validate_analysis_kind_binding(binding, processor)
     return processor
 
@@ -110,11 +116,7 @@ def _validate_analysis_kind_binding(
             "implementation processor analysis kind does not match identity"
         )
 
-def _require_runtime(runtime: object) -> ProviderAnalysisProcessor:
-    if not callable(getattr(runtime, "interrupt", None)):
-        raise TypeError("runtime.interrupt must be callable")
-    if not callable(getattr(runtime, "aclose", None)):
-        raise TypeError("runtime.aclose must be callable")
+def _require_processor(runtime: object) -> ProviderAnalysisProcessor:
     processor = getattr(runtime, "processor", None)
     if processor is None:
         raise TypeError("runtime.processor must be available") from None

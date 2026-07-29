@@ -2587,11 +2587,12 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(events.index("terminal_recovery"), events.index("construct"))
         self.assertLess(events.index("construct"), events.index("prepare"))
 
-    async def test_invalid_runtime_port_is_named_before_binding_failure(self) -> None:
+    async def test_invalid_cleanup_port_prevents_resource_preparation(self) -> None:
         events: list[str] = []
         runtime = _ready_runtime()
-        runtime.interrupt = None
-        spec = _analysis_definition(runtime, events)
+        runtime.aclose = None
+        prepare = Mock()
+        spec = _definition_with_runtime(runtime, prepare)
         admit = AsyncMock()
 
         with self.assertRaises(_InvalidAnalysisRuntimeOwnerStartupError) as raised:
@@ -2602,7 +2603,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             spec.implementation.definition.identity,
         )
         self.assertEqual(raised.exception.detail, "invalid_runtime_owner")
-        runtime.aclose.assert_awaited_once_with()
+        prepare.assert_not_called()
         admit.assert_not_awaited()
 
     async def test_construct_failure_claims_no_runtime_owner(self) -> None:

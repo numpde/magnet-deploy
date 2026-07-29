@@ -102,6 +102,14 @@ class BoundAnalysisImplementationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(runtime.processor, runtime.processors[1])
 
 class NamedAnalysisRuntimeOwnerTests(unittest.IsolatedAsyncioTestCase):
+    def test_requires_cleanup_ports(self) -> None:
+        for port in ("interrupt", "aclose"):
+            with self.subTest(port=port):
+                runtime = _Runtime()
+                setattr(runtime, port, None)
+                with self.assertRaisesRegex(TypeError, f"runtime.{port}"):
+                    _owner(runtime)
+
     async def test_retains_identity_name_and_delegates_cleanup(self) -> None:
         runtime = _Runtime()
         owner = _owner(runtime)

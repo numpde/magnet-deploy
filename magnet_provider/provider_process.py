@@ -650,7 +650,10 @@ class _AnalysisRuntimeBinding:
                 identity, "runtime_construction_failed"
             )
             raise
-        owner = NamedAnalysisRuntimeOwner(identity, runtime)
+        try:
+            owner = NamedAnalysisRuntimeOwner(identity, runtime)
+        except TypeError:
+            raise _InvalidAnalysisRuntimeOwnerStartupError(identity) from None
         self.runtime_owner = owner
         try:
             prepared.prepare_runtime(runtime)
