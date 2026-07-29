@@ -633,9 +633,7 @@ assert_preview_collision() {
 }
 
 assert_preview_collision \
-    runner_image_environment E01_RUNNER_IMAGE_REF environment
-assert_preview_collision \
-    runner_image_environment PROVIDER_IMAGE_REF environment
+    gpu_device_environment E01_RUNNER_IMAGE_REF environment
 assert_preview_collision \
     secret_input_path openai-chat-completions.d 'secret input path'
 

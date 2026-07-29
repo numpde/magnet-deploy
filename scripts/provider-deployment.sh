@@ -180,8 +180,8 @@ provider_product_id=
 retain_product_topology() {
     local key=$1 manifest=$2
     implementation_runner_service product_runner_service "$key"
-    read_implementation_fact \
-        product_runner_image_environment "$manifest" runner_image_environment
+    implementation_runner_image_environment \
+        product_runner_image_environment "$key"
     read_implementation_fact \
         product_gpu_device_environment "$manifest" gpu_device_environment
     # Each model owns the provider and proof contributions beside its manifest.
@@ -281,6 +281,12 @@ implementation_runner_service() {
 implementation_runner_volume() {
     local -n volume_output=$1
     volume_output="runner-session-$2"
+}
+
+implementation_runner_image_environment() {
+    local -n environment_output=$1
+    local LC_ALL=C
+    environment_output="${2^^}_RUNNER_IMAGE_REF"
 }
 
 product_declares_runner_service() {
@@ -386,8 +392,11 @@ claim_render_namespace() {
 
 claim_implementation_render_namespaces() {
     local key=$1 manifest=$2 claims_name=$3 value field
-    for field in runner_image_environment gpu_device_environment \
-        binding_config_environment secret_input_environment; do
+    implementation_runner_image_environment value "$key"
+    claim_render_namespace \
+        "$claims_name" environment "$value" "$key" || return
+    for field in gpu_device_environment binding_config_environment \
+        secret_input_environment; do
         read_implementation_fact value "$manifest" "$field" || return
         claim_render_namespace \
             "$claims_name" environment "$value" "$key" || return
@@ -418,9 +427,10 @@ load_provider_product_rendering() {
 
 read_runner_compose_environments() {
     local -n image_environment=$1 gpu_environment=$2
-    local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml"
+    local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml" key
     require_source_file "$toml_to_bash"
-    read_implementation_fact image_environment "$manifest" runner_image_environment
+    read_implementation_fact key "$manifest" implementation_ref || return
+    implementation_runner_image_environment image_environment "$key"
     read_implementation_fact gpu_environment "$manifest" gpu_device_environment
 }
 
@@ -2202,10 +2212,9 @@ export_implementation_provider_inputs() {
 }
 
 export_implementation_runner_inputs() {
-    local manifest=$1 runner=$2 target=$3 revision=$4 platform=$5 gpu=$6
+    local key=$1 manifest=$2 runner=$3 target=$4 revision=$5 platform=$6 gpu=$7
     local image image_environment gpu_environment
-    read_implementation_fact \
-        image_environment "$manifest" runner_image_environment || return
+    implementation_runner_image_environment image_environment "$key"
     read_implementation_fact \
         gpu_environment "$manifest" gpu_device_environment || return
     resolve_preview_runner_image image "$runner" "$target" \
@@ -2217,11 +2226,11 @@ export_implementation_runner_inputs() {
 }
 
 append_implementation_runner() {
-    local _key=$1 manifest=$2 target=$3 gpu=$4 revision=$5 platform=$6
+    local key=$1 manifest=$2 target=$3 gpu=$4 revision=$5 platform=$6
     local files_name=$7 runner
     read_implementation_fact runner "$manifest" runner_ref || return
     export_implementation_runner_inputs \
-        "$manifest" "$runner" "$target" "$revision" "$platform" "$gpu" || return
+        "$key" "$manifest" "$runner" "$target" "$revision" "$platform" "$gpu" || return
     append_runner_compose_files "$files_name" "$runner" "$target" || return
 }
 
@@ -2291,8 +2300,7 @@ append_frozen_implementation_runner() {
     local -n images=$images_name
     local runner image_environment gpu_environment
     read_implementation_fact runner "$manifest" runner_ref || return
-    read_implementation_fact \
-        image_environment "$manifest" runner_image_environment || return
+    implementation_runner_image_environment image_environment "$key"
     read_implementation_fact \
         gpu_environment "$manifest" gpu_device_environment || return
     export_runner_compose_inputs "$image_environment" "${images[$key]}" \
