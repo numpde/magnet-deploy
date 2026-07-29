@@ -136,11 +136,11 @@ mkdir -p "$fixture/products/default" \
     "$fixture/models/other/provider"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
     "$fixture/products/default/provider-deployment.toml"
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment.toml" \
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment.toml" \
     "$fixture/models/e_01_jvae_nmrexp/provider/deployment.toml"
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment.toml" \
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment.toml" \
     "$fixture/models/test_runner/provider/deployment.toml"
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment-other.toml" \
+cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment-other.toml" \
     "$fixture/models/other/provider/deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
     "$fixture/config/deployments/test/deployment.toml"
@@ -210,7 +210,7 @@ cp "$work/actual-paths" "$work/provider-singleton-paths"
 write_fixture models/other/provider/binding.py $'OTHER_BINDING=2\n'
 revision=$(commit_fixture 'change unselected provider binding')
 [[ "$(input_id "$revision" provider)" == "$provider_id" ]] ||
-    fail 'an unselected capability altered provider inputs'
+    fail 'an unselected implementation altered provider inputs'
 write_fixture models/other/provider/binding.py $'OTHER_BINDING=1\n'
 revision=$(commit_fixture 'restore unselected provider binding')
 provider_contract_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"}],"product_id":"default"}'
@@ -453,12 +453,12 @@ readonly other_binding_env=OTHER_BINDING_CONFIG_PATH
 readonly other_secret_env=OTHER_SECRET_INPUT_PATH
 readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_GPU_DEVICE true\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
-readonly two_capability_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nOTHER_GPU_DEVICE true\nOTHER_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
+readonly two_implementation_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nOTHER_GPU_DEVICE true\nOTHER_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly provider_echo_names="PROVIDER_IMAGE_REF $e01_runner_image_env \
 PROVIDER_DEPLOYMENT $e01_gpu_env LOCALHOST_CA_CERTIFICATE_PATH \
 PROVIDER_CONFIG_PATH $e01_binding_env PROVIDER_SIGNING_CREDENTIAL_PATH \
 $e01_secret_env"
-readonly two_capability_echo_names="$e01_runner_image_env \
+readonly two_implementation_echo_names="$e01_runner_image_env \
 $other_runner_image_env $e01_gpu_env $other_gpu_env $e01_binding_env \
 $other_binding_env $e01_secret_env $other_secret_env"
 
@@ -561,23 +561,23 @@ run_deployment_config FAKE_DOCKER_COMPOSE_VARIABLES_STATUS=7
     "$(<"$config_stderr")" == *'no preview was published'* ]] ||
     fail 'runner-input inspection failure lost deployment-preview context'
 
-select_two_capability_deployment() {
-    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment-two-capabilities.toml" \
+select_two_implementation_deployment() {
+    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment-two-implementations.toml" \
         "$fixture/products/default/provider-deployment.toml"
-    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets-two-capabilities.toml" \
+    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets-two-implementations.toml" \
         "$fixture/config/deployments/test/deployment.toml"
 }
 
-select_two_capability_deployment
-two_capability_revision=$(commit_fixture 'select two fixture capabilities')
-two_provider_id=$(input_id "$two_capability_revision" provider)
-mkdir "$work/provider-two-capabilities"
+select_two_implementation_deployment
+two_implementation_revision=$(commit_fixture 'select two fixture implementations')
+two_provider_id=$(input_id "$two_implementation_revision" provider)
+mkdir "$work/provider-two-implementations"
 "$fixture/scripts/image-build-inputs.sh" materialize provider \
-    "$two_capability_revision" linux/amd64 \
-    "$work/provider-two-capabilities" >/dev/null
+    "$two_implementation_revision" linux/amd64 \
+    "$work/provider-two-implementations" >/dev/null
 [[ "$two_provider_id" != "$provider_id" ]] ||
-    fail 'selecting another capability did not alter provider inputs'
-list_context_paths "$work/provider-two-capabilities" "$work/provider-two-paths"
+    fail 'selecting another implementation did not alter provider inputs'
+list_context_paths "$work/provider-two-implementations" "$work/provider-two-paths"
 comm -13 "$work/provider-singleton-paths" "$work/provider-two-paths" \
     > "$work/provider-added-paths"
 comm -23 "$work/provider-singleton-paths" "$work/provider-two-paths" \
@@ -588,21 +588,21 @@ printf '%s\n' \
     models/other/pyproject.toml > "$work/expected-paths"
 [[ ! -s "$work/provider-removed-paths" ]] && \
     diff -u "$work/expected-paths" "$work/provider-added-paths" ||
-    fail 'provider context omitted a selected capability closure'
-two_e01_id=$(input_id "$two_capability_revision" runner test_runner cpu)
+    fail 'provider context omitted a selected implementation closure'
+two_e01_id=$(input_id "$two_implementation_revision" runner test_runner cpu)
 two_e01_reference="$(
     "$fixture/scripts/local-image-reference.sh" \
         runner "$two_e01_id" test_runner cpu
 )"
-other_id=$(input_id "$two_capability_revision" runner other_runner edge)
+other_id=$(input_id "$two_implementation_revision" runner other_runner edge)
 other_reference="$(
     "$fixture/scripts/local-image-reference.sh" \
         runner "$other_id" other_runner edge
 )"
 
 run_deployment_config \
-    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_capability_variables" \
-    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_capability_echo_names"
+    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_implementation_variables" \
+    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_implementation_echo_names"
 mapfile -t config_commands < "$docker_log"
 two_config_output="$(<"$config_stdout")"
 [[ "$config_status" == 0 && ! -s "$config_stderr" && \
@@ -617,7 +617,7 @@ two_config_output="$(<"$config_stdout")"
     "$two_config_output" == *"$other_gpu_env=GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"* && \
     "$two_config_output" == *"$other_binding_env=$fixture/config/deployments/test/capabilities/other.toml"* && \
     "$two_config_output" == *"$other_secret_env=$fixture/secrets/deployments/test/batch-credentials.d"* ]] ||
-    fail 'deployment config did not render every capability in product order'
+    fail 'deployment config did not render every implementation in product order'
 
 assert_preview_collision() {
     local field=$1 value=$2 namespace=$3
@@ -628,7 +628,7 @@ assert_preview_collision() {
         ! -s "$docker_log" && \
         "$(<"$config_stderr")" == *"share $namespace: $value"* ]] ||
         fail "deployment config admitted a shared $namespace namespace"
-    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/capability-deployment-other.toml" \
+    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment-other.toml" \
         "$manifest"
 }
 
@@ -706,11 +706,11 @@ assert_file_equals "$input_bundle/config/provider.toml" 'config = 1' \
 assert_file_equals "$input_bundle/secrets/provider.signing.private.json" \
     '{"fixture": true}' 'frozen signing credential changed'
 assert_file_equals "$input_bundle/config/capabilities/e01.toml" 'e01 = 1' \
-    'frozen capability binding document changed'
+    'frozen implementation binding document changed'
 assert_file_equals "$input_bundle/config/server-a-ca.crt" 'fixture CA' \
     'frozen localhost CA certificate changed'
 [[ -f "$input_bundle/secrets/openai-chat-completions.d/.keep" ]] ||
-    fail 'frozen capability input omitted a directory entry'
+    fail 'frozen implementation input omitted a directory entry'
 assert_file_contains "$input_bundle/compose.yml" "$input_bundle" \
     'frozen Compose does not mount the retained input generation'
 assert_file_excludes "$input_bundle/compose.yml" \
@@ -721,7 +721,7 @@ assert_file_excludes "$input_bundle/compose.yml" \
     'frozen Compose still mounts the live signing credential'
 assert_file_excludes "$input_bundle/compose.yml" \
     "$fixture/secrets/deployments/test/openai-chat-completions.d" \
-    'frozen Compose still mounts the live capability input'
+    'frozen Compose still mounts the live implementation input'
 assert_file_excludes "$input_bundle/compose.yml" "$fixture/localhost-ca.crt" \
     'frozen Compose still mounts the live localhost CA certificate'
 assert_file_contains "$up_stderr" 'startup validation' \
@@ -750,8 +750,8 @@ mapfile -t input_bundles < <(
 assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
 
-select_two_capability_deployment
-commit_fixture 'exercise two-capability replacement' >/dev/null
+select_two_implementation_deployment
+commit_fixture 'exercise two-implementation replacement' >/dev/null
 other_runner_image_id="sha256:$(printf '3%.0s' {1..64})"
 other_container_id="$(printf 'c%.0s' {1..64})"
 two_runner_images="test_runner=$runner_image_id
@@ -768,8 +768,8 @@ run_deployment_up \
     FAKE_DOCKER_RUNNING_CONTAINERS="$two_running_containers" \
     FAKE_DOCKER_CONTAINER_IMAGES="$two_container_images" \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$two_provider_inventory" \
-    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_capability_variables" \
-    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_capability_echo_names" \
+    FAKE_DOCKER_COMPOSE_VARIABLES_OUTPUT="$two_implementation_variables" \
+    FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$two_implementation_echo_names" \
     FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\nrunner-other\n' \
     FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\nrunner-session-e01\nrunner-session-other\n' \
     FAKE_DOCKER_COMPOSE_CONFIG_MUTATE_PATH="$fixture/config/deployments/test/deployment.toml"
@@ -782,7 +782,7 @@ mapfile -t input_bundles < <(
     -f "${input_bundles[0]}/config/deployment.toml" && \
     -f "${input_bundles[0]}/config/capabilities/other.toml" && \
     -f "${input_bundles[0]}/secrets/batch-credentials.d/.keep" ]] ||
-    fail "two-capability replacement did not retain its complete product inputs: $(<"$up_stderr")"
+    fail "two-implementation replacement did not retain its complete product inputs: $(<"$up_stderr")"
 assert_file_contains "$docker_log" \
     'up -d --no-deps --no-build --pull never runner-e01 runner-other' \
     "provider replacement did not reconcile runners in product order: $(<"$docker_log")"
@@ -951,7 +951,7 @@ revision=$(commit_fixture restore-binding)
 rm "$fixture/models/other/provider/image-inputs.txt"
 revision=$(commit_fixture 'remove selected binding manifest')
 if input_id "$revision" provider >/dev/null 2>&1; then
-    fail 'provider inputs accepted a selected capability without a manifest'
+    fail 'provider inputs accepted a selected implementation without a manifest'
 fi
 write_fixture models/other/provider/image-inputs.txt \
     $'models/other/provider/binding.py\nmodels/other/pyproject.toml\n'

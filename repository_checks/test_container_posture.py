@@ -426,7 +426,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             target_example = root / "products/default/deployment.toml.example"
             shutil.copy2(
                 Path(__file__).parent
-                / "fixtures/two-capability-deployment-targets.toml",
+                / "fixtures/two-implementation-deployment-targets.toml",
                 target_example,
             )
             config = root / "config"
@@ -731,7 +731,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             failed = status(FAKE_DOCKER_PS_STATUS="7")
             failed_commands = docker_log.read_text().splitlines()
             docker_log.unlink()
-            _select_two_capability_product(root)
+            _select_two_implementation_product(root)
             other_runner = container_row(
                 "runner-other", "False", "7" * 64, "running"
             )
@@ -869,7 +869,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 IMPLEMENTATION_INPUT="unknown",
                 IMPLEMENTATION_INPUT_ORIGIN="command line",
             )
-            _select_two_capability_product(root)
+            _select_two_implementation_product(root)
             other_runner, other_runner_commands = run_logs(
                 "runner-logs",
                 IMPLEMENTATION_INPUT="other",
@@ -1565,15 +1565,15 @@ def _copy_default_product_deployment(root: Path) -> None:
         shutil.copy2(REVIEWED_ROOT / relative, destination)
 
 
-def _select_two_capability_product(root: Path) -> None:
+def _select_two_implementation_product(root: Path) -> None:
     fixture = Path(__file__).parent / "fixtures/image-build-inputs"
     shutil.copy2(
-        fixture / "provider-deployment-two-capabilities.toml",
+        fixture / "provider-deployment-two-implementations.toml",
         root / "products/default/provider-deployment.toml",
     )
     destination = root / "models/other/provider/deployment.toml"
     destination.parent.mkdir(parents=True)
-    shutil.copy2(fixture / "capability-deployment-other.toml", destination)
+    shutil.copy2(fixture / "implementation-deployment-other.toml", destination)
 
 
 def _policy_lines_from_text(value: str) -> list[str]:
