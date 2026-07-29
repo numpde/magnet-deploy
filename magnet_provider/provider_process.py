@@ -128,38 +128,20 @@ from magnet_provider.terminal_intent import (
 # the same package-owned logger exercised by direct imports.
 _LOGGER = logging.getLogger("magnet_provider.provider_process")
 _TERMINAL_INTENT_DIRECTORY = Path("/var/lib/magnet-provider")
-_STATUS_VALUES = frozenset(
-    {
-        "ready",
-        "stopping",
-        "unready:server_a",
-        "unready:terminal_redelivery",
-        "unready:runner",
-        "unready:analysis",
-        "unready:feed_capacity",
-        "unready:fatal",
-        "held:attempt_in_progress",
-        "held:attempt_conflict",
-        "held:reconciliation",
-    }
-)
-_HOLD_STATUS_VALUES = frozenset(
-    {
-        "unready:feed_capacity",
-        "held:attempt_in_progress",
-        "held:attempt_conflict",
-        "held:reconciliation",
-    }
-)
-_LANE_STATUS_PRECEDENCE = (
+_HOLD_STATUS_PRECEDENCE = (
     "held:reconciliation",
     "held:attempt_conflict",
     "held:attempt_in_progress",
     "unready:feed_capacity",
+)
+_LANE_STATUS_PRECEDENCE = _HOLD_STATUS_PRECEDENCE + (
     "unready:terminal_redelivery",
     "unready:runner",
     "unready:server_a",
     "unready:analysis",
+)
+_STATUS_VALUES = frozenset(
+    (*_LANE_STATUS_PRECEDENCE, "ready", "stopping", "unready:fatal")
 )
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
@@ -257,7 +239,7 @@ class _ProviderStatusBoard:
         self._publish_projection()
 
     def set_hold(self, implementation_ref: str, status: str, /) -> None:
-        if status not in _HOLD_STATUS_VALUES:
+        if status not in _HOLD_STATUS_PRECEDENCE:
             raise ValueError("invalid provider hold status")
         self._lane(implementation_ref).hold_status = status
         self._publish_projection()
