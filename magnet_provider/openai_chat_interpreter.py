@@ -147,33 +147,24 @@ class OpenAIChatEndpoints:
 
 class _OpenAIChatCall:
     __slots__ = (
-        "_api_key",
         "_http_client",
-        "_model",
-        "_reasoning_effort",
         "_pending_response_releases",
-        "_request_timeout_seconds",
-        "_turn_timeout_seconds",
-        "_url",
+        "_policy",
+        "_spec",
     )
 
     def __init__(
         self,
-        config: OpenAIChatEndpointSpec,
+        spec: OpenAIChatEndpointSpec,
+        policy: OpenAIChatCallPolicy,
         *,
         http_client: httpx.AsyncClient,
         pending_response_releases: set[asyncio.Task[None]],
-        request_timeout_seconds: float,
-        turn_timeout_seconds: float,
     ) -> None:
-        self._api_key = config.api_key
         self._http_client = http_client
-        self._model = config.model
-        self._reasoning_effort = config.reasoning_effort
         self._pending_response_releases = pending_response_releases
-        self._request_timeout_seconds = request_timeout_seconds
-        self._turn_timeout_seconds = turn_timeout_seconds
-        self._url = config.url
+        self._policy = policy
+        self._spec = spec
 
     async def __call__(self, prompt: InterpreterPrompt) -> InterpreterTurn:
         """Return a normalized turn; classify expected failures without content.
@@ -184,16 +175,16 @@ class _OpenAIChatCall:
         """
 
         request_body: dict[str, object] = {
-            "model": self._model,
+            "model": self._spec.model,
             "messages": prompt,
             "tools": _TOOLS,
             "tool_choice": "required",
             "stream": False,
         }
-        if self._reasoning_effort is not None:
-            request_body["reasoning_effort"] = self._reasoning_effort
+        if self._spec.reasoning_effort is not None:
+            request_body["reasoning_effort"] = self._spec.reasoning_effort
         deadline = (
-            asyncio.get_running_loop().time() + self._turn_timeout_seconds
+            asyncio.get_running_loop().time() + self._policy.turn_timeout_seconds
         )
         try:
             async with asyncio.timeout_at(deadline):
@@ -204,7 +195,7 @@ class _OpenAIChatCall:
                         # retry. The enclosing turn deadline remains the owner
                         # of both attempts, their backoff, and cleanup.
                         async with asyncio.timeout(
-                            self._request_timeout_seconds
+                            self._policy.request_timeout_seconds
                         ):
                             status, response_body = await self._post_once(
                                 request_body,
@@ -244,8 +235,8 @@ class _OpenAIChatCall:
     ) -> tuple[int, bytes | None]:
         request = self._http_client.build_request(
             "POST",
-            self._url,
-            headers={"Authorization": f"Bearer {self._api_key}"},
+            self._spec.url,
+            headers={"Authorization": f"Bearer {self._spec.api_key}"},
             json=body,
             # __call__ owns one aggregate deadline across retry and backoff.
             # Client per-phase defaults would add a hidden, shorter timeout.
@@ -400,10 +391,9 @@ def _bind_endpoint(
 ) -> InterpreterEndpoint:
     call = _OpenAIChatCall(
         spec,
+        policy,
         http_client=http_client,
         pending_response_releases=pending_response_releases,
-        request_timeout_seconds=policy.request_timeout_seconds,
-        turn_timeout_seconds=policy.turn_timeout_seconds,
     )
     return InterpreterEndpoint(spec.configuration_id, spec.model, call)
 
