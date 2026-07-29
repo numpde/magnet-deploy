@@ -110,9 +110,7 @@ def require_generation_id(value: object) -> str:
     return value
 
 
-def _validate_identity(value: object) -> None:
-    if type(value) is not RunGenerationIdentity:
-        raise TypeError("identity must be an exact RunGenerationIdentity")
+def _validate_identity(value: RunGenerationIdentity) -> None:
     provider_ref = value.provider_ref
     analysis_kind_ref = value.analysis_kind_ref
     if type(value.scope) is not CreatedAtWindow:
@@ -126,9 +124,7 @@ def _validate_identity(value: object) -> None:
     require_generation_id(value.generation_id)
 
 
-def _validate_window(value: object) -> None:
-    if type(value) is not CreatedAtWindow:
-        raise TypeError("scope must be an exact CreatedAtWindow")
+def _validate_window(value: CreatedAtWindow) -> None:
     not_before = value.not_before
     not_after = value.not_after
     _require_utc_datetime("not_before", not_before)

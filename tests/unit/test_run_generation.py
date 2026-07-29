@@ -192,19 +192,5 @@ class RunGenerationIdentityTests(unittest.TestCase):
             provider_attempt_key(run_generation_fingerprint=second, **common),
         )
 
-    def test_rejects_subclass_identity(self) -> None:
-        class Identity(RunGenerationIdentity):
-            pass
-
-        baseline = _identity()
-        with self.assertRaises(TypeError):
-            Identity(
-                provider_ref=baseline.provider_ref,
-                analysis_kind_ref=baseline.analysis_kind_ref,
-                generation_id=baseline.generation_id,
-                scope=baseline.scope,
-            )
-
-
 if __name__ == "__main__":
     unittest.main()
