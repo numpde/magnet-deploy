@@ -96,15 +96,10 @@ def _require_key(name: str, value: object, contract: re.Pattern[str]) -> None:
 def _validate_binding(
     binding: BoundAnalysisImplementation,
 ) -> ProviderAnalysisProcessor:
-    processor = _require_processor(binding.runtime_owner.owner)
-    _validate_analysis_kind_binding(binding, processor)
-    return processor
-
-
-def _validate_analysis_kind_binding(
-    binding: BoundAnalysisImplementation,
-    processor: ProviderAnalysisProcessor,
-) -> None:
+    processor = getattr(binding.runtime_owner.owner, "processor", None)
+    if processor is None:
+        raise TypeError("runtime.processor must be available") from None
+    processor = cast(ProviderAnalysisProcessor, processor)
     analysis_kind_ref = binding.identity.analysis_kind_ref
     if binding.authority.generation.analysis_kind_ref != analysis_kind_ref:
         raise ValueError(
@@ -115,9 +110,4 @@ def _validate_analysis_kind_binding(
         raise ValueError(
             "implementation processor analysis kind does not match identity"
         )
-
-def _require_processor(runtime: object) -> ProviderAnalysisProcessor:
-    processor = getattr(runtime, "processor", None)
-    if processor is None:
-        raise TypeError("runtime.processor must be available") from None
-    return cast(ProviderAnalysisProcessor, processor)
+    return processor

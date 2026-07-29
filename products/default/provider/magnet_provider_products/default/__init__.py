@@ -15,7 +15,6 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
 from magnet_provider_products.default.config import decode_default_config
 
 
-DEFAULT_PRODUCT_ID = "default"
 # The product selects E01; the binding owns its fixed local paths and peers.
 E01_IMPLEMENTATION = ProductAnalysisImplementation(
     E01_DEFINITION,
@@ -26,7 +25,7 @@ E01_IMPLEMENTATION = ProductAnalysisImplementation(
     ),
 )
 PRODUCT = ProviderProduct(
-    product_id=DEFAULT_PRODUCT_ID,
+    product_id="default",
     implementations=(E01_IMPLEMENTATION,),
     decode_document=decode_default_config,
 )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -73,13 +74,9 @@ class AnalysisImplementationPreparer(Protocol):
     def __call__(self) -> PreparedAnalysisRuntime: ...
 
 
-class _DocumentAnalysisImplementationPreparer(Protocol):
-    def __call__(self, raw: bytes, /) -> PreparedAnalysisRuntime: ...
-
-
 def prepare_document_analysis_implementation(
     document: LocalDocumentSpec,
-    prepare: _DocumentAnalysisImplementationPreparer,
+    prepare: Callable[[bytes], PreparedAnalysisRuntime],
 ) -> PreparedAnalysisRuntime:
     """Snapshot binding bytes mechanically, then delegate their meaning."""
 
