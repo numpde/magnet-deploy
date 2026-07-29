@@ -240,13 +240,6 @@ read_toml_keys() {
     [[ -z "$rendered" ]] || mapfile -t toml_output <<< "$rendered"
 }
 
-require_closed_toml() {
-    local source=$1 schema_id=$2
-    shift 2
-    require_source_file "$source"
-    python3 -B -P "$toml_to_bash" closed "$source" "$schema_id" "$@"
-}
-
 read_implementation_fact() {
     local -n fact_output=$1
     local manifest=$2 name=$3 fact_value index="$2"$'\t'"$3"
@@ -336,9 +329,10 @@ require_target_implementation_refs() {
 }
 
 require_deployment_targets() {
-    local source=$1 selected_product
-    require_closed_toml "$source" "$deployment_targets_schema_id" \
-        product_id implementations
+    local source=$1 selected_schema selected_product
+    read_toml_string selected_schema "$source" schema_id || return
+    [[ "$selected_schema" == "$deployment_targets_schema_id" ]] ||
+        fail 'deployment targets use an unsupported schema'
     read_toml_string selected_product "$source" product_id || return
     [[ "$selected_product" == "$provider_product_id" ]] ||
         fail 'deployment targets select a different provider product'
@@ -353,12 +347,8 @@ read_selected_gpu() {
     selected_gpu=
     local field
     for field in "${fields[@]}"; do
-        case "$field" in
-            target) ;;
-            gpu_device) read_toml_string selected_gpu \
-                "$source" implementations "$key" gpu_device || return ;;
-            *) fail "deployment target for $key has unexpected field: $field" ;;
-        esac
+        [[ "$field" != gpu_device ]] || read_toml_string selected_gpu \
+            "$source" implementations "$key" gpu_device || return
     done
 }
 
