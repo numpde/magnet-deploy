@@ -449,7 +449,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             other_manifest_text = (
                 'implementation_ref = "other"\n'
                 'runner_ref = "other_runner"\n'
-                'binding_config_environment = "OTHER_CONFIG_PATH"\n'
                 f'secret_input_path = "{other_input_name}"\n'
                 f'secret_example_template = '
                 f'"secrets/{other_input_name}/20-local.toml.example"\n'

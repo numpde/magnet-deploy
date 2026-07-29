@@ -193,9 +193,8 @@ retain_product_inputs() {
     local key=$1 manifest=$2
     # The implementation ref fixes its deployed document and reviewed template name.
     product_binding_config_path="capabilities/$key.toml"
-    read_implementation_fact \
-        product_binding_config_environment "$manifest" \
-        binding_config_environment
+    implementation_binding_config_environment \
+        product_binding_config_environment "$key"
     read_implementation_path_component \
         product_secret_input_path "$manifest" secret_input_path
     read_implementation_fact \
@@ -293,6 +292,12 @@ implementation_gpu_device_environment() {
     local -n environment_output=$1
     local LC_ALL=C
     environment_output="${2^^}_GPU_DEVICE"
+}
+
+implementation_binding_config_environment() {
+    local -n environment_output=$1
+    local LC_ALL=C
+    environment_output="${2^^}_BINDING_CONFIG_PATH"
 }
 
 product_declares_runner_service() {
@@ -397,18 +402,19 @@ claim_render_namespace() {
 }
 
 claim_implementation_render_namespaces() {
-    local key=$1 manifest=$2 claims_name=$3 value field
+    local key=$1 manifest=$2 claims_name=$3 value
     implementation_runner_image_environment value "$key"
     claim_render_namespace \
         "$claims_name" environment "$value" "$key" || return
     implementation_gpu_device_environment value "$key"
     claim_render_namespace \
         "$claims_name" environment "$value" "$key" || return
-    for field in binding_config_environment secret_input_environment; do
-        read_implementation_fact value "$manifest" "$field" || return
-        claim_render_namespace \
-            "$claims_name" environment "$value" "$key" || return
-    done
+    implementation_binding_config_environment value "$key"
+    claim_render_namespace \
+        "$claims_name" environment "$value" "$key" || return
+    read_implementation_fact value "$manifest" secret_input_environment || return
+    claim_render_namespace \
+        "$claims_name" environment "$value" "$key" || return
     read_implementation_path_component value "$manifest" secret_input_path || return
     claim_render_namespace \
         "$claims_name" 'secret input path' "$value" "$key"
@@ -2211,8 +2217,7 @@ export_implementation_provider_inputs() {
     local secret="$repo_root/secrets/deployments/$deployment/$secret_component"
     require_source_file "$binding" || return
     require_source_directory "$secret" || return
-    read_implementation_fact \
-        binding_environment "$manifest" binding_config_environment || return
+    implementation_binding_config_environment binding_environment "$key"
     read_implementation_fact \
         secret_environment "$manifest" secret_input_environment || return
     export "$binding_environment=$binding" "$secret_environment=$secret"
@@ -2319,8 +2324,7 @@ append_frozen_implementation_provider() {
     local -n files=$files_name
     read_implementation_path_component \
         secret_component "$manifest" secret_input_path || return
-    read_implementation_fact binding_environment \
-        "$manifest" binding_config_environment || return
+    implementation_binding_config_environment binding_environment "$key"
     read_implementation_fact secret_environment \
         "$manifest" secret_input_environment || return
     export "$binding_environment=$bundle/config/capabilities/$key.toml" || return
