@@ -99,6 +99,7 @@ _CREDENTIAL_REF = re.compile(
 )
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
 _LOGGER = logging.getLogger(__name__)
+_REQUEST_BODY_TIMEOUT_STATUS = 408
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +107,7 @@ class _ProblemProfile:
     problem_type: str
     title: str
     failure_reason: ProviderProtocolFailureReason | None
+    has_code_and_detail: bool = False
 
 
 _PROBLEM_PROFILES = {
@@ -113,6 +115,7 @@ _PROBLEM_PROFILES = {
         "urn:nmr-api:problem:bad-request",
         "Bad request",
         ProviderProtocolFailureReason.BAD_REQUEST,
+        has_code_and_detail=True,
     ),
     401: _ProblemProfile(
         "urn:nmr-api:problem:authentication-failed",
@@ -129,7 +132,7 @@ _PROBLEM_PROFILES = {
         "Resource not found",
         None,
     ),
-    408: _ProblemProfile(
+    _REQUEST_BODY_TIMEOUT_STATUS: _ProblemProfile(
         "urn:nmr-api:problem:request-body-timeout",
         "Request body timeout",
         None,
@@ -143,26 +146,27 @@ _PROBLEM_PROFILES = {
         "urn:nmr-api:problem:request-content-too-large",
         "Request content too large",
         ProviderProtocolFailureReason.BAD_REQUEST,
+        has_code_and_detail=True,
     ),
     414: _ProblemProfile(
         "urn:nmr-api:problem:uri-too-long",
         "URI too long",
         ProviderProtocolFailureReason.BAD_REQUEST,
+        has_code_and_detail=True,
     ),
     431: _ProblemProfile(
         "urn:nmr-api:problem:request-header-fields-too-large",
         "Request header fields too large",
         ProviderProtocolFailureReason.BAD_REQUEST,
+        has_code_and_detail=True,
     ),
 }
-_INPUT_PROBLEM_STATUSES = frozenset({400, 413, 414, 431})
 # API-owned 500/503 and edge-owned 502/504 do not supply an authoritative
 # operation result, so the adapter classifies them as unavailable. The edge
 # deliberately replaces upstream failures, so its response body cannot satisfy
 # the API's problem-document contract. Status is sufficient for availability,
 # but never proves that a mutation did not commit before the failure reached it.
 _UNAVAILABLE_RESPONSE_STATUSES = frozenset({500, 502, 503, 504})
-_REQUEST_BODY_TIMEOUT_STATUS = 408
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -250,11 +254,11 @@ class ProviderHttpClient:
             return parse_provider_hello_response(body, command=command)
         if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return ProviderHelloUnavailable()
-        valid_problem = _is_valid_problem(status, headers, body)
-        if status == _REQUEST_BODY_TIMEOUT_STATUS and valid_problem:
+        problem = _validated_problem_profile(status, headers, body)
+        if status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None:
             return ProviderHelloUnavailable()
         reason = (
-            "request_rejected" if valid_problem else "unexpected_response"
+            "request_rejected" if problem is not None else "unexpected_response"
         )
         raise ProviderHelloError(reason)
 
@@ -297,22 +301,16 @@ class ProviderHttpClient:
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 limit=limit,
             )
-        valid_problem = _is_valid_problem(status, headers, body)
-        if status == _REQUEST_BODY_TIMEOUT_STATUS and valid_problem:
+        problem = _validated_problem_profile(status, headers, body)
+        if status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None:
             return JobFeedUnavailable()
         if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return JobFeedUnavailable()
-        failure_reason = (
-            _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
-        )
-        if failure_reason is not None:
-            return ProviderProtocolFailure(
-                failure_reason,
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            )
-        return ProviderProtocolFailure(
-            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+        return _protocol_failure(
+            problem,
+            unexpected_certainty=(
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+            ),
         )
 
     async def read_job_input(
@@ -420,24 +418,18 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 )
             return body
-        valid_problem = _is_valid_problem(status, headers, body)
-        if status == _REQUEST_BODY_TIMEOUT_STATUS and valid_problem:
+        problem = _validated_problem_profile(status, headers, body)
+        if status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None:
             return unavailable
         if status in _UNAVAILABLE_RESPONSE_STATUSES:
             return unavailable
-        if status == 404 and valid_problem:
+        if status == 404 and problem is not None:
             return not_found
-        failure_reason = (
-            _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
-        )
-        if failure_reason is not None:
-            return ProviderProtocolFailure(
-                failure_reason,
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            )
-        return ProviderProtocolFailure(
-            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+        return _protocol_failure(
+            problem,
+            unexpected_certainty=(
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+            ),
         )
 
     async def complete_attempt(
@@ -554,8 +546,8 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 )
             return response_body
-        valid_problem = _is_valid_problem(status, headers, response_body)
-        if status == _REQUEST_BODY_TIMEOUT_STATUS and valid_problem:
+        problem = _validated_problem_profile(status, headers, response_body)
+        if status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None:
             return ExecutionAttemptUnavailable(
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
             )
@@ -563,21 +555,13 @@ class ProviderHttpClient:
             return ExecutionAttemptUnavailable(
                 ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             )
-        if status == 404 and valid_problem:
+        if status == 404 and problem is not None:
             return not_found
-        if status == 409 and valid_problem:
+        if status == 409 and problem is not None:
             return ExecutionAttemptConflict()
-        failure_reason = (
-            _PROBLEM_PROFILES[status].failure_reason if valid_problem else None
-        )
-        if failure_reason is not None:
-            return ProviderProtocolFailure(
-                failure_reason,
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            )
-        return ProviderProtocolFailure(
-            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
-            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+        return _protocol_failure(
+            problem,
+            unexpected_certainty=ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
         )
 
     def _signed_request(
@@ -772,12 +756,12 @@ def _has_valid_success_envelope(headers: httpx.Headers) -> bool:
     )
 
 
-def _is_valid_problem(
+def _validated_problem_profile(
     status: int,
     headers: httpx.Headers,
     body: bytes,
-) -> bool:
-    """Accept only a complete API problem that authorizes typed classification.
+) -> _ProblemProfile | None:
+    """Return the profile of a complete, recognized API problem.
 
     A malformed problem remains an unexpected response and cannot authorize a
     domain classification. The surrounding transport path still owns mutation
@@ -791,16 +775,16 @@ def _is_valid_problem(
         or _single_header(headers, "content-type") != _PROBLEM_CONTENT_TYPE
         or headers.get_list("content-encoding")
     ):
-        return False
+        return None
     try:
         document = parse_canonical_json_bytes(body)
     except CanonicalJsonDecodeError:
-        return False
+        return None
     fields = {"instance", "request_id", "status", "title", "type"}
-    if status in _INPUT_PROBLEM_STATUSES:
+    if expected.has_code_and_detail:
         fields.update(("code", "detail"))
     if type(document) is not dict or set(document) != fields:
-        return False
+        return None
     request_id = document["request_id"]
     if (
         type(request_id) is not str
@@ -811,8 +795,8 @@ def _is_valid_problem(
         or document["instance"] != _api_request_instance(request_id)
         or _single_header(headers, "x-request-id") != request_id
     ):
-        return False
-    if status in _INPUT_PROBLEM_STATUSES:
+        return None
+    if expected.has_code_and_detail:
         code = document["code"]
         detail = document["detail"]
         if (
@@ -823,8 +807,24 @@ def _is_valid_problem(
             or not detail
             or len(detail.encode("utf-8")) > 1_024
         ):
-            return False
-    return True
+            return None
+    return expected
+
+
+def _protocol_failure(
+    problem: _ProblemProfile | None,
+    *,
+    unexpected_certainty: ExecutionAttemptCommitCertainty,
+) -> ProviderProtocolFailure:
+    if problem is not None and problem.failure_reason is not None:
+        return ProviderProtocolFailure(
+            problem.failure_reason,
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+        )
+    return ProviderProtocolFailure(
+        ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+        unexpected_certainty,
+    )
 
 
 def _single_header(headers: httpx.Headers, name: str) -> str | None:
