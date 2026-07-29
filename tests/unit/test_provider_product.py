@@ -19,6 +19,7 @@ from magnet_provider.provider_product import (
     provider_contract_inventory,
     require_product_execution_plan,
 )
+from magnet_provider.run_generation import CreatedAtWindow
 
 
 _DECODER = Mock()
@@ -54,8 +55,7 @@ def _implementation(
 def _lane(implementation: ProductAnalysisImplementation) -> AnalysisLaneSpec:
     policy = AnalysisLanePolicy(
         generation_id="fixture-generation",
-        not_before=datetime(2026, 7, 17, tzinfo=UTC),
-        not_after=None,
+        generation_scope=CreatedAtWindow(datetime(2026, 7, 17, tzinfo=UTC)),
         feed_page_size=1,
         feed_maximum_pages=1,
         operational_poll_interval_seconds=1,

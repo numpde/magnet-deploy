@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 import unittest
 
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
+from magnet_provider.run_generation import CreatedAtWindow
 
 
 class ProviderSharedPolicyTests(unittest.TestCase):
@@ -44,17 +45,7 @@ class AnalysisLanePolicyTests(unittest.TestCase):
             self.assertIs(type(getattr(policy, name)), float)
 
     def test_rejects_invalid_generation_scope(self) -> None:
-        invalid = (
-            ("generation_id", "Invalid"),
-            ("not_before", datetime(2026, 1, 1)),
-        )
-        invalid += (
-            (
-                "not_before",
-                datetime(2026, 1, 1, tzinfo=timezone(timedelta(hours=1))),
-            ),
-        )
-        invalid += (("not_after", datetime(2026, 1, 1, tzinfo=UTC)),)
+        invalid = (("generation_id", "Invalid"), ("generation_scope", object()))
         for field, value in invalid:
             with self.subTest(field=field), self.assertRaises((TypeError, ValueError)):
                 _lane(**{field: value})
@@ -100,8 +91,7 @@ def _shared(**changes: object) -> ProviderSharedPolicy:
 def _lane(**changes: object) -> AnalysisLanePolicy:
     values = {
         "generation_id": "test-generation",
-        "not_before": datetime(2026, 1, 1, tzinfo=UTC),
-        "not_after": None,
+        "generation_scope": CreatedAtWindow(datetime(2026, 1, 1, tzinfo=UTC)),
         "feed_page_size": 50,
         "feed_maximum_pages": 2,
         "operational_poll_interval_seconds": 5,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 import math
 from pathlib import Path
 
@@ -40,8 +39,7 @@ class AnalysisLanePolicy:
     """Retain intrinsically valid admission and retry policy for one lane."""
 
     generation_id: str
-    not_before: datetime
-    not_after: datetime | None
+    generation_scope: CreatedAtWindow
     feed_page_size: int
     feed_maximum_pages: int
     operational_poll_interval_seconds: float
@@ -51,7 +49,8 @@ class AnalysisLanePolicy:
 
     def __post_init__(self) -> None:
         require_generation_id(self.generation_id)
-        CreatedAtWindow(self.not_before, self.not_after)
+        if type(self.generation_scope) is not CreatedAtWindow:
+            raise TypeError("generation_scope must be an exact CreatedAtWindow")
         _require_feed_bounds(self.feed_page_size, self.feed_maximum_pages)
         poll, gap = _cadence_intervals(self)
         initial, maximum = _retry_intervals(self)

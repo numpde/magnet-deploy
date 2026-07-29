@@ -114,7 +114,7 @@ from magnet_provider.startup_documents import (
     ProviderSigningCredential,
     parse_provider_signing_credential,
 )
-from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
+from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.terminal_intent import (
     FileTerminalIntentStore,
     TerminalIntent,
@@ -1071,7 +1071,7 @@ def _construct_run_authority(
             provider_ref=credential.provider_ref,
             analysis_kind_ref=definition.identity.analysis_kind_ref,
             generation_id=policy.generation_id,
-            scope=CreatedAtWindow(policy.not_before, policy.not_after),
+            scope=policy.generation_scope,
         )
         return RunAuthority(
             generation=generation,

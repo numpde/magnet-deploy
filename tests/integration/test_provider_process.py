@@ -462,11 +462,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
 
     def test_lane_policy_projects_the_complete_generation_identity(self) -> None:
+        scope = CreatedAtWindow(
+            datetime(2026, 8, 1, tzinfo=UTC),
+            datetime(2026, 9, 1, tzinfo=UTC),
+        )
         policy = replace(
             _lane_policy(),
             generation_id="lane-generation",
-            not_before=datetime(2026, 8, 1, tzinfo=UTC),
-            not_after=datetime(2026, 9, 1, tzinfo=UTC),
+            generation_scope=scope,
         )
         credential = _signing_credential()
         authority = _construct_run_authority(
@@ -482,13 +485,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             E01_DEFINITION.identity.analysis_kind_ref,
         )
         self.assertEqual(authority.generation.generation_id, "lane-generation")
-        self.assertEqual(
-            authority.generation.scope,
-            CreatedAtWindow(
-                datetime(2026, 8, 1, tzinfo=UTC),
-                datetime(2026, 9, 1, tzinfo=UTC),
-            ),
-        )
+        self.assertIs(authority.generation.scope, scope)
 
     def test_analysis_implementation_preparation_failure_retains_safe_owner_evidence(self) -> None:
         definition = _fixture_definition()
@@ -762,7 +759,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 _load_config(
                     PRODUCT, path, maximum_shutdown_drain_seconds=330
-                ).lanes[0].policy.not_after,
+                ).lanes[0].policy.generation_scope.not_after,
                 datetime(2026, 7, 18, tzinfo=UTC),
             )
 
@@ -5863,8 +5860,7 @@ def _lane_spec(
 def _lane_policy() -> AnalysisLanePolicy:
     return AnalysisLanePolicy(
         generation_id="test-generation",
-        not_before=datetime(2026, 7, 17, tzinfo=UTC),
-        not_after=None,
+        generation_scope=CreatedAtWindow(datetime(2026, 7, 17, tzinfo=UTC)),
         feed_page_size=50,
         feed_maximum_pages=2,
         operational_poll_interval_seconds=5,

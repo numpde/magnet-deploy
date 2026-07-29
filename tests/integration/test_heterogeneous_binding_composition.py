@@ -38,6 +38,7 @@ from magnet_provider.provider_product import (
     ProviderProduct,
     require_product_execution_plan,
 )
+from magnet_provider.run_generation import CreatedAtWindow
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider.startup_documents import ProviderSigningCredential
 
@@ -102,8 +103,7 @@ _SHARED_POLICY = ProviderSharedPolicy(
 )
 _LANE_POLICY = AnalysisLanePolicy(
     generation_id="fixture-generation",
-    not_before=datetime(2026, 7, 17, tzinfo=UTC),
-    not_after=None,
+    generation_scope=CreatedAtWindow(datetime(2026, 7, 17, tzinfo=UTC)),
     feed_page_size=50,
     feed_maximum_pages=2,
     operational_poll_interval_seconds=5,

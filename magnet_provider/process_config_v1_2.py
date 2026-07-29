@@ -7,6 +7,7 @@ from pathlib import Path
 import tomllib
 
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.run_generation import CreatedAtWindow
 
 
 SCHEMA_ID = "magnet.provider.process.config.v1-2"
@@ -148,8 +149,10 @@ def _construct_lane_policy(
     # enters this projection.
     return AnalysisLanePolicy(
         generation_id=generation["id"],  # type: ignore[arg-type]
-        not_before=generation["not_before"],  # type: ignore[arg-type]
-        not_after=generation.get("not_after"),  # type: ignore[arg-type]
+        generation_scope=CreatedAtWindow(
+            generation["not_before"],  # type: ignore[arg-type]
+            generation.get("not_after"),  # type: ignore[arg-type]
+        ),
         feed_page_size=feed["page_size"],  # type: ignore[arg-type]
         feed_maximum_pages=feed["maximum_pages"],  # type: ignore[arg-type]
         operational_poll_interval_seconds=(  # type: ignore[arg-type]
