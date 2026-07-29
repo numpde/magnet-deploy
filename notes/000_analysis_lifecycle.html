@@ -820,7 +820,7 @@
               <td><strong><a href="../models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/session.py">E01 wire contract</a></strong></td>
               <td>E01 peers must agree on readiness, request, response, correlation, decode, and candidate evidence.</td>
               <td>The generic kernel must not learn E01 schema ids or payload meaning; the processor must not parse raw response bytes.</td>
-              <td>Keep the thin cap-binding send/receive/open/exchange wrappers while both E01 peers consume them.</td>
+              <td>Keep the payload validators and runner-side cap-binding send/receive adapters; the provider supplies the shared cap and validators to generic session mechanics.</td>
             </tr>
             <tr>
               <td><strong><a href="../models/e_01_jvae_nmrexp/runner/serving_worker.py">Model worker process</a></strong></td>

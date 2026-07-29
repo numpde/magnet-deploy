@@ -40,13 +40,11 @@ Current facts
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/magnet_runner_contracts/runner_e_01_jvae_nmrexp/session.py` owns the E01
   readiness and request/response wire contracts. Its float-free model-input
   adapter decodes through the existing `Client1HNmrInput` constructor rather
-  than maintaining a second semantic parser or value. It delegates private
-  endpoint discovery, aggregate startup deadline, framing, request cancellation,
-  and blocking request-I/O ownership to
-  `~/repos/magnet-deploy/magnet_provider/runner_session.py`. Its synchronous
-  startup attachment accepts an explicit interrupt descriptor, which
-  `E01RunnerBootOwner` uses to make async shutdown independent of cold-start
-  duration.
+  than maintaining a second semantic parser or value. Generic session mechanics
+  own endpoint discovery, the aggregate startup deadline, framing, request
+  cancellation, and blocking request I/O. The provider-local boot owner composes
+  those mechanics with the E01 frame cap, readiness validator, and interrupt
+  descriptor so async shutdown remains independent of cold-start duration.
 - `~/repos/magnet-deploy/magnet_provider/runner_session.py` connects only to a
   same-UID, mode-0600 socket under a same-UID, mode-0700 directory. Once a
   request exchange becomes indeterminate, it retires the session rather than
@@ -186,9 +184,10 @@ restarting the same incompatible image cannot repair those facts.
 The synchronous readiness connector can block in `recv()` until the full
 cold-start deadline, so merely moving it off the event loop would not make
 shutdown prompt. The implemented generic readiness mechanic in
-`~/repos/magnet-deploy/magnet_provider/runner_session.py` with an explicit
-interrupt path. Cancellation or owner close must wake the blocking connector,
-join it, and close any socket it acquired. A bare `asyncio.to_thread(...)`
+`~/repos/magnet-deploy/magnet_provider/runner_session.py` therefore accepts an
+explicit interrupt descriptor. Cancellation or owner close must wake the
+blocking connector, join it, and close any socket it acquired. A bare
+`asyncio.to_thread(...)`
 whose late result can be abandoned, or whose cancellation waits for the whole
 startup deadline, is not sufficient.
 
@@ -494,7 +493,7 @@ Expected implementation tree
       runner_boot_owner.py              current-boot attachment owner
 
     magnet_provider/
-      runner_session.py                 interruptible generic readiness mechanic
+      runner_session.py                 generic attachment, framing, exchange, and interruption
 
     models/e_01_jvae_nmrexp/runner/
       owner_session_supervisor.py       existing process fence, hardened restart
