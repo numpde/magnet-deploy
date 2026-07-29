@@ -21,7 +21,6 @@ from magnet_provider.canonical_json import (
 from magnet_provider.runner_session import (
     RunnerSessionError,
     RunnerTerminalOutcome,
-    open_ready_runner_session as _open_ready_runner_session,
     receive_runner_document,
     send_runner_document,
 )
@@ -390,27 +389,4 @@ def send_document(connection: socket.socket, document: JsonValue) -> None:
         connection,
         document,
         maximum_frame_bytes=MAX_FRAME_BYTES,
-    )
-
-
-def open_ready_runner_session(
-    socket_path: str,
-    *,
-    startup_deadline: float,
-    interrupt_fd: int | None = None,
-) -> socket.socket:
-    """Connect to one private E01 runner and require loaded-worker readiness.
-
-    ``startup_deadline`` is an absolute ``time.monotonic()`` value covering
-    endpoint discovery, connect, and the complete readiness frame. A successful
-    return clears the startup timeout; the request owner chooses its operation
-    deadline separately.
-    """
-
-    return _open_ready_runner_session(
-        socket_path,
-        startup_deadline=startup_deadline,
-        maximum_frame_bytes=MAX_FRAME_BYTES,
-        validate_ready=validate_ready_document,
-        interrupt_fd=interrupt_fd,
     )

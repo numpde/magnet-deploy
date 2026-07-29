@@ -12,11 +12,13 @@ from magnet_provider.runner_session import (
     RunnerSessionClosed,
     RunnerTerminalOutcome,
     abandon_runner_socket,
+    open_ready_runner_session as _open_ready_runner_session,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
-    open_ready_runner_session,
+    MAX_FRAME_BYTES,
+    validate_ready_document,
 )
 
 
@@ -75,9 +77,11 @@ def _open_e01_boot(
 ) -> E01Runner:
     while True:
         try:
-            connection = open_ready_runner_session(
+            connection = _open_ready_runner_session(
                 socket_path,
                 startup_deadline=startup_deadline,
+                maximum_frame_bytes=MAX_FRAME_BYTES,
+                validate_ready=validate_ready_document,
                 interrupt_fd=interrupt_fd,
             )
             break

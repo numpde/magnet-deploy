@@ -20,10 +20,12 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
+    MAX_FRAME_BYTES,
     READY_SCHEMA_ID,
     receive_document,
     send_document,
     validate_generate_request,
+    validate_ready_document,
 )
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
@@ -36,7 +38,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
     def test_opener_retries_closed_session_with_one_startup_authority(self) -> None:
         with (
             patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner.open_ready_runner_session",
+                "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner._open_ready_runner_session",
                 side_effect=(RunnerSessionClosed(), sentinel.connection),
             ) as open_session,
             patch(
@@ -50,7 +52,11 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(result, sentinel.runner)
         expected = call(
-            "/run/runner.sock", startup_deadline=11, interrupt_fd=13
+            "/run/runner.sock",
+            startup_deadline=11,
+            maximum_frame_bytes=MAX_FRAME_BYTES,
+            validate_ready=validate_ready_document,
+            interrupt_fd=13,
         )
         self.assertEqual(open_session.call_args_list, [expected, expected])
         runner.assert_called_once_with(sentinel.connection, request_timeout=7)
@@ -60,7 +66,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner."
         )
         with (
-            patch(target + "open_ready_runner_session", return_value=sentinel.connection),
+            patch(target + "_open_ready_runner_session", return_value=sentinel.connection),
             patch(target + "E01Runner", side_effect=ValueError("invalid boot")),
             patch(target + "abandon_runner_socket") as abandon,
             self.assertRaisesRegex(ValueError, "invalid boot"),
