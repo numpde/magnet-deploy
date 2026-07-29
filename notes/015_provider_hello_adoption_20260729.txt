@@ -1,7 +1,7 @@
 PROVIDER HELLO ADOPTION
 =======================
 
-Status: process publication implemented; Compose proof pending
+Status: implemented and proved through production composition
 Date: 2026-07-29
 
 Purpose
@@ -73,10 +73,10 @@ Minimal implementation sequence
    definition; the existing request validator owns the description bound.
 5. [done] Run one aggregate publisher beside the product lanes under
    parent-owned cancellation and cleanup.
-6. Product order, repeated file reads and publication, transient-failure
-   independence, and task joining have in-process proofs. Add the real Compose
-   route observation before closing the adoption. Existing transport and
-   projection tests own the exact wire and response-binding proofs.
+6. [done] Prove product order, repeated file reads and publication,
+   transient-failure independence, task joining, and real Compose route
+   observation. Existing transport and projection tests own the exact wire and
+   response-binding proofs.
 
 Anti-slop guardrails
 --------------------
