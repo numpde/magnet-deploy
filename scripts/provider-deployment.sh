@@ -389,10 +389,6 @@ read_selected_gpu() {
 load_e01_provider_proof() {
     load_provider_product_declaration
     visit_provider_implementations retain_e01_proof_implementation
-    [[ -n "$product_compose" ]] ||
-        fail 'provider product declares no deployable implementation'
-    [[ -n "$product_binding_config_path" ]] ||
-        fail 'provider product declares no implementation inputs'
 }
 
 claim_render_namespace() {
