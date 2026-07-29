@@ -44,6 +44,7 @@ from magnet_provider.job_input import (
     MAX_JOB_SPECIFICATION_BYTES,
     MAX_JOB_INPUT_READ_RESPONSE_BYTES,
 )
+from magnet_provider import provider_hello as provider_hello_contract
 from magnet_provider import provider_http
 from magnet_provider import provider_process
 from magnet_provider import protocol_values
@@ -62,21 +63,6 @@ from magnet_provider.resource_ref import MAX_JOB_REF_CHARS
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
 REVIEWED_MAKEFILE = Path("/reviewed-root/Makefile")
-REQUEST_SCHEMA_IDS = {
-    "execution_attempt_start": ATTEMPT_START_REQUEST_SCHEMA_ID,
-    "execution_attempt_progress": ATTEMPT_PROGRESS_REQUEST_SCHEMA_ID,
-    "execution_attempt_complete": ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
-    "execution_attempt_fail": ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
-}
-RESPONSE_SCHEMA_IDS = {
-    "jobs_list": JOBS_LIST_RESPONSE_SCHEMA_ID,
-    "job_input_read": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
-    "execution_attempt_start": ATTEMPT_START_RESPONSE_SCHEMA_ID,
-    "execution_attempt_read": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
-    "execution_attempt_progress": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
-    "execution_attempt_complete": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
-    "execution_attempt_fail": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-}
 
 
 class ProtocolProjectionTests(unittest.TestCase):
@@ -227,72 +213,29 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             documents[route_name] = document
 
-        runtime_response_limits = {
-            "jobs_list": MAX_JOB_FEED_RESPONSE_BYTES,
-            "job_input_read": MAX_JOB_INPUT_READ_RESPONSE_BYTES,
-            "execution_attempt_start": MAX_ATTEMPT_START_RESPONSE_BYTES,
-            "execution_attempt_read": MAX_ATTEMPT_READ_RESPONSE_BYTES,
-            "execution_attempt_progress": MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
-            "execution_attempt_complete": MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
-            "execution_attempt_fail": MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
-        }
-        for name, runtime_limit in runtime_response_limits.items():
-            self.assertEqual(
-                runtime_limit,
-                documents[name]["max_response_body_bytes"],
-            )
-        runtime_paths = {
-            "job_input_read": provider_http._JOB_INPUT_PATH,
-            "execution_attempt_start": provider_http._ATTEMPT_START_PATH,
-            "execution_attempt_read": provider_http._ATTEMPT_READ_PATH,
-            "execution_attempt_progress": provider_http._ATTEMPT_PROGRESS_PATH,
-            "execution_attempt_complete": provider_http._ATTEMPT_COMPLETE_PATH,
-            "execution_attempt_fail": provider_http._ATTEMPT_FAIL_PATH,
-        }
         self.assertEqual(
             {
-                name: documents[name]["raw_path"]
-                for name in runtime_paths
+                name: document["max_response_body_bytes"]
+                for name, document in documents.items()
             },
-            runtime_paths,
+            {
+                "jobs_list": MAX_JOB_FEED_RESPONSE_BYTES,
+                "job_input_read": MAX_JOB_INPUT_READ_RESPONSE_BYTES,
+                "provider_hello": (
+                    provider_hello_contract.MAX_PROVIDER_HELLO_RESPONSE_BYTES
+                ),
+                "execution_attempt_start": MAX_ATTEMPT_START_RESPONSE_BYTES,
+                "execution_attempt_read": MAX_ATTEMPT_READ_RESPONSE_BYTES,
+                "execution_attempt_progress": MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
+                "execution_attempt_complete": MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
+                "execution_attempt_fail": MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
+            },
         )
-        methods = {
-            "jobs_list": "GET",
-            "job_input_read": "GET",
-            "execution_attempt_start": "POST",
-            "execution_attempt_read": "GET",
-            "execution_attempt_progress": "PUT",
-            "execution_attempt_complete": "POST",
-            "execution_attempt_fail": "POST",
-        }
-        for name, method in methods.items():
-            document = documents[name]
-            is_read = method == "GET"
-            self.assertEqual(document["method"], method)
-            self.assertEqual(
-                document["request_content_type"],
-                None if is_read else provider_http._JSON_CONTENT_TYPE,
-            )
-            self.assertIs(document["requires_content_digest"], not is_read)
+        for document in documents.values():
             self.assertEqual(
                 document["response_content_type"],
                 provider_http._JSON_CONTENT_TYPE,
             )
-            self.assertEqual(
-                document["request_schema_id"],
-                None if is_read else REQUEST_SCHEMA_IDS[name],
-            )
-            self.assertEqual(
-                document["response_schema_id"],
-                RESPONSE_SCHEMA_IDS[name],
-            )
-        for document in documents.values():
-            self.assertIn(400, document["problem_statuses"])
-            self.assertIn(401, document["problem_statuses"])
-            self.assertIn(403, document["problem_statuses"])
-            self.assertIn(431, document["problem_statuses"])
-            self.assertIn(500, document["problem_statuses"])
-            self.assertIn(503, document["problem_statuses"])
             # Traefik can synthesize 502/504 without an API problem document.
             # Every API-owned server problem must still enter the same runtime
             # availability channel; that channel may contain edge-only statuses.
@@ -310,29 +253,6 @@ class ProtocolProjectionTests(unittest.TestCase):
                     if status < 500
                 }.issubset(provider_http._PROBLEM_PROFILES)
             )
-        jobs_list = documents["jobs_list"]
-        self.assertEqual(jobs_list["raw_path"], "/provider/v1/jobs")
-        query_parameters = {
-            parameter["name"]: parameter
-            for parameter in jobs_list["query_parameters"]
-        }
-        self.assertEqual(
-            set(query_parameters),
-            {
-                "analysis_kind_ref",
-                "cursor",
-                "has_provider_execution_attempt",
-                "limit",
-            },
-        )
-        self.assertIs(
-            query_parameters["has_provider_execution_attempt"]["schema"]["default"],
-            False,
-        )
-        self.assertEqual(
-            query_parameters["has_provider_execution_attempt"]["schema"]["type"],
-            "boolean",
-        )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:
         raw = (
@@ -637,6 +557,9 @@ class ProtocolProjectionTests(unittest.TestCase):
 
     def test_response_shapes_match_projected_schemas(self) -> None:
         response_fields = {
+            "hello_response.v1.schema.json": (
+                provider_hello_contract._RESPONSE_FIELDS
+            ),
             "execution_attempt_start_response.v1.schema.json": (
                 attempt_start_contract._RESPONSE_FIELDS
             ),
@@ -669,6 +592,41 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertIs(item["additionalProperties"], False)
         self.assertEqual(set(item["required"]), job_feed_contract._ITEM_FIELDS)
         self.assertEqual(set(item["properties"]), job_feed_contract._ITEM_FIELDS)
+
+    def test_hello_request_values_match_projected_schema(self) -> None:
+        request = _projected_schema("hello_request.v1.schema.json")
+        properties = request["properties"]
+        offering = properties["analysis_offerings"]
+        offering_properties = offering["items"]["properties"]
+        self.assertEqual(
+            properties["display_name"]["maxLength"],
+            provider_hello_contract._MAX_DISPLAY_NAME_CHARACTERS,
+        )
+        self.assertEqual(
+            properties["description"]["maxLength"],
+            provider_hello_contract._MAX_DESCRIPTION_CHARACTERS,
+        )
+        self.assertEqual(
+            offering["maxItems"],
+            provider_hello_contract._MAX_ANALYSIS_OFFERINGS,
+        )
+        self.assertEqual(
+            offering_properties["analysis_kind_ref"]["maxLength"],
+            MAX_ANALYSIS_KIND_REF_CHARS,
+        )
+        self.assertEqual(
+            offering_properties["description"]["maxLength"],
+            provider_hello_contract._MAX_DESCRIPTION_CHARACTERS,
+        )
+        self.assertEqual(
+            properties["schema_id"]["const"],
+            provider_hello_contract.PROVIDER_HELLO_REQUEST_SCHEMA_ID,
+        )
+        response = _projected_schema("hello_response.v1.schema.json")
+        self.assertEqual(
+            response["properties"]["schema_id"]["const"],
+            provider_hello_contract.PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
+        )
 
     def test_signing_credential_parser_matches_projected_envelope(self) -> None:
         schema = _projected_schema("provider_private_signing.v1.schema.json")

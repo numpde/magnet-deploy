@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from base64 import urlsafe_b64encode
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -38,6 +39,13 @@ from magnet_provider.job_feed import (
     JobFeedUnavailable,
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
+from magnet_provider.provider_hello import (
+    PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
+    ProviderHelloAnalysisOffering,
+    ProviderHelloError,
+    ProviderHelloUnavailable,
+    prepare_provider_hello,
+)
 
 
 _ORIGIN = "https://NMR.EXAMPLE:8443"
@@ -49,6 +57,28 @@ _NONCE = b"0123456789abcdef"
 
 
 class ProviderHttpSigningTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hello_posts_the_exact_signed_snapshot(self) -> None:
+        captured: list[httpx.Request] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            captured.append(request)
+            return _hello_response(request=request)
+
+        command = _hello_command()
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handler),
+            trust_env=False,
+        ) as http_client:
+            outcome = await _client(http_client).publish_hello(command)
+
+        self.assertEqual(outcome, datetime(2026, 7, 29, tzinfo=UTC))
+        self.assertEqual(len(captured), 1)
+        request = captured[0]
+        self.assertEqual(request.method, "POST")
+        self.assertEqual(request.url.raw_path, b"/provider/v1/hello")
+        self.assertEqual(await request.aread(), command.canonical_body)
+        self.assertIn("content-digest", request.headers)
+
     async def test_feed_get_emits_exact_first_and_continuation_targets(self) -> None:
         captured: list[httpx.Request] = []
 
@@ -414,6 +444,21 @@ class ProviderHttpProfileTests(unittest.TestCase):
 
 
 class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_hello_separates_unavailability_from_rejection(self) -> None:
+        cases = (
+            (_problem_response(408), ProviderHelloUnavailable()),
+            (_unavailable_response(503), ProviderHelloUnavailable()),
+        )
+        for response, expected in cases:
+            with self.subTest(status=response.status_code):
+                self.assertEqual(await _hello_with_response(response), expected)
+        with self.assertRaisesRegex(ProviderHelloError, "request_rejected"):
+            await _hello_with_response(_problem_response(400))
+        with self.assertRaisesRegex(ProviderHelloError, "unexpected_response"):
+            await _hello_with_response(
+                _problem_response(408, request_id_header="request:other")
+            )
+
     async def test_feed_maps_authoritative_failures_and_unavailability(self) -> None:
         cases = (
             (
@@ -1170,6 +1215,44 @@ async def _start_with_response(response: httpx.Response):
         trust_env=False,
     ) as http_client:
         return await _client(http_client).start_attempt(_start_command())
+
+
+async def _hello_with_response(response: httpx.Response):
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _request: response),
+        trust_env=False,
+    ) as http_client:
+        return await _client(http_client).publish_hello(_hello_command())
+
+
+def _hello_command():
+    return prepare_provider_hello(
+        provider_ref="provider:nmr-core",
+        display_name="NMR provider",
+        description="Provider description.",
+        analysis_offerings=(
+            ProviderHelloAnalysisOffering(
+                "mol_from_1h_peaks",
+                "Structure elucidation.",
+            ),
+        ),
+    )
+
+
+def _hello_response(*, request: httpx.Request | None = None) -> httpx.Response:
+    body = canonical_json_bytes(
+        {
+            "accepted_at": "2026-07-29T00:00:00Z",
+            "provider_ref": "provider:nmr-core",
+            "schema_id": PROVIDER_HELLO_RESPONSE_SCHEMA_ID,
+        }
+    )
+    return httpx.Response(
+        200,
+        headers={"content-type": "application/json"},
+        stream=_BytesStream((body,)),
+        request=request,
+    )
 
 
 def _success_response(request: httpx.Request | None = None) -> httpx.Response:

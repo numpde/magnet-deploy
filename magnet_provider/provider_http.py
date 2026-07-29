@@ -11,6 +11,7 @@ import asyncio
 from base64 import urlsafe_b64encode
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from hashlib import sha256
 from ipaddress import IPv6Address, ip_address
 import logging
@@ -57,6 +58,13 @@ from magnet_provider.controller import (
 )
 from magnet_provider.http_response import best_effort_release_response
 from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
+from magnet_provider.provider_hello import (
+    MAX_PROVIDER_HELLO_RESPONSE_BYTES,
+    PreparedProviderHello,
+    ProviderHelloError,
+    ProviderHelloUnavailable,
+    parse_provider_hello_response,
+)
 from magnet_provider.job_feed import (
     MAX_JOB_FEED_RESPONSE_BYTES,
     JobFeedPage,
@@ -69,6 +77,7 @@ from magnet_provider.resource_ref import is_job_ref
 
 _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
 _JOB_FEED_PATH = "/provider/v1/jobs"
+_PROVIDER_HELLO_PATH = "/provider/v1/hello"
 _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
 _ATTEMPT_READ_PATH = "/provider/v1/execution-attempts/{execution_attempt_ref}"
 _ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
@@ -220,6 +229,40 @@ class ProviderHttpClient:
         """Return the canonical destination identity used for signed requests."""
 
         return self._origin
+
+    async def publish_hello(
+        self,
+        command: PreparedProviderHello,
+        /,
+    ) -> datetime | ProviderHelloUnavailable:
+        """Publish one complete presentation or report delivery unavailability."""
+
+        request = self._signed_request(
+            method="POST",
+            path=_PROVIDER_HELLO_PATH,
+            query=b"",
+            body=command.canonical_body,
+        )
+        try:
+            status, headers, body = await self._send(
+                request,
+                success_limit=MAX_PROVIDER_HELLO_RESPONSE_BYTES,
+            )
+        except (httpx.TransportError, TimeoutError):
+            return ProviderHelloUnavailable()
+        if status == 200:
+            if not _has_valid_success_envelope(headers):
+                raise ProviderHelloError("invalid_success_envelope")
+            return parse_provider_hello_response(body, command=command)
+        if status in _UNAVAILABLE_RESPONSE_STATUSES:
+            return ProviderHelloUnavailable()
+        valid_problem = _is_valid_problem(status, headers, body)
+        if status == _REQUEST_BODY_TIMEOUT_STATUS and valid_problem:
+            return ProviderHelloUnavailable()
+        reason = (
+            "request_rejected" if valid_problem else "unexpected_response"
+        )
+        raise ProviderHelloError(reason)
 
     async def read_job_feed_page(
         self,
