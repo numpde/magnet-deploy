@@ -1566,7 +1566,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ]
         for facts in retry_facts:
             self.assertEqual(
-                facts["provider_attempt_key"],
+                facts["request.provider_attempt_key"],
                 client.start_command.provider_attempt_key,
             )
             self.assertEqual(facts["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
@@ -1836,7 +1836,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     _structured_event_facts(diagnostics[0]),
                     {
                         "provider_event": "progress_unconfirmed",
-                        "provider_attempt_key": expected_attempt_key,
+                        "request.provider_attempt_key": expected_attempt_key,
                         "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                         "condition_code": expected_condition,
                         "reason": "condition_delivery_exception",
@@ -2017,7 +2017,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         stopped = _structured_events(logs.records, "analysis_retry_stopped")
         self.assertEqual(len(stopped), 1)
         self.assertEqual(
-            stopped[0]["provider_attempt_key"],
+            stopped[0]["request.provider_attempt_key"],
             client.start_command.provider_attempt_key,
         )
         self.assertEqual(stopped[0]["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
@@ -3479,7 +3479,9 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             _structured_event_facts(logs.records[-1].getMessage()),
             {
                 "provider_event": "analysis_outcome_invalid",
-                "provider_attempt_key": client.start_command.provider_attempt_key,
+                "request.provider_attempt_key": (
+                    client.start_command.provider_attempt_key
+                ),
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "implementation_ref": "e01",
                 "analysis_kind_ref": ANALYSIS_KIND_REF,

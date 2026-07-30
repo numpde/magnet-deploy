@@ -1893,7 +1893,6 @@ async def _process_until_available(
     this boundary returns ``AnalysisIndeterminate`` for reconciliation.
     """
 
-    provider_attempt_key = request.provider_attempt_key
     unavailability_kind: str | None = None
     retry_count = 0
     retry_started = False
@@ -1909,7 +1908,7 @@ async def _process_until_available(
             provider_event = "progress_unconfirmed"
             reason = "condition_delivery_exception"
             event_logging.progress_unconfirmed(
-                f"{provider_event=}; {provider_attempt_key=}; "
+                f"{provider_event=}; {request.provider_attempt_key=}; "
                 f"{execution_attempt_ref=}; {condition_code=}; {reason=}; "
                 f"{implementation_ref=}; {analysis_kind_ref=}"
             )
@@ -1923,7 +1922,7 @@ async def _process_until_available(
             provider_event = "analysis_retry_stopped"
             control_stage = "recovery_publication"
             event_logging.analysis_retry_stopped_by_control(
-                f"{provider_event=}; {provider_attempt_key=}; "
+                f"{provider_event=}; {request.provider_attempt_key=}; "
                 f"{execution_attempt_ref=}; {unavailability_kind=}; "
                 f"{retry_count=}; {control_stage=}; "
                 f"{implementation_ref=}; {analysis_kind_ref=}"
@@ -1932,7 +1931,7 @@ async def _process_until_available(
         await report_condition_best_effort(None)
         provider_event = "analysis_retry_recovered"
         event_logging.analysis_retry_recovered(
-            f"{provider_event=}; {provider_attempt_key=}; "
+            f"{provider_event=}; {request.provider_attempt_key=}; "
             f"{execution_attempt_ref=}; {unavailability_kind=}; "
             f"{retry_count=}; {implementation_ref=}; {analysis_kind_ref=}"
         )
@@ -1952,7 +1951,7 @@ async def _process_until_available(
             ):
                 provider_event = "analysis_outcome_invalid"
                 event_logging.analysis_outcome_invalid(
-                    f"{provider_event=}; {provider_attempt_key=}; "
+                    f"{provider_event=}; {request.provider_attempt_key=}; "
                     f"{execution_attempt_ref=}; {implementation_ref=}; "
                     f"{analysis_kind_ref=}"
                 )
@@ -1969,7 +1968,7 @@ async def _process_until_available(
                     provider_event = "analysis_retry_stopped"
                     control_stage = "unavailable_publication"
                     event_logging.analysis_retry_stopped_by_control(
-                        f"{provider_event=}; {provider_attempt_key=}; "
+                        f"{provider_event=}; {request.provider_attempt_key=}; "
                         f"{execution_attempt_ref=}; {unavailability_kind=}; "
                         f"{retry_count=}; {control_stage=}; "
                         f"{implementation_ref=}; {analysis_kind_ref=}"
@@ -1978,7 +1977,7 @@ async def _process_until_available(
                 await report_condition_best_effort(unavailability_kind)
                 provider_event = "analysis_retry_started"
                 event_logging.analysis_retry_started(
-                    f"{provider_event=}; {provider_attempt_key=}; "
+                    f"{provider_event=}; {request.provider_attempt_key=}; "
                     f"{execution_attempt_ref=}; {unavailability_kind=}; "
                     f"{implementation_ref=}; {analysis_kind_ref=}"
                 )
@@ -1989,7 +1988,7 @@ async def _process_until_available(
                 await report_condition_best_effort(unavailability_kind)
                 provider_event = "analysis_retry_kind_changed"
                 event_logging.analysis_retry_kind_changed(
-                    f"{provider_event=}; {provider_attempt_key=}; "
+                    f"{provider_event=}; {request.provider_attempt_key=}; "
                     f"{execution_attempt_ref=}; {previous_unavailability_kind=}; "
                     f"{unavailability_kind=}; {retry_count=}; "
                     f"{implementation_ref=}; {analysis_kind_ref=}"
@@ -1999,7 +1998,7 @@ async def _process_until_available(
                 provider_event = "analysis_retry_stopped"
                 control_stage = "retry_wait"
                 event_logging.analysis_retry_stopped_by_control(
-                    f"{provider_event=}; {provider_attempt_key=}; "
+                    f"{provider_event=}; {request.provider_attempt_key=}; "
                     f"{execution_attempt_ref=}; {unavailability_kind=}; "
                     f"{retry_count=}; {control_stage=}; "
                     f"{implementation_ref=}; {analysis_kind_ref=}"
@@ -2010,7 +2009,7 @@ async def _process_until_available(
             provider_event = "analysis_retry_stopped"
             control_stage = "task_cancelled"
             event_logging.analysis_retry_cancelled(
-                f"{provider_event=}; {provider_attempt_key=}; "
+                f"{provider_event=}; {request.provider_attempt_key=}; "
                 f"{execution_attempt_ref=}; {unavailability_kind=}; "
                 f"{retry_count=}; {control_stage=}; "
                 f"{implementation_ref=}; {analysis_kind_ref=}"
