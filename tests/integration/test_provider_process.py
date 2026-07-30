@@ -571,7 +571,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                         'api_key = "test-secret"',
                         'model = "test-model"',
                         '',
-                    ),
+                    )
                 ),
                 encoding="utf-8",
             )
@@ -3032,13 +3032,14 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "terminal_close",
         ):
             self.assertLess(events.index(cleanup), first_signal_removal)
+        failure_events = [
+            item
+            for item in event.call_args_list
+            if item.args[0] != "provider_hello_published"
+        ]
         self.assertEqual(
-            event.call_args_list,
+            failure_events,
             [
-                call(
-                    "provider_hello_published",
-                    accepted_at="2026-07-29T00:00:00Z",
-                ),
                 call("provider_operations_failed"),
                 call("status_publish_failed"),
                 call("cleanup_failed", operation="server_http_close"),

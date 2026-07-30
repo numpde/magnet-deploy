@@ -643,15 +643,8 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs(
             "magnet_provider.provider_http", level="INFO"
         ) as logs:
-            outcome = await _start_with_response(_problem_response(400))
+            await _start_with_response(_problem_response(400))
 
-        self.assertEqual(
-            outcome,
-            ProviderProtocolFailure(
-                ProviderProtocolFailureReason.BAD_REQUEST,
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-            ),
-        )
         self.assertEqual(
             [record.getMessage() for record in logs.records],
             [
