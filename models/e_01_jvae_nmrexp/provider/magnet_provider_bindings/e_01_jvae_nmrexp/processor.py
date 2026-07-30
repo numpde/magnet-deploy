@@ -310,12 +310,8 @@ def _report_interpreter_route(
 ) -> None:
     """Render bounded route IDs in Docker logs; model content stays private."""
 
+    interpreter_event = "route"
     event_logging.interpreter_route(
-        "interpreter_event=route "
-        f"provider_attempt_key={provider_attempt_key} "
-        f"disposition={disposition} "
-        "configuration_id="
-        f"{'none' if configuration_id is None else configuration_id} "
-        "attempted_configuration_ids="
-        f"{','.join(attempted_configuration_ids) or 'none'}"
+        f"{interpreter_event=}; {provider_attempt_key=}; {disposition=}; "
+        f"{configuration_id=}; {attempted_configuration_ids=}"
     )

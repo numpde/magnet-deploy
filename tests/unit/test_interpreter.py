@@ -569,12 +569,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             "failure_reason='unclassified'",
         ):
             self.assertIn(fact, messages[0])
-        self.assertIn("interpreter_event=route", messages[1])
         for fact in (
-            "provider_attempt_key=e01-test-attempt",
-            "disposition=submitted_interpretation",
-            "configuration_id=local",
-            "attempted_configuration_ids=remote,local",
+            "interpreter_event='route'",
+            "provider_attempt_key='e01-test-attempt'",
+            "disposition='submitted_interpretation'",
+            "configuration_id='local'",
+            "attempted_configuration_ids=('remote', 'local')",
         ):
             self.assertIn(fact, messages[1])
 
@@ -668,12 +668,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fallback.prompts, [])
         self.assertEqual(logs.records[0].levelname, "INFO")
         message = logs.records[0].getMessage()
-        self.assertTrue(message.startswith("interpreter_event=route "))
         for fact in (
-            "provider_attempt_key=e01-test-attempt",
-            "disposition=reported_input_problem",
-            "configuration_id=remote",
-            "attempted_configuration_ids=remote",
+            "interpreter_event='route'",
+            "provider_attempt_key='e01-test-attempt'",
+            "disposition='reported_input_problem'",
+            "configuration_id='remote'",
+            "attempted_configuration_ids=('remote',)",
         ):
             self.assertIn(fact, message)
         self.assertNotIn(REPORTED_MESSAGE, message)
