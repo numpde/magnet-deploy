@@ -2975,14 +2975,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(logs.records[0].levelname, "ERROR")
         message = logs.records[0].getMessage()
-        self.assertTrue(
-            message.startswith(
-                "provider_event=analysis_implementation_activation_failed "
-            )
+        self.assertIn(
+            "provider_event='analysis_implementation_activation_failed'",
+            message,
         )
-        self.assertIn("implementation_ref=fixture", message)
-        self.assertIn("analysis_kind_ref=fixture_analysis", message)
-        self.assertIn("reason=runtime_construction_failed", message)
+        self.assertIn("implementation_ref='fixture'", message)
+        self.assertIn("analysis_kind_ref='fixture_analysis'", message)
+        self.assertIn("reason='runtime_construction_failed'", message)
         self.assertNotIn("private constructor defect", message)
         runtime.aclose.assert_not_awaited()
 
@@ -3003,7 +3002,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(logs.records[0].levelname, "ERROR")
         message = logs.records[0].getMessage()
-        self.assertIn("reason=resource_preparation_failed", message)
+        self.assertIn("reason='resource_preparation_failed'", message)
         self.assertNotIn("/private/path", message)
         self.assertNotIn("api_key", message)
         runtime.aclose.assert_awaited_once_with()

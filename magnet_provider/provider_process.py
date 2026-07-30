@@ -2562,9 +2562,12 @@ def _report_implementation_activation_failure(
     event_logging: ProviderEventLogging,
 ) -> None:
     event_logging.analysis_implementation_activation_failed(
-        "provider_event=analysis_implementation_activation_failed "
-        f"implementation_ref={identity.implementation_ref} "
-        f"analysis_kind_ref={identity.analysis_kind_ref} reason={reason}"
+        event_message(
+            provider_event="analysis_implementation_activation_failed",
+            implementation_ref=identity.implementation_ref,
+            analysis_kind_ref=identity.analysis_kind_ref,
+            reason=reason,
+        )
     )
 
 
