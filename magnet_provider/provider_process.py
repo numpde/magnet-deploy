@@ -2477,10 +2477,8 @@ def main(
             match command:
                 case "run":
                     operation = partial(_run_provider, product)
-                    failure_event = "process_failed"
                 case "validate-startup":
                     operation = partial(_validate_startup, product)
-                    failure_event = "startup_validation_failed"
             try:
                 return asyncio.run(
                     operation(
@@ -2489,38 +2487,39 @@ def main(
                     )
                 )
             except _AnalysisImplementationPreparationStartupError as error:
-                _LOGGER.error(
-                    "provider_event=%s startup_stage=%s implementation_ref=%s "
-                    "analysis_kind_ref=%s preparation_stage=%s reason=%s",
-                    failure_event,
-                    error.stage,
-                    error.identity.implementation_ref,
-                    error.identity.analysis_kind_ref,
-                    error.preparation_stage,
-                    error.detail,
+                failure_facts = (
+                    f"startup_stage={error.stage} "
+                    f"implementation_ref={error.identity.implementation_ref} "
+                    f"analysis_kind_ref={error.identity.analysis_kind_ref} "
+                    f"preparation_stage={error.preparation_stage} "
+                    f"reason={error.detail}"
                 )
-                return 2
             except _InvalidAnalysisRuntimeOwnerStartupError as error:
-                _LOGGER.error(
-                    "provider_event=%s startup_stage=%s implementation_ref=%s "
-                    "analysis_kind_ref=%s reason=%s",
-                    failure_event,
-                    error.stage,
-                    error.identity.implementation_ref,
-                    error.identity.analysis_kind_ref,
-                    error.detail,
+                failure_facts = (
+                    f"startup_stage={error.stage} "
+                    f"implementation_ref={error.identity.implementation_ref} "
+                    f"analysis_kind_ref={error.identity.analysis_kind_ref} "
+                    f"reason={error.detail}"
                 )
-                return 2
             except _StartupValidationError as error:
-                _LOGGER.error(
-                    "provider_event=%s startup_stage=%s reason=%r",
-                    failure_event,
-                    error.stage,
-                    error.detail,
+                failure_facts = (
+                    f"startup_stage={error.stage} reason={error.detail!r}"
                 )
-                return 2
             except Exception:
-                _LOGGER.error("provider_event=%s", failure_event)
-                return 2
+                failure_facts = ""
+            # Command failure is observed only after the operation has ended.
+            # Load once here so subtype-specific evidence and the command's
+            # destination cannot see different policy snapshots.
+            event_logging = ProviderEventLogging.load()
+            if command == "run":
+                message = "provider_event=process_failed"
+                report_failure = event_logging.process_failed
+            else:
+                message = "provider_event=startup_validation_failed"
+                report_failure = event_logging.startup_validation_failed
+            if failure_facts:
+                message += f" {failure_facts}"
+            report_failure(message)
+            return 2
         case _:
             return _usage(program_name)

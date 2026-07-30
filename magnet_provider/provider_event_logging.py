@@ -228,6 +228,22 @@ class ProviderEventLogging:
     """
     startup_validated: _EventLogger = field(repr=False)
 
+    """Log the safe terminal diagnosis for a failed provider run command.
+
+    Specific startup boundaries may add their closed stage and implementation
+    evidence. Unexpected exceptions intentionally collapse to the event name so
+    private runtime details do not enter the operator log.
+    """
+    process_failed: _EventLogger = field(repr=False)
+
+    """Log the safe terminal diagnosis for failed offline startup validation.
+
+    The evidence rules match runtime startup, but this destination remains
+    separate so operators can distinguish a rejected preflight command from a
+    provider process that failed while starting or serving.
+    """
+    startup_validation_failed: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -256,6 +272,8 @@ class ProviderEventLogging:
             provider_hello_published=cls._info,
             analysis_implementation_activation_failed=cls._error,
             startup_validated=cls._info,
+            process_failed=cls._error,
+            startup_validation_failed=cls._error,
         )
 
     @staticmethod
