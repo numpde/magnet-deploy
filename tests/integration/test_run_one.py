@@ -3963,23 +3963,15 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 self.assertIs(type(result), result_type)
-                if type(result) is ExistingInProgress:
-                    self.assertEqual(
-                        result.provider_attempt_key,
-                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
-                    )
-                    self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
-                else:
-                    self.assertIs(type(result), ExistingTerminal)
-                    self.assertEqual(result.start_receipt.disposition, disposition)
-                    self.assertEqual(
-                        result.start_receipt.provider_attempt_key,
-                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
-                    )
-                    self.assertEqual(
-                        result.start_receipt.execution_attempt_ref,
-                        EXECUTION_ATTEMPT_REF,
-                    )
+                self.assertEqual(result.start_receipt.disposition, disposition)
+                self.assertEqual(
+                    result.start_receipt.provider_attempt_key,
+                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                )
+                self.assertEqual(
+                    result.start_receipt.execution_attempt_ref,
+                    EXECUTION_ATTEMPT_REF,
+                )
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.fail_command)

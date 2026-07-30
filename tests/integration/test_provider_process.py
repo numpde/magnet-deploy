@@ -571,7 +571,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                         'api_key = "test-secret"',
                         'model = "test-model"',
                         '',
-                    )
+                    ),
                 ),
                 encoding="utf-8",
             )
@@ -1772,9 +1772,14 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             (
                 ExistingInProgress(
-                    provider_attempt_key="attempt",
-                    execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-                    started_at=datetime(2026, 7, 29, tzinfo=UTC),
+                    AttemptStartReceipt(
+                        provider_attempt_key="attempt",
+                        execution_attempt_ref=(
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                        started_at=datetime(2026, 7, 29, tzinfo=UTC),
+                        disposition=StartDisposition.REPLAYED_IN_PROGRESS,
+                    )
                 ),
                 "held:attempt_in_progress",
                 "provider_event=attempt_in_progress provider_attempt_key=attempt "

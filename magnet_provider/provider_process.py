@@ -2129,17 +2129,13 @@ def _report_hold(
                     "true" if has_provider_execution_attempt else "false"
                 )
             }
-        case ExistingInProgress(
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-            started_at=started_at,
-        ):
+        case ExistingInProgress(start_receipt=receipt):
             status = "held:attempt_in_progress"
             event_code = "attempt_in_progress"
             facts = {
-                "provider_attempt_key": attempt_key,
-                "execution_attempt_ref": execution_attempt_ref,
-                "started_at": render_api_utc_timestamp(started_at),
+                "provider_attempt_key": receipt.provider_attempt_key,
+                "execution_attempt_ref": receipt.execution_attempt_ref,
+                "started_at": render_api_utc_timestamp(receipt.started_at),
             }
         case StartConflict(provider_attempt_key=attempt_key):
             status = "held:attempt_conflict"

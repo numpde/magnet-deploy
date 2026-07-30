@@ -268,24 +268,22 @@ class AnalysisRequest:
 
 @dataclass(frozen=True, slots=True)
 class ExistingInProgress:
-    """A replayed active Attempt and its API receipt time.
+    """A replayed active Attempt represented by its bound API receipt.
 
-    ``started_at`` is retained for operator evidence only. The replayed state,
-    not timestamp freshness, requires the provider to hold this lane.
+    The replayed state, not timestamp freshness, requires the provider to hold
+    this lane; ``started_at`` remains operator evidence on the receipt.
     """
 
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    started_at: datetime
+    start_receipt: AttemptStartReceipt
 
     def __post_init__(self) -> None:
-        _require_attempt_key(self.provider_attempt_key)
-        _require_execution_attempt_ref(self.execution_attempt_ref)
+        if type(self.start_receipt) is not AttemptStartReceipt:
+            raise ControllerValueError("start_receipt_type")
         if (
-            type(self.started_at) is not datetime
-            or self.started_at.tzinfo is not UTC
+            self.start_receipt.disposition
+            is not StartDisposition.REPLAYED_IN_PROGRESS
         ):
-            raise ControllerValueError("started_at_type")
+            raise ControllerValueError("existing_in_progress_receipt")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1532,11 +1530,7 @@ async def _run_one_lifecycle(
             ),
         ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
-        return ExistingInProgress(
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
-            started_at=start_receipt.started_at,
-        )
+        return ExistingInProgress(start_receipt)
     if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return ExistingTerminal(start_receipt)
 
