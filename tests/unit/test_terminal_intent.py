@@ -222,9 +222,9 @@ class FileTerminalIntentStoreTests(unittest.TestCase):
                 ) as logs:
                     self.assertIsNone(successor.load())
                 self.assertFalse(pending_path.exists())
-                self.assertIn(
-                    "provider_event=terminal_intent_incomplete_pending_discarded",
-                    "\n".join(logs.output),
+                self.assertEqual(
+                    [record.getMessage() for record in logs.records],
+                    ["provider_event='terminal_intent_incomplete_pending_discarded'"],
                 )
             finally:
                 successor.close()

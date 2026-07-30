@@ -183,8 +183,9 @@ class FileTerminalIntentStore:
                 # No valid command can be recovered from these bytes. Because
                 # they remain staging, retain() never authorized delivery.
                 self._discard_incomplete_pending()
+                provider_event = "terminal_intent_incomplete_pending_discarded"
                 event_logging.incomplete_terminal_intent_discarded(
-                    "provider_event=terminal_intent_incomplete_pending_discarded"
+                    f"{provider_event=}"
                 )
                 return None
             try:
