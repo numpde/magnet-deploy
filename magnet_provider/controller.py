@@ -1425,7 +1425,7 @@ async def _run_one_lifecycle(
         raise FatalRunError("processor_analysis_kind_ref")
     if processor_analysis_kind_ref != analysis_kind_ref:
         raise FatalRunError("processor_analysis_kind_mismatch")
-    attempt_key = derive_provider_attempt_key(
+    provider_attempt_key = derive_provider_attempt_key(
         provider_ref=provider_ref,
         run_generation_fingerprint=generation_fingerprint,
         job_ref=feed.job_ref,
@@ -1470,14 +1470,14 @@ async def _run_one_lifecycle(
     start_command = prepare_attempt_start(
         job_ref=feed.job_ref,
         provider_ref=provider_ref,
-        provider_attempt_key=attempt_key,
+        provider_attempt_key=provider_attempt_key,
     )
     try:
         start_outcome = await provider_client.start_attempt(start_command)
     except Exception:
         raise FatalRunError(
             "provider_start_delivery_exception",
-            reconciliation=StartReconciliationNeeded(attempt_key),
+            reconciliation=StartReconciliationNeeded(provider_attempt_key),
         ) from None
     if type(start_outcome) is ProviderProtocolFailure:
         start_reconciliation = None
@@ -1486,7 +1486,7 @@ async def _run_one_lifecycle(
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
             start_reconciliation = StartReconciliationNeeded(
-                attempt_key,
+                provider_attempt_key,
                 protocol_failure_reason=start_outcome.reason,
             )
         raise FatalRunError(
@@ -1498,12 +1498,12 @@ async def _run_one_lifecycle(
             start_outcome.commit_certainty
             is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
-            return StartReconciliationNeeded(attempt_key)
+            return StartReconciliationNeeded(provider_attempt_key)
         return StartNotDelivered()
     if type(start_outcome) is ProviderJobNotFound:
         return StaleSelection()
     if type(start_outcome) is ExecutionAttemptConflict:
-        return StartConflict(attempt_key)
+        return StartConflict(provider_attempt_key)
     try:
         start_receipt = parse_attempt_start_response(
             start_outcome,
@@ -1515,7 +1515,7 @@ async def _run_one_lifecycle(
             f"invalid_start_response:{exc.reason}",
             reconciliation=InvalidStartResponseEvidence(
                 reason=exc.reason,
-                provider_attempt_key=attempt_key,
+                provider_attempt_key=provider_attempt_key,
             ),
         ) from None
     except StartResponseDrift as exc:
@@ -1523,7 +1523,7 @@ async def _run_one_lifecycle(
             f"drifting_start_response:{exc.reason}",
             reconciliation=DriftingStartResponseEvidence(
                 reason=exc.reason,
-                provider_attempt_key=attempt_key,
+                provider_attempt_key=provider_attempt_key,
             ),
         ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
@@ -1532,12 +1532,10 @@ async def _run_one_lifecycle(
         return ExistingTerminal(start_receipt)
 
     provider_event = "attempt_started"
-    job_ref = feed.job_ref
-    provider_attempt_key = attempt_key
     execution_attempt_ref = start_receipt.execution_attempt_ref
     started_at = render_api_utc_timestamp(start_receipt.started_at)
     event_logging.attempt_started(
-        f"{provider_event=}; {job_ref=}; {provider_attempt_key=}; "
+        f"{provider_event=}; {feed.job_ref=}; {provider_attempt_key=}; "
         f"{execution_attempt_ref=}; {started_at=}"
     )
 
@@ -1595,10 +1593,9 @@ async def _run_one_lifecycle(
         # closed observation cause; the process root separately publishes the
         # resulting reconciliation hold.
         provider_event = "attempt_observation_failed"
-        failure_reason = exc.reason
         event_logging.attempt_observation_failed(
             f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {failure_reason=}"
+            f"{execution_attempt_ref=}; {exc.reason=}"
         )
         raise FatalRunError(
             f"{reason.value}:{exc.reason}",
@@ -1625,10 +1622,9 @@ async def _run_one_lifecycle(
     if type(outcome) is AnalysisUnavailable:
         reason = AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
         provider_event = "analysis_retry_boundary_violation"
-        unavailability_kind = outcome.kind
         event_logging.analysis_retry_boundary_violation(
             f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {unavailability_kind=}; "
+            f"{execution_attempt_ref=}; {outcome.kind=}; "
             f"{implementation_ref=}; {analysis_kind_ref=}"
         )
         raise FatalRunError(
@@ -1686,10 +1682,9 @@ async def _run_one_lifecycle(
         resolved_failure = failure_policy.resolve(outcome)
     except ControllerValueError as error:
         provider_event = "analysis_failure_policy_drift"
-        policy_reason = error.reason
         event_logging.analysis_failure_policy_drift(
             f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {failure_kind=}; {policy_reason=}"
+            f"{execution_attempt_ref=}; {failure_kind=}; {error.reason=}"
         )
         del outcome
         reason = AnalysisReconciliationReason.FAILURE_POLICY_DRIFT

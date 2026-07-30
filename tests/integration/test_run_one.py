@@ -865,7 +865,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     0
                 ].provider_attempt_key,
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-                "failure_reason": "attempt_succeeded_job_submitted",
+                "exc.reason": "attempt_succeeded_job_submitted",
             },
         )
 
@@ -2415,7 +2415,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             _structured_event_facts(messages[0]),
             {
                 "provider_event": "attempt_started",
-                "job_ref": JOB_REF,
+                "feed.job_ref": JOB_REF,
                 "provider_attempt_key": expected_attempt_key,
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "started_at": "2026-07-13T12:34:56.123456Z",
@@ -3572,7 +3572,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     0
                 ].provider_attempt_key,
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-                "unavailability_kind": "interpreter_unavailable",
+                "outcome.kind": "interpreter_unavailable",
                 "implementation_ref": "e01",
                 "analysis_kind_ref": ANALYSIS_KIND_REF,
             },
@@ -3672,7 +3672,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 "provider_attempt_key": client.start_command.provider_attempt_key,
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
                 "failure_kind": FAILURE_KIND,
-                "policy_reason": "analysis_failure_message_missing",
+                "error.reason": "analysis_failure_message_missing",
             },
         )
 
@@ -3752,7 +3752,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for message in messages:
             self.assertNotIn("private", message)
             self.assertNotIn("opaque generic result", message)
-        self.assertEqual(event_facts[0]["job_ref"], JOB_REF)
+        self.assertEqual(event_facts[0]["feed.job_ref"], JOB_REF)
         self.assertEqual(
             event_facts[-1]["provider_attempt_key"], expected_attempt_key
         )
