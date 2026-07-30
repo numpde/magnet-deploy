@@ -116,6 +116,14 @@ class ProviderEventLogging:
     """
     terminal_intent_store_failed: _EventLogger = field(repr=False)
 
+    """Log one process-owned cleanup operation that did not finish cleanly.
+
+    The cleanup campaign continues through later owners despite this warning.
+    The message contains only closed operation, resource, and implementation
+    facts; private exception text remains outside the operator log.
+    """
+    cleanup_failed: _EventLogger = field(repr=False)
+
     """Log why Attempt observation could no longer authorize local work.
 
     The message contains only the closed observation reason and Attempt
@@ -258,6 +266,7 @@ class ProviderEventLogging:
             attempt_completed=cls._info,
             attempt_failed=cls._info,
             terminal_intent_store_failed=cls._warning,
+            cleanup_failed=cls._warning,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,

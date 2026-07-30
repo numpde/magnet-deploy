@@ -136,11 +136,12 @@ from magnet_provider.provider_process import (
     _join_task,
     _validate_startup,
 )
-from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_hello import (
     PreparedProviderHello,
     ProviderHelloUnavailable,
 )
+from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import ProviderExecutionPlan, ProviderProduct
 from magnet_provider_products.default import PRODUCT
 from magnet_provider.startup_documents import (
@@ -208,23 +209,35 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         failures = set()
         first = _named_owner(E01_DEFINITION.identity)
         second = _named_owner(_FIXTURE_IDENTITY)
-        with patch("magnet_provider.provider_process._event") as event:
-            _report_cleanup_failure(failures, operation="runner_close", owner=first)
-            _report_cleanup_failure(failures, operation="runner_close", owner=first)
-            _report_cleanup_failure(failures, operation="runner_close", owner=second)
+        event_logging = ProviderEventLogging.load()
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
+            for owner in (first, first, second):
+                _report_cleanup_failure(
+                    failures,
+                    event_logging=event_logging,
+                    operation="runner_close",
+                    identity=owner.identity,
+                    resource_name="runtime",
+                )
 
-        self.assertEqual(
-            event.call_args_list,
+        self.assertCountEqual(
+            [_logged_event(record) for record in logs.records],
             [
-                call(
-                    "cleanup_failed",
-                    operation="runner_close",
-                    **_cleanup_facts(E01_DEFINITION.identity),
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "runner_close",
+                        **_cleanup_facts(E01_DEFINITION.identity),
+                    },
                 ),
-                call(
-                    "cleanup_failed",
-                    operation="runner_close",
-                    **_cleanup_facts(_FIXTURE_IDENTITY),
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "runner_close",
+                        **_cleanup_facts(_FIXTURE_IDENTITY),
+                    },
                 ),
             ],
         )
@@ -2780,13 +2793,25 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         events, stores, second = _unexpected_store_close_fixture()
         failures: set[tuple[str | None, str | None, str]] = set()
-        with patch("magnet_provider.provider_process._event") as event:
-            _close_terminal_intent_stores(stores, failures=failures)
+        event_logging = ProviderEventLogging.load()
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
+            _close_terminal_intent_stores(
+                stores,
+                event_logging=event_logging,
+                failures=failures,
+            )
         self.assertEqual(events, ["second_close", "first_close"])
-        event.assert_called_once_with(
-            "cleanup_failed",
-            operation="terminal_intent_store_close",
-            **_cleanup_facts(second, "terminal_intent_store"),
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(
+            _logged_event(logs.records[0]),
+            (
+                "WARNING",
+                {
+                    "provider_event": "cleanup_failed",
+                    "operation": "terminal_intent_store_close",
+                    **_cleanup_facts(second, "terminal_intent_store"),
+                },
+            ),
         )
 
     async def test_activation_failure_stops_and_joins_live_sibling(self) -> None:
@@ -3010,7 +3035,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             loop,
             "remove_signal_handler",
             side_effect=remove_handler,
-        ), patch("magnet_provider.provider_process._event") as event:
+        ), patch(
+            "magnet_provider.provider_process._event"
+        ) as event, self.assertLogs(
+            "magnet_provider", logging.WARNING
+        ) as cleanup_logs:
             with self.assertRaises(RuntimeError) as raised:
                 await _run_provider(
                     PRODUCT,
@@ -3065,24 +3094,44 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             [
                 call("provider_operations_failed"),
                 call("status_publish_failed"),
-                call("cleanup_failed", operation="server_http_close"),
-                call(
-                    "cleanup_failed",
-                    operation="interpreter_response_release_join",
-                    **_e01_cleanup_facts(),
+            ],
+        )
+        self.assertCountEqual(
+            [_logged_event(record) for record in cleanup_logs.records],
+            [
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "server_http_close",
+                    },
                 ),
-                call(
-                    "cleanup_failed",
-                    operation="provider_response_cleanup_join",
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "interpreter_response_release_join",
+                        **_e01_cleanup_facts(),
+                    },
                 ),
-                call(
-                    "cleanup_failed",
-                    operation="terminal_intent_store_close",
-                    reason="filesystem_unavailable",
-                    **_cleanup_facts(
-                        E01_DEFINITION.identity,
-                        "terminal_intent_store",
-                    ),
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "provider_response_cleanup_join",
+                    },
+                ),
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "terminal_intent_store_close",
+                        "reason": "filesystem_unavailable",
+                        **_cleanup_facts(
+                            E01_DEFINITION.identity,
+                            "terminal_intent_store",
+                        ),
+                    },
                 ),
             ],
         )
@@ -4348,11 +4397,13 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             NamedAnalysisRuntimeOwner(_FIXTURE_IDENTITY, second_runtime),
         )
 
-        with patch("magnet_provider.provider_process._event") as event:
+        event_logging = ProviderEventLogging.load()
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
             closing = asyncio.create_task(
                 _close_server_and_implementations(
                     server_http,
                     owners,
+                    event_logging=event_logging,
                     failures=cleanup_failures,
                     interrupt_runtime=True,
                 )
@@ -4382,18 +4433,30 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.assertCountEqual(
-            event.call_args_list,
+            [_logged_event(record) for record in logs.records],
             [
-                call("cleanup_failed", operation="server_http_close"),
-                call(
-                    "cleanup_failed",
-                    operation="analysis_runtime_close",
-                    **_e01_cleanup_facts(),
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "server_http_close",
+                    },
                 ),
-                call(
-                    "cleanup_failed",
-                    operation="analysis_runtime_close",
-                    **_cleanup_facts(_FIXTURE_IDENTITY),
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "analysis_runtime_close",
+                        **_e01_cleanup_facts(),
+                    },
+                ),
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": "analysis_runtime_close",
+                        **_cleanup_facts(_FIXTURE_IDENTITY),
+                    },
                 ),
             ],
         )
@@ -4773,6 +4836,13 @@ def _cleanup_facts(
         "runner_ref": identity.runner_ref,
         "resource_name": resource_name,
     }
+
+
+def _logged_event(record: logging.LogRecord) -> tuple[str, dict[str, str]]:
+    return (
+        record.levelname,
+        dict(field.split("=", 1) for field in record.getMessage().split()),
+    )
 
 
 def _named_owner(identity: AnalysisImplementationIdentity) -> NamedAnalysisRuntimeOwner:

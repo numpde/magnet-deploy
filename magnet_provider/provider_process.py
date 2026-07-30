@@ -426,14 +426,15 @@ class _InvalidAnalysisRuntimeOwnerStartupError(_StartupValidationError):
 def _report_cleanup_failure(
     failures: set[_CleanupFailureKey],
     *,
+    event_logging: ProviderEventLogging,
     operation: str,
     reason: str | None = None,
-    owner: NamedAnalysisRuntimeOwner | None = None,
+    identity: AnalysisImplementationIdentity | None = None,
+    resource_name: str | None = None,
 ) -> None:
-    """Retain and publish each safely named cleanup failure at most once."""
+    """Send each deduplicated failure through its cleanup campaign policy."""
 
-    owner_key = None if owner is None else owner.identity.implementation_ref
-    resource_name = None if owner is None else "runtime"
+    owner_key = None if identity is None else identity.implementation_ref
     failure_key = (owner_key, resource_name, operation)
     if failure_key in failures:
         return
@@ -441,9 +442,9 @@ def _report_cleanup_failure(
     facts = {"operation": operation}
     if reason is not None:
         facts["reason"] = reason
-    if owner is not None:
-        facts.update(_implementation_cleanup_facts(owner.identity, "runtime"))
-    _event("cleanup_failed", **facts)
+    if identity is not None and resource_name is not None:
+        facts.update(_implementation_cleanup_facts(identity, resource_name))
+    event_logging.cleanup_failed(_render_event("cleanup_failed", **facts))
 
 
 def _implementation_cleanup_facts(
@@ -461,44 +462,50 @@ def _implementation_cleanup_facts(
 def _close_terminal_intent_stores(
     stores: tuple[tuple[AnalysisImplementationIdentity, FileTerminalIntentStore], ...],
     *,
+    event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
 ) -> None:
     for identity, store in reversed(stores):
-        _close_terminal_intent_store(identity, store, failures)
+        _close_terminal_intent_store(
+            identity,
+            store,
+            event_logging=event_logging,
+            failures=failures,
+        )
 
 
 def _close_terminal_intent_store(
     identity: AnalysisImplementationIdentity,
     store: FileTerminalIntentStore,
+    *,
+    event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
 ) -> None:
     try:
         store.close()
     except TerminalIntentError as error:
-        _report_terminal_store_close_failure(identity, error.reason, failures)
+        _report_cleanup_failure(
+            failures,
+            event_logging=event_logging,
+            operation="terminal_intent_store_close",
+            reason=error.reason,
+            identity=identity,
+            resource_name="terminal_intent_store",
+        )
     except Exception:
-        _report_terminal_store_close_failure(identity, None, failures)
-
-
-def _report_terminal_store_close_failure(
-    identity: AnalysisImplementationIdentity,
-    reason: str | None,
-    failures: set[_CleanupFailureKey],
-) -> None:
-    operation = "terminal_intent_store_close"
-    key = (identity.implementation_ref, "terminal_intent_store", operation)
-    if key in failures:
-        return
-    failures.add(key)
-    facts = _implementation_cleanup_facts(identity, "terminal_intent_store")
-    if reason is not None:
-        facts["reason"] = reason
-    _event("cleanup_failed", operation=operation, **facts)
+        _report_cleanup_failure(
+            failures,
+            event_logging=event_logging,
+            operation="terminal_intent_store_close",
+            identity=identity,
+            resource_name="terminal_intent_store",
+        )
 
 
 async def _attempt_cleanup(
     cleanup: Awaitable[None],
     *,
+    event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
     operation: str,
 ) -> None:
@@ -509,6 +516,7 @@ async def _attempt_cleanup(
     except Exception:
         _report_cleanup_failure(
             failures,
+            event_logging=event_logging,
             operation=operation,
         )
 
@@ -517,16 +525,27 @@ async def _attempt_runtime_cleanup(
     owner: NamedAnalysisRuntimeOwner,
     cleanup: Awaitable[None],
     *,
+    event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
 ) -> None:
     try:
         await cleanup
     except AnalysisRuntimeCleanupError as error:
         for operation in error.operations:
-            _report_cleanup_failure(failures, operation=operation, owner=owner)
+            _report_cleanup_failure(
+                failures,
+                event_logging=event_logging,
+                operation=operation,
+                identity=owner.identity,
+                resource_name="runtime",
+            )
     except Exception:
         _report_cleanup_failure(
-            failures, operation="analysis_runtime_close", owner=owner
+            failures,
+            event_logging=event_logging,
+            operation="analysis_runtime_close",
+            identity=owner.identity,
+            resource_name="runtime",
         )
 
 
@@ -573,6 +592,7 @@ async def _close_server_and_implementations(
     server_http: httpx.AsyncClient,
     runtime_owners: tuple[NamedAnalysisRuntimeOwner | None, ...],
     *,
+    event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
     interrupt_runtime: bool = False,
 ) -> None:
@@ -587,11 +607,13 @@ async def _close_server_and_implementations(
 
     await _attempt_cleanup(
         server_http.aclose(),
+        event_logging=event_logging,
         failures=failures,
         operation="server_http_close",
     )
     await _close_analysis_runtimes(
         runtime_owners,
+        event_logging=event_logging,
         failures=failures,
         interrupt_runtime=interrupt_runtime,
     )
@@ -600,6 +622,7 @@ async def _close_server_and_implementations(
 async def _close_analysis_runtimes(
     runtime_owners: tuple[NamedAnalysisRuntimeOwner | None, ...],
     *,
+    event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
     interrupt_runtime: bool,
 ) -> None:
@@ -617,6 +640,7 @@ async def _close_analysis_runtimes(
                         if interrupt_runtime
                         else runtime_owner.aclose()
                     ),
+                    event_logging=event_logging,
                     failures=failures,
                 ),
                 name=f"provider-runtime-cleanup:{runtime_owner.identity.implementation_ref}",
@@ -773,37 +797,52 @@ async def _finalize_provider(
     installed_signal_handlers: tuple[signal.Signals, ...],
     failures: set[_CleanupFailureKey],
 ) -> None:
-    """Close process-owned resources in their established dependency order."""
+    """Close process-owned resources under one final-cleanup policy snapshot."""
 
+    event_logging = ProviderEventLogging.load()
     await _close_server_and_implementations(
         server_http,
         tuple(item.binding.runtime_owner for item in resources),
+        event_logging=event_logging,
         failures=failures,
     )
     if provider_client is not None:
         await _attempt_cleanup(
             provider_client.join_response_cleanup(),
+            event_logging=event_logging,
             failures=failures,
             operation="provider_response_cleanup_join",
         )
     if resources:
         _close_terminal_intent_stores(
             tuple((item.identity, item.terminal_intents) for item in resources),
+            event_logging=event_logging,
             failures=failures,
         )
-    _remove_signal_handlers(loop, installed_signal_handlers, failures)
+    _remove_signal_handlers(
+        loop,
+        installed_signal_handlers,
+        event_logging=event_logging,
+        failures=failures,
+    )
 
 
 def _remove_signal_handlers(
     loop: asyncio.AbstractEventLoop,
     handlers: tuple[signal.Signals, ...],
+    *,
+    event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
 ) -> None:
     for handled_signal in reversed(handlers):
         try:
             loop.remove_signal_handler(handled_signal)
         except Exception:
-            _report_cleanup_failure(failures, operation="signal_handler_remove")
+            _report_cleanup_failure(
+                failures,
+                event_logging=event_logging,
+                operation="signal_handler_remove",
+            )
 
 
 async def _run_process_operations(
@@ -916,10 +955,15 @@ async def _run_provider(
 
         async def force_close() -> None:
             forced_shutdown.set()
+            # Forced interruption is its own cleanup campaign. A fresh snapshot
+            # may differ from the later final-cleanup policy without splitting
+            # the related failures reported within either campaign.
+            event_logging = ProviderEventLogging.load()
             cleanup = asyncio.create_task(
                 _close_server_and_implementations(
                     server_http,
                     tuple(item.binding.runtime_owner for item in resources),
+                    event_logging=event_logging,
                     failures=cleanup_failures,
                     interrupt_runtime=True,
                 ),
@@ -2360,6 +2404,12 @@ async def _join_task(task: asyncio.Task[object]) -> None:
 def _event(code: str, **facts: str) -> None:
     """Render bounded, injection-safe tokens into Docker's message-only log."""
 
+    _LOGGER.info("%s", _render_event(code, **facts))
+
+
+def _render_event(code: str, **facts: str) -> str:
+    """Render bounded, injection-safe facts without choosing their destination."""
+
     if _OPERATOR_NAME.fullmatch(code) is None or any(
         _OPERATOR_NAME.fullmatch(name) is None
         or type(value) is not str
@@ -2369,7 +2419,7 @@ def _event(code: str, **facts: str) -> None:
         raise ValueError("operator event facts must be bounded safe tokens")
     parts = [f"provider_event={code}"]
     parts.extend(f"{name}={value}" for name, value in facts.items())
-    _LOGGER.info("%s", " ".join(parts))
+    return " ".join(parts)
 
 
 def _implementation_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
