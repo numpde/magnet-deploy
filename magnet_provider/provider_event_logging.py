@@ -240,6 +240,34 @@ class ProviderEventLogging:
     """
     terminal_delivery_unavailable: _EventLogger = field(repr=False)
 
+    """Log that a complete feed traversal reached its configured page budget.
+
+    No Job beyond the observed pages is admitted. The message records whether
+    the traversal was prioritizing Jobs with an existing provider Attempt.
+    """
+    feed_capacity_reached: _EventLogger = field(repr=False)
+
+    """Log that Server A already has an in-progress Attempt for the Job.
+
+    The provider holds this analysis lane instead of starting duplicate work.
+    The message contains the authoritative Attempt identity and start time.
+    """
+    attempt_in_progress: _EventLogger = field(repr=False)
+
+    """Log that Attempt start conflicted with the selected provider key.
+
+    The conflict leaves no authorized local execution path, so the provider
+    holds the lane with the safe provider-attempt identity returned upstream.
+    """
+    attempt_conflict: _EventLogger = field(repr=False)
+
+    """Log closed evidence that requires operator reconciliation.
+
+    The message identifies the affected implementation and the bounded stage,
+    reason, and command evidence retained after private inputs were released.
+    """
+    reconciliation_required: _EventLogger = field(repr=False)
+
     """Log why Attempt observation could no longer authorize local work.
 
     The message contains only the closed observation reason and Attempt
@@ -399,6 +427,10 @@ class ProviderEventLogging:
             terminal_retention_unavailable=cls._info,
             terminal_retirement_unavailable=cls._info,
             terminal_delivery_unavailable=cls._info,
+            feed_capacity_reached=cls._info,
+            attempt_in_progress=cls._info,
+            attempt_conflict=cls._info,
+            reconciliation_required=cls._info,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,

@@ -1352,24 +1352,28 @@ async def _admit_serially(
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
     try:
-        if stop_event.is_set():
-            return 0
-        readiness_event_logging = ProviderEventLogging.load()
-        if not await _wait_for_processor_ready(
-            implementation,
-            event_logging=readiness_event_logging,
-            starts_unavailable=False,
-            status_board=status_board,
-            poll_interval=poll_interval,
-            pace=pace,
-        ):
-            return 0
         awaiting_feed_recovery = True
         # Traverse Jobs with prior provider attempts once so current-generation
         # keys replay or are admitted before steady never-attempted polling.
         # Only a clean exhaustion proves it is safe to switch views.
         has_provider_execution_attempt = True
+        first_traversal = True
         while not stop_event.is_set():
+            # Each complete feed traversal is one admission observation. The
+            # initial readiness gate belongs to the first traversal; later
+            # traversals may observe a refreshed event disposition.
+            traversal_event_logging = ProviderEventLogging.load()
+            if first_traversal:
+                first_traversal = False
+                if not await _wait_for_processor_ready(
+                    implementation,
+                    event_logging=traversal_event_logging,
+                    starts_unavailable=False,
+                    status_board=status_board,
+                    poll_interval=poll_interval,
+                    pace=pace,
+                ):
+                    return 0
             traversal = traverse_job_feed(
                 implementation.authority.generation,
                 has_provider_execution_attempt=has_provider_execution_attempt,
@@ -1410,9 +1414,9 @@ async def _admit_serially(
                     case JobFeedPageBudgetReached():
                         return await _hold(
                             status_board,
-                            implementation.identity.implementation_ref,
                             feed_outcome,
                             identity=implementation.identity,
+                            event_logging=traversal_event_logging,
                         )
                     case JobFeedUnavailable():
                         if not awaiting_feed_recovery:
@@ -1610,9 +1614,9 @@ async def _recover_terminal_intent(
             )
         return await _hold(
             status_board,
-            identity.implementation_ref,
             error.reconciliation,
             identity=identity,
+            event_logging=event_logging,
         )
     if type(outcome) in (
         CompleteReconciliationNeeded,
@@ -1620,9 +1624,9 @@ async def _recover_terminal_intent(
     ):
         return await _hold(
             status_board,
-            identity.implementation_ref,
             outcome,
             identity=identity,
+            event_logging=event_logging,
         )
     if type(outcome) not in (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled):
         raise FatalRunError("terminal_intent_recovery_outcome")
@@ -1930,21 +1934,29 @@ async def _run_selected_job(
                 return 1
             if control.terminal_retry_error is not None:
                 if error.reconciliation is not None:
-                    _report_hold(error.reconciliation, identity=identity)
+                    _report_hold(
+                        error.reconciliation,
+                        identity=identity,
+                        event_logging=event_logging,
+                    )
                 raise control.terminal_retry_error
             if error.reconciliation is None:
                 raise
             if control.operation_control_error is not None:
-                _report_hold(error.reconciliation, identity=identity)
+                _report_hold(
+                    error.reconciliation,
+                    identity=identity,
+                    event_logging=event_logging,
+                )
                 raise control.operation_control_error
             # The controller has already removed private command/input data
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
             return await _hold(
                 status_board,
-                identity.implementation_ref,
                 error.reconciliation,
                 identity=identity,
+                event_logging=event_logging,
             )
         if control.terminal_retry_error is not None:
             if type(outcome) not in {
@@ -1952,7 +1964,11 @@ async def _run_selected_job(
                 FailReconciliationNeeded,
             }:
                 raise FatalRunError("terminal_retry_outcome")
-            _report_hold(outcome, identity=identity)
+            _report_hold(
+                outcome,
+                identity=identity,
+                event_logging=event_logging,
+            )
             raise control.terminal_retry_error
         if control.operation_control_error is not None:
             if type(outcome) in {
@@ -1960,7 +1976,11 @@ async def _run_selected_job(
                 CompleteReconciliationNeeded,
                 FailReconciliationNeeded,
             }:
-                _report_hold(outcome, identity=identity)
+                _report_hold(
+                    outcome,
+                    identity=identity,
+                    event_logging=event_logging,
+                )
             raise control.operation_control_error
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt() | JobCancelled():
@@ -2020,9 +2040,9 @@ async def _run_selected_job(
             case ExistingInProgress() | StartConflict():
                 return await _hold(
                     status_board,
-                    identity.implementation_ref,
                     outcome,
                     identity=identity,
+                    event_logging=event_logging,
                 )
             case (
                 StartReconciliationNeeded()
@@ -2032,9 +2052,9 @@ async def _run_selected_job(
             ):
                 return await _hold(
                     status_board,
-                    identity.implementation_ref,
                     outcome,
                     identity=identity,
+                    event_logging=event_logging,
                 )
             case _:
                 raise FatalRunError("unexpected_run_outcome")
@@ -2256,6 +2276,7 @@ def _report_hold(
     outcome: _HoldOutcome,
     *,
     identity: AnalysisImplementationIdentity,
+    event_logging: ProviderEventLogging,
 ) -> str:
     """Report one closed hold fact and return its health-facing status."""
 
@@ -2265,6 +2286,7 @@ def _report_hold(
         ):
             status = "unready:feed_capacity"
             event_code = "feed_capacity_reached"
+            destination = event_logging.feed_capacity_reached
             facts = {
                 "has_provider_execution_attempt": (
                     "true" if has_provider_execution_attempt else "false"
@@ -2273,6 +2295,7 @@ def _report_hold(
         case ExistingInProgress(start_receipt=receipt):
             status = "held:attempt_in_progress"
             event_code = "attempt_in_progress"
+            destination = event_logging.attempt_in_progress
             facts = {
                 "provider_attempt_key": receipt.provider_attempt_key,
                 "execution_attempt_ref": receipt.execution_attempt_ref,
@@ -2281,31 +2304,37 @@ def _report_hold(
         case StartConflict(provider_attempt_key=attempt_key):
             status = "held:attempt_conflict"
             event_code = "attempt_conflict"
+            destination = event_logging.attempt_conflict
             facts = {"provider_attempt_key": attempt_key}
         case _:
             status = "held:reconciliation"
             event_code = "reconciliation_required"
+            destination = event_logging.reconciliation_required
             facts = _reconciliation_operator_facts(
                 cast(ReconciliationEvidence, outcome)
             )
             facts.update(_implementation_event_facts(identity))
     # Emit evidence before the status write so its diagnostic survives a local
     # publication failure without introducing a second reporting schema.
-    _event(event_code, **facts)
+    destination(_render_event(event_code, **facts))
     return status
 
 
 async def _hold(
     status_board: AnalysisLaneStatusBoard,
-    implementation_ref: str,
     outcome: _HoldOutcome,
     *,
     identity: AnalysisImplementationIdentity,
+    event_logging: ProviderEventLogging,
 ) -> int:
     stop_event = status_board.stop_event
-    status = _report_hold(outcome, identity=identity)
+    status = _report_hold(
+        outcome,
+        identity=identity,
+        event_logging=event_logging,
+    )
     status_board.set_hold(
-        implementation_ref=implementation_ref,
+        implementation_ref=identity.implementation_ref,
         status=status,
     )
     await stop_event.wait()
