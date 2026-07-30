@@ -2125,10 +2125,10 @@ async def _wait_for_processor_ready(
     return False
 
 
-def _reconciliation_operator_facts(
+def _render_reconciliation_operator_evidence(
     outcome: ReconciliationEvidence,
-) -> dict[str, str]:
-    """Project only the bounded facts owned by the operator event surface.
+) -> str:
+    """Render only the bounded facts owned by the operator event surface.
 
     Validated response objects and private ``FatalRunError`` details are
     deliberately excluded. An added evidence type must choose its projection
@@ -2137,140 +2137,122 @@ def _reconciliation_operator_facts(
 
     protocol_failure_reason: ProviderProtocolFailureReason | None = None
     match outcome:
-        case StartReconciliationNeeded(
-            provider_attempt_key=attempt_key,
-            protocol_failure_reason=protocol_failure_reason,
-        ) if type(outcome) is StartReconciliationNeeded:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "start",
-                "reconciliation_evidence": "required",
-            }
-        case AnalysisReconciliationNeeded(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-        ) if type(outcome) is AnalysisReconciliationNeeded:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "analysis",
-                "reconciliation_evidence": "required",
-                "execution_attempt_ref": execution_attempt_ref,
-                "reconciliation_reason": reason.value,
-            }
-        case CompleteReconciliationNeeded(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-            protocol_failure_reason=protocol_failure_reason,
-        ) if type(outcome) is CompleteReconciliationNeeded:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "complete",
-                "reconciliation_evidence": "required",
-                "execution_attempt_ref": execution_attempt_ref,
-                "terminal_command_sha256": terminal_command_sha256,
-                "reconciliation_reason": reason.value,
-            }
-        case FailReconciliationNeeded(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-            protocol_failure_reason=protocol_failure_reason,
-        ) if type(outcome) is FailReconciliationNeeded:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "fail",
-                "reconciliation_evidence": "required",
-                "execution_attempt_ref": execution_attempt_ref,
-                "terminal_command_sha256": terminal_command_sha256,
-                "reconciliation_reason": reason.value,
-            }
-        case InvalidStartResponseEvidence(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-        ) if type(outcome) is InvalidStartResponseEvidence:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "start",
-                "reconciliation_evidence": "invalid_response",
-                "reconciliation_reason": reason,
-            }
-        case DriftingStartResponseEvidence(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-        ) if type(outcome) is DriftingStartResponseEvidence:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "start",
-                "reconciliation_evidence": "drifting_response",
-                "reconciliation_reason": reason,
-            }
-        case InvalidCompleteResponseEvidence(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        ) if type(outcome) is InvalidCompleteResponseEvidence:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "complete",
-                "reconciliation_evidence": "invalid_response",
-                "execution_attempt_ref": execution_attempt_ref,
-                "terminal_command_sha256": terminal_command_sha256,
-                "reconciliation_reason": reason,
-            }
-        case DriftingCompleteResponseEvidence(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        ) if type(outcome) is DriftingCompleteResponseEvidence:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "complete",
-                "reconciliation_evidence": "drifting_response",
-                "execution_attempt_ref": execution_attempt_ref,
-                "terminal_command_sha256": terminal_command_sha256,
-                "reconciliation_reason": reason,
-            }
-        case InvalidFailResponseEvidence(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        ) if type(outcome) is InvalidFailResponseEvidence:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "fail",
-                "reconciliation_evidence": "invalid_response",
-                "execution_attempt_ref": execution_attempt_ref,
-                "terminal_command_sha256": terminal_command_sha256,
-                "reconciliation_reason": reason,
-            }
-        case DriftingFailResponseEvidence(
-            reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=execution_attempt_ref,
-            terminal_command_sha256=terminal_command_sha256,
-        ) if type(outcome) is DriftingFailResponseEvidence:
-            facts = {
-                "provider_attempt_key": attempt_key,
-                "reconciliation_stage": "fail",
-                "reconciliation_evidence": "drifting_response",
-                "execution_attempt_ref": execution_attempt_ref,
-                "terminal_command_sha256": terminal_command_sha256,
-                "reconciliation_reason": reason,
-            }
+        case StartReconciliationNeeded() if (
+            type(outcome) is StartReconciliationNeeded
+        ):
+            reconciliation_stage = "start"
+            reconciliation_evidence = "required"
+            protocol_failure_reason = outcome.protocol_failure_reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}"
+            )
+        case AnalysisReconciliationNeeded() if (
+            type(outcome) is AnalysisReconciliationNeeded
+        ):
+            reconciliation_stage = "analysis"
+            reconciliation_evidence = "required"
+            reconciliation_reason = outcome.reason.value
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
+                f"{reconciliation_reason=}"
+            )
+        case CompleteReconciliationNeeded() if (
+            type(outcome) is CompleteReconciliationNeeded
+        ):
+            reconciliation_stage = "complete"
+            reconciliation_evidence = "required"
+            reconciliation_reason = outcome.reason.value
+            protocol_failure_reason = outcome.protocol_failure_reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
+                f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
+            )
+        case FailReconciliationNeeded() if (
+            type(outcome) is FailReconciliationNeeded
+        ):
+            reconciliation_stage = "fail"
+            reconciliation_evidence = "required"
+            reconciliation_reason = outcome.reason.value
+            protocol_failure_reason = outcome.protocol_failure_reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
+                f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
+            )
+        case InvalidStartResponseEvidence() if (
+            type(outcome) is InvalidStartResponseEvidence
+        ):
+            reconciliation_stage = "start"
+            reconciliation_evidence = "invalid_response"
+            reconciliation_reason = outcome.reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {reconciliation_reason=}"
+            )
+        case DriftingStartResponseEvidence() if (
+            type(outcome) is DriftingStartResponseEvidence
+        ):
+            reconciliation_stage = "start"
+            reconciliation_evidence = "drifting_response"
+            reconciliation_reason = outcome.reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {reconciliation_reason=}"
+            )
+        case InvalidCompleteResponseEvidence() if (
+            type(outcome) is InvalidCompleteResponseEvidence
+        ):
+            reconciliation_stage = "complete"
+            reconciliation_evidence = "invalid_response"
+            reconciliation_reason = outcome.reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
+                f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
+            )
+        case DriftingCompleteResponseEvidence() if (
+            type(outcome) is DriftingCompleteResponseEvidence
+        ):
+            reconciliation_stage = "complete"
+            reconciliation_evidence = "drifting_response"
+            reconciliation_reason = outcome.reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
+                f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
+            )
+        case InvalidFailResponseEvidence() if (
+            type(outcome) is InvalidFailResponseEvidence
+        ):
+            reconciliation_stage = "fail"
+            reconciliation_evidence = "invalid_response"
+            reconciliation_reason = outcome.reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
+                f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
+            )
+        case DriftingFailResponseEvidence() if (
+            type(outcome) is DriftingFailResponseEvidence
+        ):
+            reconciliation_stage = "fail"
+            reconciliation_evidence = "drifting_response"
+            reconciliation_reason = outcome.reason
+            message = (
+                f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
+                f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
+                f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
+            )
         case _:
             raise FatalRunError("unexpected_reconciliation_evidence")
     if protocol_failure_reason is not None:
         # Only this closed enum crosses the operator boundary; arbitrary remote
         # response or exception text remains private.
-        facts["protocol_failure_reason"] = protocol_failure_reason.value
-    return facts
+        message += f"; {protocol_failure_reason.value=}"
+    return message
 
 
 def _report_hold(
@@ -2306,11 +2288,8 @@ def _report_hold(
             return f"held:{provider_event}"
         case _:
             provider_event = "reconciliation_required"
-            facts = _reconciliation_operator_facts(
+            rendered_evidence = _render_reconciliation_operator_evidence(
                 cast(ReconciliationEvidence, outcome)
-            )
-            rendered_evidence = "; ".join(
-                f"{name}={value!r}" for name, value in facts.items()
             )
             event_logging.reconciliation_required(
                 f"{provider_event=}; {rendered_evidence}; "

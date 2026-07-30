@@ -1902,13 +1902,19 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 },
             ),
             (
-                StartReconciliationNeeded("attempt"),
+                StartReconciliationNeeded(
+                    "attempt",
+                    protocol_failure_reason=(
+                        ProviderProtocolFailureReason.AUTHENTICATION_FAILED
+                    ),
+                ),
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "start",
                     "reconciliation_evidence": "required",
+                    "protocol_failure_reason.value": "authentication_failed",
                 },
             ),
             (
@@ -1925,10 +1931,10 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "analysis",
                     "reconciliation_evidence": "required",
-                    "execution_attempt_ref": (
+                    "outcome.execution_attempt_ref": (
                         "execution_attempt:sha256:" + "0" * 64
                     ),
                     "reconciliation_reason": "analysis_indeterminate",
@@ -1945,7 +1951,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "start",
                     "reconciliation_evidence": "invalid_response",
                     "reconciliation_reason": "invalid_response_json",
@@ -1962,7 +1968,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "start",
                     "reconciliation_evidence": "drifting_response",
                     "reconciliation_reason": "job_ref_mismatch",
@@ -1983,13 +1989,13 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "complete",
                     "reconciliation_evidence": "invalid_response",
-                    "execution_attempt_ref": (
+                    "outcome.execution_attempt_ref": (
                         "execution_attempt:sha256:" + "0" * 64
                     ),
-                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "outcome.terminal_command_sha256": "sha256:" + "1" * 64,
                     "reconciliation_reason": "invalid_response_json",
                 },
             ),
@@ -2008,13 +2014,13 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "complete",
                     "reconciliation_evidence": "drifting_response",
-                    "execution_attempt_ref": (
+                    "outcome.execution_attempt_ref": (
                         "execution_attempt:sha256:" + "0" * 64
                     ),
-                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "outcome.terminal_command_sha256": "sha256:" + "1" * 64,
                     "reconciliation_reason": "result_fingerprint_mismatch",
                 },
             ),
@@ -2033,13 +2039,13 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "fail",
                     "reconciliation_evidence": "invalid_response",
-                    "execution_attempt_ref": (
+                    "outcome.execution_attempt_ref": (
                         "execution_attempt:sha256:" + "0" * 64
                     ),
-                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "outcome.terminal_command_sha256": "sha256:" + "1" * 64,
                     "reconciliation_reason": "invalid_response_json",
                 },
             ),
@@ -2058,13 +2064,13 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "fail",
                     "reconciliation_evidence": "drifting_response",
-                    "execution_attempt_ref": (
+                    "outcome.execution_attempt_ref": (
                         "execution_attempt:sha256:" + "0" * 64
                     ),
-                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "outcome.terminal_command_sha256": "sha256:" + "1" * 64,
                     "reconciliation_reason": "failure_message_mismatch",
                 },
             ),
@@ -2088,15 +2094,15 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "complete",
                     "reconciliation_evidence": "required",
-                    "execution_attempt_ref": (
+                    "outcome.execution_attempt_ref": (
                         "execution_attempt:sha256:" + "0" * 64
                     ),
-                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "outcome.terminal_command_sha256": "sha256:" + "1" * 64,
                     "reconciliation_reason": "delivery_proven_not_committed",
-                    "protocol_failure_reason": "authentication_failed",
+                    "protocol_failure_reason.value": "authentication_failed",
                 },
             ),
             (
@@ -2116,13 +2122,13 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:reconciliation",
                 {
                     "provider_event": "reconciliation_required",
-                    "provider_attempt_key": "attempt",
+                    "outcome.provider_attempt_key": "attempt",
                     "reconciliation_stage": "fail",
                     "reconciliation_evidence": "required",
-                    "execution_attempt_ref": (
+                    "outcome.execution_attempt_ref": (
                         "execution_attempt:sha256:" + "0" * 64
                     ),
-                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "outcome.terminal_command_sha256": "sha256:" + "1" * 64,
                     "reconciliation_reason": "delivery_commit_possible",
                 },
             ),
@@ -2460,13 +2466,15 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "reconciliation_required",
-                        "provider_attempt_key": "attempt",
+                        "outcome.provider_attempt_key": "attempt",
                         "reconciliation_stage": "complete",
                         "reconciliation_evidence": "required",
-                        "execution_attempt_ref": (
+                        "outcome.execution_attempt_ref": (
                             "execution_attempt:sha256:" + "0" * 64
                         ),
-                        "terminal_command_sha256": "sha256:" + "1" * 64,
+                        "outcome.terminal_command_sha256": (
+                            "sha256:" + "1" * 64
+                        ),
                         "reconciliation_reason": "delivery_commit_possible",
                         "identity.implementation_ref": (
                             _ADMISSION_IDENTITY.implementation_ref
@@ -4475,11 +4483,13 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "reconciliation_required",
-                        "provider_attempt_key": provider_attempt_key,
+                        "outcome.provider_attempt_key": provider_attempt_key,
                         "reconciliation_stage": "fail",
                         "reconciliation_evidence": "required",
-                        "execution_attempt_ref": command.execution_attempt_ref,
-                        "terminal_command_sha256": (
+                        "outcome.execution_attempt_ref": (
+                            command.execution_attempt_ref
+                        ),
+                        "outcome.terminal_command_sha256": (
                             "sha256:"
                             + sha256(command.canonical_body).hexdigest()
                         ),
@@ -4687,11 +4697,17 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "reconciliation_required",
-                        "provider_attempt_key": intent.provider_attempt_key,
+                        "outcome.provider_attempt_key": (
+                            intent.provider_attempt_key
+                        ),
                         "reconciliation_stage": "fail",
                         "reconciliation_evidence": "required",
-                        "execution_attempt_ref": command.execution_attempt_ref,
-                        "terminal_command_sha256": "sha256:" + "c" * 64,
+                        "outcome.execution_attempt_ref": (
+                            command.execution_attempt_ref
+                        ),
+                        "outcome.terminal_command_sha256": (
+                            "sha256:" + "c" * 64
+                        ),
                         "reconciliation_reason": "delivery_commit_possible",
                         "identity.implementation_ref": (
                             _ADMISSION_IDENTITY.implementation_ref
