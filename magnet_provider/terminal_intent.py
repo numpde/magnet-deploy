@@ -168,6 +168,9 @@ class FileTerminalIntentStore:
 
     def load(self) -> TerminalIntent | None:
         self._require_runtime_owner("load")
+        # One store inspection is one operator observation. Reuse its policy
+        # snapshot if repair emits an event instead of loading at the event site.
+        event_logging = ProviderEventLogging.load()
         raw, pending = self._read_slots("load")
         if raw is not None and pending is not None:
             raise TerminalIntentError(operation="load", reason="ambiguous_records")
@@ -180,7 +183,7 @@ class FileTerminalIntentStore:
                 # No valid command can be recovered from these bytes. Because
                 # they remain staging, retain() never authorized delivery.
                 self._discard_incomplete_pending()
-                ProviderEventLogging.load().incomplete_terminal_intent_discarded(
+                event_logging.incomplete_terminal_intent_discarded(
                     "provider_event=terminal_intent_incomplete_pending_discarded"
                 )
                 return None
