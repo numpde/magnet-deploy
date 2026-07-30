@@ -1570,7 +1570,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         processor.process = process
 
-        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(),
@@ -1945,7 +1945,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             return AnalysisUnavailable("interpreter_unavailable")
 
         processor.process = process
-        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+        with self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await asyncio.wait_for(
                 self._run_one(
                     _selection(),
@@ -2069,7 +2069,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             retries.append(1)
             return True
 
-        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(),
@@ -2132,7 +2132,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         async def retry() -> bool:
             return True
 
-        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(),
@@ -3390,7 +3390,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(calls)
         processor = _AnalysisScript(calls, PrivateOutcome())
 
-        with self.assertLogs("magnet_provider.controller", logging.ERROR) as logs:
+        with self.assertLogs("magnet_provider", logging.ERROR) as logs:
             with self.assertRaises(FatalRunError) as caught:
                 await self._run_one(
                     _selection(),

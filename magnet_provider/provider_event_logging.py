@@ -148,6 +148,53 @@ class ProviderEventLogging:
     """
     analysis_failure_held: _EventLogger = field(repr=False)
 
+    """Log the first unavailable outcome that starts analysis retry.
+
+    Local unready state has been published and a best-effort upstream condition
+    report has been attempted when this event is emitted. The message identifies
+    the implementation, Attempt, and kind entering the paced retry loop.
+    """
+    analysis_retry_started: _EventLogger = field(repr=False)
+
+    """Log that the unavailable reason changed during one retry loop.
+
+    The message retains both closed kinds and the completed retry count. This is
+    a change in the observed outage, not a new Attempt or a second retry owner.
+    """
+    analysis_retry_kind_changed: _EventLogger = field(repr=False)
+
+    """Log successful recovery from an analysis-unavailability retry.
+
+    Local ready state has been published and the upstream condition clear was
+    attempted before this event. The recovered result then continues through
+    the existing success, failure, or reconciliation handling.
+    """
+    analysis_retry_recovered: _EventLogger = field(repr=False)
+
+    """Log that process control stopped analysis retry without a result.
+
+    The message names the control stage that declined publication or pacing.
+    The started Attempt remains for reconciliation because control failure must
+    not be projected as a scientific terminal outcome.
+    """
+    analysis_retry_stopped_by_control: _EventLogger = field(repr=False)
+
+    """Log cancellation of an active analysis retry task.
+
+    Cancellation is expected lifecycle control, so it has a destination
+    independent of warning-level retry stops. It deliberately issues no
+    condition clear; the message identifies task_cancelled as its stage.
+    """
+    analysis_retry_cancelled: _EventLogger = field(repr=False)
+
+    """Log a processor result outside the closed analysis outcome vocabulary.
+
+    The provider records only Attempt identities, never the unexpected object's
+    representation. The invalid carrier becomes a reconciliation failure rather
+    than being interpreted as a scientific result.
+    """
+    analysis_outcome_invalid: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -166,6 +213,12 @@ class ProviderEventLogging:
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,
             analysis_failure_held=cls._warning,
+            analysis_retry_started=cls._warning,
+            analysis_retry_kind_changed=cls._warning,
+            analysis_retry_recovered=cls._info,
+            analysis_retry_stopped_by_control=cls._warning,
+            analysis_retry_cancelled=cls._info,
+            analysis_outcome_invalid=cls._error,
         )
 
     @staticmethod
