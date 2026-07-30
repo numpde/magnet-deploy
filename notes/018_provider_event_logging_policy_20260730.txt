@@ -65,19 +65,18 @@ Freshness boundary
 
 The current implementation loads one ProviderEventLogging snapshot per
 non-success response observation. Both records from that response therefore
-use one policy, while the next response may observe a policy change. This is
-the current compromise between process-lifetime staleness and loading policy
-separately for every record.
+use one policy. Loading is currently pure and code-owned; this call boundary
+allows a later reloadable source to affect the next response without splitting
+one response across two policy snapshots.
 
 If loading later requires material file, database, or network I/O, the next
 boundary is a process-owned bounded refresh cache. Logging a response must not
 perform uncontrolled I/O, and policy must not become frozen for the lifetime
 of the process merely to avoid that I/O.
 
-The no-op callable is an explicit destination. It records the policy decision
-that an existing event category is intentionally not emitted. It is not a
-generic discard helper and must not be used to justify producing values that
-have no consumer.
+A no-op callable should be added only when a real event is intentionally
+suppressed. It then records an explicit policy decision; it must not become a
+generic discard helper for values that have no consumer.
 
 Trust remains local
 -------------------
@@ -126,8 +125,10 @@ Current authority
 
 The implemented authority and first consumer are in:
 
-    magnet_provider/provider_http.py
+    magnet_provider/provider_event_logging.py
         ProviderEventLogging
+
+    magnet_provider/provider_http.py
         _report_non_success_response
 
 The provider process logging setup admits reviewed package DEBUG records while
@@ -135,4 +136,3 @@ retaining unreviewed dependency output only at WARNING and above:
 
     magnet_provider/provider_process.py
         _configure_process_logging
-

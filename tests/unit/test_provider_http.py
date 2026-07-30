@@ -624,7 +624,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     stream=_BytesStream((b"unavailable",)),
                 )
                 with self.assertLogs(
-                    "magnet_provider.provider_http", level="INFO"
+                    "magnet_provider.provider_event_logging", level="INFO"
                 ) as logs:
                     outcome = await _start_with_response(response)
 
@@ -643,7 +643,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         with self.assertLogs(
-            "magnet_provider.provider_http", level="DEBUG"
+            "magnet_provider.provider_event_logging", level="DEBUG"
         ) as logs:
             await _start_with_response(_problem_response(400))
 
@@ -681,7 +681,7 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
     async def test_unusable_diagnostic_does_not_erase_problem(self) -> None:
         response = _problem_response(400, document_updates={"detail": ""})
         with self.assertLogs(
-            "magnet_provider.provider_http", level="DEBUG"
+            "magnet_provider.provider_event_logging", level="DEBUG"
         ) as logs:
             outcome = await _start_with_response(response)
 

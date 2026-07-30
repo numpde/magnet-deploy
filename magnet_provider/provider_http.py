@@ -14,11 +14,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from hashlib import sha256
 from ipaddress import IPv6Address, ip_address
-import logging
 import math
 import re
 from secrets import token_bytes
-from typing import Self
 from urllib.parse import quote, urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -66,6 +64,7 @@ from magnet_provider.provider_hello import (
     ProviderHelloUnavailable,
     parse_provider_hello_response,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.job_feed import (
     MAX_JOB_FEED_RESPONSE_BYTES,
     JobFeedPage,
@@ -100,47 +99,7 @@ _CREDENTIAL_REF = re.compile(
     re.ASCII,
 )
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
-_LOGGER = logging.getLogger(__name__)
 _REQUEST_BODY_TIMEOUT_STATUS = 408
-
-
-_EventLogger = Callable[[str], None]
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ProviderEventLogging:
-    """Select how one non-success response reports its two operator events.
-
-    Loading once per response is the current freshness-cost compromise: both
-    records agree, the next response can observe a policy change, and one
-    response never performs two potentially expensive policy loads. If loading
-    later acquires material I/O, move refresh ownership outward to a bounded
-    cache rather than freezing one process-lifetime snapshot.
-    """
-
-    endpoint_non_success: _EventLogger = field(repr=False)
-    api_problem_diagnostic: _EventLogger = field(repr=False)
-
-    @classmethod
-    def load(cls) -> Self:
-        return cls(
-            endpoint_non_success=cls._info,
-            api_problem_diagnostic=cls._debug,
-        )
-
-    @staticmethod
-    def _info(message: str) -> None:
-        _LOGGER.info("%s", message)
-
-    @staticmethod
-    def _debug(message: str) -> None:
-        _LOGGER.debug("%s", message)
-
-    @staticmethod
-    def _sink(message: str) -> None:
-        """Deliberately suppress a selected event without changing its caller."""
-
-        pass
 
 
 @dataclass(frozen=True, slots=True)
