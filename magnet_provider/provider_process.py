@@ -644,11 +644,16 @@ class _AnalysisRuntimeBinding:
         """Retain ownership before preparation can acquire partial resources."""
 
         identity = self.spec.implementation.definition.identity
+        # One activation attempt spans construction and resource preparation.
+        # Use one policy snapshot for either failure boundary.
+        event_logging = ProviderEventLogging.load()
         try:
             runtime = prepared.construct_runtime()
         except Exception:
             _report_implementation_activation_failure(
-                identity, "runtime_construction_failed"
+                identity,
+                reason="runtime_construction_failed",
+                event_logging=event_logging,
             )
             raise
         try:
@@ -661,7 +666,9 @@ class _AnalysisRuntimeBinding:
         except Exception:
             # The published owner closes any resources acquired before failure.
             _report_implementation_activation_failure(
-                identity, "resource_preparation_failed"
+                identity,
+                reason="resource_preparation_failed",
+                event_logging=event_logging,
             )
             raise
         return owner
@@ -2371,15 +2378,14 @@ def _implementation_event_facts(identity: AnalysisImplementationIdentity) -> dic
 
 def _report_implementation_activation_failure(
     identity: AnalysisImplementationIdentity,
+    *,
     reason: str,
+    event_logging: ProviderEventLogging,
 ) -> None:
-    _LOGGER.error(
+    event_logging.analysis_implementation_activation_failed(
         "provider_event=analysis_implementation_activation_failed "
-        "implementation_ref=%s analysis_kind_ref=%s "
-        "reason=%s",
-        identity.implementation_ref,
-        identity.analysis_kind_ref,
-        reason,
+        f"implementation_ref={identity.implementation_ref} "
+        f"analysis_kind_ref={identity.analysis_kind_ref} reason={reason}"
     )
 
 

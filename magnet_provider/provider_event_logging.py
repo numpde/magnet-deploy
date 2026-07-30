@@ -211,6 +211,15 @@ class ProviderEventLogging:
     """
     provider_hello_published: _EventLogger = field(repr=False)
 
+    """Log that a prepared implementation could not activate its runtime.
+
+    The closed reason distinguishes failure before a runtime owner existed from
+    failure after the owner was published for cleanup. The message contains only
+    static implementation identities; the private exception propagates without
+    being rendered here.
+    """
+    analysis_implementation_activation_failed: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -237,6 +246,7 @@ class ProviderEventLogging:
             analysis_outcome_invalid=cls._error,
             provider_hello_unavailable=cls._info,
             provider_hello_published=cls._info,
+            analysis_implementation_activation_failed=cls._error,
         )
 
     @staticmethod

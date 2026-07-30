@@ -2635,12 +2635,25 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             construct_runtime=Mock(side_effect=failure),
         )
         with self.assertLogs(
-            "magnet_provider.provider_process", level="ERROR"
+            "magnet_provider", level="ERROR"
         ) as logs, self.assertRaises(RuntimeError) as raised:
             await _run_with_definition(spec, AsyncMock(), [])
 
         self.assertIs(raised.exception, failure)
-        self.assertIn("reason=runtime_construction_failed", logs.output[0])
+        self.assertEqual(
+            [
+                (record.levelname, record.getMessage())
+                for record in logs.records
+            ],
+            [
+                (
+                    "ERROR",
+                    "provider_event=analysis_implementation_activation_failed "
+                    "implementation_ref=fixture analysis_kind_ref=fixture_analysis "
+                    "reason=runtime_construction_failed",
+                )
+            ],
+        )
         runtime.aclose.assert_not_awaited()
 
     async def test_prepare_failure_closes_constructed_runtime(self) -> None:
@@ -2652,18 +2665,23 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         admit = AsyncMock()
 
         with self.assertLogs(
-            "magnet_provider.provider_process", level="ERROR"
+            "magnet_provider", level="ERROR"
         ) as logs, self.assertRaises(ValueError) as raised:
             await _run_with_definition(spec, admit, events)
 
         self.assertIs(raised.exception, private)
         self.assertEqual(
-            logs.output,
             [
-                "ERROR:magnet_provider.provider_process:"
-                "provider_event=analysis_implementation_activation_failed "
-                "implementation_ref=fixture analysis_kind_ref=fixture_analysis "
-                "reason=resource_preparation_failed"
+                (record.levelname, record.getMessage())
+                for record in logs.records
+            ],
+            [
+                (
+                    "ERROR",
+                    "provider_event=analysis_implementation_activation_failed "
+                    "implementation_ref=fixture analysis_kind_ref=fixture_analysis "
+                    "reason=resource_preparation_failed",
+                )
             ],
         )
         runtime.aclose.assert_awaited_once_with()
