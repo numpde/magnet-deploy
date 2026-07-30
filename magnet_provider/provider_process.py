@@ -1874,6 +1874,7 @@ async def _run_selected_job(
                     provider_attempt_key=receipt.provider_attempt_key,
                     execution_attempt_ref=receipt.execution_attempt_ref,
                     disposition=receipt.disposition.value,
+                    started_at=render_api_utc_timestamp(receipt.started_at),
                 )
                 return None
             case SelectionNotAdmitted():
@@ -2131,12 +2132,14 @@ def _report_hold(
         case ExistingInProgress(
             provider_attempt_key=attempt_key,
             execution_attempt_ref=execution_attempt_ref,
+            started_at=started_at,
         ):
             status = "held:attempt_in_progress"
             event_code = "attempt_in_progress"
             facts = {
                 "provider_attempt_key": attempt_key,
                 "execution_attempt_ref": execution_attempt_ref,
+                "started_at": render_api_utc_timestamp(started_at),
             }
         case StartConflict(provider_attempt_key=attempt_key):
             status = "held:attempt_conflict"

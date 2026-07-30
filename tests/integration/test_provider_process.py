@@ -1772,12 +1772,14 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             (
                 ExistingInProgress(
-                    "attempt",
-                    "execution_attempt:sha256:" + "0" * 64,
+                    provider_attempt_key="attempt",
+                    execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+                    started_at=datetime(2026, 7, 29, tzinfo=UTC),
                 ),
                 "held:attempt_in_progress",
                 "provider_event=attempt_in_progress provider_attempt_key=attempt "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64,
+                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64
+                + " started_at=2026-07-29T00:00:00Z",
             ),
             (
                 StartConflict("attempt"),
@@ -2055,7 +2057,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             "provider_event=attempt_terminal_replayed job_ref=job:first "
             "provider_attempt_key=attempt "
             f"execution_attempt_ref={execution_attempt_ref} "
-            "disposition=replayed_succeeded",
+            "disposition=replayed_succeeded "
+            "started_at=2026-07-17T00:00:00Z",
         )
 
     async def test_terminal_redelivery_withdraws_and_restores_readiness(

@@ -270,10 +270,16 @@ class AnalysisRequest:
 class ExistingInProgress:
     provider_attempt_key: str
     execution_attempt_ref: str
+    started_at: datetime
 
     def __post_init__(self) -> None:
         _require_attempt_key(self.provider_attempt_key)
         _require_execution_attempt_ref(self.execution_attempt_ref)
+        if (
+            type(self.started_at) is not datetime
+            or self.started_at.tzinfo is not UTC
+        ):
+            raise ControllerValueError("started_at_type")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1523,6 +1529,7 @@ async def _run_one_lifecycle(
         return ExistingInProgress(
             provider_attempt_key=attempt_key,
             execution_attempt_ref=start_receipt.execution_attempt_ref,
+            started_at=start_receipt.started_at,
         )
     if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return ExistingTerminal(start_receipt)
