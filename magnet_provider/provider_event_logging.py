@@ -84,6 +84,14 @@ class ProviderEventLogging:
     """
     progress_unconfirmed: _EventLogger = field(repr=False)
 
+    """Log that Server A created one fresh execution Attempt.
+
+    The message binds the selected Job and local provider-attempt key to the
+    execution identity and start time returned by Server A. Replayed or already
+    terminal starts are deliberately excluded because no new work was admitted.
+    """
+    attempt_started: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -94,6 +102,7 @@ class ProviderEventLogging:
             incomplete_terminal_intent_discarded=cls._warning,
             progress_confirmed=cls._info,
             progress_unconfirmed=cls._warning,
+            attempt_started=cls._info,
         )
 
     @staticmethod

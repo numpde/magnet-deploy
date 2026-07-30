@@ -1539,13 +1539,11 @@ async def _run_one_lifecycle(
     if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return ExistingTerminal(start_receipt)
 
-    _LOGGER.info(
-        "provider_event=attempt_started job_ref=%s provider_attempt_key=%s "
-        "execution_attempt_ref=%s started_at=%s",
-        feed.job_ref,
-        attempt_key,
-        start_receipt.execution_attempt_ref,
-        render_api_utc_timestamp(start_receipt.started_at),
+    event_logging.attempt_started(
+        "provider_event=attempt_started "
+        f"job_ref={feed.job_ref} provider_attempt_key={attempt_key} "
+        f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
+        f"started_at={render_api_utc_timestamp(start_receipt.started_at)}"
     )
 
     request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)

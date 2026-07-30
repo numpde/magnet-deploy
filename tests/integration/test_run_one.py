@@ -2310,7 +2310,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         processor = _AnalysisScript(calls, processor_outcome)
 
-        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+        with self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=authority,
@@ -2372,7 +2372,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.replayed)
         messages = [record.getMessage() for record in logs.records]
         self.assertEqual(len(messages), 2)
-        self.assertIn(f"job_ref={JOB_REF}", messages[0])
+        self.assertEqual(
+            messages[0],
+            "provider_event=attempt_started "
+            f"job_ref={JOB_REF} provider_attempt_key={expected_attempt_key} "
+            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF} "
+            "started_at=2026-07-13T12:34:56.123456Z",
+        )
         self.assertIn("provider_event=attempt_failed", messages[1])
         self.assertIn(f"failure_code={FAILURE_CODE}", messages[1])
         self.assertIn("replayed=false", messages[1])
@@ -3955,12 +3961,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
                 )
 
-                result = await self._run_one(
-                    _selection(),
-                    authority=_authority(),
-                    provider_client=client,
-                    analysis_processor=processor,
-                )
+                with self.assertNoLogs(
+                    "magnet_provider.provider_event_logging",
+                    level="INFO",
+                ):
+                    result = await self._run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=processor,
+                    )
 
                 self.assertIs(type(result), result_type)
                 self.assertEqual(result.start_receipt.disposition, disposition)
