@@ -44,7 +44,7 @@ def _response(**changes: object) -> bytes:
         "started_at": "2026-07-13T12:34:56.123456Z",
         "state": "in_progress",
     }
-    return canonical_json_bytes(value | changes)  # type: ignore[arg-type]
+    return canonical_json_bytes(value | changes)
 
 
 class PreparedAttemptStartTests(unittest.TestCase):
@@ -162,7 +162,7 @@ class AttemptStartResponseTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 with self.assertRaises(InvalidStartResponse) as caught:
                     parse_attempt_start_response(
-                        value,  # type: ignore[arg-type]
+                        value,
                         command=_command(),
                         expected_analysis_kind_ref="mol_from_1h_peaks",
                     )

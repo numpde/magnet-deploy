@@ -24,7 +24,7 @@ def _response(**changes: object) -> bytes:
         "state": "in_progress",
     }
     document.update(changes)
-    return canonical_json_bytes(document)  # type: ignore[arg-type]
+    return canonical_json_bytes(document)
 
 
 class AttemptReadResponseTests(unittest.TestCase):

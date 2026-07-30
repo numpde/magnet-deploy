@@ -26,7 +26,7 @@ class ProviderInputTests(unittest.TestCase):
         for text, reason in cases:
             with self.subTest(reason=reason):
                 with self.assertRaises(ProviderInputError) as caught:
-                    admit_provider_input(text)  # type: ignore[arg-type]
+                    admit_provider_input(text)
                 self.assertEqual(caught.exception.reason, reason)
                 self.assertNotIn("private", str(caught.exception))
 

@@ -195,7 +195,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "bounded safe token",
             ):
                 _StartupValidationError(
-                    stage=stage,  # type: ignore[arg-type]
+                    stage=stage,
                     detail="safe detail",
                 )
 
@@ -461,7 +461,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(raised.exception.identity, definition.identity)
         self.assertEqual(raised.exception.preparation_stage, "failure_policy")
         self.assertEqual(raised.exception.detail, "input_unavailable")
-        definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
+        definition.parse_failure_policy.assert_not_called()
 
     def test_lane_policy_projects_the_complete_generation_identity(self) -> None:
         scope = CreatedAtWindow(
@@ -1146,7 +1146,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             outcome = await _run_selected_job(
                 _selection("job:first"),
                 implementation=implementation,
-                provider_client=provider,  # type: ignore[arg-type]
+                provider_client=provider,
                 terminal_intents=store,
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
@@ -1226,7 +1226,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _run_selected_job(
                     _selection("job:first"),
                     implementation=_implementation_for_processor(),
-                    provider_client=object(),  # type: ignore[arg-type]
+                    provider_client=object(),
                     terminal_intents=_NoTerminalIntents(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
@@ -1272,7 +1272,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             outcome = await _run_selected_job(
                 _selection("job:first"),
                 implementation=_implementation_for_processor(),
-                provider_client=object(),  # type: ignore[arg-type]
+                provider_client=object(),
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
@@ -1350,7 +1350,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "magnet_provider.provider_process._run_selected_job", selected
         ), patch("magnet_provider.provider_process._publish_status"):
-            result = await _admit_serially(**arguments)  # type: ignore[arg-type]
+            result = await _admit_serially(**arguments)
 
         self.assertEqual(result, 0)
         self.assertIs(selected.call_args.kwargs["implementation"], implementation)
@@ -1503,7 +1503,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             exit_code = await _run_selected_job(
                 _selection("job:first"),
                 implementation=_implementation_for_processor(StopDuringReadiness()),
-                provider_client=object(),  # type: ignore[arg-type]
+                provider_client=object(),
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=asyncio.Event(),
@@ -1700,7 +1700,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=publish,
             ),
         ):
-            exit_code = await _admit_serially(**arguments)  # type: ignore[arg-type]
+            exit_code = await _admit_serially(**arguments)
 
         self.assertEqual(exit_code, 1)
         self.assertEqual(provider.reads, 1)
@@ -1756,7 +1756,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=publish,
             ),
         ):
-            exit_code = await _admit_serially(**arguments)  # type: ignore[arg-type]
+            exit_code = await _admit_serially(**arguments)
 
         self.assertEqual(exit_code, 1)
         self.assertEqual(
@@ -2004,7 +2004,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     result = await _run_selected_job(
                         _selection("job:first"),
                         implementation=_implementation_for_processor(),
-                        provider_client=object(),  # type: ignore[arg-type]
+                        provider_client=object(),
                         terminal_intents=_NoTerminalIntents(),
                         status_board=_ready_status_board(stop_event=stop),
                         forced_shutdown=asyncio.Event(),
@@ -2048,7 +2048,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _run_selected_job(
                 _selection("job:first"),
                 implementation=_implementation_for_processor(),
-                provider_client=object(),  # type: ignore[arg-type]
+                provider_client=object(),
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
@@ -2122,7 +2122,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _run_selected_job(
                 _selection("job:first"),
                 implementation=_implementation_for_processor(processor),
-                provider_client=object(),  # type: ignore[arg-type]
+                provider_client=object(),
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(),
                 forced_shutdown=asyncio.Event(),
@@ -2180,7 +2180,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             result = await _run_selected_job(
                 _selection("job:first"),
                 implementation=_implementation_for_processor(),
-                provider_client=object(),  # type: ignore[arg-type]
+                provider_client=object(),
                 terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(stop_event=stop_event),
                 forced_shutdown=asyncio.Event(),
@@ -2224,7 +2224,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await _run_selected_job(
                     _selection("job:first"),
                     implementation=_implementation_for_processor(),
-                    provider_client=object(),  # type: ignore[arg-type]
+                    provider_client=object(),
                     terminal_intents=_NoTerminalIntents(),
                     status_board=_ready_status_board(),
                     forced_shutdown=asyncio.Event(),
@@ -2259,7 +2259,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ):
                 exit_code = await _admit_serially(
                     **_admission_arguments(
-                        provider,  # type: ignore[arg-type]
+                        provider,
                         asyncio.Event(),
                         status,
                         pace,
@@ -2370,7 +2370,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await _run_analysis_lane(
                 binding=binding,
-                **arguments,  # type: ignore[arg-type]
+                **arguments,
             )
 
         self.assertEqual(result, 7)
@@ -2390,7 +2390,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     result = await _run_analysis_lane(
                         binding=binding,
-                        **_lane_executor_arguments(),  # type: ignore[arg-type]
+                        **_lane_executor_arguments(),
                     )
 
                 self.assertEqual(result, recovery_exit)
@@ -2414,7 +2414,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await _run_analysis_lane(
                 binding=binding,
-                **arguments,  # type: ignore[arg-type]
+                **arguments,
             )
 
         self.assertEqual(result, 0)
@@ -2443,7 +2443,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
         collection = asyncio.create_task(
             _run_process_operations(
-                AsyncMock(),  # type: ignore[arg-type]
+                AsyncMock(),
                 operations=operations,
                 stop_event=stop,
             )
@@ -2485,7 +2485,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         collection = asyncio.create_task(
             _run_process_operations(
-                AsyncMock(),  # type: ignore[arg-type]
+                AsyncMock(),
                 operations=(("blocking", block), ("early", exit_early)),
                 stop_event=asyncio.Event(),
             )
@@ -2524,7 +2524,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         collection = asyncio.create_task(
             _run_process_operations(
-                AsyncMock(),  # type: ignore[arg-type]
+                AsyncMock(),
                 operations=(("blocking", block), ("cancelled", cancel_self)),
                 stop_event=asyncio.Event(),
             )
@@ -2671,7 +2671,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         async def admit_lane(**arguments: object) -> int:
             events.append("admit")
-            arguments["status_board"].stop_event.set()  # type: ignore[union-attr]
+            arguments["status_board"].stop_event.set()
             return 0
 
         admit = AsyncMock(side_effect=admit_lane)
@@ -2753,7 +2753,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         events, stores, second = _unexpected_store_close_fixture()
         failures: set[tuple[str | None, str | None, str]] = set()
         with patch("magnet_provider.provider_process._event") as event:
-            _close_terminal_intent_stores(stores, failures=failures)  # type: ignore[arg-type]
+            _close_terminal_intent_stores(stores, failures=failures)
         self.assertEqual(events, ["second_close", "first_close"])
         event.assert_called_once_with(
             "cleanup_failed",
@@ -3188,7 +3188,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
         construct_interpreter_http.assert_not_called()
         preparer.assert_not_called()
-        definition.parse_failure_policy.assert_not_called()  # type: ignore[attr-defined]
+        definition.parse_failure_policy.assert_not_called()
         self.assertEqual(events.count("terminal_send"), 1)
         self.assertEqual(terminal_intents.clear_attempts, 3)
         self.assertEqual(pace.await_count, 2)
@@ -3556,7 +3556,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=publish,
             ):
                 result = await _run_collection_until(
-                    pace,  # type: ignore[arg-type]
+                    pace,
                     operations,
                     stop,
                     hold_published,
@@ -3623,9 +3623,9 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         ) -> tuple[str, _TestLaneOperation]:
             async def run(pace: _TestPace) -> int:
                 return await _run_analysis_lane(
-                    binding=binding,  # type: ignore[arg-type]
-                    provider_client=provider_client,  # type: ignore[arg-type]
-                    terminal_intents=terminal_intents,  # type: ignore[arg-type]
+                    binding=binding,
+                    provider_client=provider_client,
+                    terminal_intents=terminal_intents,
                     status_board=status_board,
                     pace=pace,
                     forced_shutdown=forced_shutdown,
@@ -3655,7 +3655,7 @@ class ProviderLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             ) as admit_call:
                 pace = AsyncMock()
                 result = await _run_collection_until(
-                    pace,  # type: ignore[arg-type]
+                    pace,
                     operations,
                     stop,
                     first_recovering,
@@ -3687,15 +3687,15 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         await started.wait()
         current = asyncio.current_task()
         self.assertIsNotNone(current)
-        asyncio.get_running_loop().call_soon(current.cancel)  # type: ignore[union-attr]
+        asyncio.get_running_loop().call_soon(current.cancel)
         asyncio.get_running_loop().call_later(0.01, release.set)
         try:
             with self.assertRaises(asyncio.CancelledError):
                 await _join_cleanup_task(child)
             await asyncio.sleep(0)
         finally:
-            self.assertEqual(current.cancelling(), 1)  # type: ignore[union-attr]
-            self.assertEqual(current.uncancel(), 0)  # type: ignore[union-attr]
+            self.assertEqual(current.cancelling(), 1)
+            self.assertEqual(current.uncancel(), 0)
         self.assertTrue(finished.is_set())
         self.assertTrue(child.done())
         self.assertFalse(child.cancelled())
@@ -3738,8 +3738,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             stop = asyncio.Event()
             result = await _recover_terminal_intent(
                 identity=_ADMISSION_IDENTITY,
-                terminal_intents=Store(),  # type: ignore[arg-type]
-                provider_client=object(),  # type: ignore[arg-type]
+                terminal_intents=Store(),
+                provider_client=object(),
                 status_board=_status_board(status_path, stop),
                 forced_shutdown=asyncio.Event(),
                 poll_interval=5,
@@ -3899,7 +3899,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             result = await _recover_terminal_intent(
                 identity=_ADMISSION_IDENTITY,
                 terminal_intents=_LoadedTerminalIntentStore(intent),
-                provider_client=Provider(),  # type: ignore[arg-type]
+                provider_client=Provider(),
                 status_board=_status_board(status_path, stop),
                 forced_shutdown=forced,
                 poll_interval=1,
@@ -3929,7 +3929,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ), patch("magnet_provider.provider_process._hold", new=hold), patch(
             "magnet_provider.provider_process._publish_status"
         ):
-            result = await _recover_terminal_intent(  # type: ignore[arg-type]
+            result = await _recover_terminal_intent(
                 **arguments
             )
 
@@ -4001,8 +4001,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
-                provider_client=object(),  # type: ignore[arg-type]
-                terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
+                provider_client=object(),
+                terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
                 policy=_lane_policy(),
@@ -4077,8 +4077,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
-                provider_client=object(),  # type: ignore[arg-type]
-                terminal_intents=_NoTerminalIntents(),  # type: ignore[arg-type]
+                provider_client=object(),
+                terminal_intents=_NoTerminalIntents(),
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
                 policy=_lane_policy(),
@@ -4135,8 +4135,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
-                provider_client=object(),  # type: ignore[arg-type]
-                terminal_intents=Store(),  # type: ignore[arg-type]
+                provider_client=object(),
+                terminal_intents=Store(),
                 status_board=_ready_status_board(),
                 forced_shutdown=forced,
                 policy=_lane_policy(),
@@ -4189,8 +4189,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
-                provider_client=object(),  # type: ignore[arg-type]
-                terminal_intents=Store(),  # type: ignore[arg-type]
+                provider_client=object(),
+                terminal_intents=Store(),
                 status_board=_ready_status_board(stop_event=stop),
                 forced_shutdown=forced,
                 policy=_lane_policy(),
@@ -4250,12 +4250,12 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         policy=_lane_policy(),
                         status_board=status_board,
                         forced_shutdown=asyncio.Event(),
-                        pace=operation_pace,  # type: ignore[arg-type]
+                        pace=operation_pace,
                     )
 
                 serving = asyncio.create_task(
                     _run_with_shutdown_drain(
-                        serve,  # type: ignore[arg-type]
+                        serve,
                         pace=AsyncMock(return_value=True),
                         task_name="draining-admission-proof",
                         task_failure_event="draining_admission_failed",
@@ -4302,7 +4302,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         with patch("magnet_provider.provider_process._event") as event:
             closing = asyncio.create_task(
                 _close_server_and_implementations(
-                    server_http,  # type: ignore[arg-type]
+                    server_http,
                     owners,
                     failures=cleanup_failures,
                     interrupt_runtime=True,
@@ -4356,7 +4356,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         events: list[str] = []
 
         async def operation(pace: object) -> int:
-            self.assertTrue(await pace(None, 1_000))  # type: ignore[operator]
+            self.assertTrue(await pace(None, 1_000))
             events.append("cutoff_observed")
             await release.wait()
             events.append("operation_joined")
@@ -4379,7 +4379,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ) as event:
             with self.assertRaises(_ProcessOperationFailed):
                 await _run_with_shutdown_drain(
-                    operation,  # type: ignore[arg-type]
+                    operation,
                     pace=wait_for_cutoff,
                     task_name="cutoff-join-proof",
                     task_failure_event="cutoff_join_failed",
@@ -4585,7 +4585,7 @@ def _bound_implementation(runtime: object) -> BoundAnalysisImplementation:
         authority=_authority(),
         runtime_owner=NamedAnalysisRuntimeOwner(
             E01_DEFINITION.identity,
-            runtime,  # type: ignore[arg-type]
+            runtime,
         ),
     )
 
@@ -4620,7 +4620,7 @@ def _admission_operation(
     async def run(pace: _TestPace) -> int:
         return await _admit_serially(
             implementation=implementation,
-            provider_client=provider_client,  # type: ignore[arg-type]
+            provider_client=provider_client,
             terminal_intents=_NoTerminalIntents(),
             policy=_lane_policy(),
             status_board=status_board,
@@ -5269,8 +5269,8 @@ def _prepared_binding(
     if constructor is None:
         constructor = Mock(return_value=runtime)
     return PreparedAnalysisRuntime(
-        construct_runtime=constructor,  # type: ignore[arg-type]
-        prepare_runtime=prepare_runtime,  # type: ignore[arg-type]
+        construct_runtime=constructor,
+        prepare_runtime=prepare_runtime,
     )
 
 

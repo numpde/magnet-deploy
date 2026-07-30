@@ -67,10 +67,10 @@ def _binding_config(
 
 def _runner_policy(runner: dict[str, object]) -> E01RunnerPolicy:
     return E01RunnerPolicy(
-        startup_timeout_seconds=(  # type: ignore[arg-type]
+        startup_timeout_seconds=(
             runner["startup_timeout_seconds"]
         ),
-        request_timeout_seconds=(  # type: ignore[arg-type]
+        request_timeout_seconds=(
             runner["request_timeout_seconds"]
         ),
     )
@@ -80,16 +80,16 @@ def _interpreter_policy(
     interpreter: dict[str, object],
 ) -> E01InterpreterPolicy:
     call_policy = OpenAIChatCallPolicy(
-        request_timeout_seconds=(  # type: ignore[arg-type]
+        request_timeout_seconds=(
             interpreter["request_timeout_seconds"]
         ),
-        turn_timeout_seconds=(  # type: ignore[arg-type]
+        turn_timeout_seconds=(
             interpreter["turn_timeout_seconds"]
         ),
     )
     return E01InterpreterPolicy(
         call_policy=call_policy,
-        interpretation_timeout_seconds=(  # type: ignore[arg-type]
+        interpretation_timeout_seconds=(
             interpreter["interpretation_timeout_seconds"]
         ),
     )

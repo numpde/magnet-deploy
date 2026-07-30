@@ -207,7 +207,7 @@ class InterpreterEndpointTests(unittest.TestCase):
             TypeError,
             "reason must be an InterpreterUnavailableReason",
         ):
-            InterpreterUnavailable("endpoints_exhausted")  # type: ignore[arg-type]
+            InterpreterUnavailable("endpoints_exhausted")
 
     def test_provenance_identifiers_are_bounded_and_canonicalizable(self) -> None:
         call = _ScriptedEndpointCall()

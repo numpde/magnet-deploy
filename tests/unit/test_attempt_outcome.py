@@ -85,7 +85,7 @@ def _complete_response(**changes: object) -> bytes:
         "result_schema_id": RESULT_SCHEMA_ID,
         "schema_id": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     }
-    return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
+    return canonical_json_bytes(values | changes)
 
 
 def _fail_command(
@@ -109,7 +109,7 @@ def _fail_response(**changes: object) -> bytes:
         "replayed": False,
         "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     }
-    return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
+    return canonical_json_bytes(values | changes)
 
 
 class PreparedAttemptCompleteTests(unittest.TestCase):
@@ -267,7 +267,7 @@ class AttemptCompleteResponseTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 with self.assertRaises(InvalidCompleteResponse) as caught:
                     parse_attempt_complete_response(
-                        response_bytes,  # type: ignore[arg-type]
+                        response_bytes,
                         command=_complete_command(),
                     )
                 self.assertNotIsInstance(caught.exception, CompleteResponseDrift)
@@ -491,7 +491,7 @@ class AttemptFailResponseTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 with self.assertRaises(InvalidFailResponse) as caught:
                     parse_attempt_fail_response(
-                        response_bytes,  # type: ignore[arg-type]
+                        response_bytes,
                         command=_fail_command(),
                     )
                 self.assertNotIsInstance(caught.exception, FailResponseDrift)

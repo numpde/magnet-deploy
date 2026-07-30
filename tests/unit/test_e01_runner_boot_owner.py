@@ -83,7 +83,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "finite and positive"):
                     E01RunnerBootOwner(
                         socket_path="/tmp/runner.sock",
-                        startup_timeout=value,  # type: ignore[arg-type]
+                        startup_timeout=value,
                         request_timeout=1,
                     )
 

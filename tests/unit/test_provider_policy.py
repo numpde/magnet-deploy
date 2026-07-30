@@ -90,7 +90,7 @@ def _shared(**changes: object) -> ProviderSharedPolicy:
         "hello_publication_interval_seconds": 60,
         **changes,
     }
-    return ProviderSharedPolicy(**values)  # type: ignore[arg-type]
+    return ProviderSharedPolicy(**values)
 
 
 def _lane(**changes: object) -> AnalysisLanePolicy:
@@ -105,7 +105,7 @@ def _lane(**changes: object) -> AnalysisLanePolicy:
         "analysis_unavailable_maximum_retry_interval_seconds": 60,
         **changes,
     }
-    return AnalysisLanePolicy(**values)  # type: ignore[arg-type]
+    return AnalysisLanePolicy(**values)
 
 
 if __name__ == "__main__":

@@ -108,7 +108,7 @@ class AttemptProgressContractTests(unittest.TestCase):
                     prepare_attempt_progress(
                         execution_attempt_ref=EXECUTION_ATTEMPT_REF,
                         phase=AttemptProgressPhase.PREPARING,
-                        condition_code=condition_code,  # type: ignore[arg-type]
+                        condition_code=condition_code,
                     )
                 self.assertEqual(
                     caught.exception.reason,
@@ -191,4 +191,4 @@ def _response(**changes: object) -> bytes:
         "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
         "updated_at": "2026-07-18T09:30:00Z",
     }
-    return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
+    return canonical_json_bytes(values | changes)

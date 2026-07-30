@@ -208,7 +208,7 @@ class LocalInputSnapshotTests(unittest.TestCase):
             with self.subTest(path=path, maximum_bytes=maximum_bytes):
                 with patch("magnet_provider.local_input.os.open") as open_file:
                     with self.assertRaises((TypeError, ValueError)):
-                        read_bounded_regular_file(  # type: ignore[arg-type]
+                        read_bounded_regular_file(
                             path,
                             maximum_bytes=maximum_bytes,
                         )
@@ -466,10 +466,10 @@ class _CloseFailingScandir:
         self._entries = entries
 
     def __iter__(self):
-        return iter(self._entries)  # type: ignore[arg-type]
+        return iter(self._entries)
 
     def close(self) -> None:
-        self._entries.close()  # type: ignore[attr-defined]
+        self._entries.close()
         raise OSError
 
 

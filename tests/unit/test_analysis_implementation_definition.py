@@ -24,7 +24,7 @@ def _callable(*_args: object, **_kwargs: object) -> None:
 def _definition(**changes: object) -> AnalysisImplementationDefinition:
     values = _definition_values()
     return AnalysisImplementationDefinition(
-        **{**values, **changes}  # type: ignore[arg-type]
+        **{**values, **changes}
     )
 
 

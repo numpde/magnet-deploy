@@ -143,9 +143,9 @@ def _unix_input(value: object) -> _UnixSessionInput:
     if type(value) is not dict:
         raise ValueError("unix session input must be a table")
     return _UnixSessionInput(
-        socket_policy=value["socket_policy"],  # type: ignore[arg-type]
-        startup_timeout_seconds=value["startup_timeout_seconds"],  # type: ignore[arg-type]
-        request_timeout_seconds=value["request_timeout_seconds"],  # type: ignore[arg-type]
+        socket_policy=value["socket_policy"],
+        startup_timeout_seconds=value["startup_timeout_seconds"],
+        request_timeout_seconds=value["request_timeout_seconds"],
     )
 
 
@@ -153,9 +153,9 @@ def _spool_input(value: object) -> _SpoolInput:
     if type(value) is not dict:
         raise ValueError("spool input must be a table")
     return _SpoolInput(
-        spool_root=Path(value["spool_root"]),  # type: ignore[arg-type]
-        lease_seconds=value["lease_seconds"],  # type: ignore[arg-type]
-        maximum_batch_items=value["maximum_batch_items"],  # type: ignore[arg-type]
+        spool_root=Path(value["spool_root"]),
+        lease_seconds=value["lease_seconds"],
+        maximum_batch_items=value["maximum_batch_items"],
     )
 
 

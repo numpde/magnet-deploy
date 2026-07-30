@@ -41,7 +41,7 @@ def _vectors() -> list[dict[str, object]]:
         names.append(name)
     if len(set(names)) != len(names):
         raise ValueError("attempt-key vector names must be unique")
-    return vectors  # type: ignore[return-value]
+    return vectors
 
 
 class AttemptIdentityVectorsTests(unittest.TestCase):
@@ -69,11 +69,11 @@ class AttemptIdentityVectorsTests(unittest.TestCase):
                     "input_fingerprint",
                 },
             )
-            canonical = canonical_json_bytes({"v": 1, **material})  # type: ignore[arg-type]
+            canonical = canonical_json_bytes({"v": 1, **material})
             self.assertEqual(canonical.decode("utf-8"), vector["canonical_material"])
             digest = sha256(b"magnet.provider_attempt.v1\0" + canonical).hexdigest()
             self.assertEqual(digest, vector["digest_hex"])
-            key = provider_attempt_key(**material)  # type: ignore[arg-type]
+            key = provider_attempt_key(**material)
             self.assertEqual(key, vector["provider_attempt_key"])
             self.assertEqual(len(key), 83)
             self.assertIsNotNone(KEY_PATTERN.fullmatch(key))
@@ -83,8 +83,8 @@ class AttemptIdentityVectorsTests(unittest.TestCase):
     def test_same_material_is_stable(self) -> None:
         material = _vectors()[0]["material"]
         self.assertEqual(
-            provider_attempt_key(**material),  # type: ignore[arg-type]
-            provider_attempt_key(**material),  # type: ignore[arg-type]
+            provider_attempt_key(**material),
+            provider_attempt_key(**material),
         )
 
 
@@ -117,7 +117,7 @@ class AttemptIdentityValidationTests(unittest.TestCase):
                 with self.subTest(name=name, bad_type=type(bad).__name__):
                     values = {**self.BASE, name: bad}
                     with self.assertRaises(TypeError) as caught:
-                        provider_attempt_key(**values)  # type: ignore[arg-type]
+                        provider_attempt_key(**values)
                     self.assertNotIn("private-value", str(caught.exception))
 
     def test_rejects_malformed_resource_refs(self) -> None:

@@ -217,7 +217,7 @@ def _fail_response(**changes: object) -> bytes:
         "replayed": False,
         "schema_id": ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     }
-    return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
+    return canonical_json_bytes(values | changes)
 
 
 def _complete_response(**changes: object) -> bytes:
@@ -231,7 +231,7 @@ def _complete_response(**changes: object) -> bytes:
         "result_schema_id": RESULT_SCHEMA_ID,
         "schema_id": ATTEMPT_COMPLETE_RESPONSE_SCHEMA_ID,
     }
-    return canonical_json_bytes(values | changes)  # type: ignore[arg-type]
+    return canonical_json_bytes(values | changes)
 
 
 def _assert_retry_attribution(
@@ -727,7 +727,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             outcome,
             JobCancelled(
-                provider_attempt_key=client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                provider_attempt_key=client.start_command.provider_attempt_key,
                 execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             ),
         )
@@ -826,7 +826,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             "attempt_observation_failed:attempt_succeeded_job_submitted",
         )
         self.assertIs(
-            raised.exception.reconciliation.reason,  # type: ignore[union-attr]
+            raised.exception.reconciliation.reason,
             AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED,
         )
         self.assertIn(
@@ -986,7 +986,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             caught.reconciliation,
             StartReconciliationNeeded(
                 provider_attempt_key=(
-                    client.start_command.provider_attempt_key  # type: ignore[union-attr]
+                    client.start_command.provider_attempt_key
                 ),
             ),
         )
@@ -1108,7 +1108,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(result.protocol_failure_reason)
                     self.assertEqual(
                         result.provider_attempt_key,
-                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                        client.start_command.provider_attempt_key,
                     )
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
@@ -1116,7 +1116,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.fail_command)
 
         with self.assertRaises(ControllerValueError) as caught:
-            ExecutionAttemptUnavailable("commit_possible")  # type: ignore[arg-type]
+            ExecutionAttemptUnavailable("commit_possible")
         self.assertEqual(
             caught.exception.reason,
             "execution_attempt_commit_certainty",
@@ -1149,7 +1149,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(
                         result.provider_attempt_key,
-                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                        client.start_command.provider_attempt_key,
                     )
                 else:
                     self.assertEqual(result, StaleSelection())
@@ -1259,7 +1259,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls: list[str] = []
                 client = _ProtocolScript(calls)
                 processor = _AnalysisScript(calls, AnalysisIndeterminate())
-                processor.analysis_kind_ref = processor_kind  # type: ignore[assignment]
+                processor.analysis_kind_ref = processor_kind
 
                 with self.assertRaises(FatalRunError) as caught:
                     await self._run_one(
@@ -1281,7 +1281,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         for selection in selections:
             calls: list[str] = []
             processor = _AnalysisScript(calls, AnalysisIndeterminate())
-            processor.ensure_ready = AsyncMock(  # type: ignore[method-assign]
+            processor.ensure_ready = AsyncMock(
                 side_effect=AssertionError("unexpected processor use")
             )
             result = await self._run_one(
@@ -1309,7 +1309,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 calls: list[str] = []
                 client = _ProtocolScript(
                     calls,
-                    input_read_outcomes=(input_read_outcome,),  # type: ignore[arg-type]
+                    input_read_outcomes=(input_read_outcome,),
                 )
                 processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
@@ -1567,7 +1567,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await progress.report(AttemptProgressPhase.PREPARING)
             return AnalysisUnavailable("interpreter_unavailable")
 
-        processor.process = process  # type: ignore[method-assign]
+        processor.process = process
 
         with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
             result = await self._run_one(
@@ -1614,7 +1614,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await progress.report(AttemptProgressPhase.PREPARING)
             return next(outcomes)
 
-        processor.process = process  # type: ignore[method-assign]
+        processor.process = process
         availability: list[bool] = []
         retries: list[int] = []
 
@@ -1748,7 +1748,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     await progress.report(AttemptProgressPhase.PREPARING)
                     return next(outcomes)
 
-                processor.process = process  # type: ignore[method-assign]
+                processor.process = process
 
                 async def retry() -> bool:
                     return True
@@ -1943,7 +1943,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await progress.report(AttemptProgressPhase.PREPARING)
             return AnalysisUnavailable("interpreter_unavailable")
 
-        processor.process = process  # type: ignore[method-assign]
+        processor.process = process
         with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
             result = await asyncio.wait_for(
                 self._run_one(
@@ -2172,7 +2172,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             result.provider_attempt_key,
-            client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+            client.start_command.provider_attempt_key,
         )
         self.assertEqual(result.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
         self.assertEqual(
@@ -2223,7 +2223,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             AnalysisReconciliationNeeded(
                 reason=AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
                 provider_attempt_key=(
-                    client.start_command.provider_attempt_key  # type: ignore[union-attr]
+                    client.start_command.provider_attempt_key
                 ),
                 execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             ),
@@ -2286,7 +2286,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 generation=_generation(),
                 result_schema_id=RESULT_SCHEMA_ID,
                 maximum_result_bytes=transport_maximum,
-                failure_policy=object(),  # type: ignore[arg-type]
+                failure_policy=object(),
             )
         self.assertEqual(caught.exception.reason, "analysis_failure_policy_type")
 
@@ -2330,7 +2330,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNotNone(client.start_command)
         self.assertEqual(
-            client.start_command.canonical_body,  # type: ignore[union-attr]
+            client.start_command.canonical_body,
             canonical_json_bytes(
                 {
                     "job_ref": JOB_REF,
@@ -2340,7 +2340,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.assertEqual(
-            client.start_command.provider_ref,  # type: ignore[union-attr]
+            client.start_command.provider_ref,
             PROVIDER_REF,
         )
         self.assertEqual(len(processor.requests), 1)
@@ -2353,7 +2353,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.job_input.specification_text, JOB_INPUT_TEXT)
         self.assertIsNotNone(client.fail_command)
         self.assertEqual(
-            client.fail_command.canonical_body,  # type: ignore[union-attr]
+            client.fail_command.canonical_body,
             canonical_json_bytes(
                 {
                     "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
@@ -2406,7 +2406,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             result.reason,
-            AnalysisReconciliationReason.FAILURE_HELD,  # type: ignore[union-attr]
+            AnalysisReconciliationReason.FAILURE_HELD,
         )
         self.assertIsNone(client.fail_command)
         self.assertNotIn("private operational detail", logs.output[0])
@@ -2442,7 +2442,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertEqual(
-            client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+            client.start_command.provider_attempt_key,
             provider_attempt_key(
                 provider_ref=PROVIDER_REF,
                 run_generation_fingerprint=generation_fingerprint,
@@ -2454,7 +2454,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.fail_command)
         self.assertIsNotNone(client.complete_command)
         self.assertEqual(
-            client.complete_command.canonical_body,  # type: ignore[union-attr]
+            client.complete_command.canonical_body,
             canonical_json_bytes(
                 {
                     "canonical_result_base64": b64encode(CANONICAL_RESULT).decode(
@@ -2840,7 +2840,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIs(result.reason, reason)
                     self.assertEqual(
                         result.provider_attempt_key,
-                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                        client.start_command.provider_attempt_key,
                     )
                     terminal_command = (
                         client.complete_command
@@ -2850,13 +2850,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNotNone(terminal_command)
                     self.assertEqual(
                         result.execution_attempt_ref,
-                        terminal_command.execution_attempt_ref,  # type: ignore[union-attr]
+                        terminal_command.execution_attempt_ref,
                     )
                     self.assertEqual(
                         result.terminal_command_sha256,
                         "sha256:"
                         + sha256(
-                            terminal_command.canonical_body  # type: ignore[union-attr]
+                            terminal_command.canonical_body
                         ).hexdigest(),
                     )
                     self.assertEqual(
@@ -2893,7 +2893,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             result,
             JobCancelled(
                 provider_attempt_key=(
-                    client.start_command.provider_attempt_key  # type: ignore[union-attr]
+                    client.start_command.provider_attempt_key
                 ),
                 execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             ),
@@ -3162,7 +3162,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                             TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
                         ),
                         provider_attempt_key=(
-                            client.start_command.provider_attempt_key  # type: ignore[union-attr]
+                            client.start_command.provider_attempt_key
                         ),
                         execution_attempt_ref=EXECUTION_ATTEMPT_REF,
                         terminal_command_sha256=(
@@ -3255,7 +3255,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIs(type(evidence), evidence_type)
                     self.assertEqual(
                         evidence.provider_attempt_key,
-                        client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                        client.start_command.provider_attempt_key,
                     )
                     self.assertEqual(
                         evidence.execution_attempt_ref,
@@ -3263,7 +3263,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(
                         evidence.terminal_command_sha256,
-                        "sha256:" + sha256(command.canonical_body).hexdigest(),  # type: ignore[union-attr]
+                        "sha256:" + sha256(command.canonical_body).hexdigest(),
                     )
                     self.assertIs(
                         evidence.reason,
@@ -3284,7 +3284,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(result_type=result_type.__name__):
                 with self.assertRaises(ControllerValueError) as caught:
                     result_type(
-                        reason="execution_attempt_not_found",  # type: ignore[arg-type]
+                        reason="execution_attempt_not_found",
                         provider_attempt_key="magnet-provider.v1:" + "1" * 64,
                         execution_attempt_ref=EXECUTION_ATTEMPT_REF,
                         terminal_command_sha256="sha256:" + "2" * 64,
@@ -3314,7 +3314,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
     def test_analysis_reconciliation_reason_is_closed(self) -> None:
         with self.assertRaises(ControllerValueError) as caught:
             AnalysisReconciliationNeeded(
-                reason="analysis_indeterminate",  # type: ignore[arg-type]
+                reason="analysis_indeterminate",
                 provider_attempt_key="magnet-provider.v1:" + "1" * 64,
                 execution_attempt_ref=EXECUTION_ATTEMPT_REF,
             )
@@ -3379,7 +3379,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         calls: list[str] = []
         client = _ProtocolScript(calls)
-        processor = _AnalysisScript(calls, PrivateOutcome())  # type: ignore[arg-type]
+        processor = _AnalysisScript(calls, PrivateOutcome())
 
         with self.assertLogs("magnet_provider.controller", logging.ERROR) as logs:
             with self.assertRaises(FatalRunError) as caught:
@@ -3433,7 +3433,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(kind=kind):
                 with self.assertRaises(ControllerValueError) as caught:
-                    AnalysisUnavailable(kind)  # type: ignore[arg-type]
+                    AnalysisUnavailable(kind)
                 self.assertEqual(
                     caught.exception.reason,
                     "invalid_analysis_unavailability",
@@ -3966,7 +3966,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.start_receipt.disposition, disposition)
                 self.assertEqual(
                     result.start_receipt.provider_attempt_key,
-                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                    client.start_command.provider_attempt_key,
                 )
                 self.assertEqual(
                     result.start_receipt.execution_attempt_ref,
@@ -4029,7 +4029,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(evidence.reason, reason.split(":", 1)[1])
                 self.assertEqual(
                     evidence.provider_attempt_key,
-                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                    client.start_command.provider_attempt_key,
                 )
                 self.assertFalse(hasattr(evidence, "response"))
                 self.assertNotIn("private", str(caught))
@@ -4123,7 +4123,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(evidence.reason, reason.split(":", 1)[1])
                 self.assertEqual(
                     evidence.provider_attempt_key,
-                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                    client.start_command.provider_attempt_key,
                 )
                 self.assertEqual(evidence.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
                 self.assertEqual(
@@ -4131,7 +4131,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "sha256:" + sha256(expected_body).hexdigest(),
                 )
                 self.assertEqual(
-                    client.complete_command.canonical_body,  # type: ignore[union-attr]
+                    client.complete_command.canonical_body,
                     expected_body,
                 )
                 self.assertFalse(hasattr(evidence, "response"))
@@ -4221,10 +4221,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         "schema_id": ATTEMPT_FAIL_REQUEST_SCHEMA_ID,
                     }
                 )
-                self.assertEqual(client.fail_command.canonical_body, expected_body)  # type: ignore[union-attr]
+                self.assertEqual(client.fail_command.canonical_body, expected_body)
                 self.assertEqual(
                     evidence.provider_attempt_key,
-                    client.start_command.provider_attempt_key,  # type: ignore[union-attr]
+                    client.start_command.provider_attempt_key,
                 )
                 self.assertEqual(evidence.execution_attempt_ref, EXECUTION_ATTEMPT_REF)
                 self.assertEqual(

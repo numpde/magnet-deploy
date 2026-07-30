@@ -25,7 +25,7 @@ def _identity(**changes: object) -> RunGenerationIdentity:
         "scope": CreatedAtWindow(not_before=NOT_BEFORE),
     }
     values.update(changes)
-    return RunGenerationIdentity(**values)  # type: ignore[arg-type]
+    return RunGenerationIdentity(**values)
 
 
 class CreatedAtWindowTests(unittest.TestCase):
@@ -74,7 +74,7 @@ class CreatedAtWindowTests(unittest.TestCase):
         for value in invalid_times:
             with self.subTest(value_type=type(value).__name__):
                 with self.assertRaises(TypeError):
-                    CreatedAtWindow(not_before=value)  # type: ignore[arg-type]
+                    CreatedAtWindow(not_before=value)
 
         for not_after in (NOT_BEFORE, NOT_BEFORE - timedelta(microseconds=1)):
             with self.subTest(not_after=not_after):
@@ -82,7 +82,7 @@ class CreatedAtWindowTests(unittest.TestCase):
                     CreatedAtWindow(not_before=NOT_BEFORE, not_after=not_after)
 
         with self.assertRaises(TypeError):
-            CreatedAtWindow(not_before=NOT_BEFORE, not_after="private")  # type: ignore[arg-type]
+            CreatedAtWindow(not_before=NOT_BEFORE, not_after="private")
 
     def test_admits_rejects_non_utc_created_at(self) -> None:
         identity = _identity()

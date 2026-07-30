@@ -33,7 +33,7 @@ def _response(feed: AdmittedFeedInputFacts, exact_bytes: bytes, **changes: objec
         "job_ref": feed.job_ref,
         "schema_id": "nmr.provider.job_input.read.response.v1",
     }
-    return canonical_json_bytes(value | changes)  # type: ignore[arg-type]
+    return canonical_json_bytes(value | changes)
 
 
 class JobInputReadResponseTests(unittest.TestCase):

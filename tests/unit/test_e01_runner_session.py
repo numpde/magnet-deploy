@@ -75,7 +75,7 @@ class E01RunnerWireTests(unittest.TestCase):
         for value in invalid_values:
             with self.subTest(value=value):
                 with self.assertRaises(RunnerSessionError):
-                    validate_ready_document(value)  # type: ignore[arg-type]
+                    validate_ready_document(value)
 
     def test_validates_correlated_generation_and_execution_facts(self) -> None:
         request = _generate_request()
@@ -214,7 +214,7 @@ class E01RunnerWireTests(unittest.TestCase):
         for value in invalid_values:
             with self.subTest(value=value):
                 with self.assertRaises(RunnerSessionError):
-                    validate_generate_response(value, request)  # type: ignore[arg-type]
+                    validate_generate_response(value, request)
 
 
 class E01RunnerTests(unittest.IsolatedAsyncioTestCase):

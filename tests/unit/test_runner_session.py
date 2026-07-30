@@ -189,9 +189,9 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
         )
         executor = session._executor
         connection = _CloseFailingConnection()
-        session._connection = connection  # type: ignore[assignment]
+        session._connection = connection
         operation = asyncio.get_running_loop().create_future()
-        session._active_request = operation  # type: ignore[assignment]
+        session._active_request = operation
         try:
             closing = asyncio.create_task(session.aclose())
             await asyncio.sleep(0)
@@ -233,7 +233,7 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
         session = RunnerSession(
             owner,
             maximum_frame_bytes=MAXIMUM_FRAME_BYTES,
-            validate_response=invalid_validator,  # type: ignore[arg-type]
+            validate_response=invalid_validator,
             request_timeout=1,
         )
         try:
@@ -283,11 +283,11 @@ class RunnerSessionTests(unittest.IsolatedAsyncioTestCase):
         )
         try:
             with self.assertRaisesRegex(RunnerSessionError, "invalid_request_json"):
-                await session.exchange({"unsupported_float": 1.0})  # type: ignore[dict-item]
+                await session.exchange({"unsupported_float": 1.0})
             request: JsonValue = {"request_id": 1}
             operation = asyncio.create_task(session.exchange(request))
             self.assertTrue(await asyncio.to_thread(received.wait, 1))
-            request["request_id"] = 2  # type: ignore[index]
+            request["request_id"] = 2
             release.set()
             self.assertEqual(
                 await operation,

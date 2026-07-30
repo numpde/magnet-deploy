@@ -35,7 +35,7 @@ def _vectors() -> list[dict[str, object]]:
     vectors = document["vectors"]
     if type(vectors) is not list or not vectors:
         raise ValueError("run-generation vectors must be a non-empty list")
-    return vectors  # type: ignore[return-value]
+    return vectors
 
 
 class RunGenerationVectorTests(unittest.TestCase):
@@ -85,15 +85,15 @@ class RunGenerationVectorTests(unittest.TestCase):
             self.assertEqual(scope["kind"], "created_at_window")
             not_after = scope["not_after"]
             identity = RunGenerationIdentity(
-                provider_ref=material["provider_ref"],  # type: ignore[arg-type]
-                analysis_kind_ref=material["analysis_kind_ref"],  # type: ignore[arg-type]
-                generation_id=material["generation_id"],  # type: ignore[arg-type]
+                provider_ref=material["provider_ref"],
+                analysis_kind_ref=material["analysis_kind_ref"],
+                generation_id=material["generation_id"],
                 scope=CreatedAtWindow(
-                    not_before=_utc(scope["not_before"]),  # type: ignore[arg-type]
-                    not_after=None if not_after is None else _utc(not_after),  # type: ignore[arg-type]
+                    not_before=_utc(scope["not_before"]),
+                    not_after=None if not_after is None else _utc(not_after),
                 ),
             )
-            canonical_material = canonical_json_bytes({"v": 1, **material})  # type: ignore[arg-type]
+            canonical_material = canonical_json_bytes({"v": 1, **material})
             self.assertEqual(
                 canonical_material.decode("utf-8"),
                 vector["canonical_material"],

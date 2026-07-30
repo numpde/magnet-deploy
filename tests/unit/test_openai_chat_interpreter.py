@@ -58,7 +58,7 @@ class OpenAIChatInterpreterTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("local-secret", repr(specs))
         live_call.assert_not_called()
         with self.assertRaises(FrozenInstanceError):
-            specs[0].model = "changed"  # type: ignore[misc]
+            specs[0].model = "changed"
 
     async def test_call_policy_owns_timeout_normalization_and_envelope(self) -> None:
         policy = OpenAIChatCallPolicy(

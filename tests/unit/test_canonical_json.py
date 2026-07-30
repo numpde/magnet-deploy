@@ -72,14 +72,14 @@ class CanonicalJsonBytesTests(unittest.TestCase):
 
     def test_rejects_non_string_object_key(self) -> None:
         with self.assertRaisesRegex(CanonicalJsonTypeError, "object key"):
-            canonical_json_bytes({1: "value"})  # type: ignore[dict-item]
+            canonical_json_bytes({1: "value"})
 
     def test_rejects_container_subclasses(self) -> None:
         class CustomList(list[object]):
             pass
 
         with self.assertRaises(CanonicalJsonTypeError):
-            canonical_json_bytes(CustomList())  # type: ignore[arg-type]
+            canonical_json_bytes(CustomList())
 
     def test_rejects_lone_surrogates_without_echoing_input(self) -> None:
         sensitive = "secret\ud800value"
@@ -99,7 +99,7 @@ class CanonicalJsonBytesTests(unittest.TestCase):
         for value in (direct, wrapper):
             with self.subTest(kind="cycle"):
                 with self.assertRaisesRegex(CanonicalJsonValueError, "cycle"):
-                    canonical_json_bytes(value)  # type: ignore[arg-type]
+                    canonical_json_bytes(value)
 
     def test_translates_excessive_nesting_to_stable_value_error(self) -> None:
         value: list[object] = []
@@ -107,14 +107,14 @@ class CanonicalJsonBytesTests(unittest.TestCase):
             value = [value]
 
         with self.assertRaisesRegex(CanonicalJsonValueError, "recursion capacity"):
-            canonical_json_bytes(value)  # type: ignore[arg-type]
+            canonical_json_bytes(value)
 
     def test_does_not_echo_sensitive_key_when_cycle_is_rejected(self) -> None:
         value: dict[str, object] = {}
         value["patient-secret"] = value
 
         with self.assertRaises(CanonicalJsonValueError) as caught:
-            canonical_json_bytes(value)  # type: ignore[arg-type]
+            canonical_json_bytes(value)
 
         self.assertNotIn("patient-secret", str(caught.exception))
 
@@ -137,7 +137,7 @@ class ParseCanonicalJsonBytesTests(unittest.TestCase):
         for value in ("{}", bytearray(b"{}"), memoryview(b"{}")):
             with self.subTest(value_type=type(value).__name__):
                 with self.assertRaisesRegex(CanonicalJsonDecodeError, "input_type"):
-                    parse_canonical_json_bytes(value)  # type: ignore[arg-type]
+                    parse_canonical_json_bytes(value)
 
     def test_rejects_ambiguous_or_non_json_tokens(self) -> None:
         cases = {

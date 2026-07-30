@@ -1192,10 +1192,10 @@ def _profile(
     http_io_timeout_seconds: object = 1,
 ) -> ProviderHttpProfile:
     return ProviderHttpProfile(
-        origin=origin,  # type: ignore[arg-type]
-        credential_ref=credential_ref,  # type: ignore[arg-type]
-        private_key=private_key,  # type: ignore[arg-type]
-        http_io_timeout_seconds=http_io_timeout_seconds,  # type: ignore[arg-type]
+        origin=origin,
+        credential_ref=credential_ref,
+        private_key=private_key,
+        http_io_timeout_seconds=http_io_timeout_seconds,
     )
 
 

@@ -42,7 +42,7 @@ def _load_pinned_parser(source_root: Path) -> tuple[type[object], object]:
         if not path.is_dir():
             raise ValueError(f"pinned parser package is absent: {name}")
         package = ModuleType(name)
-        package.__path__ = [str(path)]  # type: ignore[attr-defined]
+        package.__path__ = [str(path)]
         sys.modules[name] = package
 
     types = importlib.import_module(

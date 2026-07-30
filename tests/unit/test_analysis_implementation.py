@@ -76,7 +76,7 @@ class AnalysisImplementationIdentityTests(unittest.TestCase):
                 (TypeError, ValueError)
             ):
                 values = {**_identity_values(valid), field: value}
-                AnalysisImplementationIdentity(**values)  # type: ignore[arg-type]
+                AnalysisImplementationIdentity(**values)
 
 class BoundAnalysisImplementationTests(unittest.IsolatedAsyncioTestCase):
     def test_rejects_kind_mismatch_without_claiming_cleanup(self) -> None:
@@ -134,7 +134,7 @@ def _owner(
 ) -> NamedAnalysisRuntimeOwner:
     return NamedAnalysisRuntimeOwner(
         _identity() if identity is None else identity,
-        runtime,  # type: ignore[arg-type]
+        runtime,
     )
 
 

@@ -105,19 +105,19 @@ def _shared_policy(document: _Table) -> ProviderSharedPolicy:
     if type(ca_path) is str and (not ca_path or ca_path != ca_path.strip()):
         raise ValueError("provider configuration Server A TLS path is invalid")
     return ProviderSharedPolicy(
-        server_a_origin=server["origin"],  # type: ignore[arg-type]
-        server_a_http_io_timeout_seconds=(  # type: ignore[arg-type]
+        server_a_origin=server["origin"],
+        server_a_http_io_timeout_seconds=(
             server["http_io_timeout_seconds"]
         ),
         server_a_tls_ca_certificate_path=(
             None if ca_path is None else Path(ca_path)
         ),
-        shutdown_drain_timeout_seconds=(  # type: ignore[arg-type]
+        shutdown_drain_timeout_seconds=(
             shutdown["drain_timeout_seconds"]
         ),
-        hello_display_name=hello["display_name"],  # type: ignore[arg-type]
-        hello_description=hello["description"],  # type: ignore[arg-type]
-        hello_publication_interval_seconds=(  # type: ignore[arg-type]
+        hello_display_name=hello["display_name"],
+        hello_description=hello["description"],
+        hello_publication_interval_seconds=(
             hello["publication_interval_seconds"]
         ),
     )
@@ -156,25 +156,25 @@ def _lane_policy(value: object) -> AnalysisLanePolicy:
     # Keep the generic lane schema visible here; binding-owned policy never
     # enters this projection.
     return AnalysisLanePolicy(
-        generation_id=generation["id"],  # type: ignore[arg-type]
+        generation_id=generation["id"],
         generation_scope=CreatedAtWindow(
-            generation["not_before"],  # type: ignore[arg-type]
-            generation.get("not_after"),  # type: ignore[arg-type]
+            generation["not_before"],
+            generation.get("not_after"),
         ),
-        feed_page_size=feed["page_size"],  # type: ignore[arg-type]
-        feed_maximum_pages=feed["maximum_pages"],  # type: ignore[arg-type]
-        operational_poll_interval_seconds=(  # type: ignore[arg-type]
+        feed_page_size=feed["page_size"],
+        feed_maximum_pages=feed["maximum_pages"],
+        operational_poll_interval_seconds=(
             value["operational_poll_interval_seconds"]
         ),
-        maximum_cancellation_observation_gap_seconds=(  # type: ignore[arg-type]
+        maximum_cancellation_observation_gap_seconds=(
             observation["maximum_gap_seconds"]
         ),
         analysis_unavailable_initial_retry_interval_seconds=(
             retry["initial_retry_interval_seconds"]
-        ),  # type: ignore[arg-type]
+        ),
         analysis_unavailable_maximum_retry_interval_seconds=(
             retry["maximum_retry_interval_seconds"]
-        ),  # type: ignore[arg-type]
+        ),
     )
 
 

@@ -56,7 +56,7 @@ def _page(
         "schema_id": JOBS_LIST_RESPONSE_SCHEMA_ID,
     }
     value.update(changes)
-    return canonical_json_bytes(value)  # type: ignore[arg-type]
+    return canonical_json_bytes(value)
 
 
 class JobFeedQueryTests(unittest.TestCase):
@@ -132,7 +132,7 @@ class JobFeedQueryTests(unittest.TestCase):
                     **arguments,
                 }
                 with self.assertRaises(JobFeedError) as caught:
-                    render_job_feed_query(**arguments)  # type: ignore[arg-type]
+                    render_job_feed_query(**arguments)
                 self.assertEqual(caught.exception.reason, reason)
 
 
