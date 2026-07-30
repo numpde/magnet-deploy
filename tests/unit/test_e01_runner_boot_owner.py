@@ -12,6 +12,9 @@ from unittest.mock import call, patch, sentinel
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
+    GenerationIntent,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
     E01RunnerBootOwner,
     _open_e01_boot,
@@ -139,6 +142,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     outcome, _ = await owner.generate(
                         client_input=_client_input(),
+                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-owner-test",
                     )
                     self.assertIs(outcome, expected)
@@ -146,11 +150,13 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
                     await owner.generate(
                         client_input=_client_input(),
+                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-owner-test",
                     )
                 await owner.ensure_ready()
                 outcome, _ = await owner.generate(
                     client_input=_client_input(),
+                    generation_intent=GenerationIntent(),
                     provider_attempt_key="boot-owner-test",
                 )
                 self.assertIs(outcome, RunnerTerminalOutcome.SUCCEEDED)
@@ -185,6 +191,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                 await owner.ensure_ready()
                 outcome, _ = await owner.generate(
                     client_input=_client_input(),
+                    generation_intent=GenerationIntent(),
                     provider_attempt_key="boot-owner-test",
                 )
                 self.assertIs(outcome, RunnerTerminalOutcome.SUCCEEDED)
@@ -237,12 +244,14 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
                     await owner.generate(
                         client_input=_client_input(),
+                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-owner-test",
                     )
                 await owner.ensure_ready()
                 generation = asyncio.create_task(
                     owner.generate(
                         client_input=_client_input(),
+                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-owner-test",
                     )
                 )
@@ -252,6 +261,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(RuntimeError, "already active"):
                     await owner.generate(
                         client_input=_client_input(),
+                        generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-owner-test",
                     )
                 with self.assertRaisesRegex(RuntimeError, "operation is active"):
@@ -337,6 +347,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             generation = asyncio.create_task(
                 owner.generate(
                     client_input=_client_input(),
+                    generation_intent=GenerationIntent(),
                     provider_attempt_key="boot-owner-test",
                 )
             )

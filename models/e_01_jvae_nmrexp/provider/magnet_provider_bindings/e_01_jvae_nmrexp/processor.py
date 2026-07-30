@@ -7,6 +7,7 @@ mutations, operational retry pacing, and terminal publication remain generic.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -33,6 +34,9 @@ from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
+    GenerationIntent,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.e_01_jvae_nmrexp.provider_input import (
     ProviderInputError,
@@ -58,6 +62,14 @@ RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
 # product acceptance policy is decided; until then it admits the API field cap.
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
+
+
+@dataclass(frozen=True, slots=True)
+class _E01InterpretedInput:
+    """Keep scientific input distinct from intent in one interpreter result."""
+
+    model_input: Client1HNmrInput
+    generation_intent: GenerationIntent
 
 
 def _analysis_unavailability_kind(
@@ -88,6 +100,7 @@ class E01Generator(Protocol):
         self,
         *,
         client_input: Client1HNmrInput,
+        generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]: ...
 
@@ -99,7 +112,7 @@ class E01InterpretationCapability:
     def interpreter_prompt_path(self) -> Path:
         return _INTERPRETER_PROMPT_PATH
 
-    def construct_interpretation(self, value: object, /) -> Client1HNmrInput:
+    def construct_interpretation(self, value: object, /) -> _E01InterpretedInput:
         try:
             interpretation = Client1HNmrInput.from_json_dict(value)
         except ClientInputError:
@@ -116,7 +129,13 @@ class E01InterpretationCapability:
             raise InterpreterProtocolError(
                 "submitted_value_outside_capability"
             ) from None
-        return interpretation
+        return _E01InterpretedInput(
+            model_input=interpretation,
+            # The current interpreter contract extracts scientific input only.
+            # This explicit empty value keeps that absence separate from E01's
+            # fixed decoder policy until client generation choices are defined.
+            generation_intent=GenerationIntent(),
+        )
 
 
 class E01AnalysisProcessor:
@@ -239,7 +258,8 @@ class E01AnalysisProcessor:
         await progress.report(AttemptProgressPhase.RUNNING)
         try:
             outcome, response = await self._generator.generate(
-                client_input=interpreted,
+                client_input=interpreted.model_input,
+                generation_intent=interpreted.generation_intent,
                 provider_attempt_key=request.provider_attempt_key,
             )
         except RunnerRequestIndeterminate:
@@ -272,7 +292,7 @@ class E01AnalysisProcessor:
 def _generation_result(
     *,
     provider_attempt_key: str,
-    interpretation: InterpretationResult[Client1HNmrInput],
+    interpretation: InterpretationResult[_E01InterpretedInput],
     response: dict[str, JsonValue],
 ) -> AnalysisSucceeded:
     """Project validated runner evidence and interpreter provenance as E01 JSON."""

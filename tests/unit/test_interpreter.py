@@ -36,6 +36,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
     parse_e01_analysis_failure_policy,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
+    GenerationIntent,
+)
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
     MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
@@ -149,7 +152,7 @@ class _RecordingGenerator:
         self.outcome = outcome
         self.readiness_error = readiness_error
         self.readiness_calls = 0
-        self.calls: list[tuple[Client1HNmrInput, str]] = []
+        self.calls: list[tuple[Client1HNmrInput, GenerationIntent, str]] = []
 
     async def ensure_ready(self) -> None:
         self.readiness_calls += 1
@@ -160,9 +163,12 @@ class _RecordingGenerator:
         self,
         *,
         client_input: Client1HNmrInput,
+        generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
-        self.calls.append((client_input, provider_attempt_key))
+        self.calls.append(
+            (client_input, generation_intent, provider_attempt_key)
+        )
 
         if isinstance(self.outcome, RunnerRequestIndeterminate):
             raise self.outcome
@@ -535,6 +541,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             [
                 (
                     Client1HNmrInput.from_json_dict(_semantic_input()),
+                    GenerationIntent(),
                     "e01-test-attempt",
                 )
             ],
@@ -717,6 +724,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             [
                 (
                     Client1HNmrInput.from_json_dict(_semantic_input()),
+                    GenerationIntent(),
                     "e01-test-attempt",
                 )
             ],

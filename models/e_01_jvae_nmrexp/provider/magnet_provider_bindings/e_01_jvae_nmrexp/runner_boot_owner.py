@@ -15,6 +15,9 @@ from magnet_provider.runner_session import (
     open_ready_runner_session as _open_ready_runner_session,
 )
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
+    GenerationIntent,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     MAX_FRAME_BYTES,
@@ -55,11 +58,13 @@ class E01RunnerBootOwner:
         self,
         *,
         client_input: Client1HNmrInput,
+        generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
         return await self._owner.use(
             lambda runner: runner.generate(
                 client_input=client_input,
+                generation_intent=generation_intent,
                 provider_attempt_key=provider_attempt_key,
             )
         )

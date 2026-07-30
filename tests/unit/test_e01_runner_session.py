@@ -9,6 +9,9 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     ClientInputError,
 )
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
+    GenerationIntent,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_FAILED_SCHEMA_ID,
@@ -227,6 +230,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "ids are exhausted"):
                 await e01_runner.generate(
                     client_input=_client_input(),
+                    generation_intent=GenerationIntent(),
                     provider_attempt_key="e01-test-attempt",
                 )
         finally:
@@ -275,6 +279,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
             ):
                 outcome, _ = await e01_runner.generate(
                     client_input=client_input,
+                    generation_intent=GenerationIntent(),
                     provider_attempt_key="e01-test-attempt",
                 )
                 self.assertIs(outcome, expected_outcome)
@@ -321,6 +326,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "retired"):
                 await e01_runner.generate(
                     client_input=client_input,
+                    generation_intent=GenerationIntent(),
                     provider_attempt_key="e01-test-attempt",
                 )
         finally:
@@ -358,6 +364,7 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
             ):
                 await e01_runner.generate(
                     client_input=_client_input(),
+                    generation_intent=GenerationIntent(),
                     provider_attempt_key="e01-test-attempt",
                 )
             self.assertFalse(e01_runner.is_reusable)

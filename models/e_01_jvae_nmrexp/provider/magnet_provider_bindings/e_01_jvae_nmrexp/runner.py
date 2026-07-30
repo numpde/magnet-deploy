@@ -9,6 +9,9 @@ from typing import cast
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
+    GenerationIntent,
+)
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_REQUEST_SCHEMA_ID,
     MAX_FRAME_BYTES,
@@ -60,13 +63,14 @@ class E01Runner:
         self,
         *,
         client_input: Client1HNmrInput,
+        generation_intent: GenerationIntent,
         provider_attempt_key: str,
     ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
         if self._next_request_id > MAX_REQUEST_ID:
             raise RuntimeError("E01 runner request ids are exhausted")
 
         request: dict[str, JsonValue] = {
-            "decode": _decode_policy(),
+            "decode": _decode_policy(generation_intent),
             "model_input": encode_model_input(client_input),
             "request_id": self._next_request_id,
             "schema_id": GENERATE_REQUEST_SCHEMA_ID,
@@ -90,7 +94,9 @@ def _seed_for(provider_attempt_key: str) -> int:
     return int.from_bytes(digest[:8], "big") & MAX_SEED
 
 
-def _decode_policy() -> dict[str, JsonValue]:
+def _decode_policy(_intent: GenerationIntent, /) -> dict[str, JsonValue]:
+    """Resolve interpreted generation intent into the complete E01 policy."""
+
     # These settings are part of this E01 implementation, not choices a
     # generic processor or caller may vary independently of the loaded model.
     return {
