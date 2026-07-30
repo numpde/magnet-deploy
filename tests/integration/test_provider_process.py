@@ -1751,7 +1751,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             self.assertLogs(
-                "magnet_provider.provider_process",
+                "magnet_provider",
                 level="INFO",
             ) as logs,
             patch(
@@ -1775,10 +1775,15 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ["unready:server_a", "ready", "unready:feed_capacity"],
         )
         self.assertEqual(
-            [record.getMessage() for record in logs.records],
+            [_logged_event(record) for record in logs.records],
             [
-                "provider_event=feed_capacity_reached "
-                "has_provider_execution_attempt=true"
+                (
+                    "INFO",
+                    {
+                        "provider_event": "feed_capacity_reached",
+                        "has_provider_execution_attempt": "true",
+                    },
+                )
             ],
         )
 
@@ -1807,7 +1812,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             self.assertLogs(
-                "magnet_provider.provider_process",
+                "magnet_provider",
                 level="INFO",
             ) as logs,
             patch(
@@ -1825,11 +1830,16 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(exit_code, 1)
         self.assertEqual(
-            [record.getMessage() for record in logs.records],
+            [_logged_event(record) for record in logs.records],
             [
-                "provider_event=feed_capacity_reached "
-                "has_provider_execution_attempt=true",
-                "provider_event=status_publish_failed",
+                (
+                    "INFO",
+                    {
+                        "provider_event": "feed_capacity_reached",
+                        "has_provider_execution_attempt": "true",
+                    },
+                ),
+                ("INFO", {"provider_event": "status_publish_failed"}),
             ],
         )
 
@@ -1847,21 +1857,32 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     )
                 ),
                 "held:attempt_in_progress",
-                "provider_event=attempt_in_progress provider_attempt_key=attempt "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64
-                + " started_at=2026-07-29T00:00:00Z",
+                {
+                    "provider_event": "attempt_in_progress",
+                    "provider_attempt_key": "attempt",
+                    "execution_attempt_ref": (
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    "started_at": "2026-07-29T00:00:00Z",
+                },
             ),
             (
                 StartConflict("attempt"),
                 "held:attempt_conflict",
-                "provider_event=attempt_conflict provider_attempt_key=attempt",
+                {
+                    "provider_event": "attempt_conflict",
+                    "provider_attempt_key": "attempt",
+                },
             ),
             (
                 StartReconciliationNeeded("attempt"),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=start "
-                "reconciliation_evidence=required",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "start",
+                    "reconciliation_evidence": "required",
+                },
             ),
             (
                 FatalRunError(
@@ -1875,11 +1896,16 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=analysis "
-                "reconciliation_evidence=required "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
-                "reconciliation_reason=analysis_indeterminate",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "analysis",
+                    "reconciliation_evidence": "required",
+                    "execution_attempt_ref": (
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    "reconciliation_reason": "analysis_indeterminate",
+                },
             ),
             (
                 FatalRunError(
@@ -1890,10 +1916,13 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=start "
-                "reconciliation_evidence=invalid_response "
-                "reconciliation_reason=invalid_response_json",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "start",
+                    "reconciliation_evidence": "invalid_response",
+                    "reconciliation_reason": "invalid_response_json",
+                },
             ),
             (
                 FatalRunError(
@@ -1904,10 +1933,13 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=start "
-                "reconciliation_evidence=drifting_response "
-                "reconciliation_reason=job_ref_mismatch",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "start",
+                    "reconciliation_evidence": "drifting_response",
+                    "reconciliation_reason": "job_ref_mismatch",
+                },
             ),
             (
                 FatalRunError(
@@ -1922,12 +1954,17 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=complete "
-                "reconciliation_evidence=invalid_response "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
-                "terminal_command_sha256=sha256:" + "1" * 64 + " "
-                "reconciliation_reason=invalid_response_json",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "complete",
+                    "reconciliation_evidence": "invalid_response",
+                    "execution_attempt_ref": (
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "reconciliation_reason": "invalid_response_json",
+                },
             ),
             (
                 FatalRunError(
@@ -1942,12 +1979,17 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=complete "
-                "reconciliation_evidence=drifting_response "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
-                "terminal_command_sha256=sha256:" + "1" * 64 + " "
-                "reconciliation_reason=result_fingerprint_mismatch",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "complete",
+                    "reconciliation_evidence": "drifting_response",
+                    "execution_attempt_ref": (
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "reconciliation_reason": "result_fingerprint_mismatch",
+                },
             ),
             (
                 FatalRunError(
@@ -1962,12 +2004,17 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=fail "
-                "reconciliation_evidence=invalid_response "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
-                "terminal_command_sha256=sha256:" + "1" * 64 + " "
-                "reconciliation_reason=invalid_response_json",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "fail",
+                    "reconciliation_evidence": "invalid_response",
+                    "execution_attempt_ref": (
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "reconciliation_reason": "invalid_response_json",
+                },
             ),
             (
                 FatalRunError(
@@ -1982,12 +2029,17 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=fail "
-                "reconciliation_evidence=drifting_response "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
-                "terminal_command_sha256=sha256:" + "1" * 64 + " "
-                "reconciliation_reason=failure_message_mismatch",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "fail",
+                    "reconciliation_evidence": "drifting_response",
+                    "execution_attempt_ref": (
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "reconciliation_reason": "failure_message_mismatch",
+                },
             ),
             (
                 FatalRunError(
@@ -2007,13 +2059,18 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=complete "
-                "reconciliation_evidence=required "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
-                "terminal_command_sha256=sha256:" + "1" * 64 + " "
-                "reconciliation_reason=delivery_proven_not_committed "
-                "protocol_failure_reason=authentication_failed",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "complete",
+                    "reconciliation_evidence": "required",
+                    "execution_attempt_ref": (
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "reconciliation_reason": "delivery_proven_not_committed",
+                    "protocol_failure_reason": "authentication_failed",
+                },
             ),
             (
                 FatalRunError(
@@ -2030,15 +2087,20 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 "held:reconciliation",
-                "provider_event=reconciliation_required "
-                "provider_attempt_key=attempt reconciliation_stage=fail "
-                "reconciliation_evidence=required "
-                "execution_attempt_ref=execution_attempt:sha256:" + "0" * 64 + " "
-                "terminal_command_sha256=sha256:" + "1" * 64 + " "
-                "reconciliation_reason=delivery_commit_possible",
+                {
+                    "provider_event": "reconciliation_required",
+                    "provider_attempt_key": "attempt",
+                    "reconciliation_stage": "fail",
+                    "reconciliation_evidence": "required",
+                    "execution_attempt_ref": (
+                        "execution_attempt:sha256:" + "0" * 64
+                    ),
+                    "terminal_command_sha256": "sha256:" + "1" * 64,
+                    "reconciliation_reason": "delivery_commit_possible",
+                },
             ),
         )
-        for scripted_outcome, expected_status, expected_log in cases:
+        for scripted_outcome, expected_status, expected_facts in cases:
             with self.subTest(status=expected_status):
                 stop = asyncio.Event()
                 statuses: list[str] = []
@@ -2054,7 +2116,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
                 with (
                     self.assertLogs(
-                        "magnet_provider.provider_process",
+                        "magnet_provider",
                         level="INFO",
                     ) as logs,
                     patch(
@@ -2079,11 +2141,11 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result, 1)
                 self.assertEqual(statuses, [expected_status])
                 if expected_status == "held:reconciliation":
-                    expected_log += (
-                        " implementation_ref=e01 analysis_kind_ref="
-                        f"{_ADMISSION_IDENTITY.analysis_kind_ref}"
-                    )
-                self.assertEqual(logs.records[0].getMessage(), expected_log)
+                    expected_facts.update(_ADMISSION_IMPLEMENTATION_FACTS)
+                self.assertEqual(
+                    [_logged_event(record) for record in logs.records],
+                    [("INFO", expected_facts)],
+                )
                 self.assertNotIn("runner_ref=", logs.records[0].getMessage())
                 self.assertNotIn(
                     "input_bearing_detail",
@@ -2293,9 +2355,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._publish_status",
             side_effect=_StatusPublishError(),
-        ), self.assertLogs("magnet_provider", logging.INFO) as logs, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             with self.assertRaises(_StatusPublishError):
                 await _run_selected_job(
                     _selection("job:first"),
@@ -2315,18 +2375,23 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 (
                     "INFO",
                     {"provider_event": "terminal_delivery_unavailable"},
-                )
+                ),
+                (
+                    "INFO",
+                    {
+                        "provider_event": "reconciliation_required",
+                        "provider_attempt_key": "attempt",
+                        "reconciliation_stage": "complete",
+                        "reconciliation_evidence": "required",
+                        "execution_attempt_ref": (
+                            "execution_attempt:sha256:" + "0" * 64
+                        ),
+                        "terminal_command_sha256": "sha256:" + "1" * 64,
+                        "reconciliation_reason": "delivery_commit_possible",
+                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                    },
+                ),
             ],
-        )
-        event.assert_called_once_with(
-            "reconciliation_required",
-            provider_attempt_key="attempt",
-            reconciliation_stage="complete",
-            reconciliation_evidence="required",
-            execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-            terminal_command_sha256="sha256:" + "1" * 64,
-            reconciliation_reason="delivery_commit_possible",
-            **_ADMISSION_IMPLEMENTATION_FACTS,
         )
 
     async def test_feed_protocol_failure_is_fatal_before_ready(self) -> None:
@@ -4044,7 +4109,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as directory, self.assertLogs(
             "magnet_provider", logging.INFO
-        ) as logs, patch("magnet_provider.provider_process._event") as event:
+        ) as logs:
             status_path = Path(directory) / "status"
             stop = asyncio.Event()
             result = await _recover_terminal_intent(
@@ -4061,7 +4126,10 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, 1)
         self.assertNotIn(
             "reconciliation_required",
-            [call.args[0] for call in event.call_args_list],
+            [
+                _logged_event(record)[1].get("provider_event")
+                for record in logs.records
+            ],
         )
         self.assertNotIn(
             "fatal_run",
@@ -4090,11 +4158,14 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, 1)
-        hold.assert_awaited_once_with(
-            arguments["status_board"],
-            _ADMISSION_IDENTITY.implementation_ref,
-            reconciliation,
-            identity=_ADMISSION_IDENTITY,
+        hold.assert_awaited_once()
+        self.assertEqual(
+            hold.call_args.args,
+            (arguments["status_board"], reconciliation),
+        )
+        self.assertEqual(hold.call_args.kwargs["identity"], _ADMISSION_IDENTITY)
+        self.assertIsInstance(
+            hold.call_args.kwargs["event_logging"], ProviderEventLogging
         )
 
     async def test_forced_retention_retry_reports_proven_not_committed(
@@ -4153,9 +4224,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._publish_status",
             side_effect=lambda _path, status: statuses.append(status),
-        ), self.assertLogs("magnet_provider", logging.INFO) as logs, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
@@ -4180,25 +4249,25 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         "operation": "retain",
                         "reason": "filesystem_unavailable",
                     },
-                )
-            ],
-        )
-        self.assertEqual(
-            event.call_args_list,
-            [
-                call(
-                    "reconciliation_required",
-                    provider_attempt_key=provider_attempt_key,
-                    reconciliation_stage="fail",
-                    reconciliation_evidence="required",
-                    execution_attempt_ref=command.execution_attempt_ref,
-                    terminal_command_sha256=(
-                        "sha256:"
-                        + sha256(command.canonical_body).hexdigest()
-                    ),
-                    reconciliation_reason="delivery_proven_not_committed",
-                    **_ADMISSION_IMPLEMENTATION_FACTS,
-                )
+                ),
+                (
+                    "INFO",
+                    {
+                        "provider_event": "reconciliation_required",
+                        "provider_attempt_key": provider_attempt_key,
+                        "reconciliation_stage": "fail",
+                        "reconciliation_evidence": "required",
+                        "execution_attempt_ref": command.execution_attempt_ref,
+                        "terminal_command_sha256": (
+                            "sha256:"
+                            + sha256(command.canonical_body).hexdigest()
+                        ),
+                        "reconciliation_reason": (
+                            "delivery_proven_not_committed"
+                        ),
+                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                    },
+                ),
             ],
         )
 
@@ -4305,7 +4374,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 "provider_fail_delivery_exception",
                 reconciliation=evidence,
             ),
-        ), patch("magnet_provider.provider_process._event") as event:
+        ), self.assertNoLogs("magnet_provider"):
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
@@ -4318,7 +4387,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, 1)
-        event.assert_not_called()
 
     async def test_forced_live_delivery_preserves_mismatched_evidence(
         self,
@@ -4349,6 +4417,11 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         stop = asyncio.Event()
         forced = asyncio.Event()
         forced.set()
+
+        def publish(_path: Path, status: str) -> None:
+            if status == "held:reconciliation":
+                stop.set()
+
         with patch(
             "magnet_provider.provider_process.run_one",
             new_callable=AsyncMock,
@@ -4357,9 +4430,9 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 reconciliation=evidence,
             ),
         ), patch(
-            "magnet_provider.provider_process._event",
-            side_effect=lambda *_args, **_kwargs: stop.set(),
-        ) as event:
+            "magnet_provider.provider_process._publish_status",
+            side_effect=publish,
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
@@ -4372,8 +4445,24 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, 1)
-        event.assert_called_once()
-        self.assertEqual(event.call_args.args[0], "reconciliation_required")
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {
+                        "provider_event": "reconciliation_required",
+                        "provider_attempt_key": intent.provider_attempt_key,
+                        "reconciliation_stage": "fail",
+                        "reconciliation_evidence": "required",
+                        "execution_attempt_ref": command.execution_attempt_ref,
+                        "terminal_command_sha256": "sha256:" + "c" * 64,
+                        "reconciliation_reason": "delivery_commit_possible",
+                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                    },
+                )
+            ],
+        )
 
     def test_replay_proof_reports_untrusted_terminal_store(self) -> None:
         class Store(_NoTerminalIntents):
