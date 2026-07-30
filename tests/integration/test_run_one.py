@@ -809,7 +809,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with (
-            self.assertLogs("magnet_provider.controller", level="WARNING") as logs,
+            self.assertLogs("magnet_provider", level="WARNING") as logs,
             self.assertRaises(FatalRunError) as raised,
         ):
             await self._run_one(
@@ -860,7 +860,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         with (
-            self.assertLogs("magnet_provider.controller", level="WARNING"),
+            self.assertLogs("magnet_provider", level="WARNING"),
             self.assertRaises(FatalRunError) as raised,
         ):
             await self._run_one(
@@ -898,7 +898,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         with (
-            self.assertLogs("magnet_provider.controller", level="WARNING"),
+            self.assertLogs("magnet_provider", level="WARNING"),
             self.assertRaises(FatalRunError) as raised,
         ):
             await self._run_one(
@@ -2397,7 +2397,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         calls: list[str] = []
         client = _ProtocolScript(calls)
 
-        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(failure_policy=policy),
@@ -3475,9 +3475,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 return_value=AnalysisUnavailable("interpreter_unavailable")
             ),
         ):
-            with self.assertLogs(
-                "magnet_provider.controller", logging.ERROR
-            ) as logs:
+            with self.assertLogs("magnet_provider", logging.ERROR) as logs:
                 with self.assertRaises(FatalRunError) as caught:
                     await self._run_one(
                         _selection(),
@@ -3570,7 +3568,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         calls: list[str] = []
         client = _ProtocolScript(calls)
 
-        with self.assertLogs("magnet_provider.controller", logging.WARNING) as logs:
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
             with self.assertRaises(FatalRunError) as raised:
                 await self._run_one(
                     _selection(),

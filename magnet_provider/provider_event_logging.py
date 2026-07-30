@@ -116,6 +116,38 @@ class ProviderEventLogging:
     """
     terminal_intent_store_failed: _EventLogger = field(repr=False)
 
+    """Log why Attempt observation could no longer authorize local work.
+
+    The message contains only the closed observation reason and Attempt
+    identities. The resulting reconciliation hold is a separate lifecycle
+    decision; this destination reports the cause rather than that effect.
+    """
+    attempt_observation_failed: _EventLogger = field(repr=False)
+
+    """Log that processor unavailability escaped its required retry boundary.
+
+    This is an internal contract violation: unavailable analysis must be paced
+    inside the retry loop and cannot become a normal analysis outcome. The
+    message identifies the implementation and closed unavailability kind.
+    """
+    analysis_retry_boundary_violation: _EventLogger = field(repr=False)
+
+    """Log disagreement between a classified failure and reviewed policy.
+
+    The message includes only the closed failure kind and policy reason. The
+    provider holds the Attempt because the classification and loaded policy
+    could not form an authorized upstream failure command.
+    """
+    analysis_failure_policy_drift: _EventLogger = field(repr=False)
+
+    """Log a classified analysis failure that policy deliberately holds.
+
+    A held failure is neither discarded nor sent to Server A. The message names
+    the started Attempt and bounded failure kind so an operator can distinguish
+    deliberate review policy from delivery or processor failure.
+    """
+    analysis_failure_held: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -130,6 +162,10 @@ class ProviderEventLogging:
             attempt_completed=cls._info,
             attempt_failed=cls._info,
             terminal_intent_store_failed=cls._warning,
+            attempt_observation_failed=cls._warning,
+            analysis_retry_boundary_violation=cls._error,
+            analysis_failure_policy_drift=cls._warning,
+            analysis_failure_held=cls._warning,
         )
 
     @staticmethod
@@ -143,3 +179,7 @@ class ProviderEventLogging:
     @staticmethod
     def _warning(message: str) -> None:
         _LOGGER.warning("%s", message)
+
+    @staticmethod
+    def _error(message: str) -> None:
+        _LOGGER.error("%s", message)

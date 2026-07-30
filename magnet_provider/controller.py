@@ -1605,13 +1605,11 @@ async def _run_one_lifecycle(
         # Keep cause and effect distinct: this event gives operators the safe,
         # closed observation cause; the process root separately publishes the
         # resulting reconciliation hold.
-        _LOGGER.warning(
+        event_logging.attempt_observation_failed(
             "provider_event=attempt_observation_failed "
-            "provider_attempt_key=%s execution_attempt_ref=%s "
-            "failure_reason=%s",
-            attempt_key,
-            start_receipt.execution_attempt_ref,
-            exc.reason,
+            f"provider_attempt_key={attempt_key} "
+            f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
+            f"failure_reason={exc.reason}"
         )
         raise FatalRunError(
             f"{reason.value}:{exc.reason}",
@@ -1637,16 +1635,13 @@ async def _run_one_lifecycle(
         ) from None
     if type(outcome) is AnalysisUnavailable:
         reason = AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
-        _LOGGER.error(
+        event_logging.analysis_retry_boundary_violation(
             "provider_event=analysis_retry_boundary_violation "
-            "provider_attempt_key=%s execution_attempt_ref=%s "
-            "unavailability_kind=%s "
-            "implementation_ref=%s analysis_kind_ref=%s",
-            attempt_key,
-            start_receipt.execution_attempt_ref,
-            outcome.kind,
-            implementation_ref,
-            analysis_kind_ref,
+            f"provider_attempt_key={attempt_key} "
+            f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
+            f"unavailability_kind={outcome.kind} "
+            f"implementation_ref={implementation_ref} "
+            f"analysis_kind_ref={analysis_kind_ref}"
         )
         raise FatalRunError(
             reason.value,
@@ -1702,14 +1697,11 @@ async def _run_one_lifecycle(
     try:
         resolved_failure = failure_policy.resolve(outcome)
     except ControllerValueError as error:
-        _LOGGER.warning(
+        event_logging.analysis_failure_policy_drift(
             "provider_event=analysis_failure_policy_drift "
-            "provider_attempt_key=%s execution_attempt_ref=%s "
-            "failure_kind=%s policy_reason=%s",
-            attempt_key,
-            start_receipt.execution_attempt_ref,
-            failure_kind,
-            error.reason,
+            f"provider_attempt_key={attempt_key} "
+            f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
+            f"failure_kind={failure_kind} policy_reason={error.reason}"
         )
         del outcome
         reason = AnalysisReconciliationReason.FAILURE_POLICY_DRIFT
@@ -1719,13 +1711,11 @@ async def _run_one_lifecycle(
         ) from None
     if resolved_failure is None:
         del outcome
-        _LOGGER.warning(
+        event_logging.analysis_failure_held(
             "provider_event=analysis_failure_held "
-            "provider_attempt_key=%s execution_attempt_ref=%s "
-            "failure_kind=%s",
-            attempt_key,
-            start_receipt.execution_attempt_ref,
-            failure_kind,
+            f"provider_attempt_key={attempt_key} "
+            f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
+            f"failure_kind={failure_kind}"
         )
         return analysis_reconciliation(AnalysisReconciliationReason.FAILURE_HELD)
 
