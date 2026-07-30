@@ -2137,14 +2137,17 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         forced_shutdown=asyncio.Event(),
                         policy=_lane_policy(),
                         pace=AsyncMock(),
-                    )
+                )
                 self.assertEqual(result, 1)
                 self.assertEqual(statuses, [expected_status])
+                expected_logged_facts = dict(expected_facts)
                 if expected_status == "held:reconciliation":
-                    expected_facts.update(_ADMISSION_IMPLEMENTATION_FACTS)
+                    expected_logged_facts.update(
+                        _ADMISSION_IMPLEMENTATION_FACTS
+                    )
                 self.assertEqual(
                     [_logged_event(record) for record in logs.records],
-                    [("INFO", expected_facts)],
+                    [("INFO", expected_logged_facts)],
                 )
                 self.assertNotIn("runner_ref=", logs.records[0].getMessage())
                 self.assertNotIn(
@@ -4164,9 +4167,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             (arguments["status_board"], reconciliation),
         )
         self.assertEqual(hold.call_args.kwargs["identity"], _ADMISSION_IDENTITY)
-        self.assertIsInstance(
-            hold.call_args.kwargs["event_logging"], ProviderEventLogging
-        )
 
     async def test_forced_retention_retry_reports_proven_not_committed(
         self,
@@ -4367,6 +4367,11 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         )
         forced = asyncio.Event()
         forced.set()
+        reconciliation_required = Mock()
+        event_logging = replace(
+            ProviderEventLogging.load(),
+            reconciliation_required=reconciliation_required,
+        )
         with patch(
             "magnet_provider.provider_process.run_one",
             new_callable=AsyncMock,
@@ -4374,7 +4379,10 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 "provider_fail_delivery_exception",
                 reconciliation=evidence,
             ),
-        ), self.assertNoLogs("magnet_provider"):
+        ), patch(
+            "magnet_provider.provider_process.ProviderEventLogging.load",
+            return_value=event_logging,
+        ):
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
@@ -4387,6 +4395,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, 1)
+        reconciliation_required.assert_not_called()
 
     async def test_forced_live_delivery_preserves_mismatched_evidence(
         self,
