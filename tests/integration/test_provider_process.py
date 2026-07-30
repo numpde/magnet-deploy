@@ -1898,7 +1898,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:attempt_conflict",
                 {
                     "provider_event": "attempt_conflict",
-                    "attempt_key": "attempt",
+                    "provider_attempt_key": "attempt",
                 },
             ),
             (

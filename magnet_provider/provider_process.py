@@ -2298,10 +2298,10 @@ def _report_hold(
                 f"{receipt.execution_attempt_ref=}; {started_at=}"
             )
             return f"held:{provider_event}"
-        case StartConflict(provider_attempt_key=attempt_key):
+        case StartConflict(provider_attempt_key=provider_attempt_key):
             provider_event = "attempt_conflict"
             event_logging.attempt_conflict(
-                f"{provider_event=}; {attempt_key=}"
+                f"{provider_event=}; {provider_attempt_key=}"
             )
             return f"held:{provider_event}"
         case _:
