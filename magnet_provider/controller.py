@@ -21,7 +21,7 @@ from typing import Protocol, TypeAlias
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_identity import (
     is_bounded_provider_attempt_key,
-    provider_attempt_key,
+    provider_attempt_key as derive_provider_attempt_key,
 )
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
@@ -824,7 +824,7 @@ class _BoundAttemptProgressReporter:
             raise _ProgressAdapterRaised
         if type(delivery) is bytes:
             try:
-                updated_at = parse_attempt_progress_response(
+                confirmed_at = parse_attempt_progress_response(
                     delivery,
                     command=command,
                 )
@@ -833,18 +833,16 @@ class _BoundAttemptProgressReporter:
             except ProgressResponseDrift as exc:
                 reason = f"response_drift:{exc.reason}"
             else:
-                condition_code = (
-                    "null"
-                    if command.condition_code is None
-                    else f'"{command.condition_code}"'
-                )
+                provider_event = "progress_confirmed"
+                provider_attempt_key = self.provider_attempt_key
+                execution_attempt_ref = self.execution_attempt_ref
+                phase = command.phase.value
+                condition_code = command.condition_code
+                updated_at = render_api_utc_timestamp(confirmed_at)
                 self.event_logging.progress_confirmed(
-                    "provider_event=progress_confirmed "
-                    f"provider_attempt_key={self.provider_attempt_key} "
-                    f"execution_attempt_ref={self.execution_attempt_ref} "
-                    f"phase={command.phase.value} "
-                    f"condition_code={condition_code} "
-                    f"updated_at={render_api_utc_timestamp(updated_at)}"
+                    f"{provider_event=}; {provider_attempt_key=}; "
+                    f"{execution_attempt_ref=}; {phase=}; "
+                    f"{condition_code=}; {updated_at=}"
                 )
                 return
         elif type(delivery) is ExecutionAttemptUnavailable:
@@ -863,17 +861,15 @@ class _BoundAttemptProgressReporter:
         # Keep an unconfirmed observation visible without converting completed
         # analysis work into an invented scientific failure or reconciliation
         # requirement. The reason retains commit uncertainty for operators.
-        condition_code = (
-            "null"
-            if command.condition_code is None
-            else f'"{command.condition_code}"'
-        )
+        provider_event = "progress_unconfirmed"
+        provider_attempt_key = self.provider_attempt_key
+        execution_attempt_ref = self.execution_attempt_ref
+        phase = command.phase.value
+        condition_code = command.condition_code
         self.event_logging.progress_unconfirmed(
-            "provider_event=progress_unconfirmed "
-            f"provider_attempt_key={self.provider_attempt_key} "
-            f"execution_attempt_ref={self.execution_attempt_ref} "
-            f"phase={command.phase.value} "
-            f"condition_code={condition_code} reason={reason}"
+            f"{provider_event=}; {provider_attempt_key=}; "
+            f"{execution_attempt_ref=}; {phase=}; "
+            f"{condition_code=}; {reason=}"
         )
 
 
@@ -1072,13 +1068,16 @@ async def _deliver_terminal_intent(
                     terminal_command_sha256=command_sha256,
                 ),
             ) from None
+        provider_event = "attempt_completed"
+        provider_attempt_key = attempt_key
+        execution_attempt_ref = receipt.execution_attempt_ref
+        analysis_result_ref = receipt.analysis_result_ref
+        committed_at = render_api_utc_timestamp(receipt.committed_at)
+        replayed = receipt.replayed
         event_logging.attempt_completed(
-            "provider_event=attempt_completed "
-            f"provider_attempt_key={attempt_key} "
-            f"execution_attempt_ref={receipt.execution_attempt_ref} "
-            f"analysis_result_ref={receipt.analysis_result_ref} "
-            f"committed_at={render_api_utc_timestamp(receipt.committed_at)} "
-            f"replayed={'true' if receipt.replayed else 'false'}"
+            f"{provider_event=}; {provider_attempt_key=}; "
+            f"{execution_attempt_ref=}; {analysis_result_ref=}; "
+            f"{committed_at=}; {replayed=}"
         )
         return receipt
 
@@ -1151,13 +1150,16 @@ async def _deliver_terminal_intent(
                 terminal_command_sha256=command_sha256,
             ),
         ) from None
+    provider_event = "attempt_failed"
+    provider_attempt_key = attempt_key
+    execution_attempt_ref = receipt.execution_attempt_ref
+    failure_code = command.failure_code
+    committed_at = render_api_utc_timestamp(receipt.committed_at)
+    replayed = receipt.replayed
     event_logging.attempt_failed(
-        "provider_event=attempt_failed "
-        f"provider_attempt_key={attempt_key} "
-        f"execution_attempt_ref={receipt.execution_attempt_ref} "
-        f"failure_code={command.failure_code} "
-        f"committed_at={render_api_utc_timestamp(receipt.committed_at)} "
-        f"replayed={'true' if receipt.replayed else 'false'}"
+        f"{provider_event=}; {provider_attempt_key=}; "
+        f"{execution_attempt_ref=}; {failure_code=}; "
+        f"{committed_at=}; {replayed=}"
     )
     return receipt
 
@@ -1438,7 +1440,7 @@ async def _run_one_lifecycle(
         raise FatalRunError("processor_analysis_kind_ref")
     if processor_analysis_kind_ref != analysis_kind_ref:
         raise FatalRunError("processor_analysis_kind_mismatch")
-    attempt_key = provider_attempt_key(
+    attempt_key = derive_provider_attempt_key(
         provider_ref=provider_ref,
         run_generation_fingerprint=generation_fingerprint,
         job_ref=feed.job_ref,
@@ -1544,11 +1546,14 @@ async def _run_one_lifecycle(
     if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return ExistingTerminal(start_receipt)
 
+    provider_event = "attempt_started"
+    job_ref = feed.job_ref
+    provider_attempt_key = attempt_key
+    execution_attempt_ref = start_receipt.execution_attempt_ref
+    started_at = render_api_utc_timestamp(start_receipt.started_at)
     event_logging.attempt_started(
-        "provider_event=attempt_started "
-        f"job_ref={feed.job_ref} provider_attempt_key={attempt_key} "
-        f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
-        f"started_at={render_api_utc_timestamp(start_receipt.started_at)}"
+        f"{provider_event=}; {job_ref=}; {provider_attempt_key=}; "
+        f"{execution_attempt_ref=}; {started_at=}"
     )
 
     request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)
@@ -1919,19 +1924,13 @@ async def _process_until_available(
         except _ProgressAdapterRaised:
             # Retry policy owns this observation separately from ordinary phase
             # reporting: losing it must not change the scientific outcome.
-            rendered_condition = (
-                "null"
-                if condition_code is None
-                else f'"{condition_code}"'
-            )
-            progress.event_logging.progress_unconfirmed(
-                "provider_event=progress_unconfirmed "
-                f"provider_attempt_key={request.provider_attempt_key} "
-                f"execution_attempt_ref={execution_attempt_ref} "
-                f"condition_code={rendered_condition} "
-                "reason=condition_delivery_exception "
-                f"implementation_ref={implementation_ref} "
-                f"analysis_kind_ref={analysis_kind_ref}"
+            provider_event = "progress_unconfirmed"
+            provider_attempt_key = request.provider_attempt_key
+            reason = "condition_delivery_exception"
+            event_logging.progress_unconfirmed(
+                f"{provider_event=}; {provider_attempt_key=}; "
+                f"{execution_attempt_ref=}; {condition_code=}; {reason=}; "
+                f"{implementation_ref=}; {analysis_kind_ref=}"
             )
 
     async def return_after_recovery(

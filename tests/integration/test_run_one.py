@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 from base64 import b64encode
 from collections.abc import Awaitable, Callable
@@ -246,6 +247,14 @@ def _assert_retry_attribution(
         test_case.assertIn("implementation_ref=e01", message)
         test_case.assertIn(f"analysis_kind_ref={ANALYSIS_KIND_REF}", message)
         test_case.assertNotIn("runner_ref=", message)
+
+
+def _structured_event_facts(message: str) -> dict[str, object]:
+    return {
+        name: ast.literal_eval(value)
+        for fact in message.split("; ")
+        for name, value in (fact.split("=", 1),)
+    }
 
 
 def _generation() -> RunGenerationIdentity:
@@ -1484,7 +1493,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         progress_messages = [
             record.getMessage()
             for record in logs.records
-            if record.getMessage().startswith("provider_event=progress_confirmed")
+            if record.getMessage().startswith("provider_event='progress_confirmed';")
         ]
         self.assertLess(
             joined_logs.index(progress_messages[0]),
@@ -1684,7 +1693,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         progress_messages = [
             message
             for message in messages
-            if message.startswith("provider_event=progress_confirmed")
+            if message.startswith("provider_event='progress_confirmed';")
         ]
         self.assertLess(
             messages.index(progress_messages[2]),
@@ -1787,26 +1796,27 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     record.getMessage()
                     for record in logs.records
                     if record.getMessage().startswith(
-                        "provider_event=progress_unconfirmed"
+                        "provider_event='progress_unconfirmed';"
                     )
                 ]
                 self.assertEqual(len(diagnostics), 1)
                 expected_condition = {
-                    "set": '"interpreter_unavailable"',
-                    "change": '"model_dependency_unavailable"',
-                    "clear": "null",
+                    "set": "interpreter_unavailable",
+                    "change": "model_dependency_unavailable",
+                    "clear": None,
                 }[failure_stage]
-                self.assertIn(
-                    f"condition_code={expected_condition}",
-                    diagnostics[0],
-                )
-                self.assertIn(
-                    "reason=condition_delivery_exception",
-                    diagnostics[0],
-                )
-                self.assertIn("implementation_ref=e01", diagnostics[0])
-                self.assertIn(
-                    f"analysis_kind_ref={ANALYSIS_KIND_REF}", diagnostics[0]
+                expected_attempt_key = client.start_commands[0].provider_attempt_key
+                self.assertEqual(
+                    _structured_event_facts(diagnostics[0]),
+                    {
+                        "provider_event": "progress_unconfirmed",
+                        "provider_attempt_key": expected_attempt_key,
+                        "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                        "condition_code": expected_condition,
+                        "reason": "condition_delivery_exception",
+                        "implementation_ref": "e01",
+                        "analysis_kind_ref": ANALYSIS_KIND_REF,
+                    },
                 )
                 self.assertNotIn("runner_ref=", diagnostics[0])
                 _assert_retry_attribution(self, logs.records)
@@ -2375,17 +2385,27 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.replayed)
         messages = [record.getMessage() for record in logs.records]
         self.assertEqual(len(messages), 2)
-        self.assertTrue(messages[0].startswith("provider_event=attempt_started "))
-        for fact in (
-            f"job_ref={JOB_REF}",
-            f"provider_attempt_key={expected_attempt_key}",
-            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
-            "started_at=2026-07-13T12:34:56.123456Z",
-        ):
-            self.assertIn(fact, messages[0])
-        self.assertIn("provider_event=attempt_failed", messages[1])
-        self.assertIn(f"failure_code={FAILURE_CODE}", messages[1])
-        self.assertIn("replayed=false", messages[1])
+        self.assertEqual(
+            _structured_event_facts(messages[0]),
+            {
+                "provider_event": "attempt_started",
+                "job_ref": JOB_REF,
+                "provider_attempt_key": expected_attempt_key,
+                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "started_at": "2026-07-13T12:34:56.123456Z",
+            },
+        )
+        self.assertEqual(
+            _structured_event_facts(messages[1]),
+            {
+                "provider_event": "attempt_failed",
+                "provider_attempt_key": expected_attempt_key,
+                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "failure_code": FAILURE_CODE,
+                "committed_at": "2026-07-13T12:35:00Z",
+                "replayed": False,
+            },
+        )
         for message in messages:
             self.assertNotIn(processor_outcome.reported_message, message)
         self.assertFalse(hasattr(result, "failure_code"))
@@ -3649,28 +3669,24 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         messages = [record.getMessage() for record in logs.records]
         expected_attempt_key = client.start_commands[0].provider_attempt_key
+        event_facts = [_structured_event_facts(message) for message in messages]
         self.assertEqual(
-            [message.split(" ", 1)[0] for message in messages],
+            [facts["provider_event"] for facts in event_facts],
             [
-                "provider_event=attempt_started",
-                "provider_event=progress_confirmed",
-                "provider_event=progress_confirmed",
-                "provider_event=attempt_completed",
+                "attempt_started",
+                "progress_confirmed",
+                "progress_confirmed",
+                "attempt_completed",
             ],
         )
+        for facts in event_facts:
+            self.assertEqual(facts["provider_attempt_key"], expected_attempt_key)
+            self.assertEqual(facts["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
         for message in messages:
-            self.assertIn(
-                f"provider_attempt_key={expected_attempt_key}",
-                message,
-            )
-            self.assertIn(
-                f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
-                message,
-            )
             self.assertNotIn("private", message)
             self.assertNotIn("opaque generic result", message)
-        self.assertIn(f"job_ref={JOB_REF}", messages[0])
-        self.assertIn("replayed=false", messages[-1])
+        self.assertEqual(event_facts[0]["job_ref"], JOB_REF)
+        self.assertIs(event_facts[-1]["replayed"], False)
 
     async def test_remote_progress_failures_do_not_replace_analysis(self) -> None:
         class ProgressingProcessor(_AnalysisScript):
@@ -3724,6 +3740,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                             return _drifting_progress_response(command)
                         return scripted_outcome
 
+                client = ProgressClient(calls)
                 with self.assertLogs(
                     "magnet_provider",
                     level="WARNING",
@@ -3731,7 +3748,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     result = await self._run_one(
                         _selection(),
                         authority=_authority(),
-                        provider_client=ProgressClient(calls),
+                        provider_client=client,
                         analysis_processor=ProgressingProcessor(
                             calls,
                             AnalysisIndeterminate(),
@@ -3750,10 +3767,18 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     ],
                 )
                 message = logs.records[0].getMessage()
-                self.assertIn("provider_event=progress_unconfirmed", message)
-                self.assertIn("phase=preparing", message)
-                self.assertIn("condition_code=null", message)
-                self.assertIn(f"reason={expected_reason}", message)
+                expected_attempt_key = client.start_commands[0].provider_attempt_key
+                self.assertEqual(
+                    _structured_event_facts(message),
+                    {
+                        "provider_event": "progress_unconfirmed",
+                        "provider_attempt_key": expected_attempt_key,
+                        "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                        "phase": "preparing",
+                        "condition_code": None,
+                        "reason": expected_reason,
+                    },
+                )
 
     async def test_progress_methods_submit_complete_retained_snapshots(self) -> None:
         calls: list[str] = []
@@ -3828,24 +3853,36 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         progress_messages = [
             record.getMessage()
             for record in logs.records
-            if record.getMessage().startswith("provider_event=progress_confirmed")
+            if record.getMessage().startswith("provider_event='progress_confirmed';")
         ]
         self.assertEqual(len(progress_messages), 4)
-        self.assertIn(
-            'phase=running condition_code="interpreter_deadline_exceeded"',
-            progress_messages[1],
+        progress_facts = [
+            _structured_event_facts(message) for message in progress_messages
+        ]
+        self.assertEqual(
+            [
+                (facts["phase"], facts["condition_code"])
+                for facts in progress_facts
+            ],
+            [
+                ("preparing", "interpreter_deadline_exceeded"),
+                ("running", "interpreter_deadline_exceeded"),
+                ("running", "null"),
+                ("running", None),
+            ],
         )
-        self.assertIn('phase=running condition_code="null"', progress_messages[2])
-        self.assertIn("phase=running condition_code=null", progress_messages[-1])
         unconfirmed_messages = [
             record.getMessage()
             for record in logs.records
-            if record.getMessage().startswith("provider_event=progress_unconfirmed")
+            if record.getMessage().startswith("provider_event='progress_unconfirmed';")
         ]
         self.assertEqual(len(unconfirmed_messages), 1)
-        self.assertIn(
-            "phase=preparing condition_code=null",
-            unconfirmed_messages[0],
+        self.assertEqual(
+            _structured_event_facts(unconfirmed_messages[0])["phase"],
+            "preparing",
+        )
+        self.assertIsNone(
+            _structured_event_facts(unconfirmed_messages[0])["condition_code"],
         )
 
     async def test_progress_rejects_missing_phase_and_phase_regression(self) -> None:
