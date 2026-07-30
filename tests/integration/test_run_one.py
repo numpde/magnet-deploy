@@ -1429,7 +1429,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             calls,
             AnalysisIndeterminate(),
         )
-        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+        with self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(),
@@ -1626,7 +1626,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             retries.append(len(retries) + 1)
             return True
 
-        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+        with self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(),
@@ -1754,7 +1754,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     return True
 
                 with self.assertLogs(
-                    "magnet_provider.controller",
+                    "magnet_provider",
                     logging.INFO,
                 ) as logs:
                     result = await self._run_one(
@@ -3606,7 +3606,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 await progress.report(AttemptProgressPhase.RUNNING)
                 return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
 
-        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+        with self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(),
@@ -3715,7 +3715,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         return scripted_outcome
 
                 with self.assertLogs(
-                    "magnet_provider.controller",
+                    "magnet_provider",
                     level="WARNING",
                 ) as logs:
                     result = await self._run_one(
@@ -3784,7 +3784,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 await progress.report_condition(None)
                 return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
 
-        with self.assertLogs("magnet_provider.controller", logging.INFO) as logs:
+        with self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await self._run_one(
                 _selection(),
                 authority=_authority(),

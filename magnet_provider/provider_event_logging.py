@@ -68,6 +68,22 @@ class ProviderEventLogging:
     """
     incomplete_terminal_intent_discarded: _EventLogger = field(repr=False)
 
+    """Log that Server A confirmed one complete progress snapshot.
+
+    The message identifies the Attempt, phase, condition, and confirmation
+    timestamp. Progress remains an observation and does not decide the
+    Attempt's lifecycle outcome.
+    """
+    progress_confirmed: _EventLogger = field(repr=False)
+
+    """Log that delivery of one progress observation was not confirmed.
+
+    The message retains whether delivery may have committed. This destination
+    must not turn reporting uncertainty into a scientific failure or trigger
+    an automatic replay of the same snapshot.
+    """
+    progress_unconfirmed: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -76,6 +92,8 @@ class ProviderEventLogging:
             interpreter_route=cls._info,
             interpreter_endpoint_failure=cls._warning,
             incomplete_terminal_intent_discarded=cls._warning,
+            progress_confirmed=cls._info,
+            progress_unconfirmed=cls._warning,
         )
 
     @staticmethod

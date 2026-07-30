@@ -80,6 +80,7 @@ from magnet_provider.protocol_values import (
     is_sha256_fingerprint,
     render_api_utc_timestamp,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.run_generation import (
     RunGenerationIdentity,
     run_generation_admits,
@@ -756,6 +757,7 @@ class _BoundAttemptProgressReporter:
     """
 
     provider_client: ProviderProtocolClient
+    event_logging: ProviderEventLogging
     provider_attempt_key: str
     execution_attempt_ref: str
     _state: _AttemptProgressState = field(
@@ -833,19 +835,18 @@ class _BoundAttemptProgressReporter:
             except ProgressResponseDrift as exc:
                 reason = f"response_drift:{exc.reason}"
             else:
-                _LOGGER.info(
+                condition_code = (
+                    "null"
+                    if command.condition_code is None
+                    else f'"{command.condition_code}"'
+                )
+                self.event_logging.progress_confirmed(
                     "provider_event=progress_confirmed "
-                    "provider_attempt_key=%s execution_attempt_ref=%s "
-                    "phase=%s condition_code=%s updated_at=%s",
-                    self.provider_attempt_key,
-                    self.execution_attempt_ref,
-                    command.phase.value,
-                    (
-                        "null"
-                        if command.condition_code is None
-                        else f'"{command.condition_code}"'
-                    ),
-                    render_api_utc_timestamp(updated_at),
+                    f"provider_attempt_key={self.provider_attempt_key} "
+                    f"execution_attempt_ref={self.execution_attempt_ref} "
+                    f"phase={command.phase.value} "
+                    f"condition_code={condition_code} "
+                    f"updated_at={render_api_utc_timestamp(updated_at)}"
                 )
                 return
         elif type(delivery) is ExecutionAttemptUnavailable:
@@ -864,19 +865,17 @@ class _BoundAttemptProgressReporter:
         # Keep an unconfirmed observation visible without converting completed
         # analysis work into an invented scientific failure or reconciliation
         # requirement. The reason retains commit uncertainty for operators.
-        _LOGGER.warning(
+        condition_code = (
+            "null"
+            if command.condition_code is None
+            else f'"{command.condition_code}"'
+        )
+        self.event_logging.progress_unconfirmed(
             "provider_event=progress_unconfirmed "
-            "provider_attempt_key=%s execution_attempt_ref=%s "
-            "phase=%s condition_code=%s reason=%s",
-            self.provider_attempt_key,
-            self.execution_attempt_ref,
-            command.phase.value,
-            (
-                "null"
-                if command.condition_code is None
-                else f'"{command.condition_code}"'
-            ),
-            reason,
+            f"provider_attempt_key={self.provider_attempt_key} "
+            f"execution_attempt_ref={self.execution_attempt_ref} "
+            f"phase={command.phase.value} "
+            f"condition_code={condition_code} reason={reason}"
         )
 
 
@@ -1333,8 +1332,12 @@ async def run_one(
     it cannot authorize analysis takeover.
     """
 
+    # One selected Job is one lifecycle observation. Pass this snapshot through
+    # the lifecycle so related producers do not reload at their event sites.
+    event_logging = ProviderEventLogging.load()
     operation = _run_one_lifecycle(
         selection,
+        event_logging=event_logging,
         implementation_ref=implementation_ref,
         authority=authority,
         provider_client=provider_client,
@@ -1367,6 +1370,7 @@ async def run_one(
     del report_analysis_availability, wait_before_analysis_retry
     del wait_before_terminal_retention_retry
     del wait_before_terminal_redelivery, wait_before_terminal_retirement_retry
+    del event_logging
     try:
         return await operation
     except FatalRunError as error:
@@ -1386,6 +1390,7 @@ async def run_one(
 async def _run_one_lifecycle(
     selection: SelectedJob,
     *,
+    event_logging: ProviderEventLogging,
     implementation_ref: str,
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
@@ -1577,6 +1582,7 @@ async def _run_one_lifecycle(
             ),
             progress=_BoundAttemptProgressReporter(
                 provider_client=provider_client,
+                event_logging=event_logging,
                 provider_attempt_key=attempt_key,
                 execution_attempt_ref=start_receipt.execution_attempt_ref,
             ),
@@ -1914,20 +1920,19 @@ async def _process_until_available(
         except _ProgressAdapterRaised:
             # Retry policy owns this observation separately from ordinary phase
             # reporting: losing it must not change the scientific outcome.
-            _LOGGER.warning(
+            rendered_condition = (
+                "null"
+                if condition_code is None
+                else f'"{condition_code}"'
+            )
+            progress.event_logging.progress_unconfirmed(
                 "provider_event=progress_unconfirmed "
-                "provider_attempt_key=%s execution_attempt_ref=%s "
-                "condition_code=%s reason=condition_delivery_exception "
-                "implementation_ref=%s analysis_kind_ref=%s",
-                request.provider_attempt_key,
-                execution_attempt_ref,
-                (
-                    "null"
-                    if condition_code is None
-                    else f'"{condition_code}"'
-                ),
-                implementation_ref,
-                analysis_kind_ref,
+                f"provider_attempt_key={request.provider_attempt_key} "
+                f"execution_attempt_ref={execution_attempt_ref} "
+                f"condition_code={rendered_condition} "
+                "reason=condition_delivery_exception "
+                f"implementation_ref={implementation_ref} "
+                f"analysis_kind_ref={analysis_kind_ref}"
             )
 
     async def return_after_recovery(
