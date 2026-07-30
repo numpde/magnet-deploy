@@ -280,15 +280,6 @@ implementation_secret_root_environment() {
     environment_output="${2^^}_SECRET_ROOT"
 }
 
-product_declares_runner_service() {
-    local observed=$1 ref expected
-    for ref in "${!product_implementation_refs_seen[@]}"; do
-        implementation_runner_service expected "$ref"
-        [[ "$observed" != "$expected" ]] || return 0
-    done
-    return 1
-}
-
 product_declares_runner_volume() {
     local observed=$1 ref expected
     for ref in "${!product_implementation_refs_seen[@]}"; do
@@ -2342,32 +2333,25 @@ require_deployment_resource_ownership() {
         "Cannot begin provider replacement: Docker could not inspect targeted services in project $project. No existing provider was stopped."
 
     local row service oneoff container_id checkout observed_deployment extra
-    local provider_count=0
-    local -A runner_counts=()
+    local -A service_counts=()
     while IFS= read -r row; do
         [[ -n "$row" ]] || continue
         IFS=$'\t' read -r service oneoff container_id checkout \
             observed_deployment extra <<< "$row"
-        [[ "$oneoff" == False && \
+        [[ "$service" =~ ^[a-z0-9][a-z0-9_.-]*$ && \
+            "$oneoff" == False && \
             "$container_id" =~ ^[0-9a-f]{64}$ && \
             "$checkout" == "$repo_root" && \
             "$observed_deployment" == "$deployment" && \
             -z "${extra:-}" ]] || fail \
                 "Cannot begin provider replacement: project $project contains a one-off, malformed, or foreign container outside the owned durable topology." \
                 'No existing provider was stopped.'
-        if [[ "$service" == provider ]]; then
-            ((provider_count += 1))
-            (( provider_count <= 1 )) || fail \
-                'Cannot begin provider replacement: the project has multiple durable provider services. No existing provider was stopped.'
-        elif product_declares_runner_service "$service"; then
-            ((runner_counts[$service] += 1))
-            (( runner_counts[$service] <= 1 )) || fail \
-                "Cannot begin provider replacement: the project has multiple durable $service services. No existing provider was stopped."
-        else
-            fail \
-                "Cannot begin provider replacement: project $project contains an unknown durable service." \
-                'No existing provider was stopped.'
-        fi
+        # These receipts establish mutation authority. The frozen Compose plan,
+        # not a historical service-name list, decides which owned services
+        # survive reconciliation after the provider stops.
+        ((service_counts[$service] += 1))
+        (( service_counts[$service] <= 1 )) || fail \
+            "Cannot begin provider replacement: the project has multiple durable $service services. No existing provider was stopped."
     done <<< "$snapshot"
 
     status=0
@@ -2572,7 +2556,8 @@ reconcile_selected_runners() {
         "$targets_name" "$gpus_name" services || return
     local status=0
     run_captured_deployment_compose 2m "$project" "$composition" \
-        up -d --no-deps --no-build --pull never "${services[@]}" || status=$?
+        up -d --remove-orphans --no-deps --no-build --pull never \
+        "${services[@]}" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot continue provider replacement: the provider stopped, but runner reconciliation did not complete.' \
         'The provider is stopped or absent; runner state may be partial.' \

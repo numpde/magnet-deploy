@@ -631,10 +631,13 @@ readonly up_stdout="$work/deployment-up.stdout"
 readonly up_stderr="$work/deployment-up.stderr"
 readonly runner_container_id="$(printf 'a%.0s' {1..64})"
 readonly provider_container_id="$(printf 'b%.0s' {1..64})"
+readonly retired_runner_container_id="$(printf 'd%.0s' {1..64})"
 readonly singleton_runner_images="test_runner=$runner_image_id"
 readonly singleton_running_containers=$'runner-e01='"$runner_container_id"$'\nprovider='"$provider_container_id"
 readonly singleton_container_images="$runner_container_id=$runner_image_id
 $provider_container_id=$provider_image_id"
+readonly owned_retired_topology=$'provider\tFalse\t'"$provider_container_id"$'\t'"$fixture"$'\ttest\nrunner\tFalse\t'"$retired_runner_container_id"$'\t'"$fixture"$'\ttest'
+readonly malformed_owned_topology=$'runner/[old]\tFalse\t'"$retired_runner_container_id"$'\t'"$fixture"$'\ttest'
 run_deployment_up() {
     : > "$docker_log"
     run_named_deployment_action up "$up_stdout" "$up_stderr" \
@@ -663,6 +666,12 @@ assert_file_excludes "$docker_log" ' run --name ' \
     'topology rejection started the provider validator'
 assert_file_excludes "$docker_log" ' stop provider' \
     'topology rejection stopped the incumbent provider'
+
+run_deployment_up FAKE_DOCKER_PS_OUTPUT="$malformed_owned_topology"
+[[ "$up_status" != 0 && "$(<"$up_stderr")" == *'malformed'* ]] ||
+    fail 'provider replacement accepted a malformed owned service identity'
+assert_file_excludes "$docker_log" ' stop provider' \
+    'malformed service ownership stopped the incumbent provider'
 
 run_deployment_up \
     FAKE_DOCKER_COMPOSE_RUN_STATUS=7 \
@@ -714,7 +723,7 @@ readonly external_sentinel="$work/external-input-sentinel"
 printf 'unchanged\n' > "$external_sentinel"
 chmod 0400 "$external_sentinel"
 ln -s "$external_sentinel" "$stale_stage"
-run_deployment_up
+run_deployment_up FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology"
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \
         -mindepth 1 -maxdepth 1 -type d -name 'generation-*'
@@ -727,6 +736,11 @@ mapfile -t input_bundles < <(
     fail 'healthy provider replacement retained superseded input generations'
 assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
+provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout 600 provider')
+runner_reconciliation_line=$(first_file_line "$docker_log" \
+    'up -d --remove-orphans --no-deps --no-build --pull never runner-e01')
+(( provider_stop_line < runner_reconciliation_line )) ||
+    fail 'obsolete owned services were not retired after the provider stopped'
 
 select_two_implementation_deployment
 commit_fixture 'exercise two-implementation replacement' >/dev/null
@@ -762,7 +776,7 @@ mapfile -t input_bundles < <(
     -f "${input_bundles[0]}/secrets/implementations/other/batch-credentials.d/.keep" ]] ||
     fail "two-implementation replacement did not retain its complete product inputs: $(<"$up_stderr")"
 assert_file_contains "$docker_log" \
-    'up -d --no-deps --no-build --pull never runner-e01 runner-other' \
+    'up -d --remove-orphans --no-deps --no-build --pull never runner-e01 runner-other' \
     "provider replacement did not reconcile runners in product order: $(<"$docker_log")"
 assert_file_contains "${input_bundles[0]}/compose.yml" \
     "$e01_runner_image_env=$runner_image_id" \
