@@ -131,9 +131,6 @@ from magnet_provider.terminal_intent import (
 )
 
 
-# Product entry points delegate here; an explicit identity keeps production on
-# the same package-owned logger exercised by direct imports.
-_LOGGER = logging.getLogger("magnet_provider.provider_process")
 _TERMINAL_INTENT_DIRECTORY = Path("/var/lib/magnet-provider")
 _HOLD_STATUS_PRECEDENCE = (
     "held:reconciliation",
@@ -2529,12 +2526,6 @@ async def _join_task(task: asyncio.Task[object]) -> None:
             continue
         except Exception:
             break
-
-
-def _event(code: str, **facts: str) -> None:
-    """Render bounded, injection-safe tokens into Docker's message-only log."""
-
-    _LOGGER.info("%s", _render_event(code, **facts))
 
 
 def _render_event(code: str, **facts: str) -> str:

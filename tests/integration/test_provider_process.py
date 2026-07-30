@@ -109,7 +109,6 @@ from magnet_provider.provider_process import (
     _close_terminal_intent_stores,
     _configure_process_logging,
     _construct_run_authority,
-    _event,
     _join_cleanup_task,
     _load_failure_policy,
     _load_config,
@@ -125,6 +124,7 @@ from magnet_provider.provider_process import (
     _publish_status,
     _read_regular_file,
     _read_status,
+    _render_event,
     _report_cleanup_failure,
     _retains_exact_replayable_terminal_reconciliation,
     _run_analysis_lane,
@@ -186,7 +186,7 @@ _FIXTURE_FAILURE_POLICY = AnalysisFailurePolicy(
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     def test_operator_events_reject_log_injection(self) -> None:
         with self.assertRaisesRegex(ValueError, "bounded safe tokens"):
-            _event("fatal_run", failure_reason="first\nforged_event=ready")
+            _render_event("fatal_run", failure_reason="first\nforged_event=ready")
 
     def test_startup_stages_are_open_but_log_safe(self) -> None:
         future = _StartupValidationError(
@@ -3223,9 +3223,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             side_effect=remove_handler,
         ) as remove_signal, patch(
             "magnet_provider.provider_process.ProviderHttpClient"
-        ) as construct, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
+        ) as construct:
             with self.assertRaises(RuntimeError) as raised:
                 await _run_provider(
                     _product(),
@@ -3239,7 +3237,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(server.closed)
         self.assertFalse(interpreter.closed)
         self.assertLess(events.index("server_close"), events.index("signal_remove"))
-        event.assert_not_called()
 
     async def test_run_provider_joins_adapters_and_preserves_primary_failure(
         self,
