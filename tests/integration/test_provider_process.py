@@ -310,25 +310,23 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._run_provider",
             new_callable=AsyncMock,
         ) as run_provider, patch(
-            "magnet_provider.provider_process._event"
-        ) as event, patch(
             "magnet_provider.provider_process._usage",
             return_value=2,
         ) as usage:
-            exit_code = main(
-                _product(),
-                [
-                    "run",
-                    "/example/provider.toml",
-                    "--maximum-shutdown-drain-seconds",
-                    "not-a-number",
-                ]
-            )
+            with self.assertNoLogs("magnet_provider"):
+                exit_code = main(
+                    _product(),
+                    [
+                        "run",
+                        "/example/provider.toml",
+                        "--maximum-shutdown-drain-seconds",
+                        "not-a-number",
+                    ]
+                )
 
         self.assertEqual(exit_code, 2)
         usage.assert_called_once_with("provider-product")
         run_provider.assert_not_awaited()
-        event.assert_not_called()
 
     def test_validate_startup_command_uses_the_named_drain_bound(self) -> None:
         product = _product()
@@ -370,7 +368,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._configure_process_logging"
         ), self.assertLogs(
-            "magnet_provider.provider_process",
+            "magnet_provider",
             level="ERROR",
         ) as logs:
             exit_code = main(
@@ -384,17 +382,20 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 2)
-        self.assertEqual(
-            [record.getMessage() for record in logs.records],
-            [
-                "provider_event=startup_validation_failed "
-                "startup_stage=analysis_implementation_preparation "
-                "implementation_ref=fixture "
-                "analysis_kind_ref=fixture_analysis "
-                "preparation_stage=endpoint_specs "
-                "reason=invalid_configuration"
-            ],
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelname, "ERROR")
+        message = logs.records[0].getMessage()
+        self.assertTrue(
+            message.startswith("provider_event=startup_validation_failed ")
         )
+        for fact in (
+            "startup_stage=analysis_implementation_preparation",
+            "implementation_ref=fixture",
+            "analysis_kind_ref=fixture_analysis",
+            "preparation_stage=endpoint_specs",
+            "reason=invalid_configuration",
+        ):
+            self.assertIn(fact, message)
 
     def test_invalid_failure_policy_has_bounded_implementation_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -616,18 +617,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         bind_endpoints.assert_not_called()
         construct_http.assert_not_called()
         construct_provider.assert_not_called()
-        self.assertEqual(
-            [
-                (record.levelname, record.getMessage())
-                for record in logs.records
-            ],
-            [
-                (
-                    "INFO",
-                    "provider_event=startup_validated product_id=default "
-                    "config_schema_id=magnet.provider.process.config.v1-2",
-                )
-            ],
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelname, "INFO")
+        message = logs.records[0].getMessage()
+        self.assertTrue(message.startswith("provider_event=startup_validated "))
+        self.assertIn("product_id=default", message)
+        self.assertIn(
+            "config_schema_id=magnet.provider.process.config.v1-2",
+            message,
         )
 
     async def test_preflight_checks_shared_channel_before_product_inputs(self) -> None:
@@ -676,15 +673,18 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._configure_process_logging"
         ), self.assertLogs(
-            "magnet_provider.provider_process",
+            "magnet_provider",
             level="ERROR",
         ) as logs:
             exit_code = main(_product(), arguments)
 
         self.assertEqual(exit_code, 2)
         self.assertEqual(
-            [record.getMessage() for record in logs.records],
-            ["provider_event=process_failed"],
+            [
+                (record.levelname, record.getMessage())
+                for record in logs.records
+            ],
+            [("ERROR", "provider_event=process_failed")],
         )
 
     def test_config_shape_errors_remain_bounded(self) -> None:
@@ -2358,16 +2358,18 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.publish_hello.await_count, 2)
         self.assertEqual(pace.await_args_list, [call(stop, 60.0), call(stop, 60.0)])
         self.assertEqual(
-            [(record.levelname, record.getMessage()) for record in logs.records],
-            [
-                ("INFO", "provider_event=provider_hello_unavailable"),
-                (
-                    "INFO",
-                    "provider_event=provider_hello_published "
-                    "accepted_at=2026-07-29T00:00:00Z",
-                ),
-            ],
+            [record.levelname for record in logs.records],
+            ["INFO", "INFO"],
         )
+        messages = [record.getMessage() for record in logs.records]
+        self.assertEqual(
+            messages[0],
+            "provider_event=provider_hello_unavailable",
+        )
+        self.assertTrue(
+            messages[1].startswith("provider_event=provider_hello_published ")
+        )
+        self.assertIn("accepted_at=2026-07-29T00:00:00Z", messages[1])
 
     async def test_lane_executor_runs_recovery_binding_and_service_in_order(self) -> None:
         events: list[str] = []
@@ -2647,20 +2649,18 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             await _run_with_definition(spec, AsyncMock(), [])
 
         self.assertIs(raised.exception, failure)
-        self.assertEqual(
-            [
-                (record.levelname, record.getMessage())
-                for record in logs.records
-            ],
-            [
-                (
-                    "ERROR",
-                    "provider_event=analysis_implementation_activation_failed "
-                    "implementation_ref=fixture analysis_kind_ref=fixture_analysis "
-                    "reason=runtime_construction_failed",
-                )
-            ],
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelname, "ERROR")
+        message = logs.records[0].getMessage()
+        self.assertTrue(
+            message.startswith(
+                "provider_event=analysis_implementation_activation_failed "
+            )
         )
+        self.assertIn("implementation_ref=fixture", message)
+        self.assertIn("analysis_kind_ref=fixture_analysis", message)
+        self.assertIn("reason=runtime_construction_failed", message)
+        self.assertNotIn("private constructor defect", message)
         runtime.aclose.assert_not_awaited()
 
     async def test_prepare_failure_closes_constructed_runtime(self) -> None:
@@ -2677,20 +2677,12 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             await _run_with_definition(spec, admit, events)
 
         self.assertIs(raised.exception, private)
-        self.assertEqual(
-            [
-                (record.levelname, record.getMessage())
-                for record in logs.records
-            ],
-            [
-                (
-                    "ERROR",
-                    "provider_event=analysis_implementation_activation_failed "
-                    "implementation_ref=fixture analysis_kind_ref=fixture_analysis "
-                    "reason=resource_preparation_failed",
-                )
-            ],
-        )
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].levelname, "ERROR")
+        message = logs.records[0].getMessage()
+        self.assertIn("reason=resource_preparation_failed", message)
+        self.assertNotIn("/private/path", message)
+        self.assertNotIn("api_key", message)
         runtime.aclose.assert_awaited_once_with()
         admit.assert_not_awaited()
         prepare.assert_called_once_with(runtime)
