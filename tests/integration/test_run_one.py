@@ -240,13 +240,16 @@ def _assert_retry_attribution(
     test_case: unittest.TestCase,
     records: list[logging.LogRecord],
 ) -> None:
-    messages = [record.getMessage() for record in records]
-    retry_messages = [m for m in messages if "provider_event=analysis_retry_" in m]
-    test_case.assertTrue(retry_messages)
-    for message in retry_messages:
-        test_case.assertIn("implementation_ref=e01", message)
-        test_case.assertIn(f"analysis_kind_ref={ANALYSIS_KIND_REF}", message)
-        test_case.assertNotIn("runner_ref=", message)
+    retry_facts = [
+        _structured_event_facts(record.getMessage())
+        for record in records
+        if record.getMessage().startswith("provider_event='analysis_retry_")
+    ]
+    test_case.assertTrue(retry_facts)
+    for facts in retry_facts:
+        test_case.assertEqual(facts["implementation_ref"], "e01")
+        test_case.assertEqual(facts["analysis_kind_ref"], ANALYSIS_KIND_REF)
+        test_case.assertNotIn("runner_ref", facts)
 
 
 def _structured_event_facts(message: str) -> dict[str, object]:
@@ -255,6 +258,18 @@ def _structured_event_facts(message: str) -> dict[str, object]:
         for fact in message.split("; ")
         for name, value in (fact.split("=", 1),)
     }
+
+
+def _structured_events(
+    records: list[logging.LogRecord],
+    provider_event: str,
+) -> list[dict[str, object]]:
+    prefix = f"provider_event={provider_event!r};"
+    return [
+        _structured_event_facts(record.getMessage())
+        for record in records
+        if record.getMessage().startswith(prefix)
+    ]
 
 
 def _generation() -> RunGenerationIdentity:
@@ -1491,12 +1506,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         joined_logs = "\n".join(logs.output)
         _assert_retry_attribution(self, logs.records)
-        self.assertIn("provider_event=analysis_retry_started", joined_logs)
-        self.assertIn("provider_event=analysis_retry_recovered", joined_logs)
+        self.assertIn("provider_event='analysis_retry_started'", joined_logs)
+        self.assertIn("provider_event='analysis_retry_recovered'", joined_logs)
         self.assertIn("retry_count=2", joined_logs)
         self.assertLess(
-            joined_logs.index("provider_event=analysis_retry_started"),
-            joined_logs.index("provider_event=analysis_retry_recovered"),
+            joined_logs.index("provider_event='analysis_retry_started'"),
+            joined_logs.index("provider_event='analysis_retry_recovered'"),
         )
         progress_messages = [
             record.getMessage()
@@ -1505,11 +1520,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertLess(
             joined_logs.index(progress_messages[0]),
-            joined_logs.index("provider_event=analysis_retry_started"),
+            joined_logs.index("provider_event='analysis_retry_started'"),
         )
         self.assertLess(
             joined_logs.index(progress_messages[-1]),
-            joined_logs.index("provider_event=analysis_retry_recovered"),
+            joined_logs.index("provider_event='analysis_retry_recovered'"),
         )
         self.assertLess(
             calls.index("analysis.availability:false"),
@@ -1544,14 +1559,17 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             running_progress[1],
         )
         self.assertLess(running_progress[1], calls.index("attempt.complete"))
-        self.assertIn(
-            f"provider_attempt_key={client.start_command.provider_attempt_key}",
-            joined_logs,
-        )
-        self.assertIn(
-            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
-            joined_logs,
-        )
+        assert client.start_command is not None
+        retry_facts = [
+            *_structured_events(logs.records, "analysis_retry_started"),
+            *_structured_events(logs.records, "analysis_retry_recovered"),
+        ]
+        for facts in retry_facts:
+            self.assertEqual(
+                facts["provider_attempt_key"],
+                client.start_command.provider_attempt_key,
+            )
+            self.assertEqual(facts["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
         self.assertNotIn(JOB_INPUT_TEXT, joined_logs)
         self.assertEqual(len(client.complete_commands), 1)
         self.assertEqual(client.fail_commands, [])
@@ -1603,8 +1621,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(result.reason, AnalysisReconciliationReason.INDETERMINATE)
         self.assertEqual(availability, [False])
         self.assertEqual(calls.count("attempt.start"), 1)
-        self.assertIn("provider_event=analysis_retry_stopped", logs.output[-1])
-        self.assertIn("control_stage=retry_wait", logs.output[-1])
+        self.assertIn("provider_event='analysis_retry_stopped'", logs.output[-1])
+        self.assertIn("control_stage='retry_wait'", logs.output[-1])
         self.assertIn("retry_count=1", logs.output[-1])
         _assert_retry_attribution(self, logs.records)
         self.assertIsNone(client.complete_command)
@@ -1673,15 +1691,15 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         joined_logs = "\n".join(logs.output)
         self.assertIn(
-            "provider_event=analysis_retry_kind_changed",
+            "provider_event='analysis_retry_kind_changed'",
             joined_logs,
         )
         self.assertIn(
-            "previous_unavailability_kind=interpreter_unavailable",
+            "previous_unavailability_kind='interpreter_unavailable'",
             joined_logs,
         )
         self.assertIn(
-            "unavailability_kind=model_dependency_unavailable",
+            "unavailability_kind='model_dependency_unavailable'",
             joined_logs,
         )
         messages = [record.getMessage() for record in logs.records]
@@ -1689,12 +1707,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         kind_changed = next(
             message
             for message in messages
-            if "provider_event=analysis_retry_kind_changed" in message
+            if message.startswith("provider_event='analysis_retry_kind_changed';")
         )
         recovered = next(
             message
             for message in messages
-            if "provider_event=analysis_retry_recovered" in message
+            if message.startswith("provider_event='analysis_retry_recovered';")
         )
         self.assertIn("retry_count=1", kind_changed)
         self.assertIn("retry_count=2", recovered)
@@ -1991,18 +2009,18 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         joined_logs = "\n".join(logs.output)
         _assert_retry_attribution(self, logs.records)
         self.assertLess(
-            joined_logs.index("provider_event=analysis_retry_started"),
-            joined_logs.index("control_stage=task_cancelled"),
+            joined_logs.index("provider_event='analysis_retry_started'"),
+            joined_logs.index("control_stage='task_cancelled'"),
         )
-        self.assertIn("control_stage=task_cancelled", joined_logs)
-        self.assertIn(
-            f"provider_attempt_key={client.start_command.provider_attempt_key}",
-            joined_logs,
+        self.assertIn("control_stage='task_cancelled'", joined_logs)
+        assert client.start_command is not None
+        stopped = _structured_events(logs.records, "analysis_retry_stopped")
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(
+            stopped[0]["provider_attempt_key"],
+            client.start_command.provider_attempt_key,
         )
-        self.assertIn(
-            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
-            joined_logs,
-        )
+        self.assertEqual(stopped[0]["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
 
     async def test_cancellation_joins_blocked_condition_delivery(self) -> None:
         calls: list[str] = []
@@ -2107,10 +2125,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retries, [])
         rendered_logs = "\n".join(logs.output)
         self.assertNotIn(
-            "provider_event=analysis_retry_started",
+            "provider_event='analysis_retry_started'",
             rendered_logs,
         )
-        self.assertIn("control_stage=unavailable_publication", logs.output[-1])
+        self.assertIn("control_stage='unavailable_publication'", logs.output[-1])
         self.assertIn("retry_count=0", logs.output[-1])
         _assert_retry_attribution(self, logs.records)
         self.assertIsNone(client.complete_command)
@@ -2164,7 +2182,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(type(result), AnalysisReconciliationNeeded)
         self.assertEqual(availability, [False, True])
-        self.assertIn("control_stage=recovery_publication", logs.output[-1])
+        self.assertIn("control_stage='recovery_publication'", logs.output[-1])
         self.assertIn("retry_count=1", logs.output[-1])
         _assert_retry_attribution(self, logs.records)
         self.assertIsNone(client.complete_command)
@@ -3456,14 +3474,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             caught.exception.reconciliation.reason,
             AnalysisReconciliationReason.INVALID_OUTCOME_TYPE,
         )
-        self.assertIn("provider_event=analysis_outcome_invalid", logs.output[-1])
-        self.assertIn(
-            f"provider_attempt_key={client.start_command.provider_attempt_key}",
-            logs.output[-1],
-        )
-        self.assertIn(
-            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
-            logs.output[-1],
+        assert client.start_command is not None
+        self.assertEqual(
+            _structured_event_facts(logs.records[-1].getMessage()),
+            {
+                "provider_event": "analysis_outcome_invalid",
+                "provider_attempt_key": client.start_command.provider_attempt_key,
+                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+            },
         )
         self.assertNotIn("object at", logs.output[-1])
         self.assertNotIn("private-outcome-sentinel", logs.output[-1])
