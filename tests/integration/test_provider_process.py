@@ -2689,12 +2689,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         messages = [record.getMessage() for record in logs.records]
         self.assertEqual(
             messages[0],
-            "provider_event=provider_hello_unavailable",
+            "provider_event='provider_hello_unavailable'",
         )
-        self.assertTrue(
-            messages[1].startswith("provider_event=provider_hello_published ")
-        )
-        self.assertIn("accepted_at=2026-07-29T00:00:00Z", messages[1])
+        self.assertIn("provider_event='provider_hello_published'", messages[1])
+        self.assertIn("accepted_at='2026-07-29T00:00:00Z'", messages[1])
 
     async def test_lane_executor_runs_recovery_binding_and_service_in_order(self) -> None:
         events: list[str] = []

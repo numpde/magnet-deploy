@@ -773,13 +773,13 @@ async def _publish_provider_hello(
         # without consulting policy separately for its outcome branches.
         event_logging = ProviderEventLogging.load()
         if type(outcome) is ProviderHelloUnavailable:
-            event_logging.provider_hello_unavailable(
-                "provider_event=provider_hello_unavailable"
-            )
+            provider_event = "provider_hello_unavailable"
+            event_logging.provider_hello_unavailable(f"{provider_event=}")
         else:
+            provider_event = "provider_hello_published"
+            accepted_at = render_api_utc_timestamp(outcome)
             event_logging.provider_hello_published(
-                "provider_event=provider_hello_published "
-                f"accepted_at={render_api_utc_timestamp(outcome)}"
+                f"{provider_event=}; {accepted_at=}"
             )
         if await pace(stop_event, policy.hello_publication_interval_seconds):
             return 0
