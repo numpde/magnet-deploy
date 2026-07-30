@@ -2389,7 +2389,7 @@ def _usage(program_name: str) -> int:
 
 
 def _configure_process_logging() -> None:
-    """Keep package-owned INFO separate from unreviewed dependency messages."""
+    """Keep reviewed package events separate from dependency diagnostics."""
 
     logging.basicConfig(
         level=logging.WARNING,
@@ -2407,10 +2407,12 @@ def _configure_process_logging() -> None:
         provider_logger.removeHandler(handler)
         handler.close()
     provider_handler = logging.StreamHandler()
-    provider_handler.setLevel(logging.INFO)
+    # Package event sites own their reviewed severity or deliberate sink. Keep
+    # the package transport open through DEBUG so those live choices take effect.
+    provider_handler.setLevel(logging.DEBUG)
     provider_handler.setFormatter(logging.Formatter(_LOG_FORMAT))
     provider_logger.addHandler(provider_handler)
-    provider_logger.setLevel(logging.INFO)
+    provider_logger.setLevel(logging.DEBUG)
     provider_logger.propagate = False
 
 

@@ -639,20 +639,65 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     [expected_event],
                 )
 
-    async def test_non_success_response_reports_api_diagnostic(self) -> None:
+    async def test_non_success_response_reports_api_diagnostic_separately(
+        self,
+    ) -> None:
         with self.assertLogs(
-            "magnet_provider.provider_http", level="INFO"
+            "magnet_provider.provider_http", level="DEBUG"
         ) as logs:
             await _start_with_response(_problem_response(400))
 
+        self.assertEqual(
+            [(record.levelname, record.getMessage()) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    "provider_event=provider_endpoint_non_success_response "
+                    "http_status=400 server_a_request_instance="
+                    "urn:nmr-api:request:request%3Atest",
+                ),
+                (
+                    "DEBUG",
+                    "provider_event=provider_endpoint_problem_diagnostic "
+                    "http_status=400 server_a_request_instance="
+                    "urn:nmr-api:request:request%3Atest "
+                    "api_problem_code=request_rejected "
+                    "api_problem_detail='The signed request was rejected.'",
+                ),
+            ],
+        )
+
+    async def test_problem_presentation_does_not_control_lifecycle(self) -> None:
+        response = _problem_response(
+            404,
+            document_updates={
+                "title": "Changed presentation",
+                "presentation_extension": "ignored",
+            },
+        )
+
+        self.assertEqual(await _start_with_response(response), ProviderJobNotFound())
+
+    async def test_unusable_diagnostic_does_not_erase_problem(self) -> None:
+        response = _problem_response(400, document_updates={"detail": ""})
+        with self.assertLogs(
+            "magnet_provider.provider_http", level="DEBUG"
+        ) as logs:
+            outcome = await _start_with_response(response)
+
+        self.assertEqual(
+            outcome,
+            ProviderProtocolFailure(
+                ProviderProtocolFailureReason.BAD_REQUEST,
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            ),
+        )
         self.assertEqual(
             [record.getMessage() for record in logs.records],
             [
                 "provider_event=provider_endpoint_non_success_response "
                 "http_status=400 server_a_request_instance="
-                "urn:nmr-api:request:request%3Atest "
-                "api_problem_code=request_rejected "
-                "api_problem_detail='The signed request was rejected.'"
+                "urn:nmr-api:request:request%3Atest"
             ],
         )
 
@@ -1306,6 +1351,7 @@ def _problem_response(
     status: int,
     *,
     request_id_header: str = "request:test",
+    document_updates: dict[str, object] | None = None,
 ) -> httpx.Response:
     profiles = {
         400: ("urn:nmr-api:problem:bad-request", "Bad request"),
@@ -1348,6 +1394,8 @@ def _problem_response(
             code="request_rejected",
             detail="The signed request was rejected.",
         )
+    if document_updates is not None:
+        document.update(document_updates)
     body = canonical_json_bytes(document)
     return httpx.Response(
         status,

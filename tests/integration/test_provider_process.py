@@ -251,7 +251,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             maximum_shutdown_drain_seconds=123.5,
         )
 
-    def test_process_logging_separates_package_info_from_dependencies(self) -> None:
+    def test_process_logging_separates_package_events_from_dependencies(self) -> None:
         root_logger = logging.getLogger()
         provider_logger = logging.getLogger("magnet_provider")
         dependency_logger = logging.getLogger("dependency.logging_probe")
@@ -271,6 +271,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(sys, "stderr", output):
                 _configure_process_logging()
                 dependency_logger.setLevel(logging.INFO)
+                logging.getLogger("magnet_provider.logging_probe").debug(
+                    "provider_event=logging_debug_probe"
+                )
                 logging.getLogger("magnet_provider.logging_probe").info(
                     "provider_event=logging_probe"
                 )
@@ -296,6 +299,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             lines,
             [
+                "DEBUG provider_event=logging_debug_probe",
                 "INFO provider_event=logging_probe",
                 "WARNING dependency_warning",
             ],

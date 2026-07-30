@@ -18,6 +18,7 @@ import logging
 import math
 import re
 from secrets import token_bytes
+from typing import Self
 from urllib.parse import quote, urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -103,77 +104,106 @@ _LOGGER = logging.getLogger(__name__)
 _REQUEST_BODY_TIMEOUT_STATUS = 408
 
 
+_EventLogger = Callable[[str], None]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderEventLogging:
+    """Select how one non-success response reports its two operator events.
+
+    Loading once per response is the current freshness-cost compromise: both
+    records agree, the next response can observe a policy change, and one
+    response never performs two potentially expensive policy loads. If loading
+    later acquires material I/O, move refresh ownership outward to a bounded
+    cache rather than freezing one process-lifetime snapshot.
+    """
+
+    endpoint_non_success: _EventLogger = field(repr=False)
+    api_problem_diagnostic: _EventLogger = field(repr=False)
+
+    @classmethod
+    def load(cls) -> Self:
+        return cls(
+            endpoint_non_success=cls._info,
+            api_problem_diagnostic=cls._debug,
+        )
+
+    @staticmethod
+    def _info(message: str) -> None:
+        _LOGGER.info("%s", message)
+
+    @staticmethod
+    def _debug(message: str) -> None:
+        _LOGGER.debug("%s", message)
+
+    @staticmethod
+    def _sink(message: str) -> None:
+        """Deliberately suppress a selected event without changing its caller."""
+
+        pass
+
+
 @dataclass(frozen=True, slots=True)
 class _ProblemProfile:
     problem_type: str
-    title: str
     failure_reason: ProviderProtocolFailureReason | None
-    has_code_and_detail: bool = False
 
 
-# TODO: Project problem type, title, and required-field facts from the pinned
-# OpenAPI beside the existing route facts, then compare this table with that
-# projection. Do not add another handwritten problem registry.
+# TODO: Project the semantic status-to-problem-type mapping from the pinned
+# OpenAPI and compare it with this table. Presentation fields and diagnostic
+# membership must not become a second lifecycle-classification authority.
 _PROBLEM_PROFILES = {
     400: _ProblemProfile(
         "urn:nmr-api:problem:bad-request",
-        "Bad request",
         ProviderProtocolFailureReason.BAD_REQUEST,
-        has_code_and_detail=True,
     ),
     401: _ProblemProfile(
         "urn:nmr-api:problem:authentication-failed",
-        "Request authentication failed",
         ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
     ),
     403: _ProblemProfile(
         "urn:nmr-api:problem:authorization-denied",
-        "Authorization denied",
         ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
     ),
     404: _ProblemProfile(
         "urn:nmr-api:problem:not-found",
-        "Resource not found",
         None,
     ),
     _REQUEST_BODY_TIMEOUT_STATUS: _ProblemProfile(
         "urn:nmr-api:problem:request-body-timeout",
-        "Request body timeout",
         None,
     ),
     409: _ProblemProfile(
         "urn:nmr-api:problem:operation-conflict",
-        "Operation conflict",
         None,
     ),
     413: _ProblemProfile(
         "urn:nmr-api:problem:request-content-too-large",
-        "Request content too large",
         ProviderProtocolFailureReason.BAD_REQUEST,
-        has_code_and_detail=True,
     ),
     414: _ProblemProfile(
         "urn:nmr-api:problem:uri-too-long",
-        "URI too long",
         ProviderProtocolFailureReason.BAD_REQUEST,
-        has_code_and_detail=True,
     ),
     431: _ProblemProfile(
         "urn:nmr-api:problem:request-header-fields-too-large",
-        "Request header fields too large",
         ProviderProtocolFailureReason.BAD_REQUEST,
-        has_code_and_detail=True,
     ),
 }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ProblemDiagnostic:
+    code: str
+    detail: ApiDiagnosticText
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _ValidatedProblem:
-    """One recognized API problem plus its operator-facing diagnostic."""
+    """One recognized API problem and any independently usable diagnostic."""
 
     profile: _ProblemProfile
-    code: str | None
-    detail: ApiDiagnosticText | None
+    diagnostic: _ProblemDiagnostic | None
 
 
 # API-owned 500/503 and edge-owned 502/504 do not supply an authoritative
@@ -788,38 +818,39 @@ def _validated_problem(
         document = parse_canonical_json_bytes(body)
     except CanonicalJsonDecodeError:
         return None
-    fields = {"instance", "request_id", "status", "title", "type"}
-    if expected.has_code_and_detail:
-        fields.update(("code", "detail"))
-    if type(document) is not dict or set(document) != fields:
+    if type(document) is not dict:
         return None
-    request_id = document["request_id"]
+    request_id = document.get("request_id")
     if (
         type(request_id) is not str
         or not _is_header_safe_request_id(request_id)
-        or document["status"] != status
-        or document["type"] != expected.problem_type
-        or document["title"] != expected.title
-        or document["instance"] != _api_request_instance(request_id)
+        or document.get("status") != status
+        or document.get("type") != expected.problem_type
+        or document.get("instance") != _api_request_instance(request_id)
         or _single_header(headers, "x-request-id") != request_id
     ):
         return None
-    code: str | None = None
-    detail: ApiDiagnosticText | None = None
-    if expected.has_code_and_detail:
-        code = document["code"]
-        raw_detail = document["detail"]
-        if (
-            type(code) is not str
-            or len(code) > 128
-            or re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", code) is None
-            or type(raw_detail) is not str
-            or not raw_detail
-            or len(raw_detail.encode("utf-8")) > 1_024
-        ):
-            return None
-        detail = ApiDiagnosticText(raw_detail)
-    return _ValidatedProblem(expected, code, detail)
+    return _ValidatedProblem(
+        profile=expected,
+        diagnostic=_problem_diagnostic(document),
+    )
+
+
+def _problem_diagnostic(document: dict[str, object]) -> _ProblemDiagnostic | None:
+    """Admit bounded API-authored text to the operator diagnostic event."""
+
+    code = document.get("code")
+    detail = document.get("detail")
+    if (
+        type(code) is not str
+        or len(code) > 128
+        or re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", code) is None
+        or type(detail) is not str
+        or not detail
+        or len(detail.encode("utf-8")) > 1_024
+    ):
+        return None
+    return _ProblemDiagnostic(code=code, detail=ApiDiagnosticText(detail))
 
 
 def _observe_problem_response(
@@ -890,36 +921,42 @@ def _report_non_success_response(
     alphabet. Their distinct reversible forms preserve ownership without
     narrowing either upstream contract or guessing which layer answered. API
     problem details are bounded client diagnostics and may quote request facts;
-    they remain in provider-operator logs rather than another public response.
+    they are eligible only for the provider-operator diagnostic event, never
+    projection into another public response.
     """
 
-    parts = [
-        "provider_event=provider_endpoint_non_success_response",
-        f"http_status={status}",
-    ]
+    # Keep both records from this response on one policy snapshot. Reloading for
+    # the diagnostic could split one observation across a concurrent policy change.
+    event_logging = ProviderEventLogging.load()
+    response_facts = [f"http_status={status}"]
     request_id = _single_header(headers, "x-request-id")
     if request_id is not None and _is_header_safe_request_id(request_id):
-        parts.append(
+        response_facts.append(
             "server_a_request_instance=" + _api_request_instance(request_id)
         )
     edge_request_id = _single_header(headers, "nmr-edge-request-id")
     if edge_request_id is not None and _is_header_safe_request_id(edge_request_id):
-        parts.append(
+        response_facts.append(
             "edge_request_id_percent_encoded=" + quote(edge_request_id, safe="")
         )
-    if (
-        problem is not None
-        and problem.code is not None
-        and problem.detail is not None
-    ):
-        parts.extend(
-            (
-                f"api_problem_code={problem.code}",
-                # repr preserves freeform diagnostic text on one log line.
-                f"api_problem_detail={problem.detail!r}",
+    event_logging.endpoint_non_success(
+        " ".join(
+            ("provider_event=provider_endpoint_non_success_response", *response_facts)
+        )
+    )
+    if problem is not None and problem.diagnostic is not None:
+        diagnostic = problem.diagnostic
+        event_logging.api_problem_diagnostic(
+            " ".join(
+                (
+                    "provider_event=provider_endpoint_problem_diagnostic",
+                    *response_facts,
+                    f"api_problem_code={diagnostic.code}",
+                    # repr preserves freeform diagnostic text on one log line.
+                    f"api_problem_detail={diagnostic.detail!r}",
+                )
             )
         )
-    _LOGGER.info("%s", " ".join(parts))
 
 
 def _api_request_instance(request_id: str) -> str:
