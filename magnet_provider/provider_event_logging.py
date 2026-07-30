@@ -188,6 +188,58 @@ class ProviderEventLogging:
     """
     runner_unavailable: _EventLogger = field(repr=False)
 
+    """Log loss of authoritative Attempt observation for one selected Job.
+
+    This is the process-side lane-health transition. It emits once until a
+    later authoritative observation restores availability; the controller's
+    ``attempt_observation_failed`` event separately reports the closed cause.
+    """
+    attempt_observation_unavailable: _EventLogger = field(repr=False)
+
+    """Log restoration of authoritative Attempt observation.
+
+    This closes the process-side outage reported by
+    ``attempt_observation_unavailable``. It does not replace the controller's
+    causal failure evidence.
+    """
+    attempt_observation_recovered: _EventLogger = field(repr=False)
+
+    """Log that the selected analysis implementation became unavailable.
+
+    This health transition is distinct from the controller's analysis-retry
+    lifecycle events. It describes whether the lane can currently analyze,
+    independent of why one particular retry attempt started or changed kind.
+    """
+    analysis_unavailable: _EventLogger = field(repr=False)
+
+    """Log that the selected analysis implementation became usable again.
+
+    This closes the lane-health outage and reports its retry count. Controller
+    retry events separately describe the lifecycle of the selected Attempt.
+    """
+    analysis_recovered: _EventLogger = field(repr=False)
+
+    """Log a retryable failure to retain a terminal command.
+
+    No durable replay command exists yet. If retry cannot continue, the
+    provider must reconcile rather than claim a successor can replay delivery.
+    """
+    terminal_retention_unavailable: _EventLogger = field(repr=False)
+
+    """Log a retryable failure to retire a delivered terminal command.
+
+    Server A has resolved delivery, but the provider has not cleared its local
+    durable command. Retrying prevents stale replay state from being abandoned.
+    """
+    terminal_retirement_unavailable: _EventLogger = field(repr=False)
+
+    """Log a retryable failure to deliver a retained terminal command.
+
+    The exact command is durable and replayable, while its upstream delivery
+    remains unresolved. A successor may safely resume this same obligation.
+    """
+    terminal_delivery_unavailable: _EventLogger = field(repr=False)
+
     """Log why Attempt observation could no longer authorize local work.
 
     The message contains only the closed observation reason and Attempt
@@ -340,6 +392,13 @@ class ProviderEventLogging:
             shutdown_forced=cls._info,
             provider_operations_failed=cls._info,
             runner_unavailable=cls._info,
+            attempt_observation_unavailable=cls._info,
+            attempt_observation_recovered=cls._info,
+            analysis_unavailable=cls._info,
+            analysis_recovered=cls._info,
+            terminal_retention_unavailable=cls._info,
+            terminal_retirement_unavailable=cls._info,
+            terminal_delivery_unavailable=cls._info,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,

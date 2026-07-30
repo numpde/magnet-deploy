@@ -1170,7 +1170,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process._publish_status",
                 side_effect=lambda _path, value: statuses.append(value),
             ),
-            patch("magnet_provider.provider_process._event") as event,
+            self.assertLogs("magnet_provider", logging.INFO) as logs,
         ):
             outcome = await _run_selected_job(
                 _selection("job:first"),
@@ -1193,16 +1193,31 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(arguments["terminal_intents"], store)
         self.assertEqual(delays, [5, 10, 20, 40, 60, 60])
         self.assertEqual(
-            event.call_args_list,
+            [_logged_event(record) for record in logs.records],
             [
-                call("analysis_unavailable", **_ADMISSION_IMPLEMENTATION_FACTS),
-                call("attempt_observation_unavailable"),
-                call(
-                    "analysis_recovered",
-                    retry_count="6",
-                    **_ADMISSION_IMPLEMENTATION_FACTS,
+                (
+                    "INFO",
+                    {
+                        "provider_event": "analysis_unavailable",
+                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                    },
                 ),
-                call("attempt_observation_recovered"),
+                (
+                    "INFO",
+                    {"provider_event": "attempt_observation_unavailable"},
+                ),
+                (
+                    "INFO",
+                    {
+                        "provider_event": "analysis_recovered",
+                        "retry_count": "6",
+                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                    },
+                ),
+                (
+                    "INFO",
+                    {"provider_event": "attempt_observation_recovered"},
+                ),
             ],
         )
         self.assertEqual(
@@ -1296,6 +1311,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process._publish_status",
                 side_effect=lambda _path, value: statuses.append(value),
             ),
+            self.assertLogs("magnet_provider", logging.INFO) as logs,
             patch("magnet_provider.provider_process._event") as event,
         ):
             outcome = await _run_selected_job(
@@ -1315,11 +1331,24 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             ["unready:server_a", "unready:runner", "ready"],
         )
         self.assertEqual(
-            [call.args[0] for call in event.call_args_list],
+            [_logged_event(record) for record in logs.records],
             [
-                "attempt_observation_unavailable",
-                "job_cancelled",
+                (
+                    "INFO",
+                    {"provider_event": "attempt_observation_unavailable"},
+                )
             ],
+        )
+        event.assert_called_once()
+        self.assertEqual(event.call_args.args, ("job_cancelled",))
+        self.assertEqual(
+            event.call_args.kwargs,
+            {
+                "provider_attempt_key": "magnet-provider.v1:" + "1" * 64,
+                "execution_attempt_ref": (
+                    "execution_attempt:sha256:" + "2" * 64
+                ),
+            },
         )
         self.assertEqual(pace_stops, [None])
 
@@ -2154,7 +2183,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._publish_status",
             side_effect=lambda _path, value: statuses.append(value),
-        ), patch("magnet_provider.provider_process._event") as event:
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await _run_selected_job(
                 _selection("job:first"),
                 implementation=_implementation_for_processor(processor),
@@ -2173,18 +2202,27 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(pace.await_count, 6)
         self.assertEqual(
-            event.call_args_list,
+            [_logged_event(record) for record in logs.records],
             [
-                call(
-                    "terminal_retention_unavailable",
-                    operation="retain",
-                    reason="filesystem_unavailable",
+                (
+                    "INFO",
+                    {
+                        "provider_event": "terminal_retention_unavailable",
+                        "operation": "retain",
+                        "reason": "filesystem_unavailable",
+                    },
                 ),
-                call("terminal_delivery_unavailable"),
-                call(
-                    "terminal_retirement_unavailable",
-                    operation="clear",
-                    reason="directory_sync_failed",
+                (
+                    "INFO",
+                    {"provider_event": "terminal_delivery_unavailable"},
+                ),
+                (
+                    "INFO",
+                    {
+                        "provider_event": "terminal_retirement_unavailable",
+                        "operation": "clear",
+                        "reason": "directory_sync_failed",
+                    },
                 ),
             ],
         )
@@ -2255,7 +2293,9 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._publish_status",
             side_effect=_StatusPublishError(),
-        ), patch("magnet_provider.provider_process._event") as event:
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
             with self.assertRaises(_StatusPublishError):
                 await _run_selected_job(
                     _selection("job:first"),
@@ -2270,8 +2310,23 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(controller_released)
         self.assertEqual(
-            event.call_args_list[-1].args,
-            ("reconciliation_required",),
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {"provider_event": "terminal_delivery_unavailable"},
+                )
+            ],
+        )
+        event.assert_called_once_with(
+            "reconciliation_required",
+            provider_attempt_key="attempt",
+            reconciliation_stage="complete",
+            reconciliation_evidence="required",
+            execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
+            terminal_command_sha256="sha256:" + "1" * 64,
+            reconciliation_reason="delivery_commit_possible",
+            **_ADMISSION_IMPLEMENTATION_FACTS,
         )
 
     async def test_feed_protocol_failure_is_fatal_before_ready(self) -> None:
@@ -4098,7 +4153,9 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._publish_status",
             side_effect=lambda _path, status: statuses.append(status),
-        ), patch("magnet_provider.provider_process._event") as event:
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs, patch(
+            "magnet_provider.provider_process._event"
+        ) as event:
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
@@ -4114,13 +4171,21 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pace_calls, [(None, 5)])
         self.assertEqual(statuses, ["unready:terminal_redelivery"])
         self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {
+                        "provider_event": "terminal_retention_unavailable",
+                        "operation": "retain",
+                        "reason": "filesystem_unavailable",
+                    },
+                )
+            ],
+        )
+        self.assertEqual(
             event.call_args_list,
             [
-                call(
-                    "terminal_retention_unavailable",
-                    operation="retain",
-                    reason="filesystem_unavailable",
-                ),
                 call(
                     "reconciliation_required",
                     provider_attempt_key=provider_attempt_key,
@@ -4133,7 +4198,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     ),
                     reconciliation_reason="delivery_proven_not_committed",
                     **_ADMISSION_IMPLEMENTATION_FACTS,
-                ),
+                )
             ],
         )
 
@@ -4174,7 +4239,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._publish_status",
             side_effect=lambda _path, status: statuses.append(status),
-        ), patch("magnet_provider.provider_process._event") as event:
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             result = await _run_selected_job(
                 _selection("job:one"),
                 implementation=_implementation_for_processor(),
@@ -4189,10 +4254,18 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, 1)
         self.assertEqual(pace_calls, [(None, 5)])
         self.assertEqual(statuses, ["unready:terminal_redelivery"])
-        event.assert_called_once_with(
-            "terminal_retirement_unavailable",
-            operation="clear",
-            reason="filesystem_unavailable",
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {
+                        "provider_event": "terminal_retirement_unavailable",
+                        "operation": "clear",
+                        "reason": "filesystem_unavailable",
+                    },
+                )
+            ],
         )
 
     async def test_forced_live_delivery_defers_without_false_reconciliation(
@@ -4310,10 +4383,12 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     reason="record_unreadable",
                 )
 
+        event_logging = ProviderEventLogging.load()
         with self.assertLogs("magnet_provider", logging.WARNING) as logs:
             retained = _retains_exact_replayable_terminal_reconciliation(
                 Store(),
                 None,
+                event_logging=event_logging,
                 job_ref="job:one",
             )
 

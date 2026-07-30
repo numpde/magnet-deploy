@@ -1319,6 +1319,7 @@ _RunOneOutcome: TypeAlias = (
 async def run_one(
     selection: SelectedJob,
     *,
+    event_logging: ProviderEventLogging,
     implementation_ref: str,
     authority: RunAuthority,
     provider_client: ProviderProtocolClient,
@@ -1340,9 +1341,6 @@ async def run_one(
     it cannot authorize analysis takeover.
     """
 
-    # One selected Job is one lifecycle observation. Pass this snapshot through
-    # the lifecycle so related producers do not reload at their event sites.
-    event_logging = ProviderEventLogging.load()
     operation = _run_one_lifecycle(
         selection,
         event_logging=event_logging,
@@ -1371,14 +1369,13 @@ async def run_one(
     # The public frame is the durable exception boundary. Release all lifecycle
     # inputs before awaiting so a detached fatal error retains only its closed
     # reason and reconciliation evidence through this frame.
-    del selection, implementation_ref, authority
+    del selection, event_logging, implementation_ref, authority
     del provider_client, analysis_processor, terminal_intents
     del report_attempt_observation_availability
     del wait_before_attempt_observation
     del report_analysis_availability, wait_before_analysis_retry
     del wait_before_terminal_retention_retry
     del wait_before_terminal_redelivery, wait_before_terminal_retirement_retry
-    del event_logging
     try:
         return await operation
     except FatalRunError as error:

@@ -1352,8 +1352,12 @@ async def _admit_serially(
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
     try:
+        if stop_event.is_set():
+            return 0
+        readiness_event_logging = ProviderEventLogging.load()
         if not await _wait_for_processor_ready(
             implementation,
+            event_logging=readiness_event_logging,
             starts_unavailable=False,
             status_board=status_board,
             poll_interval=poll_interval,
@@ -1657,6 +1661,7 @@ class _SelectedJobControl:
     """
 
     identity: AnalysisImplementationIdentity
+    event_logging: ProviderEventLogging
     status_board: AnalysisLaneStatusBoard
     policy: AnalysisLanePolicy
     pace: _Pace
@@ -1685,10 +1690,14 @@ class _SelectedJobControl:
         try:
             if not available and not self._attempt_observation_unready:
                 self._attempt_observation_unready = True
-                _event("attempt_observation_unavailable")
+                self.event_logging.attempt_observation_unavailable(
+                    _render_event("attempt_observation_unavailable")
+                )
             elif available and self._attempt_observation_unready:
                 self._attempt_observation_unready = False
-                _event("attempt_observation_recovered")
+                self.event_logging.attempt_observation_recovered(
+                    _render_event("attempt_observation_recovered")
+                )
             self.status_board.set_attempt_observation_available(
                 self.identity.implementation_ref, available
             )
@@ -1703,16 +1712,20 @@ class _SelectedJobControl:
         try:
             if not available and not self._analysis_unready:
                 self._analysis_unready = True
-                _event(
-                    "analysis_unavailable",
-                    **_implementation_event_facts(self.identity),
+                self.event_logging.analysis_unavailable(
+                    _render_event(
+                        "analysis_unavailable",
+                        **_implementation_event_facts(self.identity),
+                    )
                 )
             elif available and self._analysis_unready:
                 self._analysis_unready = False
-                _event(
-                    "analysis_recovered",
-                    retry_count=str(self._analysis_retry_count),
-                    **_implementation_event_facts(self.identity),
+                self.event_logging.analysis_recovered(
+                    _render_event(
+                        "analysis_recovered",
+                        retry_count=str(self._analysis_retry_count),
+                        **_implementation_event_facts(self.identity),
+                    )
                 )
             self.status_board.set_analysis_available(
                 self.identity.implementation_ref, available
@@ -1751,11 +1764,16 @@ class _SelectedJobControl:
             self._retain_operation_control_error(error)
             return False
 
-    def _announce_terminal_retry(self, event_code: str, **facts: str) -> None:
+    def _announce_terminal_retry(
+        self,
+        event_code: str,
+        destination: Callable[[str], None],
+        **facts: str,
+    ) -> None:
         if event_code in self._announced_terminal_retry_events:
             return
         first_retry_event = not self._announced_terminal_retry_events
-        _event(event_code, **facts)
+        destination(_render_event(event_code, **facts))
         self._announced_terminal_retry_events.add(event_code)
         if first_retry_event:
             self.status_board.set_terminal_redelivery(
@@ -1768,6 +1786,7 @@ class _SelectedJobControl:
         try:
             self._announce_terminal_retry(
                 "terminal_retention_unavailable",
+                self.event_logging.terminal_retention_unavailable,
                 operation=store_unavailability.operation,
                 reason=store_unavailability.reason,
             )
@@ -1789,6 +1808,7 @@ class _SelectedJobControl:
         try:
             self._announce_terminal_retry(
                 "terminal_retirement_unavailable",
+                self.event_logging.terminal_retirement_unavailable,
                 operation=store_unavailability.operation,
                 reason=store_unavailability.reason,
             )
@@ -1809,7 +1829,10 @@ class _SelectedJobControl:
 
     async def wait_before_terminal_redelivery(self) -> bool:
         try:
-            self._announce_terminal_retry("terminal_delivery_unavailable")
+            self._announce_terminal_retry(
+                "terminal_delivery_unavailable",
+                self.event_logging.terminal_delivery_unavailable,
+            )
             if await self.pace(
                 None, self.policy.operational_poll_interval_seconds
             ):
@@ -1848,8 +1871,12 @@ async def _run_selected_job(
     identity = implementation.identity
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
+    # One selected Job is one lifecycle observation. Controller events and
+    # process-side availability, retry, and readiness events share this snapshot.
+    event_logging = ProviderEventLogging.load()
     control = _SelectedJobControl(
         identity=identity,
+        event_logging=event_logging,
         status_board=status_board,
         policy=policy,
         pace=pace,
@@ -1859,6 +1886,7 @@ async def _run_selected_job(
         try:
             outcome = await run_one(
                 selection,
+                event_logging=event_logging,
                 implementation_ref=identity.implementation_ref,
                 authority=implementation.authority,
                 provider_client=provider_client,
@@ -1895,6 +1923,7 @@ async def _run_selected_job(
                 and _retains_exact_replayable_terminal_reconciliation(
                     terminal_intents,
                     error.reconciliation,
+                    event_logging=event_logging,
                     job_ref=selection.input_facts.job_ref,
                 )
             ):
@@ -1947,6 +1976,7 @@ async def _run_selected_job(
                 status_board.revalidate_runner_after_terminal(identity.implementation_ref)
                 if not await _wait_for_processor_ready(
                     implementation,
+                    event_logging=event_logging,
                     starts_unavailable=False,
                     status_board=status_board,
                     poll_interval=poll_interval,
@@ -1971,6 +2001,7 @@ async def _run_selected_job(
             case AnalysisProcessorUnavailable():
                 if not await _wait_for_processor_ready(
                     implementation,
+                    event_logging=event_logging,
                     starts_unavailable=True,
                     status_board=status_board,
                     poll_interval=poll_interval,
@@ -2013,6 +2044,7 @@ async def _run_selected_job(
 async def _wait_for_processor_ready(
     implementation: BoundAnalysisImplementation,
     *,
+    event_logging: ProviderEventLogging,
     starts_unavailable: bool,
     status_board: AnalysisLaneStatusBoard,
     poll_interval: float,
@@ -2031,7 +2063,6 @@ async def _wait_for_processor_ready(
     stop_event = status_board.stop_event
     if not starts_unavailable and stop_event.is_set():
         return False
-    event_logging = ProviderEventLogging.load()
     unavailability_reported = False
 
     def publish_unavailable() -> None:
@@ -2285,6 +2316,7 @@ def _retains_exact_replayable_terminal_reconciliation(
     terminal_intents: TerminalIntentRecoveryStore,
     evidence: ReconciliationEvidence | None,
     *,
+    event_logging: ProviderEventLogging,
     job_ref: str,
 ) -> bool:
     """Prove forced HTTP close left this exact terminal command replayable."""
@@ -2294,10 +2326,12 @@ def _retains_exact_replayable_terminal_reconciliation(
     except TerminalIntentError as error:
         # If the slot cannot be trusted, retain the controller's reconciliation
         # or fatal classification instead of claiming automatic replay is safe.
-        event_logging = ProviderEventLogging.load()
         event_logging.terminal_intent_store_failed(
-            "provider_event=terminal_intent_store_failed "
-            f"operation={error.operation} reason={error.reason}"
+            _render_event(
+                "terminal_intent_store_failed",
+                operation=error.operation,
+                reason=error.reason,
+            )
         )
         return False
     return _terminal_intent_matches_replayable_reconciliation(

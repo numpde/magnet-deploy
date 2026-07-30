@@ -664,8 +664,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             [TerminalIntentUnavailable], Awaitable[bool]
         ] = _reject_unexpected_terminal_store_retry,
     ) -> object:
+        event_logging = ProviderEventLogging.load()
         return await run_one(
             selection,
+            event_logging=event_logging,
             implementation_ref=implementation_ref,
             authority=authority,
             provider_client=provider_client,
