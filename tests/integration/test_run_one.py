@@ -2426,10 +2426,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             {
                 "provider_event": "attempt_failed",
                 "provider_attempt_key": expected_attempt_key,
-                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-                "failure_code": FAILURE_CODE,
+                "receipt.execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "command.failure_code": FAILURE_CODE,
                 "committed_at": "2026-07-13T12:35:00Z",
-                "replayed": False,
+                "receipt.replayed": False,
             },
         )
         for message in messages:
@@ -2581,8 +2581,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             _structured_event_facts(logs.records[0].getMessage()),
             {
                 "provider_event": "terminal_intent_store_failed",
-                "operation": "retain",
-                "reason": "filesystem_unavailable",
+                "error.operation": "retain",
+                "error.reason": "filesystem_unavailable",
             },
         )
         self.assertEqual(
@@ -3736,9 +3736,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 "attempt_completed",
             ],
         )
-        for facts in (event_facts[0], event_facts[-1]):
-            self.assertEqual(facts["provider_attempt_key"], expected_attempt_key)
-            self.assertEqual(facts["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
+        self.assertEqual(
+            event_facts[0]["provider_attempt_key"], expected_attempt_key
+        )
+        self.assertEqual(
+            event_facts[0]["execution_attempt_ref"], EXECUTION_ATTEMPT_REF
+        )
         for facts in event_facts[1:3]:
             self.assertEqual(
                 facts["self.provider_attempt_key"], expected_attempt_key
@@ -3750,7 +3753,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("private", message)
             self.assertNotIn("opaque generic result", message)
         self.assertEqual(event_facts[0]["job_ref"], JOB_REF)
-        self.assertIs(event_facts[-1]["replayed"], False)
+        self.assertEqual(
+            event_facts[-1]["provider_attempt_key"], expected_attempt_key
+        )
+        self.assertEqual(
+            event_facts[-1]["receipt.execution_attempt_ref"],
+            EXECUTION_ATTEMPT_REF,
+        )
+        self.assertIs(event_facts[-1]["receipt.replayed"], False)
 
     async def test_remote_progress_failures_do_not_replace_analysis(self) -> None:
         class ProgressingProcessor(_AnalysisScript):

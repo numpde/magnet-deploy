@@ -977,7 +977,7 @@ async def _deliver_terminal_intent(
     if type(intent) is not TerminalIntent:
         raise FatalRunError("terminal_intent_type")
     command = intent.command
-    attempt_key = intent.provider_attempt_key
+    provider_attempt_key = intent.provider_attempt_key
     execution_attempt_ref = command.execution_attempt_ref
     command_sha256 = "sha256:" + sha256(command.canonical_body).hexdigest()
     if type(command) is PreparedAttemptComplete:
@@ -992,7 +992,7 @@ async def _deliver_terminal_intent(
                 "provider_complete_delivery_exception",
                 reconciliation=CompleteReconciliationNeeded(
                     reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                    provider_attempt_key=attempt_key,
+                    provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                     terminal_command_sha256=command_sha256,
                 ),
@@ -1003,7 +1003,7 @@ async def _deliver_terminal_intent(
                     outcome,
                     cumulative_commit_possible=commit_possible,
                 ),
-                provider_attempt_key=attempt_key,
+                provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 terminal_command_sha256=command_sha256,
                 protocol_failure_reason=outcome.reason,
@@ -1026,7 +1026,7 @@ async def _deliver_terminal_intent(
                 )
             ):
                 return JobCancelled(
-                    provider_attempt_key=attempt_key,
+                    provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                 )
             return CompleteReconciliationNeeded(
@@ -1034,7 +1034,7 @@ async def _deliver_terminal_intent(
                     outcome,
                     cumulative_commit_possible=commit_possible,
                 ),
-                provider_attempt_key=attempt_key,
+                provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 terminal_command_sha256=command_sha256,
             )
@@ -1045,7 +1045,7 @@ async def _deliver_terminal_intent(
                 f"invalid_complete_response:{exc.reason}",
                 reconciliation=InvalidCompleteResponseEvidence(
                     reason=exc.reason,
-                    provider_attempt_key=attempt_key,
+                    provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                     terminal_command_sha256=command_sha256,
                 ),
@@ -1055,21 +1055,18 @@ async def _deliver_terminal_intent(
                 f"drifting_complete_response:{exc.reason}",
                 reconciliation=DriftingCompleteResponseEvidence(
                     reason=exc.reason,
-                    provider_attempt_key=attempt_key,
+                    provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                     terminal_command_sha256=command_sha256,
                 ),
             ) from None
         provider_event = "attempt_completed"
-        provider_attempt_key = attempt_key
-        execution_attempt_ref = receipt.execution_attempt_ref
-        analysis_result_ref = receipt.analysis_result_ref
         committed_at = render_api_utc_timestamp(receipt.committed_at)
-        replayed = receipt.replayed
         event_logging.attempt_completed(
             f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {analysis_result_ref=}; "
-            f"{committed_at=}; {replayed=}"
+            f"{receipt.execution_attempt_ref=}; "
+            f"{receipt.analysis_result_ref=}; {committed_at=}; "
+            f"{receipt.replayed=}"
         )
         return receipt
 
@@ -1086,7 +1083,7 @@ async def _deliver_terminal_intent(
             "provider_fail_delivery_exception",
             reconciliation=FailReconciliationNeeded(
                 reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                provider_attempt_key=attempt_key,
+                provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 terminal_command_sha256=command_sha256,
             ),
@@ -1097,7 +1094,7 @@ async def _deliver_terminal_intent(
                 outcome,
                 cumulative_commit_possible=commit_possible,
             ),
-            provider_attempt_key=attempt_key,
+            provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
             terminal_command_sha256=command_sha256,
             protocol_failure_reason=outcome.reason,
@@ -1116,7 +1113,7 @@ async def _deliver_terminal_intent(
                 outcome,
                 cumulative_commit_possible=commit_possible,
             ),
-            provider_attempt_key=attempt_key,
+            provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
             terminal_command_sha256=command_sha256,
         )
@@ -1127,7 +1124,7 @@ async def _deliver_terminal_intent(
             f"invalid_fail_response:{exc.reason}",
             reconciliation=InvalidFailResponseEvidence(
                 reason=exc.reason,
-                provider_attempt_key=attempt_key,
+                provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 terminal_command_sha256=command_sha256,
             ),
@@ -1137,21 +1134,17 @@ async def _deliver_terminal_intent(
             f"drifting_fail_response:{exc.reason}",
             reconciliation=DriftingFailResponseEvidence(
                 reason=exc.reason,
-                provider_attempt_key=attempt_key,
+                provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 terminal_command_sha256=command_sha256,
             ),
         ) from None
     provider_event = "attempt_failed"
-    provider_attempt_key = attempt_key
-    execution_attempt_ref = receipt.execution_attempt_ref
-    failure_code = command.failure_code
     committed_at = render_api_utc_timestamp(receipt.committed_at)
-    replayed = receipt.replayed
     event_logging.attempt_failed(
         f"{provider_event=}; {provider_attempt_key=}; "
-        f"{execution_attempt_ref=}; {failure_code=}; "
-        f"{committed_at=}; {replayed=}"
+        f"{receipt.execution_attempt_ref=}; {command.failure_code=}; "
+        f"{committed_at=}; {receipt.replayed=}"
     )
     return receipt
 
@@ -1265,10 +1258,8 @@ def _report_terminal_store_failure(
     event_logging: ProviderEventLogging,
 ) -> None:
     provider_event = "terminal_intent_store_failed"
-    operation = error.operation
-    reason = error.reason
     event_logging.terminal_intent_store_failed(
-        f"{provider_event=}; {operation=}; {reason=}"
+        f"{provider_event=}; {error.operation=}; {error.reason=}"
     )
 
 
