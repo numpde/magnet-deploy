@@ -3481,6 +3481,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 "provider_event": "analysis_outcome_invalid",
                 "provider_attempt_key": client.start_command.provider_attempt_key,
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "implementation_ref": "e01",
+                "analysis_kind_ref": ANALYSIS_KIND_REF,
             },
         )
         self.assertNotIn("object at", logs.output[-1])

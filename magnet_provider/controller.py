@@ -1975,7 +1975,8 @@ async def _process_until_available(
                 provider_event = "analysis_outcome_invalid"
                 event_logging.analysis_outcome_invalid(
                     f"{provider_event=}; {provider_attempt_key=}; "
-                    f"{execution_attempt_ref=}"
+                    f"{execution_attempt_ref=}; {implementation_ref=}; "
+                    f"{analysis_kind_ref=}"
                 )
                 raise _InvalidProcessorAnalysisOutcome
             if type(outcome) is AnalysisSucceeded:
