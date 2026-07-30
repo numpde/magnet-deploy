@@ -3736,9 +3736,16 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 "attempt_completed",
             ],
         )
-        for facts in event_facts:
+        for facts in (event_facts[0], event_facts[-1]):
             self.assertEqual(facts["provider_attempt_key"], expected_attempt_key)
             self.assertEqual(facts["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
+        for facts in event_facts[1:3]:
+            self.assertEqual(
+                facts["self.provider_attempt_key"], expected_attempt_key
+            )
+            self.assertEqual(
+                facts["self.execution_attempt_ref"], EXECUTION_ATTEMPT_REF
+            )
         for message in messages:
             self.assertNotIn("private", message)
             self.assertNotIn("opaque generic result", message)
@@ -3829,10 +3836,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     _structured_event_facts(message),
                     {
                         "provider_event": "progress_unconfirmed",
-                        "provider_attempt_key": expected_attempt_key,
-                        "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-                        "phase": "preparing",
-                        "condition_code": None,
+                        "self.provider_attempt_key": expected_attempt_key,
+                        "self.execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                        "command.phase.value": "preparing",
+                        "command.condition_code": None,
                         "reason": expected_reason,
                     },
                 )
@@ -3907,18 +3914,21 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 (AttemptProgressPhase.RUNNING, None),
             ],
         )
-        progress_messages = [
-            record.getMessage()
-            for record in logs.records
-            if record.getMessage().startswith("provider_event='progress_confirmed';")
+        logged_facts = [
+            _structured_event_facts(record.getMessage()) for record in logs.records
         ]
-        self.assertEqual(len(progress_messages), 4)
         progress_facts = [
-            _structured_event_facts(message) for message in progress_messages
+            facts
+            for facts in logged_facts
+            if facts["provider_event"] == "progress_confirmed"
         ]
+        self.assertEqual(len(progress_facts), 4)
         self.assertEqual(
             [
-                (facts["phase"], facts["condition_code"])
+                (
+                    facts["command.phase.value"],
+                    facts["command.condition_code"],
+                )
                 for facts in progress_facts
             ],
             [
@@ -3928,18 +3938,18 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ("running", None),
             ],
         )
-        unconfirmed_messages = [
-            record.getMessage()
-            for record in logs.records
-            if record.getMessage().startswith("provider_event='progress_unconfirmed';")
+        unconfirmed_facts = [
+            facts
+            for facts in logged_facts
+            if facts["provider_event"] == "progress_unconfirmed"
         ]
-        self.assertEqual(len(unconfirmed_messages), 1)
+        self.assertEqual(len(unconfirmed_facts), 1)
         self.assertEqual(
-            _structured_event_facts(unconfirmed_messages[0])["phase"],
+            unconfirmed_facts[0]["command.phase.value"],
             "preparing",
         )
         self.assertIsNone(
-            _structured_event_facts(unconfirmed_messages[0])["condition_code"],
+            unconfirmed_facts[0]["command.condition_code"],
         )
 
     async def test_progress_rejects_missing_phase_and_phase_regression(self) -> None:

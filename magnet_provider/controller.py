@@ -834,15 +834,11 @@ class _BoundAttemptProgressReporter:
                 reason = f"response_drift:{exc.reason}"
             else:
                 provider_event = "progress_confirmed"
-                provider_attempt_key = self.provider_attempt_key
-                execution_attempt_ref = self.execution_attempt_ref
-                phase = command.phase.value
-                condition_code = command.condition_code
                 updated_at = render_api_utc_timestamp(confirmed_at)
                 self.event_logging.progress_confirmed(
-                    f"{provider_event=}; {provider_attempt_key=}; "
-                    f"{execution_attempt_ref=}; {phase=}; "
-                    f"{condition_code=}; {updated_at=}"
+                    f"{provider_event=}; {self.provider_attempt_key=}; "
+                    f"{self.execution_attempt_ref=}; {command.phase.value=}; "
+                    f"{command.condition_code=}; {updated_at=}"
                 )
                 return
         elif type(delivery) is ExecutionAttemptUnavailable:
@@ -862,14 +858,10 @@ class _BoundAttemptProgressReporter:
         # analysis work into an invented scientific failure or reconciliation
         # requirement. The reason retains commit uncertainty for operators.
         provider_event = "progress_unconfirmed"
-        provider_attempt_key = self.provider_attempt_key
-        execution_attempt_ref = self.execution_attempt_ref
-        phase = command.phase.value
-        condition_code = command.condition_code
         self.event_logging.progress_unconfirmed(
-            f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {phase=}; "
-            f"{condition_code=}; {reason=}"
+            f"{provider_event=}; {self.provider_attempt_key=}; "
+            f"{self.execution_attempt_ref=}; {command.phase.value=}; "
+            f"{command.condition_code=}; {reason=}"
         )
 
 
