@@ -980,7 +980,6 @@ async def _run_provider(
                 ),
                 pace=_paced_wait,
                 task_name="provider-operations",
-                task_failure_event="provider_operations_failed",
                 status_board=status_board,
                 shutdown_drain_timeout=(
                     plan.shared.shutdown_drain_timeout_seconds
@@ -1250,7 +1249,6 @@ async def _run_with_shutdown_drain(
     *,
     pace: _Pace,
     task_name: str,
-    task_failure_event: str,
     status_board: AnalysisLaneStatusBoard,
     shutdown_drain_timeout: float,
     force_close: Callable[[], Awaitable[None]],
@@ -1288,11 +1286,17 @@ async def _run_with_shutdown_drain(
             # A signal can land after the operation wins but before its stop
             # waiter is joined. Preserve the observable stopping transition.
             stop_observed = stop_event.is_set()
+        # A provider may run for a long time. Sample policy when its operation
+        # or stop is observed, so this shutdown decision is internally
+        # consistent without freezing logging policy at process startup.
+        event_logging = ProviderEventLogging.load()
         if stop_observed:
             try:
                 status_board.publish_stopping()
             except _StatusPublishError:
-                _event("status_publish_failed")
+                event_logging.status_publish_failed(
+                    _render_event("status_publish_failed")
+                )
                 raise _ProcessOperationFailed from None
             drain = asyncio.timeout(shutdown_drain_timeout)
             try:
@@ -1301,7 +1305,7 @@ async def _run_with_shutdown_drain(
                     # result below through the same process-failure boundary.
                     await asyncio.wait((operation_task,))
             except TimeoutError:
-                _event("shutdown_forced")
+                event_logging.shutdown_forced(_render_event("shutdown_forced"))
                 cutoff_event.set()
                 try:
                     await force_close()
@@ -1310,11 +1314,15 @@ async def _run_with_shutdown_drain(
                 raise _ProcessOperationFailed from None
         operation_error = None if operation_task.cancelled() else operation_task.exception()
         if operation_task.cancelled() or operation_error is not None:
-            _event(task_failure_event)
+            event_logging.provider_operations_failed(
+                _render_event("provider_operations_failed")
+            )
             try:
                 status_board.publish_fatal()
             except _StatusPublishError:
-                _event("status_publish_failed")
+                event_logging.status_publish_failed(
+                    _render_event("status_publish_failed")
+                )
             if operation_error is not None:
                 raise operation_error
             raise _ProcessOperationFailed from None

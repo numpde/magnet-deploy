@@ -167,6 +167,20 @@ class ProviderEventLogging:
     """
     status_publish_failed: _EventLogger = field(repr=False)
 
+    """Log that graceful shutdown reached its configured drain deadline.
+
+    The process has begun forced closure of effect-capable owners and will join
+    the operation before exiting. The message contains no child exception text.
+    """
+    shutdown_forced: _EventLogger = field(repr=False)
+
+    """Log that the provider's owned operation group did not finish normally.
+
+    This covers both an operation exception and task cancellation. The original
+    failure still crosses the process boundary; its private text is not logged.
+    """
+    provider_operations_failed: _EventLogger = field(repr=False)
+
     """Log why Attempt observation could no longer authorize local work.
 
     The message contains only the closed observation reason and Attempt
@@ -316,6 +330,8 @@ class ProviderEventLogging:
             cleanup_failed=cls._warning,
             fatal_run=cls._info,
             status_publish_failed=cls._info,
+            shutdown_forced=cls._info,
+            provider_operations_failed=cls._info,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,

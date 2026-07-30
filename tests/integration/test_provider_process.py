@@ -3035,10 +3035,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             loop,
             "remove_signal_handler",
             side_effect=remove_handler,
-        ), patch(
-            "magnet_provider.provider_process._event"
-        ) as event, self.assertLogs(
-            "magnet_provider", logging.WARNING
+        ), self.assertLogs(
+            "magnet_provider", logging.INFO
         ) as cleanup_logs:
             with self.assertRaises(RuntimeError) as raised:
                 await _run_provider(
@@ -3089,15 +3087,25 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "terminal_close",
         ):
             self.assertLess(events.index(cleanup), first_signal_removal)
+        logged_events = [_logged_event(record) for record in cleanup_logs.records]
         self.assertEqual(
-            event.call_args_list,
             [
-                call("provider_operations_failed"),
-                call("status_publish_failed"),
+                event
+                for event in logged_events
+                if event[1].get("provider_event")
+                in {"provider_operations_failed", "status_publish_failed"}
+            ],
+            [
+                ("INFO", {"provider_event": "provider_operations_failed"}),
+                ("INFO", {"provider_event": "status_publish_failed"}),
             ],
         )
         self.assertCountEqual(
-            [_logged_event(record) for record in cleanup_logs.records],
+            [
+                event
+                for event in logged_events
+                if event[1].get("provider_event") == "cleanup_failed"
+            ],
             [
                 (
                     "WARNING",
@@ -3852,23 +3860,22 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         async def fail(_pace: object) -> int:
             raise TimeoutError
 
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
+        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
+            "magnet_provider", logging.INFO
+        ) as logs:
             with self.assertRaises(TimeoutError):
                 await _run_with_shutdown_drain(
                     fail,
                     pace=AsyncMock(),
                     task_name="timeout-proof",
-                    task_failure_event="timeout_proof_failed",
                     status_board=_status_board(Path(directory) / "status", stop),
                     shutdown_drain_timeout=1,
                     force_close=AsyncMock(),
                 )
 
         self.assertEqual(
-            [call.args[0] for call in event.call_args_list],
-            ["timeout_proof_failed"],
+            [_logged_event(record) for record in logs.records],
+            [("INFO", {"provider_event": "provider_operations_failed"})],
         )
 
     async def test_stopped_operation_failure_crosses_fatal_boundary(self) -> None:
@@ -3879,16 +3886,15 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         async def fail(_pace: object) -> int:
             raise failure
 
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
+        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
+            "magnet_provider", logging.INFO
+        ) as logs:
             status_path = Path(directory) / "status"
             with self.assertRaises(RuntimeError) as raised:
                 await _run_with_shutdown_drain(
                     fail,
                     pace=AsyncMock(),
                     task_name="stopped-failure-proof",
-                    task_failure_event="stopped_operation_failed",
                     status_board=_status_board(status_path, stop),
                     shutdown_drain_timeout=1,
                     force_close=AsyncMock(),
@@ -3896,7 +3902,10 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             status = status_path.read_bytes()
 
         self.assertIs(raised.exception, failure)
-        event.assert_called_once_with("stopped_operation_failed")
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [("INFO", {"provider_event": "provider_operations_failed"})],
+        )
         self.assertEqual(status, b"stopping\n")
 
     async def test_stopped_operation_cancellation_is_classified(self) -> None:
@@ -3906,21 +3915,23 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         async def cancel(_pace: object) -> int:
             raise asyncio.CancelledError
 
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
+        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
+            "magnet_provider", logging.INFO
+        ) as logs:
             with self.assertRaises(_ProcessOperationFailed):
                 await _run_with_shutdown_drain(
                     cancel,
                     pace=AsyncMock(),
                     task_name="stopped-cancellation-proof",
-                    task_failure_event="stopped_operation_cancelled",
                     status_board=_status_board(Path(directory) / "status", stop),
                     shutdown_drain_timeout=1,
                     force_close=AsyncMock(),
                 )
 
-        event.assert_called_once_with("stopped_operation_cancelled")
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [("INFO", {"provider_event": "provider_operations_failed"})],
+        )
 
     async def test_stop_during_waiter_join_still_publishes_stopping(self) -> None:
         stop = asyncio.Event()
@@ -3942,7 +3953,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 succeed,
                 pace=AsyncMock(),
                 task_name="completion-race-proof",
-                task_failure_event="completion_race_proof_failed",
                 status_board=_status_board(status_path, stop),
                 shutdown_drain_timeout=1,
                 force_close=AsyncMock(),
@@ -4368,7 +4378,6 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         serve,
                         pace=AsyncMock(return_value=True),
                         task_name="draining-admission-proof",
-                        task_failure_event="draining_admission_failed",
                         status_board=status_board,
                         shutdown_drain_timeout=1,
                         force_close=AsyncMock(),
@@ -4498,15 +4507,14 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             await interrupt.wait()
             return True
 
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
+        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
+            "magnet_provider", logging.INFO
+        ) as logs:
             with self.assertRaises(_ProcessOperationFailed):
                 await _run_with_shutdown_drain(
                     operation,
                     pace=wait_for_cutoff,
                     task_name="cutoff-join-proof",
-                    task_failure_event="cutoff_join_failed",
                     status_board=_status_board(Path(directory) / "status", stop),
                     shutdown_drain_timeout=0.001,
                     force_close=force_close,
@@ -4515,7 +4523,10 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             events, ["forced_close", "cutoff_observed", "operation_joined"]
         )
-        event.assert_called_once_with("shutdown_forced")
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [("INFO", {"provider_event": "shutdown_forced"})],
+        )
 
 
 class _FeedClient:
