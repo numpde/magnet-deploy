@@ -111,6 +111,9 @@ class _ProblemProfile:
     has_code_and_detail: bool = False
 
 
+# TODO: Project problem type, title, and required-field facts from the pinned
+# OpenAPI beside the existing route facts, then compare this table with that
+# projection. Do not add another handwritten problem registry.
 _PROBLEM_PROFILES = {
     400: _ProblemProfile(
         "urn:nmr-api:problem:bad-request",
