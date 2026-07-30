@@ -297,6 +297,20 @@ class ProviderEventLogging:
     """
     job_feed_unavailable: _EventLogger = field(repr=False)
 
+    """Log that a feed document violated the local feed contract.
+
+    The message retains only the feed parser's closed failure reason. The
+    invalid document and any remote text remain outside the operator log.
+    """
+    job_feed_invalid: _EventLogger = field(repr=False)
+
+    """Log an unexpected exception at the admission-loop boundary.
+
+    The event is deliberately content-free because arbitrary exception text or
+    tracebacks may retain scientific input, remote content, or credentials.
+    """
+    unexpected_internal_exception: _EventLogger = field(repr=False)
+
     """Log why Attempt observation could no longer authorize local work.
 
     The message contains only the closed observation reason and Attempt
@@ -464,6 +478,8 @@ class ProviderEventLogging:
             attempt_terminal_replayed=cls._info,
             server_a_unavailable=cls._info,
             job_feed_unavailable=cls._info,
+            job_feed_invalid=cls._info,
+            unexpected_internal_exception=cls._info,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,

@@ -1351,18 +1351,18 @@ async def _admit_serially(
 
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
-    try:
-        awaiting_feed_recovery = True
-        # Traverse Jobs with prior provider attempts once so current-generation
-        # keys replay or are admitted before steady never-attempted polling.
-        # Only a clean exhaustion proves it is safe to switch views.
-        has_provider_execution_attempt = True
-        first_traversal = True
-        while not stop_event.is_set():
-            # Each complete feed traversal is one admission observation. The
-            # initial readiness gate belongs to the first traversal; later
-            # traversals may observe a refreshed event disposition.
-            traversal_event_logging = ProviderEventLogging.load()
+    awaiting_feed_recovery = True
+    # Traverse Jobs with prior provider attempts once so current-generation
+    # keys replay or are admitted before steady never-attempted polling.
+    # Only a clean exhaustion proves it is safe to switch views.
+    has_provider_execution_attempt = True
+    first_traversal = True
+    while not stop_event.is_set():
+        # Loading precedes this traversal's effects. Its failure therefore
+        # propagates naturally, while every failure after it uses this exact
+        # policy snapshot instead of reloading or falling back to stale policy.
+        traversal_event_logging = ProviderEventLogging.load()
+        try:
             if first_traversal:
                 first_traversal = False
                 if not await _wait_for_processor_ready(
@@ -1456,25 +1456,40 @@ async def _admit_serially(
                         raise FatalRunError("unexpected_job_feed_outcome")
             else:
                 raise FatalRunError("job_feed_missing_terminal_fact")
-        return 0
-    except _StatusPublishError:
-        # A second write would not repair the failed transition and could
-        # overwrite the last truthful record with a state never reached.
-        _event("status_publish_failed")
+        except _StatusPublishError:
+            # A second write would not repair the failed transition and could
+            # overwrite the last truthful record with a state never reached.
+            traversal_event_logging.status_publish_failed(
+                _render_event("status_publish_failed")
+            )
+            return 1
+        except FatalRunError as error:
+            traversal_event_logging.fatal_run(
+                _render_event("fatal_run", failure_reason=error.reason)
+            )
+        except JobFeedError as error:
+            traversal_event_logging.job_feed_invalid(
+                _render_event(
+                    "job_feed_invalid",
+                    failure_reason=error.reason,
+                )
+            )
+        except Exception:
+            # Exception text and tracebacks may retain inputs or remote content.
+            # Publish only the stable operator event and closed lifecycle state.
+            traversal_event_logging.unexpected_internal_exception(
+                _render_event("unexpected_internal_exception")
+            )
+        else:
+            continue
+        try:
+            status_board.publish_fatal()
+        except _StatusPublishError:
+            traversal_event_logging.status_publish_failed(
+                _render_event("status_publish_failed")
+            )
         return 1
-    except FatalRunError as error:
-        _event("fatal_run", failure_reason=error.reason)
-    except JobFeedError as error:
-        _event("job_feed_invalid", failure_reason=error.reason)
-    except Exception:
-        # Exception text and tracebacks may retain inputs or remote content.
-        # Publish only the stable operator event and closed lifecycle state.
-        _event("unexpected_internal_exception")
-    try:
-        status_board.publish_fatal()
-    except _StatusPublishError:
-        _event("status_publish_failed")
-    return 1
+    return 0
 
 
 async def _recover_terminal_intent(

@@ -2461,7 +2461,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             status = Path(directory) / "status"
             with (
                 self.assertLogs(
-                    "magnet_provider.provider_process",
+                    "magnet_provider",
                     level="INFO",
                 ) as logs,
                 patch(
@@ -2485,16 +2485,25 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         pace.assert_not_awaited()
         self.assertEqual(
-            logs.records[-1].getMessage(),
-            "provider_event=fatal_run "
-            "failure_reason=provider_feed_protocol_failure:unexpected_response",
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {
+                        "provider_event": "fatal_run",
+                        "failure_reason": (
+                            "provider_feed_protocol_failure:unexpected_response"
+                        ),
+                    },
+                )
+            ],
         )
 
     async def test_status_failure_does_not_attempt_a_repair_write(self) -> None:
         with patch(
             "magnet_provider.provider_process._publish_status",
             side_effect=_StatusPublishError(),
-        ) as publisher:
+        ) as publisher, self.assertLogs("magnet_provider", logging.INFO) as logs:
             exit_code = await _admit_serially(
                 **_admission_arguments(
                     _FeedClient(()),
@@ -2505,6 +2514,121 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(exit_code, 1)
         self.assertEqual(publisher.call_count, 1)
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [("INFO", {"provider_event": "status_publish_failed"})],
+        )
+
+    async def test_admission_failure_uses_its_traversal_policy(self) -> None:
+        first_outage = Mock()
+        first_invalid = Mock()
+        second_outage = Mock()
+        second_invalid = Mock()
+        first_policy = replace(
+            ProviderEventLogging.load(),
+            job_feed_unavailable=first_outage,
+            job_feed_invalid=first_invalid,
+        )
+        second_policy = replace(
+            ProviderEventLogging.load(),
+            job_feed_unavailable=second_outage,
+            job_feed_invalid=second_invalid,
+        )
+        provider = _FeedClient((JobFeedUnavailable(), object()))
+
+        with patch(
+            "magnet_provider.provider_process.ProviderEventLogging.load",
+            side_effect=(first_policy, second_policy),
+        ), patch("magnet_provider.provider_process._publish_status"):
+            exit_code = await _admit_serially(
+                **_admission_arguments(
+                    provider,
+                    asyncio.Event(),
+                    Path("/unused"),
+                    AsyncMock(return_value=False),
+                )
+            )
+
+        self.assertEqual(exit_code, 1)
+        first_outage.assert_called_once()
+        first_invalid.assert_not_called()
+        second_outage.assert_not_called()
+        second_invalid.assert_called_once()
+        self.assertEqual(
+            _event_message_facts(second_invalid.call_args.args[0]),
+            {
+                "provider_event": "job_feed_invalid",
+                "failure_reason": "invalid_page_outcome",
+            },
+        )
+
+    async def test_fatal_status_failure_preserves_classification(self) -> None:
+        failure = ProviderProtocolFailure(
+            ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+        )
+        statuses: list[str] = []
+
+        def publish(_path: Path, status: str) -> None:
+            statuses.append(status)
+            if status == "unready:fatal":
+                raise _StatusPublishError()
+
+        with self.assertLogs("magnet_provider", logging.INFO) as logs, patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=publish,
+        ):
+            exit_code = await _admit_serially(
+                **_admission_arguments(
+                    _FeedClient((failure,)),
+                    asyncio.Event(),
+                    Path("/unused"),
+                    AsyncMock(),
+                )
+            )
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(statuses, ["unready:server_a", "unready:fatal"])
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {
+                        "provider_event": "fatal_run",
+                        "failure_reason": (
+                            "provider_feed_protocol_failure:unexpected_response"
+                        ),
+                    },
+                ),
+                ("INFO", {"provider_event": "status_publish_failed"}),
+            ],
+        )
+
+    async def test_unexpected_admission_failure_hides_private_text(self) -> None:
+        provider = Mock()
+        provider.read_job_feed_page = AsyncMock(
+            side_effect=RuntimeError("private input and remote response")
+        )
+
+        with self.assertLogs("magnet_provider", logging.INFO) as logs, patch(
+            "magnet_provider.provider_process._publish_status"
+        ) as publish:
+            exit_code = await _admit_serially(
+                **_admission_arguments(
+                    provider,
+                    asyncio.Event(),
+                    Path("/unused"),
+                    AsyncMock(),
+                )
+            )
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(publish.call_args_list[-1].args[1], "unready:fatal")
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [("INFO", {"provider_event": "unexpected_internal_exception"})],
+        )
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
@@ -5097,8 +5221,12 @@ def _cleanup_facts(
 def _logged_event(record: logging.LogRecord) -> tuple[str, dict[str, str]]:
     return (
         record.levelname,
-        dict(field.split("=", 1) for field in record.getMessage().split()),
+        _event_message_facts(record.getMessage()),
     )
+
+
+def _event_message_facts(message: str) -> dict[str, str]:
+    return dict(field.split("=", 1) for field in message.split())
 
 
 def _named_owner(identity: AnalysisImplementationIdentity) -> NamedAnalysisRuntimeOwner:
