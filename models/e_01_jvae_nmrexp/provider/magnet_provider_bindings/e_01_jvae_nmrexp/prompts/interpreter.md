@@ -1,10 +1,10 @@
-Interpret the source as an E01 unassigned proton-NMR request.
+Interpret the source as a proton-NMR request.
 
-`submit_interpretation.value` must be exactly this JSON object:
+`submit_interpretation.value` must be a JSON object of the following shape:
 
 ```json
 {
-  "atom_counts": {"C": 2, "H": 6, "O": 1},
+  "atom_counts": {"C": 2, "O": 1},
   "nmr": {
     "solvent": "CDCl3",
     "mhz": 400.0,
@@ -21,13 +21,24 @@ Interpret the source as an E01 unassigned proton-NMR request.
 }
 ```
 
-Use canonical element symbols with positive integer counts. `nmr.peaks` must
-contain at least one row. MHz, shifts, integrals, and coupling values are finite
-JSON numbers; MHz is positive. `j_vals` is a list and may be empty.
-`multiplicity` is text or null. Do not include `smiles`: this runner accepts NMR
-evidence and a molecular formula.
+but based on the provided data.
 
-Preserve stated values rather than normalizing scientific notation or guessing
-missing data. If the molecular formula, solvent, spectrometer frequency, or
-usable peak information cannot be determined reliably, call
-`report_input_problem` and explain what the caller should provide or clarify.
+Use canonical element symbols with positive integer counts.
+
+Do NOT include hydrogens in `atom_counts`; this is a requirement
+of the machine-learning model backend.
+
+ - `nmr.peaks` must contain at least one entry.
+ - MHz, shifts, integrals, and coupling values are finite JSON numbers.
+ - `j_vals` is a list and may be empty.
+ - `multiplicity` is text or null.
+
+Do not include the `smiles` or other information.
+The analysis accepts NMR evidence and a molecular formula (w/o H).
+
+Preserve stated values rather than normalizing or imputing them.
+
+If the molecular formula, solvent, spectrometer frequency, or
+usable peak information cannot be determined reliably,
+call `report_input_problem` with a helpful explanation of
+what the caller should provide or clarify.
