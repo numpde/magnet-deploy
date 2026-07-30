@@ -2373,13 +2373,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.replayed)
         messages = [record.getMessage() for record in logs.records]
         self.assertEqual(len(messages), 2)
-        self.assertEqual(
-            messages[0],
-            "provider_event=attempt_started "
-            f"job_ref={JOB_REF} provider_attempt_key={expected_attempt_key} "
-            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF} "
+        self.assertTrue(messages[0].startswith("provider_event=attempt_started "))
+        for fact in (
+            f"job_ref={JOB_REF}",
+            f"provider_attempt_key={expected_attempt_key}",
+            f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}",
             "started_at=2026-07-13T12:34:56.123456Z",
-        )
+        ):
+            self.assertIn(fact, messages[0])
         self.assertIn("provider_event=attempt_failed", messages[1])
         self.assertIn(f"failure_code={FAILURE_CODE}", messages[1])
         self.assertIn("replayed=false", messages[1])

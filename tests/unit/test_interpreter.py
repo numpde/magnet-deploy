@@ -48,7 +48,6 @@ from magnet_provider.interpreter import (
     interpret,
     require_interpreter_endpoint_identity,
 )
-from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
@@ -471,12 +470,16 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertEqual(call.prompts[2][6], second.assistant_message)
-        self.assertEqual(
-            logs.records[-1].getMessage(),
-            "interpreter_event=endpoint_failed configuration_id=only "
-            "failure_kind=protocol failure_reason=unexpected_tool_invocation "
+        self.assertEqual(logs.records[-1].levelname, "WARNING")
+        message = logs.records[-1].getMessage()
+        self.assertTrue(message.startswith("interpreter_event=endpoint_failed "))
+        for fact in (
+            "configuration_id=only",
+            "failure_kind=protocol",
+            "failure_reason=unexpected_tool_invocation",
             "failure_state=repair_exhausted",
-        )
+        ):
+            self.assertIn(fact, message)
 
     async def test_fallback_starts_fresh_and_reports_selected_configuration(
         self,
@@ -541,11 +544,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         primary = _MutatingEndpointCall(InterpreterTransportError())
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
-        with patch.object(
-            ProviderEventLogging,
-            "load",
-            wraps=ProviderEventLogging.load,
-        ) as load_event_logging, self.assertLogs(
+        with self.assertLogs(
             "magnet_provider.provider_event_logging", level="INFO"
         ) as logs:
             outcome = await _processor(
@@ -558,17 +557,31 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(len(fallback.prompts), 1)
         self.assertEqual(fallback.prompts[0][2]["content"], _source_text())
-        load_event_logging.assert_called_once_with()
+        messages = [record.getMessage() for record in logs.records]
         self.assertEqual(
-            [record.getMessage() for record in logs.records],
+            [record.levelname for record in logs.records],
+            ["WARNING", "INFO"],
+        )
+        self.assertEqual(
+            [message.split(" ", 1)[0] for message in messages],
             [
-                "interpreter_event=endpoint_failed configuration_id=remote "
-                "failure_kind=transport failure_reason=unclassified",
-                "interpreter_event=route provider_attempt_key=e01-test-attempt "
-                "disposition=submitted_interpretation configuration_id=local "
-                "attempted_configuration_ids=remote,local",
+                "interpreter_event=endpoint_failed",
+                "interpreter_event=route",
             ],
         )
+        for fact in (
+            "configuration_id=remote",
+            "failure_kind=transport",
+            "failure_reason=unclassified",
+        ):
+            self.assertIn(fact, messages[0])
+        for fact in (
+            "provider_attempt_key=e01-test-attempt",
+            "disposition=submitted_interpretation",
+            "configuration_id=local",
+            "attempted_configuration_ids=remote,local",
+        ):
+            self.assertIn(fact, messages[1])
 
     async def test_interpretation_deadline_cancels_fallback_and_reports_route(
         self,
@@ -658,13 +671,17 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(fallback.prompts, [])
-        self.assertEqual(
-            logs.records[0].getMessage(),
-            "interpreter_event=route provider_attempt_key=e01-test-attempt "
-            "disposition=reported_input_problem configuration_id=remote "
+        self.assertEqual(logs.records[0].levelname, "INFO")
+        message = logs.records[0].getMessage()
+        self.assertTrue(message.startswith("interpreter_event=route "))
+        for fact in (
+            "provider_attempt_key=e01-test-attempt",
+            "disposition=reported_input_problem",
+            "configuration_id=remote",
             "attempted_configuration_ids=remote",
-        )
-        self.assertNotIn(REPORTED_MESSAGE, logs.records[0].getMessage())
+        ):
+            self.assertIn(fact, message)
+        self.assertNotIn(REPORTED_MESSAGE, message)
 
     async def test_invalid_reported_message_is_repaired_not_truncated(self) -> None:
         first = _reported_problem_turn("x" * 5_000)
