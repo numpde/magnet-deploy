@@ -638,10 +638,10 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(logs.records[0].levelname, "INFO")
         message = logs.records[0].getMessage()
-        self.assertTrue(message.startswith("provider_event=startup_validated "))
-        self.assertIn("product_id=default", message)
+        self.assertIn("provider_event='startup_validated'", message)
+        self.assertIn("product_id='default'", message)
         self.assertIn(
-            "config_schema_id=magnet.provider.process.config.v1-2",
+            "config_schema_id='magnet.provider.process.config.v1-2'",
             message,
         )
 

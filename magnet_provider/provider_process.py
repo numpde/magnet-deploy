@@ -1057,10 +1057,11 @@ async def _validate_startup(
     # A successful validation command is one completed observation. Load here,
     # after all checks, so failed preflight does not choose unused event policy.
     event_logging = ProviderEventLogging.load()
+    provider_event = "startup_validated"
+    product_id = product.product_id
+    config_schema_id = plan.config_schema_id
     event_logging.startup_validated(
-        "provider_event=startup_validated "
-        f"product_id={product.product_id} "
-        f"config_schema_id={plan.config_schema_id}"
+        f"{provider_event=}; {product_id=}; {config_schema_id=}"
     )
     return 0
 
