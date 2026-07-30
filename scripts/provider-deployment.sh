@@ -2496,24 +2496,21 @@ stop_provider_and_require_stable_stop() {
 
     [[ -n "$incumbent_id" ]] || return 0
 
-    local stopped_record stopped_state stopped_running stopped_restarting
-    local stopped_exit_code stopped_oom_killed
+    local stopped_record stopped_state stopped_exit_code stopped_oom_killed
     status=0
     stopped_record="$(
         run_bounded 60s docker inspect \
-            --format '{{.State.Status}}\t{{.State.Running}}\t{{.State.Restarting}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}' \
+            --format $'{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}' \
             "$incumbent_id"
     )" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot continue provider replacement: the provider stop completed, but Docker could not inspect the captured provider afterward.' \
         'Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-    IFS=$'\t' read -r stopped_state stopped_running stopped_restarting \
-        stopped_exit_code stopped_oom_killed extra <<< "$stopped_record"
+    IFS=$'\t' read -r stopped_state stopped_exit_code stopped_oom_killed \
+        extra <<< "$stopped_record"
     [[ "$stopped_record" != *$'\n'* && \
         ( "$stopped_state" == created || "$stopped_state" == exited ) && \
-        "$stopped_running" == false && \
-        "$stopped_restarting" == false && \
         "$stopped_exit_code" =~ ^(0|[1-9][0-9]*)$ && \
         ( "$stopped_oom_killed" == false || "$stopped_oom_killed" == true ) && \
         -z "${extra:-}" ]] || fail \
@@ -2521,7 +2518,8 @@ stop_provider_and_require_stable_stop() {
             'Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \
             "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
     if [[ "$incumbent_state" == running && \
-        ( "$stopped_exit_code" != 0 || "$stopped_oom_killed" != false ) ]]; then
+        ( "$stopped_state" != exited || "$stopped_exit_code" != 0 || \
+            "$stopped_oom_killed" != false ) ]]; then
         fail \
             "Cannot continue provider replacement: the running provider stopped with exit code $stopped_exit_code (OOM-killed: $stopped_oom_killed), so graceful drain was not proved." \
             'The provider is now stopped. Runner reconciliation was not attempted; the existing runner may already be exiting or restarting after provider owner-session loss.' \

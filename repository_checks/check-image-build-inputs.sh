@@ -723,7 +723,9 @@ readonly external_sentinel="$work/external-input-sentinel"
 printf 'unchanged\n' > "$external_sentinel"
 chmod 0400 "$external_sentinel"
 ln -s "$external_sentinel" "$stale_stage"
-run_deployment_up FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology"
+run_deployment_up \
+    FAKE_DOCKER_PS_OUTPUT="$owned_retired_topology" \
+    FAKE_DOCKER_PROVIDER_PS_OUTPUT="$provider_container_id"$'\trunning'
 mapfile -t input_bundles < <(
     find "$fixture/secrets/deployments/test/bundles" \
         -mindepth 1 -maxdepth 1 -type d -name 'generation-*'

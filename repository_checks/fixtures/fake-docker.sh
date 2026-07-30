@@ -50,6 +50,12 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
     exit 0
 fi
 
+stop_state_format=$(printf '{{.State.Status}}\t{{.State.ExitCode}}\t{{.State.OOMKilled}}')
+if [ "${1:-}" = inspect ] && [ "${3:-}" = "$stop_state_format" ]; then
+    printf 'exited\t0\tfalse\n'
+    exit "${FAKE_DOCKER_INSPECT_STATUS:-0}"
+fi
+
 if [ "${1:-}" = inspect ] && [ "${FAKE_DOCKER_CONTAINER_IMAGES+set}" = set ]; then
     inspected_container=
     for argument in "$@"; do
@@ -72,6 +78,9 @@ fi
 
 if [ "${1:-}" = ps ]; then
     case " $* " in
+        *" label=com.docker.compose.service=provider "*)
+            printf '%s' "${FAKE_DOCKER_PROVIDER_PS_OUTPUT:-}"
+            ;;
         *" label=com.docker.compose.project="*)
             [ "${FAKE_DOCKER_PS_STATUS:-0}" -eq 0 ] ||
                 exit "$FAKE_DOCKER_PS_STATUS"
