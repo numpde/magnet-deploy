@@ -98,7 +98,6 @@ from magnet_provider.local_input import (
 )
 from magnet_provider.provider_event_logging import (
     ProviderEventLogging,
-    event_message,
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.provider_hello import (
@@ -152,7 +151,6 @@ _STATUS_VALUES = frozenset(
 )
 _STATUS_MAX_BYTES = max(len(value) for value in _STATUS_VALUES) + 1
 _OPERATOR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
-_OPERATOR_FACT_VALUE = re.compile(r"[A-Za-z0-9._:@/-]{1,256}", re.ASCII)
 _HoldOutcome: TypeAlias = (
     JobFeedPageBudgetReached
     | ExistingInProgress
@@ -439,25 +437,17 @@ def _report_cleanup_failure(
     if failure_key in failures:
         return
     failures.add(failure_key)
-    facts = {"operation": operation}
+    provider_event = "cleanup_failed"
+    message = f"{provider_event=}; {operation=}"
     if reason is not None:
-        facts["reason"] = reason
+        message += f"; {reason=}"
     if identity is not None and resource_name is not None:
-        facts.update(_implementation_cleanup_facts(identity, resource_name))
-    event_logging.cleanup_failed(_render_event("cleanup_failed", **facts))
-
-
-def _implementation_cleanup_facts(
-    identity: AnalysisImplementationIdentity,
-    resource_name: str,
-) -> dict[str, str]:
-    return {
-        "implementation_ref": identity.implementation_ref,
-        "analysis_kind_ref": identity.analysis_kind_ref,
-        "runner_ref": identity.runner_ref,
-        "resource_name": resource_name,
-    }
-
+        message += (
+            f"; {identity.implementation_ref=}; "
+            f"{identity.analysis_kind_ref=}; {identity.runner_ref=}; "
+            f"{resource_name=}"
+        )
+    event_logging.cleanup_failed(message)
 
 def _close_terminal_intent_stores(
     stores: tuple[tuple[AnalysisImplementationIdentity, FileTerminalIntentStore], ...],
@@ -1060,12 +1050,9 @@ async def _validate_startup(
     # A successful validation command is one completed observation. Load here,
     # after all checks, so failed preflight does not choose unused event policy.
     event_logging = ProviderEventLogging.load()
+    provider_event = "startup_validated"
     event_logging.startup_validated(
-        event_message(
-            provider_event="startup_validated",
-            product_id=product.product_id,
-            config_schema_id=plan.config_schema_id,
-        )
+        f"{provider_event=}; {product.product_id=}; {plan.config_schema_id=}"
     )
     return 0
 
@@ -1296,9 +1283,8 @@ async def _run_with_shutdown_drain(
             try:
                 status_board.publish_stopping()
             except _StatusPublishError:
-                event_logging.status_publish_failed(
-                    _render_event("status_publish_failed")
-                )
+                provider_event = "status_publish_failed"
+                event_logging.status_publish_failed(f"{provider_event=}")
                 raise _ProcessOperationFailed from None
             drain = asyncio.timeout(shutdown_drain_timeout)
             try:
@@ -1307,7 +1293,8 @@ async def _run_with_shutdown_drain(
                     # result below through the same process-failure boundary.
                     await asyncio.wait((operation_task,))
             except TimeoutError:
-                event_logging.shutdown_forced(_render_event("shutdown_forced"))
+                provider_event = "shutdown_forced"
+                event_logging.shutdown_forced(f"{provider_event=}")
                 cutoff_event.set()
                 try:
                     await force_close()
@@ -1316,15 +1303,13 @@ async def _run_with_shutdown_drain(
                 raise _ProcessOperationFailed from None
         operation_error = None if operation_task.cancelled() else operation_task.exception()
         if operation_task.cancelled() or operation_error is not None:
-            event_logging.provider_operations_failed(
-                _render_event("provider_operations_failed")
-            )
+            provider_event = "provider_operations_failed"
+            event_logging.provider_operations_failed(f"{provider_event=}")
             try:
                 status_board.publish_fatal()
             except _StatusPublishError:
-                event_logging.status_publish_failed(
-                    _render_event("status_publish_failed")
-                )
+                provider_event = "status_publish_failed"
+                event_logging.status_publish_failed(f"{provider_event=}")
             if operation_error is not None:
                 raise operation_error
             raise _ProcessOperationFailed from None
@@ -1426,8 +1411,9 @@ async def _admit_serially(
                                 implementation.identity.implementation_ref, False
                             )
                         awaiting_feed_recovery = True
+                        provider_event = "job_feed_unavailable"
                         traversal_event_logging.job_feed_unavailable(
-                            _render_event("job_feed_unavailable")
+                            f"{provider_event=}"
                         )
                         if await pace(stop_event, poll_interval):
                             return 0
@@ -1461,35 +1447,31 @@ async def _admit_serially(
         except _StatusPublishError:
             # A second write would not repair the failed transition and could
             # overwrite the last truthful record with a state never reached.
-            traversal_event_logging.status_publish_failed(
-                _render_event("status_publish_failed")
-            )
+            provider_event = "status_publish_failed"
+            traversal_event_logging.status_publish_failed(f"{provider_event=}")
             return 1
         except FatalRunError as error:
+            provider_event = "fatal_run"
             traversal_event_logging.fatal_run(
-                _render_event("fatal_run", failure_reason=error.reason)
+                f"{provider_event=}; {error.reason=}"
             )
         except JobFeedError as error:
+            provider_event = "job_feed_invalid"
             traversal_event_logging.job_feed_invalid(
-                _render_event(
-                    "job_feed_invalid",
-                    failure_reason=error.reason,
-                )
+                f"{provider_event=}; {error.reason=}"
             )
         except Exception:
             # Exception text and tracebacks may retain inputs or remote content.
             # Publish only the stable operator event and closed lifecycle state.
-            traversal_event_logging.unexpected_internal_exception(
-                _render_event("unexpected_internal_exception")
-            )
+            provider_event = "unexpected_internal_exception"
+            traversal_event_logging.unexpected_internal_exception(f"{provider_event=}")
         else:
             continue
         try:
             status_board.publish_fatal()
         except _StatusPublishError:
-            traversal_event_logging.status_publish_failed(
-                _render_event("status_publish_failed")
-            )
+            provider_event = "status_publish_failed"
+            traversal_event_logging.status_publish_failed(f"{provider_event=}")
         return 1
     return 0
 
@@ -1528,12 +1510,9 @@ async def _recover_terminal_intent(
         error: TerminalIntentUnavailable,
     ) -> None:
         if phase not in reported_store_failure_phases:
+            provider_event = "terminal_intent_store_unavailable"
             event_logging.terminal_intent_store_unavailable(
-                _render_event(
-                    "terminal_intent_store_unavailable",
-                    operation=error.operation,
-                    reason=error.reason,
-                )
+                f"{provider_event=}; {error.operation=}; {error.reason=}"
             )
             reported_store_failure_phases.add(phase)
         publish_terminal_redelivery_unready()
@@ -1567,21 +1546,18 @@ async def _recover_terminal_intent(
                 reason=f"terminal_intent_{error.operation}_{error.reason}",
             )
     if reported_store_failure_phases:
-        event_logging.terminal_intent_store_recovered(
-            _render_event("terminal_intent_store_recovered")
-        )
+        provider_event = "terminal_intent_store_recovered"
+        event_logging.terminal_intent_store_recovered(f"{provider_event=}")
     if intent is None:
         return None
     if stop_event.is_set():
         # Loading is pre-effect. A stop observed at this boundary leaves the
         # durable command untouched rather than beginning a new HTTP mutation.
         return 0
+    provider_event = "terminal_intent_recovered"
     event_logging.terminal_intent_recovered(
-        _render_event(
-            "terminal_intent_recovered",
-            provider_attempt_key=intent.provider_attempt_key,
-            execution_attempt_ref=intent.command.execution_attempt_ref,
-        )
+        f"{provider_event=}; {intent.provider_attempt_key=}; "
+        f"{intent.command.execution_attempt_ref=}"
     )
     publish_terminal_redelivery_unready()
 
@@ -1649,12 +1625,10 @@ async def _recover_terminal_intent(
         )
     if type(outcome) not in (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled):
         raise FatalRunError("terminal_intent_recovery_outcome")
+    provider_event = "terminal_intent_retired"
     event_logging.terminal_intent_retired(
-        _render_event(
-            "terminal_intent_retired",
-            provider_attempt_key=intent.provider_attempt_key,
-            execution_attempt_ref=intent.command.execution_attempt_ref,
-        )
+        f"{provider_event=}; {intent.provider_attempt_key=}; "
+        f"{intent.command.execution_attempt_ref=}"
     )
     return None
 
@@ -1667,11 +1641,13 @@ def _terminal_recovery_failed(
 ) -> int:
     """Publish the closed local cause before startup cleanup removes context."""
 
-    event_logging.fatal_run(_render_event("fatal_run", failure_reason=reason))
+    provider_event = "fatal_run"
+    event_logging.fatal_run(f"{provider_event=}; {reason=}")
     try:
         status_board.publish_fatal()
     except _StatusPublishError:
-        event_logging.status_publish_failed(_render_event("status_publish_failed"))
+        provider_event = "status_publish_failed"
+        event_logging.status_publish_failed(f"{provider_event=}")
     return 1
 
 
@@ -1713,13 +1689,15 @@ class _SelectedJobControl:
         try:
             if not available and not self._attempt_observation_unready:
                 self._attempt_observation_unready = True
+                provider_event = "attempt_observation_unavailable"
                 self.event_logging.attempt_observation_unavailable(
-                    _render_event("attempt_observation_unavailable")
+                    f"{provider_event=}"
                 )
             elif available and self._attempt_observation_unready:
                 self._attempt_observation_unready = False
+                provider_event = "attempt_observation_recovered"
                 self.event_logging.attempt_observation_recovered(
-                    _render_event("attempt_observation_recovered")
+                    f"{provider_event=}"
                 )
             self.status_board.set_attempt_observation_available(
                 self.identity.implementation_ref, available
@@ -1735,20 +1713,18 @@ class _SelectedJobControl:
         try:
             if not available and not self._analysis_unready:
                 self._analysis_unready = True
+                provider_event = "analysis_unavailable"
                 self.event_logging.analysis_unavailable(
-                    _render_event(
-                        "analysis_unavailable",
-                        **_implementation_event_facts(self.identity),
-                    )
+                    f"{provider_event=}; {self.identity.implementation_ref=}; "
+                    f"{self.identity.analysis_kind_ref=}"
                 )
             elif available and self._analysis_unready:
                 self._analysis_unready = False
+                provider_event = "analysis_recovered"
                 self.event_logging.analysis_recovered(
-                    _render_event(
-                        "analysis_recovered",
-                        retry_count=str(self._analysis_retry_count),
-                        **_implementation_event_facts(self.identity),
-                    )
+                    f"{provider_event=}; {self._analysis_retry_count=}; "
+                    f"{self.identity.implementation_ref=}; "
+                    f"{self.identity.analysis_kind_ref=}"
                 )
             self.status_board.set_analysis_available(
                 self.identity.implementation_ref, available
@@ -1791,12 +1767,12 @@ class _SelectedJobControl:
         self,
         event_code: str,
         destination: Callable[[str], None],
-        **facts: str,
+        message: str,
     ) -> None:
         if event_code in self._announced_terminal_retry_events:
             return
         first_retry_event = not self._announced_terminal_retry_events
-        destination(_render_event(event_code, **facts))
+        destination(message)
         self._announced_terminal_retry_events.add(event_code)
         if first_retry_event:
             self.status_board.set_terminal_redelivery(
@@ -1807,11 +1783,12 @@ class _SelectedJobControl:
         self, store_unavailability: TerminalIntentUnavailable
     ) -> bool:
         try:
+            provider_event = "terminal_retention_unavailable"
             self._announce_terminal_retry(
-                "terminal_retention_unavailable",
+                provider_event,
                 self.event_logging.terminal_retention_unavailable,
-                operation=store_unavailability.operation,
-                reason=store_unavailability.reason,
+                f"{provider_event=}; {store_unavailability.operation=}; "
+                f"{store_unavailability.reason=}",
             )
             # Before retention, no durable command exists for a successor.
             # Declining the retry lets the controller preserve that exact fact
@@ -1829,11 +1806,12 @@ class _SelectedJobControl:
         self, store_unavailability: TerminalIntentUnavailable
     ) -> bool:
         try:
+            provider_event = "terminal_retirement_unavailable"
             self._announce_terminal_retry(
-                "terminal_retirement_unavailable",
+                provider_event,
                 self.event_logging.terminal_retirement_unavailable,
-                operation=store_unavailability.operation,
-                reason=store_unavailability.reason,
+                f"{provider_event=}; {store_unavailability.operation=}; "
+                f"{store_unavailability.reason=}",
             )
             # The exact command is already durable. A forced cutoff can leave
             # it for startup recovery without weakening delivery evidence.
@@ -1852,9 +1830,11 @@ class _SelectedJobControl:
 
     async def wait_before_terminal_redelivery(self) -> bool:
         try:
+            provider_event = "terminal_delivery_unavailable"
             self._announce_terminal_retry(
-                "terminal_delivery_unavailable",
+                provider_event,
                 self.event_logging.terminal_delivery_unavailable,
+                f"{provider_event=}",
             )
             if await self.pace(
                 None, self.policy.operational_poll_interval_seconds
@@ -2004,12 +1984,10 @@ async def _run_selected_job(
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt() | JobCancelled():
                 if type(outcome) is JobCancelled:
+                    provider_event = "job_cancelled"
                     event_logging.job_cancelled(
-                        _render_event(
-                            "job_cancelled",
-                            provider_attempt_key=outcome.provider_attempt_key,
-                            execution_attempt_ref=outcome.execution_attempt_ref,
-                        )
+                        f"{provider_event=}; {outcome.provider_attempt_key=}; "
+                        f"{outcome.execution_attempt_ref=}"
                     )
                 # A terminal operation may retire processor availability. Withdraw
                 # ready before revalidation; restore the independently known
@@ -2028,15 +2006,13 @@ async def _run_selected_job(
             case StaleSelection():
                 return None
             case ExistingTerminal(start_receipt=receipt):
+                started_at = render_api_utc_timestamp(receipt.started_at)
+                provider_event = "attempt_terminal_replayed"
                 event_logging.attempt_terminal_replayed(
-                    _render_event(
-                        "attempt_terminal_replayed",
-                        job_ref=selection.input_facts.job_ref,
-                        provider_attempt_key=receipt.provider_attempt_key,
-                        execution_attempt_ref=receipt.execution_attempt_ref,
-                        disposition=receipt.disposition.value,
-                        started_at=render_api_utc_timestamp(receipt.started_at),
-                    )
+                    f"{provider_event=}; {selection.input_facts.job_ref=}; "
+                    f"{receipt.provider_attempt_key=}; "
+                    f"{receipt.execution_attempt_ref=}; "
+                    f"{receipt.disposition.value=}; {started_at=}"
                 )
                 return None
             case SelectionNotAdmitted():
@@ -2056,9 +2032,8 @@ async def _run_selected_job(
                     identity.implementation_ref,
                     False,
                 )
-                event_logging.server_a_unavailable(
-                    _render_event("server_a_unavailable")
-                )
+                provider_event = "server_a_unavailable"
+                event_logging.server_a_unavailable(f"{provider_event=}")
                 if await pace(stop_event, poll_interval):
                     return 0
                 return outcome
@@ -2117,11 +2092,12 @@ async def _wait_for_processor_ready(
         )
         if unavailability_reported:
             return
+        provider_event = "runner_unavailable"
         event_logging.runner_unavailable(
-            _render_event(
-                "runner_unavailable",
-                **_runner_event_facts(implementation.identity),
-            )
+            f"{provider_event=}; "
+            f"{implementation.identity.implementation_ref=}; "
+            f"{implementation.identity.analysis_kind_ref=}; "
+            f"{implementation.identity.runner_ref=}"
         )
         unavailability_reported = True
 
@@ -2309,40 +2285,38 @@ def _report_hold(
         case JobFeedPageBudgetReached(
             has_provider_execution_attempt=has_provider_execution_attempt
         ):
-            status = "unready:feed_capacity"
-            event_code = "feed_capacity_reached"
-            destination = event_logging.feed_capacity_reached
-            facts = {
-                "has_provider_execution_attempt": (
-                    "true" if has_provider_execution_attempt else "false"
-                )
-            }
+            provider_event = "feed_capacity_reached"
+            event_logging.feed_capacity_reached(
+                f"{provider_event=}; {has_provider_execution_attempt=}"
+            )
+            return "unready:feed_capacity"
         case ExistingInProgress(start_receipt=receipt):
-            status = "held:attempt_in_progress"
-            event_code = "attempt_in_progress"
-            destination = event_logging.attempt_in_progress
-            facts = {
-                "provider_attempt_key": receipt.provider_attempt_key,
-                "execution_attempt_ref": receipt.execution_attempt_ref,
-                "started_at": render_api_utc_timestamp(receipt.started_at),
-            }
+            provider_event = "attempt_in_progress"
+            started_at = render_api_utc_timestamp(receipt.started_at)
+            event_logging.attempt_in_progress(
+                f"{provider_event=}; {receipt.provider_attempt_key=}; "
+                f"{receipt.execution_attempt_ref=}; {started_at=}"
+            )
+            return f"held:{provider_event}"
         case StartConflict(provider_attempt_key=attempt_key):
-            status = "held:attempt_conflict"
-            event_code = "attempt_conflict"
-            destination = event_logging.attempt_conflict
-            facts = {"provider_attempt_key": attempt_key}
+            provider_event = "attempt_conflict"
+            event_logging.attempt_conflict(
+                f"{provider_event=}; {attempt_key=}"
+            )
+            return f"held:{provider_event}"
         case _:
-            status = "held:reconciliation"
-            event_code = "reconciliation_required"
-            destination = event_logging.reconciliation_required
+            provider_event = "reconciliation_required"
             facts = _reconciliation_operator_facts(
                 cast(ReconciliationEvidence, outcome)
             )
-            facts.update(_implementation_event_facts(identity))
-    # Emit evidence before the status write so its diagnostic survives a local
-    # publication failure without introducing a second reporting schema.
-    destination(_render_event(event_code, **facts))
-    return status
+            rendered_evidence = "; ".join(
+                f"{name}={value!r}" for name, value in facts.items()
+            )
+            event_logging.reconciliation_required(
+                f"{provider_event=}; {rendered_evidence}; "
+                f"{identity.implementation_ref=}; {identity.analysis_kind_ref=}"
+            )
+            return "held:reconciliation"
 
 
 async def _hold(
@@ -2380,12 +2354,9 @@ def _retains_exact_replayable_terminal_reconciliation(
     except TerminalIntentError as error:
         # If the slot cannot be trusted, retain the controller's reconciliation
         # or fatal classification instead of claiming automatic replay is safe.
+        provider_event = "terminal_intent_store_failed"
         event_logging.terminal_intent_store_failed(
-            _render_event(
-                "terminal_intent_store_failed",
-                operation=error.operation,
-                reason=error.reason,
-            )
+            f"{provider_event=}; {error.operation=}; {error.reason=}"
         )
         return False
     return _terminal_intent_matches_replayable_reconciliation(
@@ -2533,50 +2504,17 @@ async def _join_task(task: asyncio.Task[object]) -> None:
             break
 
 
-def _render_event(code: str, **facts: str) -> str:
-    """Render bounded, injection-safe facts without choosing their destination."""
-
-    if _OPERATOR_NAME.fullmatch(code) is None or any(
-        _OPERATOR_NAME.fullmatch(name) is None
-        or type(value) is not str
-        or _OPERATOR_FACT_VALUE.fullmatch(value) is None
-        for name, value in facts.items()
-    ):
-        raise ValueError("operator event facts must be bounded safe tokens")
-    parts = [f"provider_event={code}"]
-    parts.extend(f"{name}={value}" for name, value in facts.items())
-    return " ".join(parts)
-
-
-def _implementation_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
-    return {
-        "implementation_ref": identity.implementation_ref,
-        "analysis_kind_ref": identity.analysis_kind_ref,
-    }
-
-
 def _report_implementation_activation_failure(
     identity: AnalysisImplementationIdentity,
     *,
     reason: str,
     event_logging: ProviderEventLogging,
 ) -> None:
+    provider_event = "analysis_implementation_activation_failed"
     event_logging.analysis_implementation_activation_failed(
-        event_message(
-            provider_event="analysis_implementation_activation_failed",
-            implementation_ref=identity.implementation_ref,
-            analysis_kind_ref=identity.analysis_kind_ref,
-            reason=reason,
-        )
+        f"{provider_event=}; {identity.implementation_ref=}; "
+        f"{identity.analysis_kind_ref=}; {reason=}"
     )
-
-
-def _runner_event_facts(identity: AnalysisImplementationIdentity) -> dict[str, str]:
-    return {
-        **_implementation_event_facts(identity),
-        "runner_ref": identity.runner_ref,
-    }
-
 
 def _usage(program_name: str) -> int:
     print(
@@ -2666,27 +2604,20 @@ def main(
                     )
                 )
             except _AnalysisImplementationPreparationStartupError as error:
-                failure_facts: dict[str, object] = {
-                    "startup_stage": error.stage,
-                    "implementation_ref": error.identity.implementation_ref,
-                    "analysis_kind_ref": error.identity.analysis_kind_ref,
-                    "preparation_stage": error.preparation_stage,
-                    "reason": error.detail,
-                }
+                failure_facts = (
+                    f"{error.stage=}; {error.identity.implementation_ref=}; "
+                    f"{error.identity.analysis_kind_ref=}; "
+                    f"{error.preparation_stage=}; {error.detail=}"
+                )
             except _InvalidAnalysisRuntimeOwnerStartupError as error:
-                failure_facts = {
-                    "startup_stage": error.stage,
-                    "implementation_ref": error.identity.implementation_ref,
-                    "analysis_kind_ref": error.identity.analysis_kind_ref,
-                    "reason": error.detail,
-                }
+                failure_facts = (
+                    f"{error.stage=}; {error.identity.implementation_ref=}; "
+                    f"{error.identity.analysis_kind_ref=}; {error.detail=}"
+                )
             except _StartupValidationError as error:
-                failure_facts = {
-                    "startup_stage": error.stage,
-                    "reason": error.detail,
-                }
+                failure_facts = f"{error.stage=}; {error.detail=}"
             except Exception:
-                failure_facts = {}
+                failure_facts = ""
             # Command failure is observed only after the operation has ended.
             # Load once here so subtype-specific evidence and the command's
             # destination cannot see different policy snapshots.
@@ -2697,9 +2628,10 @@ def main(
             else:
                 provider_event = "startup_validation_failed"
                 report_failure = event_logging.startup_validation_failed
-            report_failure(
-                event_message(provider_event=provider_event, **failure_facts)
-            )
+            message = f"{provider_event=}"
+            if failure_facts:
+                message += f"; {failure_facts}"
+            report_failure(message)
             return 2
         case _:
             return _usage(program_name)

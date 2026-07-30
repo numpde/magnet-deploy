@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 from base64 import b64encode
 from collections.abc import Awaitable, Callable
@@ -124,7 +125,6 @@ from magnet_provider.provider_process import (
     _publish_status,
     _read_regular_file,
     _read_status,
-    _render_event,
     _report_cleanup_failure,
     _retains_exact_replayable_terminal_reconciliation,
     _run_analysis_lane,
@@ -174,20 +174,12 @@ _FIXTURE_IDENTITY = AnalysisImplementationIdentity(
 _TestPace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
 _TestLaneOperation = Callable[[_TestPace], Awaitable[int]]
 _ADMISSION_IDENTITY = E01_DEFINITION.identity
-_ADMISSION_IMPLEMENTATION_FACTS = {
-    "implementation_ref": _ADMISSION_IDENTITY.implementation_ref,
-    "analysis_kind_ref": _ADMISSION_IDENTITY.analysis_kind_ref,
-}
 _FIXTURE_FAILURE_POLICY = AnalysisFailurePolicy(
     rules=(AnalysisFailureRule("fixture_failure", None),)
 )
 
 
 class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
-    def test_operator_events_reject_log_injection(self) -> None:
-        with self.assertRaisesRegex(ValueError, "bounded safe tokens"):
-            _render_event("fatal_run", failure_reason="first\nforged_event=ready")
-
     def test_startup_stages_are_open_but_log_safe(self) -> None:
         future = _StartupValidationError(
             stage="future_stage",
@@ -400,18 +392,22 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 2)
-        self.assertEqual(len(logs.records), 1)
-        self.assertEqual(logs.records[0].levelname, "ERROR")
-        message = logs.records[0].getMessage()
-        self.assertIn("provider_event='startup_validation_failed'", message)
-        for fact in (
-            "startup_stage='analysis_implementation_preparation'",
-            "implementation_ref='fixture'",
-            "analysis_kind_ref='fixture_analysis'",
-            "preparation_stage='endpoint_specs'",
-            "reason='invalid_configuration'",
-        ):
-            self.assertIn(fact, message)
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "ERROR",
+                    {
+                        "provider_event": "startup_validation_failed",
+                        "error.stage": "analysis_implementation_preparation",
+                        "error.identity.implementation_ref": "fixture",
+                        "error.identity.analysis_kind_ref": "fixture_analysis",
+                        "error.preparation_stage": "endpoint_specs",
+                        "error.detail": "invalid_configuration",
+                    },
+                )
+            ],
+        )
 
     def test_invalid_failure_policy_has_bounded_implementation_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -559,7 +555,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
         self.assertIn("provider_event='startup_validation_failed'", result.stderr)
-        self.assertIn("startup_stage='provider_config'", result.stderr)
+        self.assertIn("error.stage='provider_config'", result.stderr)
         self.assertIn("provider local file is unreadable", result.stderr)
         self.assertNotIn("/private/missing-provider.toml", result.stderr)
 
@@ -633,14 +629,20 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         bind_endpoints.assert_not_called()
         construct_http.assert_not_called()
         construct_provider.assert_not_called()
-        self.assertEqual(len(logs.records), 1)
-        self.assertEqual(logs.records[0].levelname, "INFO")
-        message = logs.records[0].getMessage()
-        self.assertIn("provider_event='startup_validated'", message)
-        self.assertIn("product_id='default'", message)
-        self.assertIn(
-            "config_schema_id='magnet.provider.process.config.v1-2'",
-            message,
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {
+                        "provider_event": "startup_validated",
+                        "product.product_id": "default",
+                        "plan.config_schema_id": (
+                            "magnet.provider.process.config.v1-2"
+                        ),
+                    },
+                )
+            ],
         )
 
     async def test_preflight_checks_shared_channel_before_product_inputs(self) -> None:
@@ -1197,7 +1199,12 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "analysis_unavailable",
-                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                        "self.identity.implementation_ref": (
+                            _ADMISSION_IDENTITY.implementation_ref
+                        ),
+                        "self.identity.analysis_kind_ref": (
+                            _ADMISSION_IDENTITY.analysis_kind_ref
+                        ),
                     },
                 ),
                 (
@@ -1208,8 +1215,13 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "analysis_recovered",
-                        "retry_count": "6",
-                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                        "self._analysis_retry_count": 6,
+                        "self.identity.implementation_ref": (
+                            _ADMISSION_IDENTITY.implementation_ref
+                        ),
+                        "self.identity.analysis_kind_ref": (
+                            _ADMISSION_IDENTITY.analysis_kind_ref
+                        ),
                     },
                 ),
                 (
@@ -1338,10 +1350,10 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "job_cancelled",
-                        "provider_attempt_key": (
+                        "outcome.provider_attempt_key": (
                             "magnet-provider.v1:" + "1" * 64
                         ),
-                        "execution_attempt_ref": (
+                        "outcome.execution_attempt_ref": (
                             "execution_attempt:sha256:" + "2" * 64
                         ),
                     },
@@ -1526,8 +1538,15 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "runner_unavailable",
-                        "runner_ref": _ADMISSION_IDENTITY.runner_ref,
-                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                        "implementation.identity.implementation_ref": (
+                            _ADMISSION_IDENTITY.implementation_ref
+                        ),
+                        "implementation.identity.analysis_kind_ref": (
+                            _ADMISSION_IDENTITY.analysis_kind_ref
+                        ),
+                        "implementation.identity.runner_ref": (
+                            _ADMISSION_IDENTITY.runner_ref
+                        ),
                     },
                 )
             ],
@@ -1789,7 +1808,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "feed_capacity_reached",
-                        "has_provider_execution_attempt": "true",
+                        "has_provider_execution_attempt": True,
                     },
                 )
             ],
@@ -1844,7 +1863,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "feed_capacity_reached",
-                        "has_provider_execution_attempt": "true",
+                        "has_provider_execution_attempt": True,
                     },
                 ),
                 ("INFO", {"provider_event": "status_publish_failed"}),
@@ -1867,8 +1886,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:attempt_in_progress",
                 {
                     "provider_event": "attempt_in_progress",
-                    "provider_attempt_key": "attempt",
-                    "execution_attempt_ref": (
+                    "receipt.provider_attempt_key": "attempt",
+                    "receipt.execution_attempt_ref": (
                         "execution_attempt:sha256:" + "0" * 64
                     ),
                     "started_at": "2026-07-29T00:00:00Z",
@@ -1879,7 +1898,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "held:attempt_conflict",
                 {
                     "provider_event": "attempt_conflict",
-                    "provider_attempt_key": "attempt",
+                    "attempt_key": "attempt",
                 },
             ),
             (
@@ -2151,7 +2170,14 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 expected_logged_facts = dict(expected_facts)
                 if expected_status == "held:reconciliation":
                     expected_logged_facts.update(
-                        _ADMISSION_IMPLEMENTATION_FACTS
+                        {
+                            "identity.implementation_ref": (
+                                _ADMISSION_IDENTITY.implementation_ref
+                            ),
+                            "identity.analysis_kind_ref": (
+                                _ADMISSION_IDENTITY.analysis_kind_ref
+                            ),
+                        }
                     )
                 self.assertEqual(
                     [_logged_event(record) for record in logs.records],
@@ -2202,10 +2228,10 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "attempt_terminal_replayed",
-                        "job_ref": "job:first",
-                        "provider_attempt_key": "attempt",
-                        "execution_attempt_ref": execution_attempt_ref,
-                        "disposition": "replayed_succeeded",
+                        "selection.input_facts.job_ref": "job:first",
+                        "receipt.provider_attempt_key": "attempt",
+                        "receipt.execution_attempt_ref": execution_attempt_ref,
+                        "receipt.disposition.value": "replayed_succeeded",
                         "started_at": "2026-07-17T00:00:00Z",
                     },
                 )
@@ -2324,8 +2350,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "terminal_retention_unavailable",
-                        "operation": "retain",
-                        "reason": "filesystem_unavailable",
+                        "store_unavailability.operation": "retain",
+                        "store_unavailability.reason": "filesystem_unavailable",
                     },
                 ),
                 (
@@ -2336,8 +2362,8 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "terminal_retirement_unavailable",
-                        "operation": "clear",
-                        "reason": "directory_sync_failed",
+                        "store_unavailability.operation": "clear",
+                        "store_unavailability.reason": "directory_sync_failed",
                     },
                 ),
             ],
@@ -2442,7 +2468,12 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         ),
                         "terminal_command_sha256": "sha256:" + "1" * 64,
                         "reconciliation_reason": "delivery_commit_possible",
-                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                        "identity.implementation_ref": (
+                            _ADMISSION_IDENTITY.implementation_ref
+                        ),
+                        "identity.analysis_kind_ref": (
+                            _ADMISSION_IDENTITY.analysis_kind_ref
+                        ),
                     },
                 ),
             ],
@@ -2489,7 +2520,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "fatal_run",
-                        "failure_reason": (
+                        "error.reason": (
                             "provider_feed_protocol_failure:unexpected_response"
                         ),
                     },
@@ -2556,7 +2587,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
             _event_message_facts(second_invalid.call_args.args[0]),
             {
                 "provider_event": "job_feed_invalid",
-                "failure_reason": "invalid_page_outcome",
+                "error.reason": "invalid_page_outcome",
             },
         )
 
@@ -2594,7 +2625,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "fatal_run",
-                        "failure_reason": (
+                        "error.reason": (
                             "provider_feed_protocol_failure:unexpected_response"
                         ),
                     },
@@ -2681,16 +2712,18 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.publish_hello.await_count, 2)
         self.assertEqual(pace.await_args_list, [call(stop, 60.0), call(stop, 60.0)])
         self.assertEqual(
-            [record.levelname for record in logs.records],
-            ["INFO", "INFO"],
+            [_logged_event(record) for record in logs.records],
+            [
+                ("INFO", {"provider_event": "provider_hello_unavailable"}),
+                (
+                    "INFO",
+                    {
+                        "provider_event": "provider_hello_published",
+                        "accepted_at": "2026-07-29T00:00:00Z",
+                    },
+                ),
+            ],
         )
-        messages = [record.getMessage() for record in logs.records]
-        self.assertEqual(
-            messages[0],
-            "provider_event='provider_hello_unavailable'",
-        )
-        self.assertIn("provider_event='provider_hello_published'", messages[1])
-        self.assertIn("accepted_at='2026-07-29T00:00:00Z'", messages[1])
 
     async def test_lane_executor_runs_recovery_binding_and_service_in_order(self) -> None:
         events: list[str] = []
@@ -2970,17 +3003,23 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             await _run_with_definition(spec, AsyncMock(), [])
 
         self.assertIs(raised.exception, failure)
-        self.assertEqual(len(logs.records), 1)
-        self.assertEqual(logs.records[0].levelname, "ERROR")
-        message = logs.records[0].getMessage()
-        self.assertIn(
-            "provider_event='analysis_implementation_activation_failed'",
-            message,
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "ERROR",
+                    {
+                        "provider_event": (
+                            "analysis_implementation_activation_failed"
+                        ),
+                        "identity.implementation_ref": "fixture",
+                        "identity.analysis_kind_ref": "fixture_analysis",
+                        "reason": "runtime_construction_failed",
+                    },
+                )
+            ],
         )
-        self.assertIn("implementation_ref='fixture'", message)
-        self.assertIn("analysis_kind_ref='fixture_analysis'", message)
-        self.assertIn("reason='runtime_construction_failed'", message)
-        self.assertNotIn("private constructor defect", message)
+        self.assertNotIn("private constructor defect", logs.records[0].getMessage())
         runtime.aclose.assert_not_awaited()
 
     async def test_prepare_failure_closes_constructed_runtime(self) -> None:
@@ -2997,10 +3036,23 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             await _run_with_definition(spec, admit, events)
 
         self.assertIs(raised.exception, private)
-        self.assertEqual(len(logs.records), 1)
-        self.assertEqual(logs.records[0].levelname, "ERROR")
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "ERROR",
+                    {
+                        "provider_event": (
+                            "analysis_implementation_activation_failed"
+                        ),
+                        "identity.implementation_ref": "fixture",
+                        "identity.analysis_kind_ref": "fixture_analysis",
+                        "reason": "resource_preparation_failed",
+                    },
+                )
+            ],
+        )
         message = logs.records[0].getMessage()
-        self.assertIn("reason='resource_preparation_failed'", message)
         self.assertNotIn("/private/path", message)
         self.assertNotIn("api_key", message)
         runtime.aclose.assert_awaited_once_with()
@@ -3418,7 +3470,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                     {
                         "provider_event": "cleanup_failed",
                         "operation": "interpreter_response_release_join",
-                        **_e01_cleanup_facts(),
+                        **_cleanup_facts(E01_DEFINITION.identity),
                     },
                 ),
                 (
@@ -4133,16 +4185,16 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "terminal_intent_store_unavailable",
-                        "operation": "claim",
-                        "reason": "filesystem_unavailable",
+                        "error.operation": "claim",
+                        "error.reason": "filesystem_unavailable",
                     },
                 ),
                 (
                     "INFO",
                     {
                         "provider_event": "terminal_intent_store_unavailable",
-                        "operation": "load",
-                        "reason": "pending_sync_failed",
+                        "error.operation": "load",
+                        "error.reason": "pending_sync_failed",
                     },
                 ),
                 (
@@ -4415,8 +4467,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "terminal_retention_unavailable",
-                        "operation": "retain",
-                        "reason": "filesystem_unavailable",
+                        "store_unavailability.operation": "retain",
+                        "store_unavailability.reason": "filesystem_unavailable",
                     },
                 ),
                 (
@@ -4434,7 +4486,12 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         "reconciliation_reason": (
                             "delivery_proven_not_committed"
                         ),
-                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                        "identity.implementation_ref": (
+                            _ADMISSION_IDENTITY.implementation_ref
+                        ),
+                        "identity.analysis_kind_ref": (
+                            _ADMISSION_IDENTITY.analysis_kind_ref
+                        ),
                     },
                 ),
             ],
@@ -4499,8 +4556,8 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "terminal_retirement_unavailable",
-                        "operation": "clear",
-                        "reason": "filesystem_unavailable",
+                        "store_unavailability.operation": "clear",
+                        "store_unavailability.reason": "filesystem_unavailable",
                     },
                 )
             ],
@@ -4636,7 +4693,12 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                         "execution_attempt_ref": command.execution_attempt_ref,
                         "terminal_command_sha256": "sha256:" + "c" * 64,
                         "reconciliation_reason": "delivery_commit_possible",
-                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                        "identity.implementation_ref": (
+                            _ADMISSION_IDENTITY.implementation_ref
+                        ),
+                        "identity.analysis_kind_ref": (
+                            _ADMISSION_IDENTITY.analysis_kind_ref
+                        ),
                     },
                 )
             ],
@@ -4660,15 +4722,19 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertFalse(retained)
-        self.assertEqual(len(logs.records), 1)
-        record = logs.records[0]
-        self.assertEqual(record.levelname, "WARNING")
-        self.assertIn(
-            "provider_event=terminal_intent_store_failed",
-            record.getMessage(),
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "terminal_intent_store_failed",
+                        "error.operation": "load",
+                        "error.reason": "record_unreadable",
+                    },
+                )
+            ],
         )
-        self.assertIn("operation=load", record.getMessage())
-        self.assertIn("reason=record_unreadable", record.getMessage())
 
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
         analysis_started = asyncio.Event()
@@ -4817,7 +4883,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     {
                         "provider_event": "cleanup_failed",
                         "operation": "analysis_runtime_close",
-                        **_e01_cleanup_facts(),
+                        **_cleanup_facts(E01_DEFINITION.identity),
                     },
                 ),
                 (
@@ -5194,31 +5260,31 @@ def _blocking_lane(
     return block
 
 
-def _e01_cleanup_facts() -> dict[str, str]:
-    return _cleanup_facts(E01_DEFINITION.identity)
-
-
 def _cleanup_facts(
     identity: AnalysisImplementationIdentity,
     resource_name: str = "runtime",
 ) -> dict[str, str]:
     return {
-        "implementation_ref": identity.implementation_ref,
-        "analysis_kind_ref": identity.analysis_kind_ref,
-        "runner_ref": identity.runner_ref,
+        "identity.implementation_ref": identity.implementation_ref,
+        "identity.analysis_kind_ref": identity.analysis_kind_ref,
+        "identity.runner_ref": identity.runner_ref,
         "resource_name": resource_name,
     }
 
 
-def _logged_event(record: logging.LogRecord) -> tuple[str, dict[str, str]]:
+def _logged_event(record: logging.LogRecord) -> tuple[str, dict[str, object]]:
     return (
         record.levelname,
         _event_message_facts(record.getMessage()),
     )
 
 
-def _event_message_facts(message: str) -> dict[str, str]:
-    return dict(field.split("=", 1) for field in message.split())
+def _event_message_facts(message: str) -> dict[str, object]:
+    return {
+        name: ast.literal_eval(value)
+        for field in message.split("; ")
+        for name, value in (field.split("=", 1),)
+    }
 
 
 def _named_owner(identity: AnalysisImplementationIdentity) -> NamedAnalysisRuntimeOwner:

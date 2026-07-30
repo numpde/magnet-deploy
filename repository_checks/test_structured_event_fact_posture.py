@@ -34,31 +34,30 @@ class _Finding:
     def diagnostic(self) -> str:
         return (
             f"{self.path}:{self.line}: structured event field {self.field!r} "
-            f"repeats its label in {self.shape}; bind the intended field name "
-            "and render it with debug f-string syntax"
+            f"repeats its label in {self.shape}; render the owning expression "
+            "with debug f-string syntax"
         )
 
 
-def _is_debug_field(
-    literal: ast.Constant,
+def _is_debug_expression(
+    source: str,
     formatted: ast.FormattedValue,
-    *,
-    field: str,
 ) -> bool:
-    """Recognize ``{field=}``, whose AST retains overlapping locations."""
+    """Recognize ``{expression=}`` without relying on version-specific AST spans."""
 
+    value = formatted.value
+    if value.lineno != value.end_lineno or formatted.conversion != ord("r"):
+        return False
+    line = source.splitlines()[value.lineno - 1].encode("utf-8")
     return (
-        formatted.conversion == ord("r")
-        and isinstance(formatted.value, ast.Name)
-        and formatted.value.id == field
-        and (literal.lineno, literal.col_offset)
-        <= (formatted.value.lineno, formatted.value.col_offset)
-        < (literal.end_lineno, literal.end_col_offset)
+        line[value.col_offset - 1 : value.col_offset] == b"{"
+        and line[value.end_col_offset : value.end_col_offset + 1] == b"="
     )
 
 
 def _interpolation_findings(
     path: Path,
+    source: str,
     joined: ast.JoinedStr,
 ) -> list[_Finding]:
     findings: list[_Finding] = []
@@ -73,7 +72,7 @@ def _interpolation_findings(
         if match is None:
             continue
         field = match.group("name")
-        if _is_debug_field(literal, formatted, field=field):
+        if _is_debug_expression(source, formatted):
             continue
         expression = ast.unparse(formatted.value)
         shape = (
@@ -121,7 +120,7 @@ def _findings(path: Path, source: str) -> list[_Finding]:
     findings: list[_Finding] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.JoinedStr):
-            findings.extend(_interpolation_findings(path, node))
+            findings.extend(_interpolation_findings(path, source, node))
         elif isinstance(node, ast.Constant):
             findings.extend(_constant_findings(path, node))
     return sorted(
@@ -181,11 +180,11 @@ class StructuredEventFactPostureTests(unittest.TestCase):
     def test_detector_flags_differently_named_interpolation(self) -> None:
         findings = _findings(
             Path("example.py"),
-            'message = f"interpreter_event={endpoint_failed} "',
+            'message = f"reason={error.stage!r}"',
         )
 
         self.assertEqual(
-            [(1, "interpreter_event", "interpolation of 'endpoint_failed'")],
+            [(1, "reason", "interpolation of 'error.stage'")],
             [(finding.line, finding.field, finding.shape) for finding in findings],
         )
 
@@ -228,6 +227,12 @@ class StructuredEventFactPostureTests(unittest.TestCase):
         )
 
         self.assertEqual([], _findings(Path("example.py"), source))
+
+    def test_detector_accepts_debug_attribute_expressions(self) -> None:
+        self.assertEqual(
+            [],
+            _findings(Path("example.py"), 'note = "µ"; message = f"{error.stage=}"'),
+        )
 
     def test_provider_events_do_not_repeat_structured_field_labels(self) -> None:
         findings = sorted(

@@ -13,20 +13,6 @@ _LOGGER = logging.getLogger(__name__)
 _EventLogger = Callable[[str], None]
 
 
-def event_message(**facts: object) -> str:
-    """Render producer-owned facts without making a second fact vocabulary.
-
-    Keyword names keep the operator-facing label beside the observation that
-    chose it, while allowing values to come directly from their real owners.
-    ``repr`` preserves value types and keeps escaped text on one log line. This
-    mechanical boundary deliberately does not validate, classify, or route an
-    event; those responsibilities remain with the producer and the selected
-    ``ProviderEventLogging`` destination.
-    """
-
-    return "; ".join(f"{name}={value!r}" for name, value in facts.items())
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProviderEventLogging:
     """Choose where each kind of provider event is logged.
