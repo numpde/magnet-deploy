@@ -1061,6 +1061,20 @@ async def _deliver_terminal_intent(
                 ),
             ) from None
         except CompleteResponseDrift as exc:
+            response = exc.response
+            _LOGGER.error(
+                "provider_event=attempt_complete_response_drift "
+                "reason=%s provider_attempt_key=%s "
+                "response_execution_attempt_ref=%s "
+                "response_analysis_result_ref=%s "
+                "response_committed_at=%s response_replayed=%s",
+                exc.reason,
+                attempt_key,
+                response.execution_attempt_ref,
+                response.analysis_result_ref,
+                render_api_utc_timestamp(response.committed_at),
+                "true" if response.replayed else "false",
+            )
             raise FatalRunError(
                 f"drifting_complete_response:{exc.reason}",
                 reconciliation=DriftingCompleteResponseEvidence(
@@ -1518,6 +1532,20 @@ async def _run_one_lifecycle(
             ),
         ) from None
     except StartResponseDrift as exc:
+        response = exc.response
+        _LOGGER.error(
+            "provider_event=attempt_start_response_drift reason=%s "
+            "provider_attempt_key=%s response_execution_attempt_ref=%s "
+            "response_job_ref=%s response_state=%s "
+            "response_started_at=%s response_replayed=%s",
+            exc.reason,
+            attempt_key,
+            response.execution_attempt_ref,
+            response.job_ref,
+            response.state,
+            render_api_utc_timestamp(response.started_at),
+            "true" if response.replayed else "false",
+        )
         raise FatalRunError(
             f"drifting_start_response:{exc.reason}",
             reconciliation=DriftingStartResponseEvidence(
