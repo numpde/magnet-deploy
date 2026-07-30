@@ -380,12 +380,13 @@ def _report_endpoint_failure(
 ) -> None:
     """Render validated endpoint identity and closed facts for its destination."""
 
+    interpreter_event = "endpoint_failed"
     message = (
-        f"interpreter_event=endpoint_failed configuration_id={configuration_id} "
-        f"failure_kind={failure_kind} failure_reason={failure_reason}"
+        f"{interpreter_event=}; {configuration_id=}; {failure_kind=}; "
+        f"{failure_reason=}"
     )
     if failure_state is not None:
-        message += f" failure_state={failure_state}"
+        message += f"; {failure_state=}"
     report(message)
 
 

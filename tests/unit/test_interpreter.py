@@ -472,12 +472,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call.prompts[2][6], second.assistant_message)
         self.assertEqual(logs.records[-1].levelname, "WARNING")
         message = logs.records[-1].getMessage()
-        self.assertTrue(message.startswith("interpreter_event=endpoint_failed "))
         for fact in (
-            "configuration_id=only",
-            "failure_kind=protocol",
-            "failure_reason=unexpected_tool_invocation",
-            "failure_state=repair_exhausted",
+            "interpreter_event='endpoint_failed'",
+            "configuration_id='only'",
+            "failure_kind='protocol'",
+            "failure_reason='unexpected_tool_invocation'",
+            "failure_state='repair_exhausted'",
         ):
             self.assertIn(fact, message)
 
@@ -562,19 +562,14 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             [record.levelname for record in logs.records],
             ["WARNING", "INFO"],
         )
-        self.assertEqual(
-            [message.split(" ", 1)[0] for message in messages],
-            [
-                "interpreter_event=endpoint_failed",
-                "interpreter_event=route",
-            ],
-        )
         for fact in (
-            "configuration_id=remote",
-            "failure_kind=transport",
-            "failure_reason=unclassified",
+            "interpreter_event='endpoint_failed'",
+            "configuration_id='remote'",
+            "failure_kind='transport'",
+            "failure_reason='unclassified'",
         ):
             self.assertIn(fact, messages[0])
+        self.assertIn("interpreter_event=route", messages[1])
         for fact in (
             "provider_attempt_key=e01-test-attempt",
             "disposition=submitted_interpretation",
