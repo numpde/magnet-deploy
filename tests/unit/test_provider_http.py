@@ -639,6 +639,30 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                     [expected_event],
                 )
 
+    async def test_non_success_response_reports_api_diagnostic(self) -> None:
+        with self.assertLogs(
+            "magnet_provider.provider_http", level="INFO"
+        ) as logs:
+            outcome = await _start_with_response(_problem_response(400))
+
+        self.assertEqual(
+            outcome,
+            ProviderProtocolFailure(
+                ProviderProtocolFailureReason.BAD_REQUEST,
+                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            ),
+        )
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            [
+                "provider_event=provider_endpoint_non_success_response "
+                "http_status=400 server_a_request_instance="
+                "urn:nmr-api:request:request%3Atest "
+                "api_problem_code=request_rejected "
+                "api_problem_detail='The signed request was rejected.'"
+            ],
+        )
+
     async def test_read_maps_authoritative_and_unavailable_statuses(self) -> None:
         cases = (
             (

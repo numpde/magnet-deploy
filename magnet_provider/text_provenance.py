@@ -16,3 +16,8 @@ UserProvidedText = NewType("UserProvidedText", str)
 # Model prose may hallucinate or reproduce user text from its prompt. A valid
 # model protocol response therefore remains distinct from reviewed product copy.
 ModelGeneratedText = NewType("ModelGeneratedText", str)
+
+# Server A authors problem details for its authenticated caller. They may quote
+# request facts and are suitable for bounded operator diagnostics, not for
+# automatic publication to another audience.
+ApiDiagnosticText = NewType("ApiDiagnosticText", str)

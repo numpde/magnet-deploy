@@ -73,6 +73,7 @@ from magnet_provider.job_feed import (
     render_job_feed_query,
 )
 from magnet_provider.resource_ref import is_job_ref
+from magnet_provider.text_provenance import ApiDiagnosticText
 
 
 _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
@@ -161,6 +162,17 @@ _PROBLEM_PROFILES = {
         has_code_and_detail=True,
     ),
 }
+
+
+@dataclass(frozen=True, slots=True)
+class _ValidatedProblem:
+    """One recognized API problem plus its operator-facing diagnostic."""
+
+    profile: _ProblemProfile
+    code: str | None
+    detail: ApiDiagnosticText | None
+
+
 # API-owned 500/503 and edge-owned 502/504 do not supply an authoritative
 # operation result, so the adapter classifies them as unavailable. The edge
 # deliberately replaces upstream failures, so its response body cannot satisfy
@@ -252,7 +264,7 @@ class ProviderHttpClient:
             if not _has_valid_success_envelope(headers):
                 raise ProviderHelloError("invalid_success_envelope")
             return parse_provider_hello_response(body, command=command)
-        problem = _validated_problem_profile(status, headers, body)
+        problem = _observe_problem_response(status, headers, body)
         if _is_unavailable_response(status, problem):
             return ProviderHelloUnavailable()
         reason = (
@@ -299,7 +311,7 @@ class ProviderHttpClient:
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 limit=limit,
             )
-        problem = _validated_problem_profile(status, headers, body)
+        problem = _observe_problem_response(status, headers, body)
         if _is_unavailable_response(status, problem):
             return JobFeedUnavailable()
         return _protocol_failure(
@@ -414,7 +426,7 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
                 )
             return body
-        problem = _validated_problem_profile(status, headers, body)
+        problem = _observe_problem_response(status, headers, body)
         if _is_unavailable_response(status, problem):
             return unavailable
         if status == 404 and problem is not None:
@@ -540,7 +552,7 @@ class ProviderHttpClient:
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 )
             return response_body
-        problem = _validated_problem_profile(status, headers, response_body)
+        problem = _observe_problem_response(status, headers, response_body)
         if _is_unavailable_response(status, problem):
             certainty = (
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
@@ -685,8 +697,6 @@ class ProviderHttpClient:
                 await asyncio.shield(cleanup)
             raise
         assert response is not None
-        if response.status_code != 200:
-            _report_non_success_response(response.status_code, response.headers)
         return response.status_code, response.headers, body
 
     async def join_response_cleanup(self) -> None:
@@ -738,12 +748,12 @@ def _has_valid_success_envelope(headers: httpx.Headers) -> bool:
     )
 
 
-def _validated_problem_profile(
+def _validated_problem(
     status: int,
     headers: httpx.Headers,
     body: bytes,
-) -> _ProblemProfile | None:
-    """Return the profile of a complete, recognized API problem.
+) -> _ValidatedProblem | None:
+    """Return a complete recognized API problem and its bounded diagnostic.
 
     A malformed problem remains an unexpected response and cannot authorize a
     domain classification. The surrounding transport path still owns mutation
@@ -778,29 +788,44 @@ def _validated_problem_profile(
         or _single_header(headers, "x-request-id") != request_id
     ):
         return None
+    code: str | None = None
+    detail: ApiDiagnosticText | None = None
     if expected.has_code_and_detail:
         code = document["code"]
-        detail = document["detail"]
+        raw_detail = document["detail"]
         if (
             type(code) is not str
             or len(code) > 128
             or re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", code) is None
-            or type(detail) is not str
-            or not detail
-            or len(detail.encode("utf-8")) > 1_024
+            or type(raw_detail) is not str
+            or not raw_detail
+            or len(raw_detail.encode("utf-8")) > 1_024
         ):
             return None
-    return expected
+        detail = ApiDiagnosticText(raw_detail)
+    return _ValidatedProblem(expected, code, detail)
+
+
+def _observe_problem_response(
+    status: int,
+    headers: httpx.Headers,
+    body: bytes,
+) -> _ValidatedProblem | None:
+    """Log one non-success response and return any authoritative API problem."""
+
+    problem = _validated_problem(status, headers, body)
+    _report_non_success_response(status, headers, problem=problem)
+    return problem
 
 
 def _protocol_failure(
-    problem: _ProblemProfile | None,
+    problem: _ValidatedProblem | None,
     *,
     unexpected_certainty: ExecutionAttemptCommitCertainty,
 ) -> ProviderProtocolFailure:
-    if problem is not None and problem.failure_reason is not None:
+    if problem is not None and problem.profile.failure_reason is not None:
         return ProviderProtocolFailure(
-            problem.failure_reason,
+            problem.profile.failure_reason,
             ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
         )
     return ProviderProtocolFailure(
@@ -811,7 +836,7 @@ def _protocol_failure(
 
 def _is_unavailable_response(
     status: int,
-    problem: _ProblemProfile | None,
+    problem: _ValidatedProblem | None,
 ) -> bool:
     return status in _UNAVAILABLE_RESPONSE_STATUSES or (
         status == _REQUEST_BODY_TIMEOUT_STATUS and problem is not None
@@ -833,12 +858,19 @@ def _is_header_safe_request_id(value: str) -> bool:
     return all(0x21 <= byte <= 0x7E for byte in encoded)
 
 
-def _report_non_success_response(status: int, headers: httpx.Headers) -> None:
-    """Expose upstream join keys without changing the lifecycle outcome.
+def _report_non_success_response(
+    status: int,
+    headers: httpx.Headers,
+    *,
+    problem: _ValidatedProblem | None,
+) -> None:
+    """Expose upstream diagnostics without changing the lifecycle outcome.
 
     The API and edge permit correlation values beyond the operator log's token
     alphabet. Their distinct reversible forms preserve ownership without
-    narrowing either upstream contract or guessing which layer answered.
+    narrowing either upstream contract or guessing which layer answered. API
+    problem details are bounded client diagnostics and may quote request facts;
+    they remain in provider-operator logs rather than another public response.
     """
 
     parts = [
@@ -854,6 +886,17 @@ def _report_non_success_response(status: int, headers: httpx.Headers) -> None:
     if edge_request_id is not None and _is_header_safe_request_id(edge_request_id):
         parts.append(
             "edge_request_id_percent_encoded=" + quote(edge_request_id, safe="")
+        )
+    if (
+        problem is not None
+        and problem.code is not None
+        and problem.detail is not None
+    ):
+        parts.extend(
+            (
+                f"api_problem_code={problem.code}",
+                f"api_problem_detail={problem.detail!r}",
+            )
         )
     _LOGGER.info("%s", " ".join(parts))
 
