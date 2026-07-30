@@ -1558,15 +1558,18 @@ async def _run_one_lifecycle(
         f"{execution_attempt_ref=}; {started_at=}"
     )
 
-    request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)
+    request = AnalysisRequest(
+        provider_attempt_key=provider_attempt_key,
+        job_input=job_input,
+    )
 
     def analysis_reconciliation(
         reason: AnalysisReconciliationReason,
     ) -> AnalysisReconciliationNeeded:
         return AnalysisReconciliationNeeded(
             reason=reason,
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
         )
 
     try:
@@ -1579,7 +1582,7 @@ async def _run_one_lifecycle(
             implementation_ref=implementation_ref,
             analysis_kind_ref=analysis_kind_ref,
             job_ref=feed.job_ref,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            execution_attempt_ref=execution_attempt_ref,
             provider_client=provider_client,
             analysis_processor=analysis_processor,
             report_observation_availability=(
@@ -1594,25 +1597,25 @@ async def _run_one_lifecycle(
             progress=_BoundAttemptProgressReporter(
                 provider_client=provider_client,
                 event_logging=event_logging,
-                provider_attempt_key=attempt_key,
-                execution_attempt_ref=start_receipt.execution_attempt_ref,
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
             ),
         )
     except _JobCancellationObserved:
         return JobCancelled(
-            provider_attempt_key=attempt_key,
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
         )
     except _AttemptObservationError as exc:
         reason = AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED
         # Keep cause and effect distinct: this event gives operators the safe,
         # closed observation cause; the process root separately publishes the
         # resulting reconciliation hold.
+        provider_event = "attempt_observation_failed"
+        failure_reason = exc.reason
         event_logging.attempt_observation_failed(
-            "provider_event=attempt_observation_failed "
-            f"provider_attempt_key={attempt_key} "
-            f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
-            f"failure_reason={exc.reason}"
+            f"{provider_event=}; {provider_attempt_key=}; "
+            f"{execution_attempt_ref=}; {failure_reason=}"
         )
         raise FatalRunError(
             f"{reason.value}:{exc.reason}",
@@ -1638,13 +1641,12 @@ async def _run_one_lifecycle(
         ) from None
     if type(outcome) is AnalysisUnavailable:
         reason = AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
+        provider_event = "analysis_retry_boundary_violation"
+        unavailability_kind = outcome.kind
         event_logging.analysis_retry_boundary_violation(
-            "provider_event=analysis_retry_boundary_violation "
-            f"provider_attempt_key={attempt_key} "
-            f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
-            f"unavailability_kind={outcome.kind} "
-            f"implementation_ref={implementation_ref} "
-            f"analysis_kind_ref={analysis_kind_ref}"
+            f"{provider_event=}; {provider_attempt_key=}; "
+            f"{execution_attempt_ref=}; {unavailability_kind=}; "
+            f"{implementation_ref=}; {analysis_kind_ref=}"
         )
         raise FatalRunError(
             reason.value,
@@ -1672,14 +1674,14 @@ async def _run_one_lifecycle(
         # envelope. Rejection here is an internal invariant failure, not a
         # processor result that can honestly be projected as a run outcome.
         complete_command = prepare_attempt_complete(
-            execution_attempt_ref=start_receipt.execution_attempt_ref,
+            execution_attempt_ref=execution_attempt_ref,
             result_schema_id=outcome.result_schema_id,
             canonical_result=outcome.canonical_result,
         )
         return await _retain_and_deliver_terminal_intent(
             event_logging=event_logging,
             terminal_intents=terminal_intents,
-            provider_attempt_key=attempt_key,
+            provider_attempt_key=provider_attempt_key,
             job_ref=feed.job_ref,
             command=complete_command,
             provider_client=provider_client,
@@ -1700,11 +1702,11 @@ async def _run_one_lifecycle(
     try:
         resolved_failure = failure_policy.resolve(outcome)
     except ControllerValueError as error:
+        provider_event = "analysis_failure_policy_drift"
+        policy_reason = error.reason
         event_logging.analysis_failure_policy_drift(
-            "provider_event=analysis_failure_policy_drift "
-            f"provider_attempt_key={attempt_key} "
-            f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
-            f"failure_kind={failure_kind} policy_reason={error.reason}"
+            f"{provider_event=}; {provider_attempt_key=}; "
+            f"{execution_attempt_ref=}; {failure_kind=}; {policy_reason=}"
         )
         del outcome
         reason = AnalysisReconciliationReason.FAILURE_POLICY_DRIFT
@@ -1714,16 +1716,15 @@ async def _run_one_lifecycle(
         ) from None
     if resolved_failure is None:
         del outcome
+        provider_event = "analysis_failure_held"
         event_logging.analysis_failure_held(
-            "provider_event=analysis_failure_held "
-            f"provider_attempt_key={attempt_key} "
-            f"execution_attempt_ref={start_receipt.execution_attempt_ref} "
-            f"failure_kind={failure_kind}"
+            f"{provider_event=}; {provider_attempt_key=}; "
+            f"{execution_attempt_ref=}; {failure_kind=}"
         )
         return analysis_reconciliation(AnalysisReconciliationReason.FAILURE_HELD)
 
     fail_command = prepare_attempt_fail(
-        execution_attempt_ref=start_receipt.execution_attempt_ref,
+        execution_attempt_ref=execution_attempt_ref,
         failure_code=resolved_failure.failure_code,
         failure_message=resolved_failure.failure_message,
     )
@@ -1733,7 +1734,7 @@ async def _run_one_lifecycle(
     return await _retain_and_deliver_terminal_intent(
         event_logging=event_logging,
         terminal_intents=terminal_intents,
-        provider_attempt_key=attempt_key,
+        provider_attempt_key=provider_attempt_key,
         job_ref=feed.job_ref,
         command=fail_command,
         provider_client=provider_client,

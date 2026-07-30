@@ -841,9 +841,17 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             raised.exception.reconciliation.reason,
             AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED,
         )
-        self.assertIn(
-            "failure_reason=attempt_succeeded_job_submitted",
-            logs.records[0].getMessage(),
+        self.assertEqual(logs.records[0].levelname, "WARNING")
+        self.assertEqual(
+            _structured_event_facts(logs.records[0].getMessage()),
+            {
+                "provider_event": "attempt_observation_failed",
+                "provider_attempt_key": client.start_commands[
+                    0
+                ].provider_attempt_key,
+                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "failure_reason": "attempt_succeeded_job_submitted",
+            },
         )
 
     async def test_observation_loss_is_bounded_and_joins_analysis(self) -> None:
@@ -2439,6 +2447,18 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             AnalysisReconciliationReason.FAILURE_HELD,
         )
         self.assertIsNone(client.fail_command)
+        self.assertEqual(logs.records[0].levelname, "WARNING")
+        self.assertEqual(
+            _structured_event_facts(logs.records[0].getMessage()),
+            {
+                "provider_event": "analysis_failure_held",
+                "provider_attempt_key": client.start_commands[
+                    0
+                ].provider_attempt_key,
+                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "failure_kind": FAILURE_KIND,
+            },
+        )
         self.assertNotIn("private operational detail", logs.output[0])
 
     async def test_fresh_attempt_submits_one_exact_authorized_success(self) -> None:
@@ -3523,11 +3543,20 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             caught.exception.reconciliation.reason,
             AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY,
         )
-        self.assertIn(
-            "provider_event=analysis_retry_boundary_violation",
-            logs.output[-1],
+        self.assertEqual(logs.records[-1].levelname, "ERROR")
+        self.assertEqual(
+            _structured_event_facts(logs.records[-1].getMessage()),
+            {
+                "provider_event": "analysis_retry_boundary_violation",
+                "provider_attempt_key": client.start_commands[
+                    0
+                ].provider_attempt_key,
+                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "unavailability_kind": "interpreter_unavailable",
+                "implementation_ref": "e01",
+                "analysis_kind_ref": ANALYSIS_KIND_REF,
+            },
         )
-        _assert_retry_attribution(self, logs.records)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
@@ -3615,14 +3644,17 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.fail_command)
         self.assertIsNotNone(client.start_command)
         assert client.start_command is not None
-        message = logs.records[0].getMessage()
-        self.assertIn(
-            "provider_attempt_key="
-            f"{client.start_command.provider_attempt_key}",
-            message,
+        self.assertEqual(logs.records[0].levelname, "WARNING")
+        self.assertEqual(
+            _structured_event_facts(logs.records[0].getMessage()),
+            {
+                "provider_event": "analysis_failure_policy_drift",
+                "provider_attempt_key": client.start_command.provider_attempt_key,
+                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "failure_kind": FAILURE_KIND,
+                "policy_reason": "analysis_failure_message_missing",
+            },
         )
-        self.assertIn(f"execution_attempt_ref={EXECUTION_ATTEMPT_REF}", message)
-        self.assertIn("policy_reason=analysis_failure_message_missing", message)
 
     async def test_fresh_attempt_binds_progress_to_its_server_identity(self) -> None:
         calls: list[str] = []
