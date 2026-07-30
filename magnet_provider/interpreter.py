@@ -23,6 +23,7 @@ from magnet_provider.attempt_outcome import (
     AttemptOutcomeError,
     require_failure_message,
 )
+from magnet_provider.text_provenance import ModelGeneratedText, UserProvidedText
 
 
 T = TypeVar("T")
@@ -95,7 +96,7 @@ class ReportedInputProblem(ValueError):
 
     def __init__(
         self,
-        message: str,
+        message: ModelGeneratedText,
         *,
         configuration_id: str,
         attempted_configuration_ids: tuple[str, ...],
@@ -220,14 +221,14 @@ class InterpretationCapability(Protocol[T]):
 
 
 class _ReportedInputProblem(ValueError):
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: ModelGeneratedText) -> None:
         self.message = message
         super().__init__("reported_input_problem")
 
 
 async def interpret(
     *,
-    source_text: str,
+    source_text: UserProvidedText,
     capability: InterpretationCapability[T],
     endpoints: tuple[InterpreterEndpoint, ...],
     interpretation_timeout_seconds: float,
@@ -469,7 +470,7 @@ def _dispatch(
             if type(message) is not str:
                 raise InterpreterProtocolError("unexpected_tool_invocation")
             _validate_reported_problem(message)
-            raise _ReportedInputProblem(message)
+            raise _ReportedInputProblem(ModelGeneratedText(message))
         case _:
             raise InterpreterProtocolError("unexpected_tool_invocation")
 

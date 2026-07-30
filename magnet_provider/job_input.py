@@ -14,6 +14,7 @@ from magnet_provider.canonical_json import (
 )
 from magnet_provider.protocol_values import is_sha256_fingerprint
 from magnet_provider.resource_ref import is_job_ref
+from magnet_provider.text_provenance import UserProvidedText
 
 
 JOB_INPUT_SCHEMA_ID = "nmr.job.specification.text.v1"
@@ -66,7 +67,7 @@ class VerifiedJobInput:
     job_ref: str
     input_fingerprint: str
     input_byte_length: int
-    specification_text: str
+    specification_text: UserProvidedText
 
     def __post_init__(self) -> None:
         _require_job_ref(self.job_ref)
@@ -152,7 +153,7 @@ def parse_job_input_read_response(
         job_ref=job_ref,
         input_fingerprint=input_fingerprint,
         input_byte_length=input_byte_length,
-        specification_text=specification_text,
+        specification_text=UserProvidedText(specification_text),
     )
 
 

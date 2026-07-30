@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import unicodedata
 
+from magnet_provider.text_provenance import UserProvidedText
+
 
 MAX_PROVIDER_INPUT_TEXT_BYTES = 16_384
 
@@ -16,7 +18,9 @@ class ProviderInputError(ValueError):
         super().__init__(f"provider input rejected: {reason}")
 
 
-def admit_provider_input(specification_text: str) -> str:
+def admit_provider_input(
+    specification_text: UserProvidedText,
+) -> UserProvidedText:
     """Admit exact specification text under E01's narrower input policy.
 
     The upstream protocol boundary separately proves feed metadata, input-read
