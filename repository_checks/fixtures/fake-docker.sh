@@ -77,10 +77,24 @@ if [ "${1:-}" = build ]; then
 fi
 
 if [ "${1:-}" = ps ]; then
+    ps_format=
+    previous_argument=
+    for argument in "$@"; do
+        if [ "$previous_argument" = --format ]; then
+            ps_format=$argument
+            break
+        fi
+        previous_argument=$argument
+    done
     case " $* " in
         *" label=com.docker.compose.service=provider "*)
-            printf '%s' "${FAKE_DOCKER_PROVIDER_PS_OUTPUT:-}"
+            if [ "$ps_format" = '{{.ID}}\t{{.State}}' ]; then
+                printf '%s' "${FAKE_DOCKER_PROVIDER_STATE_OUTPUT:-}"
+                exit 0
+            fi
             ;;
+    esac
+    case " $* " in
         *" label=com.docker.compose.project="*)
             [ "${FAKE_DOCKER_PS_STATUS:-0}" -eq 0 ] ||
                 exit "$FAKE_DOCKER_PS_STATUS"
