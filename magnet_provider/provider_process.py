@@ -2666,39 +2666,40 @@ def main(
                     )
                 )
             except _AnalysisImplementationPreparationStartupError as error:
-                failure_facts = (
-                    f"startup_stage={error.stage} "
-                    f"implementation_ref={error.identity.implementation_ref} "
-                    f"analysis_kind_ref={error.identity.analysis_kind_ref} "
-                    f"preparation_stage={error.preparation_stage} "
-                    f"reason={error.detail}"
-                )
+                failure_facts: dict[str, object] = {
+                    "startup_stage": error.stage,
+                    "implementation_ref": error.identity.implementation_ref,
+                    "analysis_kind_ref": error.identity.analysis_kind_ref,
+                    "preparation_stage": error.preparation_stage,
+                    "reason": error.detail,
+                }
             except _InvalidAnalysisRuntimeOwnerStartupError as error:
-                failure_facts = (
-                    f"startup_stage={error.stage} "
-                    f"implementation_ref={error.identity.implementation_ref} "
-                    f"analysis_kind_ref={error.identity.analysis_kind_ref} "
-                    f"reason={error.detail}"
-                )
+                failure_facts = {
+                    "startup_stage": error.stage,
+                    "implementation_ref": error.identity.implementation_ref,
+                    "analysis_kind_ref": error.identity.analysis_kind_ref,
+                    "reason": error.detail,
+                }
             except _StartupValidationError as error:
-                failure_facts = (
-                    f"startup_stage={error.stage} reason={error.detail!r}"
-                )
+                failure_facts = {
+                    "startup_stage": error.stage,
+                    "reason": error.detail,
+                }
             except Exception:
-                failure_facts = ""
+                failure_facts = {}
             # Command failure is observed only after the operation has ended.
             # Load once here so subtype-specific evidence and the command's
             # destination cannot see different policy snapshots.
             event_logging = ProviderEventLogging.load()
             if command == "run":
-                message = "provider_event=process_failed"
+                provider_event = "process_failed"
                 report_failure = event_logging.process_failed
             else:
-                message = "provider_event=startup_validation_failed"
+                provider_event = "startup_validation_failed"
                 report_failure = event_logging.startup_validation_failed
-            if failure_facts:
-                message += f" {failure_facts}"
-            report_failure(message)
+            report_failure(
+                event_message(provider_event=provider_event, **failure_facts)
+            )
             return 2
         case _:
             return _usage(program_name)

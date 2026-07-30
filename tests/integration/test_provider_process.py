@@ -403,15 +403,13 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(logs.records[0].levelname, "ERROR")
         message = logs.records[0].getMessage()
-        self.assertTrue(
-            message.startswith("provider_event=startup_validation_failed ")
-        )
+        self.assertIn("provider_event='startup_validation_failed'", message)
         for fact in (
-            "startup_stage=analysis_implementation_preparation",
-            "implementation_ref=fixture",
-            "analysis_kind_ref=fixture_analysis",
-            "preparation_stage=endpoint_specs",
-            "reason=invalid_configuration",
+            "startup_stage='analysis_implementation_preparation'",
+            "implementation_ref='fixture'",
+            "analysis_kind_ref='fixture_analysis'",
+            "preparation_stage='endpoint_specs'",
+            "reason='invalid_configuration'",
         ):
             self.assertIn(fact, message)
 
@@ -560,8 +558,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
-        self.assertIn("ERROR provider_event=startup_validation_failed", result.stderr)
-        self.assertIn("startup_stage=provider_config", result.stderr)
+        self.assertIn("provider_event='startup_validation_failed'", result.stderr)
+        self.assertIn("startup_stage='provider_config'", result.stderr)
         self.assertIn("provider local file is unreadable", result.stderr)
         self.assertNotIn("/private/missing-provider.toml", result.stderr)
 
@@ -702,7 +700,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 (record.levelname, record.getMessage())
                 for record in logs.records
             ],
-            [("ERROR", "provider_event=process_failed")],
+            [("ERROR", "provider_event='process_failed'")],
         )
 
     def test_config_shape_errors_remain_bounded(self) -> None:
