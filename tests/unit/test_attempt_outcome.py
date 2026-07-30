@@ -25,7 +25,6 @@ from magnet_provider.attempt_outcome import (
     InvalidFailResponse,
     PreparedAttemptComplete,
     PreparedAttemptFail,
-    ValidatedCompleteResponse,
     parse_attempt_complete_response,
     parse_attempt_fail_response,
     prepare_attempt_complete,
@@ -340,10 +339,6 @@ class AttemptCompleteResponseTests(unittest.TestCase):
                         command=_complete_command(),
                     )
                 self.assertEqual(caught.exception.reason, reason)
-                self.assertIs(
-                    type(caught.exception.response),
-                    ValidatedCompleteResponse,
-                )
                 if reason == "result_schema_id_mismatch":
                     self.assertNotIn("provider.result.v2", str(caught.exception))
 

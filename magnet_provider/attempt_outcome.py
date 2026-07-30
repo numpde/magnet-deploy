@@ -84,7 +84,7 @@ class InvalidCompleteResponse(AttemptOutcomeError):
 
 
 @dataclass(frozen=True, slots=True)
-class ValidatedCompleteResponse:
+class _ValidatedCompleteResponse:
     execution_attempt_ref: str
     analysis_result_ref: str
     result_schema_id: str
@@ -110,12 +110,6 @@ class AttemptCompleteReceipt:
 
 class CompleteResponseDrift(AttemptOutcomeError):
     """A safe complete response contradicts the retained complete command."""
-
-    def __init__(self, reason: str, *, response: ValidatedCompleteResponse) -> None:
-        if type(response) is not ValidatedCompleteResponse:
-            raise AttemptOutcomeError("validated_complete_response_type")
-        self.response = response
-        super().__init__(reason)
 
 
 class InvalidFailResponse(AttemptOutcomeError):
@@ -316,7 +310,7 @@ def parse_attempt_complete_response(
         raise InvalidCompleteResponse("wrong_response_schema_id")
 
     try:
-        response = ValidatedCompleteResponse(
+        response = _ValidatedCompleteResponse(
             execution_attempt_ref=document["execution_attempt_ref"],
             analysis_result_ref=document["analysis_result_ref"],
             result_schema_id=document["result_schema_id"],
@@ -334,15 +328,15 @@ def parse_attempt_complete_response(
         result_fingerprint=response.result_fingerprint,
     )
     if response.analysis_result_ref != response_relative_ref:
-        raise CompleteResponseDrift("incoherent_analysis_result_ref", response=response)
+        raise CompleteResponseDrift("incoherent_analysis_result_ref")
     if response.execution_attempt_ref != command.execution_attempt_ref:
-        raise CompleteResponseDrift("execution_attempt_ref_mismatch", response=response)
+        raise CompleteResponseDrift("execution_attempt_ref_mismatch")
     if response.result_schema_id != command.result_schema_id:
-        raise CompleteResponseDrift("result_schema_id_mismatch", response=response)
+        raise CompleteResponseDrift("result_schema_id_mismatch")
     if response.result_fingerprint != expected_fingerprint:
-        raise CompleteResponseDrift("result_fingerprint_mismatch", response=response)
+        raise CompleteResponseDrift("result_fingerprint_mismatch")
     if response.result_byte_length != len(command.canonical_result):
-        raise CompleteResponseDrift("result_byte_length_mismatch", response=response)
+        raise CompleteResponseDrift("result_byte_length_mismatch")
     return AttemptCompleteReceipt(
         execution_attempt_ref=response.execution_attempt_ref,
         analysis_result_ref=response.analysis_result_ref,
@@ -433,7 +427,7 @@ def _validate_fail_command(value: PreparedAttemptFail) -> None:
         raise AttemptOutcomeError("canonical_body_mismatch")
 
 
-def _validate_complete_response(value: ValidatedCompleteResponse) -> None:
+def _validate_complete_response(value: _ValidatedCompleteResponse) -> None:
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_analysis_result_ref(value.analysis_result_ref)
     require_result_schema_id(value.result_schema_id)

@@ -13,7 +13,6 @@ from magnet_provider.attempt_start import (
     PreparedAttemptStart,
     StartResponseDrift,
     StartDisposition,
-    ValidatedStartResponse,
     parse_attempt_start_response,
     prepare_attempt_start,
 )
@@ -128,9 +127,8 @@ class AttemptStartResponseTests(unittest.TestCase):
                         expected_analysis_kind_ref="mol_from_1h_peaks",
                     )
                 self.assertEqual(caught.exception.reason, "fresh_terminal_state")
-                self.assertEqual(caught.exception.response.state, state)
 
-    def test_identity_drift_retains_only_structurally_valid_response(self) -> None:
+    def test_identity_drift_has_a_closed_reason(self) -> None:
         cases = (
             ({"job_ref": "job:other"}, "job_ref_mismatch"),
             ({"provider_ref": "provider:other"}, "provider_ref_mismatch"),
@@ -145,7 +143,6 @@ class AttemptStartResponseTests(unittest.TestCase):
                         expected_analysis_kind_ref="mol_from_1h_peaks",
                     )
                 self.assertEqual(caught.exception.reason, reason)
-                self.assertIs(type(caught.exception.response), ValidatedStartResponse)
 
     def test_rejects_malformed_response_without_typed_evidence(self) -> None:
         cases = (

@@ -74,7 +74,7 @@ class PreparedAttemptStart:
 
 
 @dataclass(frozen=True, slots=True)
-class ValidatedStartResponse:
+class _ValidatedStartResponse:
     execution_attempt_ref: str
     job_ref: str
     analysis_kind_ref: str
@@ -104,12 +104,6 @@ class AttemptStartReceipt:
 
 class StartResponseDrift(AttemptStartError):
     """A validated response contradicts retained start authority."""
-
-    def __init__(self, reason: str, *, response: ValidatedStartResponse) -> None:
-        if type(response) is not ValidatedStartResponse:
-            raise AttemptStartError("validated_response_type")
-        self.response = response
-        super().__init__(reason)
 
 
 def is_execution_attempt_ref(value: object) -> TypeGuard[str]:
@@ -169,7 +163,7 @@ def parse_attempt_start_response(
         raise InvalidStartResponse("wrong_response_schema_id")
 
     try:
-        response = ValidatedStartResponse(
+        response = _ValidatedStartResponse(
             execution_attempt_ref=document["execution_attempt_ref"],
             job_ref=document["job_ref"],
             analysis_kind_ref=document["analysis_kind_ref"],
@@ -181,13 +175,13 @@ def parse_attempt_start_response(
     except AttemptStartError as exc:
         raise InvalidStartResponse(exc.reason) from None
     if response.job_ref != command.job_ref:
-        raise StartResponseDrift("job_ref_mismatch", response=response)
+        raise StartResponseDrift("job_ref_mismatch")
     if response.provider_ref != command.provider_ref:
-        raise StartResponseDrift("provider_ref_mismatch", response=response)
+        raise StartResponseDrift("provider_ref_mismatch")
     if response.analysis_kind_ref != expected_analysis_kind_ref:
-        raise StartResponseDrift("analysis_kind_ref_mismatch", response=response)
+        raise StartResponseDrift("analysis_kind_ref_mismatch")
     if not response.replayed and response.state != "in_progress":
-        raise StartResponseDrift("fresh_terminal_state", response=response)
+        raise StartResponseDrift("fresh_terminal_state")
 
     if not response.replayed:
         disposition = StartDisposition.FRESH_IN_PROGRESS
@@ -219,7 +213,7 @@ def _validate_prepared(value: PreparedAttemptStart) -> None:
         raise AttemptStartError("canonical_body_mismatch")
 
 
-def _validate_response(value: ValidatedStartResponse) -> None:
+def _validate_response(value: _ValidatedStartResponse) -> None:
     _require_execution_attempt_ref(value.execution_attempt_ref)
     _require_job_ref(value.job_ref)
     _require_analysis_kind_ref(value.analysis_kind_ref)
