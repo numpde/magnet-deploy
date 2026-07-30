@@ -268,6 +268,28 @@ class ProviderEventLogging:
     """
     reconciliation_required: _EventLogger = field(repr=False)
 
+    """Log that cancellation ended one started execution Attempt.
+
+    The message identifies the provider attempt and Server A execution Attempt.
+    Cancellation has already been authoritatively observed and analysis has
+    been joined before this process-side lifecycle record is emitted.
+    """
+    job_cancelled: _EventLogger = field(repr=False)
+
+    """Log that Attempt start returned an already-terminal Attempt.
+
+    No analysis runs locally. The message binds the selected Job to Server A's
+    terminal Attempt identity, disposition, and original start time.
+    """
+    attempt_terminal_replayed: _EventLogger = field(repr=False)
+
+    """Log that selected-Job API work could not complete with Server A.
+
+    The lane withdraws feed availability and paces before a new traversal. This
+    event reports the selected-Job outage rather than a feed-page response.
+    """
+    server_a_unavailable: _EventLogger = field(repr=False)
+
     """Log why Attempt observation could no longer authorize local work.
 
     The message contains only the closed observation reason and Attempt
@@ -431,6 +453,9 @@ class ProviderEventLogging:
             attempt_in_progress=cls._info,
             attempt_conflict=cls._info,
             reconciliation_required=cls._info,
+            job_cancelled=cls._info,
+            attempt_terminal_replayed=cls._info,
+            server_a_unavailable=cls._info,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,

@@ -1985,10 +1985,12 @@ async def _run_selected_job(
         match outcome:
             case AttemptCompleteReceipt() | AttemptFailReceipt() | JobCancelled():
                 if type(outcome) is JobCancelled:
-                    _event(
-                        "job_cancelled",
-                        provider_attempt_key=outcome.provider_attempt_key,
-                        execution_attempt_ref=outcome.execution_attempt_ref,
+                    event_logging.job_cancelled(
+                        _render_event(
+                            "job_cancelled",
+                            provider_attempt_key=outcome.provider_attempt_key,
+                            execution_attempt_ref=outcome.execution_attempt_ref,
+                        )
                     )
                 # A terminal operation may retire processor availability. Withdraw
                 # ready before revalidation; restore the independently known
@@ -2007,13 +2009,15 @@ async def _run_selected_job(
             case StaleSelection():
                 return None
             case ExistingTerminal(start_receipt=receipt):
-                _event(
-                    "attempt_terminal_replayed",
-                    job_ref=selection.input_facts.job_ref,
-                    provider_attempt_key=receipt.provider_attempt_key,
-                    execution_attempt_ref=receipt.execution_attempt_ref,
-                    disposition=receipt.disposition.value,
-                    started_at=render_api_utc_timestamp(receipt.started_at),
+                event_logging.attempt_terminal_replayed(
+                    _render_event(
+                        "attempt_terminal_replayed",
+                        job_ref=selection.input_facts.job_ref,
+                        provider_attempt_key=receipt.provider_attempt_key,
+                        execution_attempt_ref=receipt.execution_attempt_ref,
+                        disposition=receipt.disposition.value,
+                        started_at=render_api_utc_timestamp(receipt.started_at),
+                    )
                 )
                 return None
             case SelectionNotAdmitted():
@@ -2033,7 +2037,9 @@ async def _run_selected_job(
                     identity.implementation_ref,
                     False,
                 )
-                _event("server_a_unavailable")
+                event_logging.server_a_unavailable(
+                    _render_event("server_a_unavailable")
+                )
                 if await pace(stop_event, poll_interval):
                     return 0
                 return outcome

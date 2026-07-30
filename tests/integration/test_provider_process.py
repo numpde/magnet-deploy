@@ -1312,7 +1312,6 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=lambda _path, value: statuses.append(value),
             ),
             self.assertLogs("magnet_provider", logging.INFO) as logs,
-            patch("magnet_provider.provider_process._event") as event,
         ):
             outcome = await _run_selected_job(
                 _selection("job:first"),
@@ -1336,19 +1335,20 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 (
                     "INFO",
                     {"provider_event": "attempt_observation_unavailable"},
-                )
-            ],
-        )
-        event.assert_called_once()
-        self.assertEqual(event.call_args.args, ("job_cancelled",))
-        self.assertEqual(
-            event.call_args.kwargs,
-            {
-                "provider_attempt_key": "magnet-provider.v1:" + "1" * 64,
-                "execution_attempt_ref": (
-                    "execution_attempt:sha256:" + "2" * 64
                 ),
-            },
+                (
+                    "INFO",
+                    {
+                        "provider_event": "job_cancelled",
+                        "provider_attempt_key": (
+                            "magnet-provider.v1:" + "1" * 64
+                        ),
+                        "execution_attempt_ref": (
+                            "execution_attempt:sha256:" + "2" * 64
+                        ),
+                    },
+                ),
+            ],
         )
         self.assertEqual(pace_stops, [None])
 
@@ -2167,7 +2167,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         with (
             self.assertLogs(
-                "magnet_provider.provider_process",
+                "magnet_provider",
                 level="INFO",
             ) as logs,
             patch(
@@ -2188,13 +2188,56 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(result)
         self.assertEqual(
-            logs.records[0].getMessage(),
-            "provider_event=attempt_terminal_replayed job_ref=job:first "
-            "provider_attempt_key=attempt "
-            f"execution_attempt_ref={execution_attempt_ref} "
-            "disposition=replayed_succeeded "
-            "started_at=2026-07-17T00:00:00Z",
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {
+                        "provider_event": "attempt_terminal_replayed",
+                        "job_ref": "job:first",
+                        "provider_attempt_key": "attempt",
+                        "execution_attempt_ref": execution_attempt_ref,
+                        "disposition": "replayed_succeeded",
+                        "started_at": "2026-07-17T00:00:00Z",
+                    },
+                )
+            ],
         )
+
+    async def test_selected_job_outage_is_reported_before_retry(self) -> None:
+        statuses: list[str] = []
+        pace_calls: list[tuple[asyncio.Event | None, float]] = []
+        status_board = _ready_status_board()
+
+        async def pace(stop: asyncio.Event | None, interval: float) -> bool:
+            pace_calls.append((stop, interval))
+            self.assertEqual(statuses, ["unready:server_a"])
+            self.assertEqual(
+                [_logged_event(record) for record in logs.records],
+                [("INFO", {"provider_event": "server_a_unavailable"})],
+            )
+            return True
+
+        with patch(
+            "magnet_provider.provider_process.run_one",
+            new=AsyncMock(return_value=InputReadUnavailable()),
+        ), patch(
+            "magnet_provider.provider_process._publish_status",
+            side_effect=lambda _path, status: statuses.append(status),
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
+            result = await _run_selected_job(
+                _selection("job:first"),
+                implementation=_implementation_for_processor(),
+                provider_client=object(),
+                terminal_intents=_NoTerminalIntents(),
+                status_board=status_board,
+                forced_shutdown=asyncio.Event(),
+                policy=_lane_policy(),
+                pace=pace,
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(pace_calls, [(status_board.stop_event, 5)])
 
     async def test_terminal_redelivery_withdraws_and_restores_readiness(
         self,
