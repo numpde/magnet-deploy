@@ -7,7 +7,6 @@ mutations, operational retry pacing, and terminal publication remain generic.
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -30,6 +29,7 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
 )
@@ -58,7 +58,6 @@ RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
 # product acceptance policy is decided; until then it admits the API field cap.
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
 _INTERPRETER_PROMPT_PATH = Path(__file__).with_name("prompts") / "interpreter.md"
-_LOGGER = logging.getLogger(__name__)
 
 
 def _analysis_unavailability_kind(
@@ -301,11 +300,12 @@ def _report_interpreter_route(
 ) -> None:
     """Render bounded route IDs in Docker logs; model content stays private."""
 
-    _LOGGER.info(
-        "interpreter_event=route provider_attempt_key=%s disposition=%s "
-        "configuration_id=%s attempted_configuration_ids=%s",
-        provider_attempt_key,
-        disposition,
-        "none" if configuration_id is None else configuration_id,
-        ",".join(attempted_configuration_ids) or "none",
+    ProviderEventLogging.load().interpreter_route(
+        "interpreter_event=route "
+        f"provider_attempt_key={provider_attempt_key} "
+        f"disposition={disposition} "
+        "configuration_id="
+        f"{'none' if configuration_id is None else configuration_id} "
+        "attempted_configuration_ids="
+        f"{','.join(attempted_configuration_ids) or 'none'}"
     )

@@ -218,7 +218,7 @@ class FileTerminalIntentStoreTests(unittest.TestCase):
             successor.acquire_runtime_ownership()
             try:
                 with self.assertLogs(
-                    "magnet_provider.terminal_intent", level="WARNING"
+                    "magnet_provider.provider_event_logging", level="WARNING"
                 ) as logs:
                     self.assertIsNone(successor.load())
                 self.assertFalse(pending_path.exists())
@@ -269,7 +269,7 @@ class FileTerminalIntentStoreTests(unittest.TestCase):
             )
             self.assertTrue(pending_path.is_file())
             with self.assertLogs(
-                "magnet_provider.terminal_intent", level="WARNING"
+                "magnet_provider.provider_event_logging", level="WARNING"
             ):
                 self.assertIsNone(store.load())
 

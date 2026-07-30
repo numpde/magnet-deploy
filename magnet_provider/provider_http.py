@@ -898,14 +898,14 @@ def _report_non_success_response(
         response_facts.append(
             "edge_request_id_percent_encoded=" + quote(edge_request_id, safe="")
         )
-    event_logging.endpoint_non_success(
+    event_logging.server_a_non_success_response(
         " ".join(
             ("provider_event=provider_endpoint_non_success_response", *response_facts)
         )
     )
     if problem is not None and problem.diagnostic is not None:
         diagnostic = problem.diagnostic
-        event_logging.api_problem_diagnostic(
+        event_logging.server_a_problem_diagnostic(
             " ".join(
                 (
                     "provider_event=provider_endpoint_problem_diagnostic",

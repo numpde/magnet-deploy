@@ -13,7 +13,6 @@ from copy import deepcopy
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import count
-import logging
 import math
 from pathlib import Path
 import re
@@ -23,11 +22,11 @@ from magnet_provider.attempt_outcome import (
     AttemptOutcomeError,
     require_failure_message,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.text_provenance import ModelGeneratedText, UserProvidedText
 
 
 T = TypeVar("T")
-_LOGGER = logging.getLogger(__name__)
 MAX_TURNS_PER_ENDPOINT = 3
 MAX_INTERPRETER_ENDPOINTS = 4
 MAX_INTERPRETER_CONFIGURATION_ID_BYTES = 128
@@ -375,14 +374,12 @@ def _report_endpoint_failure(
     """Log only validated endpoint identifiers and closed failure facts."""
 
     message = (
-        "interpreter_event=endpoint_failed configuration_id=%s "
-        "failure_kind=%s failure_reason=%s"
+        f"interpreter_event=endpoint_failed configuration_id={configuration_id} "
+        f"failure_kind={failure_kind} failure_reason={failure_reason}"
     )
-    arguments = [configuration_id, failure_kind, failure_reason]
     if failure_state is not None:
-        message += " failure_state=%s"
-        arguments.append(failure_state)
-    _LOGGER.warning(message, *arguments)
+        message += f" failure_state={failure_state}"
+    ProviderEventLogging.load().interpreter_endpoint_failure(message)
 
 
 def _require_failure_reason(reason: object, /) -> str:

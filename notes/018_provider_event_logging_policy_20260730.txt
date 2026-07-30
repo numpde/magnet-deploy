@@ -24,8 +24,8 @@ The separation is:
 
 Call sites therefore say:
 
-    event_logging.endpoint_non_success(message)
-    event_logging.api_problem_diagnostic(message)
+    event_logging.server_a_non_success_response(message)
+    event_logging.server_a_problem_diagnostic(message)
 
 They do not say:
 
@@ -130,6 +130,16 @@ The implemented authority and first consumer are in:
 
     magnet_provider/provider_http.py
         _report_non_success_response
+
+    magnet_provider/interpreter.py
+        _report_endpoint_failure
+
+    magnet_provider/terminal_intent.py
+        FileTerminalIntentStore.load
+
+    models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/
+        e_01_jvae_nmrexp/processor.py
+        _report_interpreter_route
 
 The provider process logging setup admits reviewed package DEBUG records while
 retaining unreviewed dependency output only at WARNING and above:

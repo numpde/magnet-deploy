@@ -15,21 +15,67 @@ _EventLogger = Callable[[str], None]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProviderEventLogging:
-    """Select how provider observations report operator events.
+    """Choose where each kind of provider event is logged.
 
-    Related records share one code-owned snapshot. ``load`` is currently pure;
-    if policy later comes from a reloadable source, refresh and cache ownership
-    belong outside event emission.
+    The code that observes an event still decides which facts are safe and
+    useful to include. This object decides only whether that complete message
+    goes to INFO, DEBUG, WARNING, or another destination.
+
+    Each event has its own destination. Two events may use the same log level
+    today without being forced to change together later. Related messages should
+    share one loaded instance so one observation cannot straddle a policy change.
+    ``load`` currently reads code-owned policy without performing I/O.
     """
 
-    endpoint_non_success: _EventLogger = field(repr=False)
-    api_problem_diagnostic: _EventLogger = field(repr=False)
+    """Log that Server A answered with a non-success HTTP status.
+
+    This is the basic operational record for the response. It contains the
+    status and safe request-correlation facts, but it does not decide whether
+    the request was rejected, unavailable, or left with an uncertain result.
+    """
+    server_a_non_success_response: _EventLogger = field(repr=False)
+
+    """Log the optional problem code and explanation returned by Server A.
+
+    This is separate from the basic non-success record so operators can lower
+    or suppress descriptive API text without hiding the response itself. The
+    provider's lifecycle decision comes from the response contract, not from
+    this diagnostic wording.
+    """
+    server_a_problem_diagnostic: _EventLogger = field(repr=False)
+
+    """Log how an interpretation attempt was routed.
+
+    The message names the selected interpreter configuration, when there was
+    one, and the resulting disposition. It never includes prompts, model
+    responses, or scientific input and output.
+    """
+    interpreter_route: _EventLogger = field(repr=False)
+
+    """Log why one interpreter endpoint could not complete its attempt.
+
+    The message contains the validated endpoint identifier and a small set of
+    provider-owned failure labels. It does not copy library exception text or
+    model content into the operator log.
+    """
+    interpreter_endpoint_failure: _EventLogger = field(repr=False)
+
+    """Log successful removal of an incomplete terminal-intent staging file.
+
+    The staged bytes never became a command that the provider was authorized
+    to deliver. This event therefore reports completed local cleanup, not the
+    loss or retirement of an upstream terminal result.
+    """
+    incomplete_terminal_intent_discarded: _EventLogger = field(repr=False)
 
     @classmethod
     def load(cls) -> Self:
         return cls(
-            endpoint_non_success=cls._info,
-            api_problem_diagnostic=cls._debug,
+            server_a_non_success_response=cls._info,
+            server_a_problem_diagnostic=cls._debug,
+            interpreter_route=cls._info,
+            interpreter_endpoint_failure=cls._warning,
+            incomplete_terminal_intent_discarded=cls._warning,
         )
 
     @staticmethod
@@ -39,3 +85,7 @@ class ProviderEventLogging:
     @staticmethod
     def _debug(message: str) -> None:
         _LOGGER.debug("%s", message)
+
+    @staticmethod
+    def _warning(message: str) -> None:
+        _LOGGER.warning("%s", message)

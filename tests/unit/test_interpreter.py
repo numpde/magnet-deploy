@@ -445,7 +445,9 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         generator = _RecordingGenerator()
         progress = _RecordingProgress()
 
-        with self.assertLogs("magnet_provider.interpreter", level="WARNING") as logs:
+        with self.assertLogs(
+            "magnet_provider.provider_event_logging", level="WARNING"
+        ) as logs:
             outcome = await _processor(
                 _endpoint("only", call),
                 generator,
@@ -538,7 +540,9 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         primary = _MutatingEndpointCall(InterpreterTransportError())
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
-        with self.assertLogs("magnet_provider.interpreter", level="WARNING") as logs:
+        with self.assertLogs(
+            "magnet_provider.provider_event_logging", level="WARNING"
+        ) as logs:
             outcome = await _processor(
                 _endpoint("remote", primary),
                 _RecordingGenerator(),
@@ -625,7 +629,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
         with self.assertLogs(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.processor",
+            "magnet_provider.provider_event_logging",
             level="INFO",
         ) as logs:
             outcome = await _processor(

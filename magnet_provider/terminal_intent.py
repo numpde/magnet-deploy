@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import errno
 import fcntl
-import logging
 import os
 from pathlib import Path
 import stat
@@ -33,10 +32,10 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
-_LOGGER = logging.getLogger(__name__)
 TERMINAL_INTENT_SCHEMA_ID = "magnet.provider.terminal_intent.v1"
 # A maximum-size complete command is a little over 1 MiB as canonical JSON.
 # This closed envelope bound admits it without turning corruption into an
@@ -181,7 +180,7 @@ class FileTerminalIntentStore:
                 # No valid command can be recovered from these bytes. Because
                 # they remain staging, retain() never authorized delivery.
                 self._discard_incomplete_pending()
-                _LOGGER.warning(
+                ProviderEventLogging.load().incomplete_terminal_intent_discarded(
                     "provider_event=terminal_intent_incomplete_pending_discarded"
                 )
                 return None
