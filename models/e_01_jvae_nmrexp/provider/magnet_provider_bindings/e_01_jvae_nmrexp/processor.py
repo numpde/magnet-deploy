@@ -30,7 +30,6 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
-from magnet_provider.discard import discard
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
 )
@@ -238,18 +237,17 @@ class E01AnalysisProcessor:
         except RunnerRequestIndeterminate:
             return AnalysisIndeterminate()
 
+        if outcome is not RunnerTerminalOutcome.SUCCEEDED:
+            # Failure envelopes contain only their schema and the already
+            # matched request ID. The outcome is their complete meaning.
+            del response
+
         match outcome:
             case RunnerTerminalOutcome.REQUEST_REJECTED:
-                # This envelope contains only its schema and the already
-                # matched request ID; the outcome is its complete meaning.
-                discard(response)
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_REQUEST_REJECTED.value,
                 )
             case RunnerTerminalOutcome.EXECUTION_FAILED:
-                # The runner contract deliberately exposes no diagnostic body
-                # that could add to this operational classification.
-                discard(response)
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_EXECUTION_FAILED.value,
                 )
