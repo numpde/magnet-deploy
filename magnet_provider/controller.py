@@ -1272,9 +1272,11 @@ def _report_terminal_store_failure(
     *,
     event_logging: ProviderEventLogging,
 ) -> None:
+    provider_event = "terminal_intent_store_failed"
+    operation = error.operation
+    reason = error.reason
     event_logging.terminal_intent_store_failed(
-        "provider_event=terminal_intent_store_failed "
-        f"operation={error.operation} reason={error.reason}"
+        f"{provider_event=}; {operation=}; {reason=}"
     )
 
 

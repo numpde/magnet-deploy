@@ -2538,9 +2538,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             evidence.reason,
             TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
         )
-        self.assertIn(
-            "operation=retain reason=filesystem_unavailable",
-            logs.output[0],
+        self.assertEqual(logs.records[0].levelname, "WARNING")
+        self.assertEqual(
+            _structured_event_facts(logs.records[0].getMessage()),
+            {
+                "provider_event": "terminal_intent_store_failed",
+                "operation": "retain",
+                "reason": "filesystem_unavailable",
+            },
         )
         self.assertEqual(
             calls,
