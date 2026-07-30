@@ -1478,7 +1478,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     "magnet_provider.provider_process._publish_status",
                     side_effect=publish,
                 ),
-                patch("magnet_provider.provider_process._event") as event,
+                self.assertLogs("magnet_provider", logging.INFO) as logs,
             ):
                 exit_code = await _admit_serially(
                     **_admission_arguments(
@@ -1492,12 +1492,19 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(scripted_run.await_count, 2)
         self.assertEqual(processor.readiness_checks, 3)
-        runner_event = call(
-            "runner_unavailable",
-            runner_ref=_ADMISSION_IDENTITY.runner_ref,
-            **_ADMISSION_IMPLEMENTATION_FACTS,
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "INFO",
+                    {
+                        "provider_event": "runner_unavailable",
+                        "runner_ref": _ADMISSION_IDENTITY.runner_ref,
+                        **_ADMISSION_IMPLEMENTATION_FACTS,
+                    },
+                )
+            ],
         )
-        self.assertEqual(event.call_args_list, [runner_event, runner_event])
         self.assertEqual(
             statuses,
             ["unready:server_a", "ready", "unready:runner", "ready"],

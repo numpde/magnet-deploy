@@ -181,6 +181,13 @@ class ProviderEventLogging:
     """
     provider_operations_failed: _EventLogger = field(repr=False)
 
+    """Log one contiguous runner-readiness outage.
+
+    The message identifies the selected implementation and required runner.
+    Repeated false probes in the same recovery campaign do not repeat it.
+    """
+    runner_unavailable: _EventLogger = field(repr=False)
+
     """Log why Attempt observation could no longer authorize local work.
 
     The message contains only the closed observation reason and Attempt
@@ -332,6 +339,7 @@ class ProviderEventLogging:
             status_publish_failed=cls._info,
             shutdown_forced=cls._info,
             provider_operations_failed=cls._info,
+            runner_unavailable=cls._info,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,

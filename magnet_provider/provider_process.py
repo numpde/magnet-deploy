@@ -1354,6 +1354,7 @@ async def _admit_serially(
     try:
         if not await _wait_for_processor_ready(
             implementation,
+            starts_unavailable=False,
             status_board=status_board,
             poll_interval=poll_interval,
             pace=pace,
@@ -1946,6 +1947,7 @@ async def _run_selected_job(
                 status_board.revalidate_runner_after_terminal(identity.implementation_ref)
                 if not await _wait_for_processor_ready(
                     implementation,
+                    starts_unavailable=False,
                     status_board=status_board,
                     poll_interval=poll_interval,
                     pace=pace,
@@ -1967,12 +1969,9 @@ async def _run_selected_job(
             case SelectionNotAdmitted():
                 return None
             case AnalysisProcessorUnavailable():
-                status_board.set_runner_ready(identity.implementation_ref, False)
-                _event("runner_unavailable", **_runner_event_facts(identity))
-                if await pace(stop_event, poll_interval):
-                    return 0
                 if not await _wait_for_processor_ready(
                     implementation,
+                    starts_unavailable=True,
                     status_board=status_board,
                     poll_interval=poll_interval,
                     pace=pace,
@@ -2014,6 +2013,7 @@ async def _run_selected_job(
 async def _wait_for_processor_ready(
     implementation: BoundAnalysisImplementation,
     *,
+    starts_unavailable: bool,
     status_board: AnalysisLaneStatusBoard,
     poll_interval: float,
     pace: _Pace,
@@ -2024,9 +2024,35 @@ async def _wait_for_processor_ready(
     suppresses same-state replacements.
     ``run_one`` still checks immediately before attempt-start mutation because
     implementation can become unavailable after this operational gate.
+    When a caller has already observed unavailability, this campaign publishes
+    that fact before beginning its paced readiness probes.
     """
 
     stop_event = status_board.stop_event
+    if not starts_unavailable and stop_event.is_set():
+        return False
+    event_logging = ProviderEventLogging.load()
+    unavailability_reported = False
+
+    def publish_unavailable() -> None:
+        nonlocal unavailability_reported
+        status_board.set_runner_ready(
+            implementation.identity.implementation_ref, False
+        )
+        if unavailability_reported:
+            return
+        event_logging.runner_unavailable(
+            _render_event(
+                "runner_unavailable",
+                **_runner_event_facts(implementation.identity),
+            )
+        )
+        unavailability_reported = True
+
+    if starts_unavailable:
+        publish_unavailable()
+        if await pace(stop_event, poll_interval):
+            return False
     while not stop_event.is_set():
         try:
             processor_ready = await implementation.processor.ensure_ready()
@@ -2036,15 +2062,12 @@ async def _wait_for_processor_ready(
             raise FatalRunError("analysis_processor_readiness_result")
         if stop_event.is_set():
             return False
-        status_board.set_runner_ready(
-            implementation.identity.implementation_ref, processor_ready
-        )
         if processor_ready:
+            status_board.set_runner_ready(
+                implementation.identity.implementation_ref, True
+            )
             return True
-        _event(
-            "runner_unavailable",
-            **_runner_event_facts(implementation.identity),
-        )
+        publish_unavailable()
         if await pace(stop_event, poll_interval):
             return False
     return False
