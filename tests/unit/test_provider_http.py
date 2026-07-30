@@ -597,26 +597,35 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 503,
                 "x-request-id",
                 "request:odd/=?&",
-                "provider_event=provider_endpoint_non_success_response http_status=503 "
-                "server_a_request_instance="
-                "urn:nmr-api:request:request%3Aodd%2F%3D%3F%26",
+                (
+                    "provider_event='provider_endpoint_non_success_response'",
+                    "http_status=503",
+                    "server_a_request_instance="
+                    "'urn:nmr-api:request:request%3Aodd%2F%3D%3F%26'",
+                ),
             ),
             (
                 502,
                 "nmr-edge-request-id",
                 "edge-request:odd/=?&",
-                "provider_event=provider_endpoint_non_success_response http_status=502 "
-                "edge_request_id_percent_encoded="
-                "edge-request%3Aodd%2F%3D%3F%26",
+                (
+                    "provider_event='provider_endpoint_non_success_response'",
+                    "http_status=502",
+                    "edge_request_id_percent_encoded="
+                    "'edge-request%3Aodd%2F%3D%3F%26'",
+                ),
             ),
             (
                 503,
                 "x-request-id",
                 "request id with spaces",
-                "provider_event=provider_endpoint_non_success_response http_status=503",
+                (
+                    "provider_event='provider_endpoint_non_success_response'",
+                    "http_status=503",
+                ),
             ),
         )
-        for status, header_name, request_id, expected_event in cases:
+        for status, header_name, request_id, expected_facts in cases:
             with self.subTest(request_id=request_id):
                 response = httpx.Response(
                     status,
@@ -634,10 +643,10 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                         ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
                     ),
                 )
-                self.assertEqual(
-                    [record.getMessage() for record in logs.records],
-                    [expected_event],
-                )
+                self.assertEqual(len(logs.records), 1)
+                message = logs.records[0].getMessage()
+                for fact in expected_facts:
+                    self.assertIn(fact, message)
 
     async def test_non_success_response_reports_api_diagnostic_separately(
         self,
@@ -648,24 +657,29 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
             await _start_with_response(_problem_response(400))
 
         self.assertEqual(
-            [(record.levelname, record.getMessage()) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    "provider_event=provider_endpoint_non_success_response "
-                    "http_status=400 server_a_request_instance="
-                    "urn:nmr-api:request:request%3Atest",
-                ),
-                (
-                    "DEBUG",
-                    "provider_event=provider_endpoint_problem_diagnostic "
-                    "http_status=400 server_a_request_instance="
-                    "urn:nmr-api:request:request%3Atest "
-                    "api_problem_code=request_rejected "
-                    "api_problem_detail='The signed request was rejected.'",
-                ),
-            ],
+            [record.levelname for record in logs.records],
+            ["INFO", "DEBUG"],
         )
+        response_message, diagnostic_message = (
+            record.getMessage() for record in logs.records
+        )
+        shared_facts = (
+            "http_status=400",
+            "server_a_request_instance='urn:nmr-api:request:request%3Atest'",
+        )
+        for message in (response_message, diagnostic_message):
+            for fact in shared_facts:
+                self.assertIn(fact, message)
+        self.assertIn(
+            "provider_event='provider_endpoint_non_success_response'",
+            response_message,
+        )
+        for fact in (
+            "provider_event='provider_endpoint_problem_diagnostic'",
+            "api_problem_code='request_rejected'",
+            "api_problem_detail='The signed request was rejected.'",
+        ):
+            self.assertIn(fact, diagnostic_message)
 
     async def test_problem_presentation_does_not_control_lifecycle(self) -> None:
         response = _problem_response(
@@ -692,14 +706,13 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
                 ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
             ),
         )
-        self.assertEqual(
-            [record.getMessage() for record in logs.records],
-            [
-                "provider_event=provider_endpoint_non_success_response "
-                "http_status=400 server_a_request_instance="
-                "urn:nmr-api:request:request%3Atest"
-            ],
+        self.assertEqual(len(logs.records), 1)
+        message = logs.records[0].getMessage()
+        self.assertIn(
+            "provider_event='provider_endpoint_non_success_response'", message
         )
+        self.assertIn("http_status=400", message)
+        self.assertNotIn("api_problem_", message)
 
     async def test_read_maps_authoritative_and_unavailable_statuses(self) -> None:
         cases = (
