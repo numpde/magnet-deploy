@@ -268,6 +268,12 @@ class AnalysisRequest:
 
 @dataclass(frozen=True, slots=True)
 class ExistingInProgress:
+    """A replayed active Attempt and its API receipt time.
+
+    ``started_at`` is retained for operator evidence only. The replayed state,
+    not timestamp freshness, requires the provider to hold this lane.
+    """
+
     provider_attempt_key: str
     execution_attempt_ref: str
     started_at: datetime
@@ -1061,6 +1067,9 @@ async def _deliver_terminal_intent(
                 ),
             ) from None
         except CompleteResponseDrift as exc:
+            # The parser attaches only structurally safe response facts. Emit
+            # the useful receipt identity here, then keep durable
+            # reconciliation limited to local command identity and the reason.
             response = exc.response
             _LOGGER.error(
                 "provider_event=attempt_complete_response_drift "
@@ -1532,6 +1541,9 @@ async def _run_one_lifecycle(
             ),
         ) from None
     except StartResponseDrift as exc:
+        # Preserve bounded response evidence in the operator log before the
+        # reconciliation carrier deliberately reduces it to local identity and
+        # a closed reason. The original response bytes never cross this seam.
         response = exc.response
         _LOGGER.error(
             "provider_event=attempt_start_response_drift reason=%s "

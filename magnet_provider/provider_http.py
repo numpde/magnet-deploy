@@ -811,7 +811,11 @@ def _observe_problem_response(
     headers: httpx.Headers,
     body: bytes,
 ) -> _ValidatedProblem | None:
-    """Log one non-success response and return any authoritative API problem."""
+    """Log one non-success response and return any authoritative API problem.
+
+    Logging and lifecycle classification share this parsed value so a malformed
+    problem cannot appear authoritative in one path but not the other.
+    """
 
     problem = _validated_problem(status, headers, body)
     _report_non_success_response(status, headers, problem=problem)
@@ -895,6 +899,7 @@ def _report_non_success_response(
         parts.extend(
             (
                 f"api_problem_code={problem.code}",
+                # repr preserves freeform diagnostic text on one log line.
                 f"api_problem_detail={problem.detail!r}",
             )
         )
