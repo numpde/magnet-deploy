@@ -1014,10 +1014,13 @@ async def _validate_startup(
     # preparation ahead of retained-terminal recovery in the live path.
     for spec in plan.lanes:
         _prepare_lane_binding(spec, credential)
-    _event(
-        "startup_validated",
-        product_id=product.product_id,
-        config_schema_id=plan.config_schema_id,
+    # A successful validation command is one completed observation. Load here,
+    # after all checks, so failed preflight does not choose unused event policy.
+    event_logging = ProviderEventLogging.load()
+    event_logging.startup_validated(
+        "provider_event=startup_validated "
+        f"product_id={product.product_id} "
+        f"config_schema_id={plan.config_schema_id}"
     )
     return 0
 

@@ -220,6 +220,14 @@ class ProviderEventLogging:
     """
     analysis_implementation_activation_failed: _EventLogger = field(repr=False)
 
+    """Log successful offline validation of the selected provider product.
+
+    The message identifies the product and process-document contract that were
+    validated. It is emitted only after shared policy, credentials, hello text,
+    and every implementation binding have passed without opening live clients.
+    """
+    startup_validated: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -247,6 +255,7 @@ class ProviderEventLogging:
             provider_hello_unavailable=cls._info,
             provider_hello_published=cls._info,
             analysis_implementation_activation_failed=cls._error,
+            startup_validated=cls._info,
         )
 
     @staticmethod

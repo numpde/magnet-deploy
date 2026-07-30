@@ -602,14 +602,13 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "magnet_provider.provider_process.httpx.AsyncClient"
             ) as construct_http, patch(
                 "magnet_provider.provider_process.ProviderHttpClient"
-            ) as construct_provider, patch(
-                "magnet_provider.provider_process._event"
-            ) as event:
-                exit_code = await _validate_startup(
-                    PRODUCT,
-                    config_path,
-                    maximum_shutdown_drain_seconds=330,
-                )
+            ) as construct_provider:
+                with self.assertLogs("magnet_provider", logging.INFO) as logs:
+                    exit_code = await _validate_startup(
+                        PRODUCT,
+                        config_path,
+                        maximum_shutdown_drain_seconds=330,
+                    )
 
         self.assertEqual(exit_code, 0)
         prepare_binding.assert_called_once_with()
@@ -617,10 +616,18 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         bind_endpoints.assert_not_called()
         construct_http.assert_not_called()
         construct_provider.assert_not_called()
-        event.assert_called_once_with(
-            "startup_validated",
-            product_id="default",
-            config_schema_id="magnet.provider.process.config.v1-2",
+        self.assertEqual(
+            [
+                (record.levelname, record.getMessage())
+                for record in logs.records
+            ],
+            [
+                (
+                    "INFO",
+                    "provider_event=startup_validated product_id=default "
+                    "config_schema_id=magnet.provider.process.config.v1-2",
+                )
+            ],
         )
 
     async def test_preflight_checks_shared_channel_before_product_inputs(self) -> None:
