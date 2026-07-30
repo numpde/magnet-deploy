@@ -96,7 +96,10 @@ from magnet_provider.local_input import (
     LocalInputSnapshotError,
     read_bounded_regular_file,
 )
-from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_event_logging import (
+    ProviderEventLogging,
+    event_message,
+)
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.provider_hello import (
     MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
@@ -1057,11 +1060,12 @@ async def _validate_startup(
     # A successful validation command is one completed observation. Load here,
     # after all checks, so failed preflight does not choose unused event policy.
     event_logging = ProviderEventLogging.load()
-    provider_event = "startup_validated"
-    product_id = product.product_id
-    config_schema_id = plan.config_schema_id
     event_logging.startup_validated(
-        f"{provider_event=}; {product_id=}; {config_schema_id=}"
+        event_message(
+            provider_event="startup_validated",
+            product_id=product.product_id,
+            config_schema_id=plan.config_schema_id,
+        )
     )
     return 0
 
