@@ -1,0 +1,138 @@
+Provider event logging policy
+=============================
+
+Fundamental separation
+----------------------
+
+Operational code owns facts. Logging policy owns disposition.
+
+An event producer knows what happened and which bounded evidence belongs to
+that event. It must not decide locally whether the event is DEBUG, INFO,
+WARNING, or deliberately suppressed. Those choices change for operational
+reasons independently of the behavior that produces the facts.
+
+The separation is:
+
+    event producer
+        constructs one stable event from facts it owns
+
+    ProviderEventLogging.load()
+        selects the current callable for each event category
+
+    selected callable
+        emits the event at its reviewed severity or consumes it as a no-op
+
+Call sites therefore say:
+
+    event_logging.endpoint_non_success(message)
+    event_logging.api_problem_diagnostic(message)
+
+They do not say:
+
+    logger.info(message)
+    logger.debug(message)
+
+This is a separation of concerns, not syntax preference. Scattered logger
+method calls make every producer a second logging-policy authority. Storing a
+level and immediately dispatching on it would add an intermediate fact with no
+independent consumer. The callable is the consumed policy.
+
+Event boundaries
+----------------
+
+One conceptual event produces one atomic log record. Facts that require
+independent severity or suppression are separate event categories, even when
+they originate from the same response.
+
+The provider HTTP boundary currently distinguishes:
+
+    provider_endpoint_non_success_response
+        status and safe request correlation
+
+    provider_endpoint_problem_diagnostic
+        bounded API-authored code and detail
+
+The diagnostic is observational. Missing or unusable diagnostic text cannot
+erase an authoritative lifecycle outcome. Presentation fields do not control
+lifecycle classification.
+
+Each record remains one physical line. Splitting one event across several log
+calls would allow concurrent responses to interleave and would sever the
+association among its facts.
+
+Freshness boundary
+------------------
+
+The current implementation loads one ProviderEventLogging snapshot per
+non-success response observation. Both records from that response therefore
+use one policy, while the next response may observe a policy change. This is
+the current compromise between process-lifetime staleness and loading policy
+separately for every record.
+
+If loading later requires material file, database, or network I/O, the next
+boundary is a process-owned bounded refresh cache. Logging a response must not
+perform uncontrolled I/O, and policy must not become frozen for the lifetime
+of the process merely to avoid that I/O.
+
+The no-op callable is an explicit destination. It records the policy decision
+that an existing event category is intentionally not emitted. It is not a
+generic discard helper and must not be used to justify producing values that
+have no consumer.
+
+Trust remains local
+-------------------
+
+Logging policy does not validate, sanitize, or promote evidence. The event
+producer still owns:
+
+- semantic classification;
+- bounded and single-line rendering;
+- provenance and audience restrictions;
+- safe correlation;
+- exclusion of secrets and private scientific input.
+
+Selecting INFO instead of DEBUG cannot make unsafe text suitable for logging.
+Selecting the no-op callable cannot make unnecessary parsing or projection
+useful.
+
+Good practice
+-------------
+
+- Add an event category with its first real producer and operator use.
+- Keep the event name and fact projection stable across policy changes.
+- Load one coherent policy snapshot at a named observation or work boundary.
+- Use separate event categories when facts need independent disposition.
+- Keep callable signatures narrow: one already-rendered event string.
+- Keep severity and suppression choices in ProviderEventLogging.load().
+- Explain a non-obvious freshness boundary and its replacement condition.
+
+Bad practice
+------------
+
+- Calling logger.debug(), logger.info(), or logger.warning() ad hoc in event
+  producers.
+- Copying levels into constants beside each call site.
+- Storing levels only to translate them immediately through a generic emitter.
+- Combining independently configurable facts into one record.
+- Splitting one conceptual event across several records.
+- Reloading policy independently for related records from one observation.
+- Loading expensive policy synchronously from the log-emission path.
+- Treating optional diagnostic shape as authority for lifecycle behavior.
+- Adding a general logging framework, registry, or schema without a first real
+  consumer.
+
+Current authority
+-----------------
+
+The implemented authority and first consumer are in:
+
+    magnet_provider/provider_http.py
+        ProviderEventLogging
+        _report_non_success_response
+
+The provider process logging setup admits reviewed package DEBUG records while
+retaining unreviewed dependency output only at WARNING and above:
+
+    magnet_provider/provider_process.py
+        _configure_process_logging
+
