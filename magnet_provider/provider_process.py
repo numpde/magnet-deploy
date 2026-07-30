@@ -2206,10 +2206,10 @@ def _retains_exact_replayable_terminal_reconciliation(
     except TerminalIntentError as error:
         # If the slot cannot be trusted, retain the controller's reconciliation
         # or fatal classification instead of claiming automatic replay is safe.
-        _LOGGER.warning(
-            "provider_event=terminal_intent_store_failed operation=%s reason=%s",
-            error.operation,
-            error.reason,
+        event_logging = ProviderEventLogging.load()
+        event_logging.terminal_intent_store_failed(
+            "provider_event=terminal_intent_store_failed "
+            f"operation={error.operation} reason={error.reason}"
         )
         return False
     return _terminal_intent_matches_replayable_reconciliation(

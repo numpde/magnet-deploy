@@ -126,6 +126,7 @@ from magnet_provider.provider_process import (
     _read_regular_file,
     _read_status,
     _report_cleanup_failure,
+    _retains_exact_replayable_terminal_reconciliation,
     _run_analysis_lane,
     _run_process_operations,
     _run_provider,
@@ -147,7 +148,11 @@ from magnet_provider.startup_documents import (
     _CREDENTIAL_SCHEMA_ID,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
-from magnet_provider.terminal_intent import TerminalIntent, TerminalIntentUnavailable
+from magnet_provider.terminal_intent import (
+    TerminalIntent,
+    TerminalIntentError,
+    TerminalIntentUnavailable,
+)
 
 
 _RUNTIME_ORDER_EVENTS = (
@@ -4218,6 +4223,32 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, 1)
         event.assert_called_once()
         self.assertEqual(event.call_args.args[0], "reconciliation_required")
+
+    def test_replay_proof_reports_untrusted_terminal_store(self) -> None:
+        class Store(_NoTerminalIntents):
+            def load(self) -> None:
+                raise TerminalIntentError(
+                    operation="load",
+                    reason="record_unreadable",
+                )
+
+        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
+            retained = _retains_exact_replayable_terminal_reconciliation(
+                Store(),
+                None,
+                job_ref="job:one",
+            )
+
+        self.assertFalse(retained)
+        self.assertEqual(len(logs.records), 1)
+        record = logs.records[0]
+        self.assertEqual(record.levelname, "WARNING")
+        self.assertIn(
+            "provider_event=terminal_intent_store_failed",
+            record.getMessage(),
+        )
+        self.assertIn("operation=load", record.getMessage())
+        self.assertIn("reason=record_unreadable", record.getMessage())
 
     async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
         analysis_started = asyncio.Event()
