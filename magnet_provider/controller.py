@@ -91,6 +91,7 @@ from magnet_provider.terminal_intent import (
     TerminalIntentStore,
     TerminalIntentUnavailable,
 )
+from magnet_provider.text_provenance import ModelGeneratedText
 
 
 _SAFE_CODED_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
@@ -118,10 +119,15 @@ class SelectedJob:
 
 @dataclass(frozen=True, slots=True)
 class ClassifiedAnalysisFailure:
-    """A determinate processor failure before API publication policy."""
+    """A determinate processor failure before API publication policy.
+
+    Reported prose retains its model provenance so publication remains an
+    explicit policy decision rather than an accidental conversion to trusted
+    product copy.
+    """
 
     kind: str
-    reported_message: str | None = None
+    reported_message: ModelGeneratedText | None = None
 
     def __post_init__(self) -> None:
         _validate_classified_failure(self)
