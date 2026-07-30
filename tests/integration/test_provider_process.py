@@ -2336,26 +2336,28 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "magnet_provider.provider_process._prepare_product_hello",
             return_value=sentinel.command,
-        ), patch("magnet_provider.provider_process._event") as event:
-            result = await _publish_provider_hello(
-                pace,
-                product=_product(),
-                policy=_shared_policy(drain_timeout=330),
-                provider_ref=_signing_credential().provider_ref,
-                provider_client=client,
-                stop_event=stop,
-            )
+        ):
+            with self.assertLogs("magnet_provider", logging.INFO) as logs:
+                result = await _publish_provider_hello(
+                    pace,
+                    product=_product(),
+                    policy=_shared_policy(drain_timeout=330),
+                    provider_ref=_signing_credential().provider_ref,
+                    provider_client=client,
+                    stop_event=stop,
+                )
 
         self.assertEqual(result, 0)
         self.assertEqual(client.publish_hello.await_count, 2)
         self.assertEqual(pace.await_args_list, [call(stop, 60.0), call(stop, 60.0)])
         self.assertEqual(
-            event.call_args_list,
+            [(record.levelname, record.getMessage()) for record in logs.records],
             [
-                call("provider_hello_unavailable"),
-                call(
-                    "provider_hello_published",
-                    accepted_at="2026-07-29T00:00:00Z",
+                ("INFO", "provider_event=provider_hello_unavailable"),
+                (
+                    "INFO",
+                    "provider_event=provider_hello_published "
+                    "accepted_at=2026-07-29T00:00:00Z",
                 ),
             ],
         )
@@ -3036,13 +3038,8 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "terminal_close",
         ):
             self.assertLess(events.index(cleanup), first_signal_removal)
-        failure_events = [
-            item
-            for item in event.call_args_list
-            if item.args[0] != "provider_hello_published"
-        ]
         self.assertEqual(
-            failure_events,
+            event.call_args_list,
             [
                 call("provider_operations_failed"),
                 call("status_publish_failed"),

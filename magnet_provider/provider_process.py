@@ -740,12 +740,18 @@ async def _publish_provider_hello(
         outcome = await provider_client.publish_hello(
             _prepare_product_hello(product, policy, provider_ref)
         )
+        # Each periodic response is a new observation. Load after the request so
+        # a policy change is visible at the next completed publication
+        # without consulting policy separately for its outcome branches.
+        event_logging = ProviderEventLogging.load()
         if type(outcome) is ProviderHelloUnavailable:
-            _event("provider_hello_unavailable")
+            event_logging.provider_hello_unavailable(
+                "provider_event=provider_hello_unavailable"
+            )
         else:
-            _event(
-                "provider_hello_published",
-                accepted_at=render_api_utc_timestamp(outcome),
+            event_logging.provider_hello_published(
+                "provider_event=provider_hello_published "
+                f"accepted_at={render_api_utc_timestamp(outcome)}"
             )
         if await pace(stop_event, policy.hello_publication_interval_seconds):
             return 0

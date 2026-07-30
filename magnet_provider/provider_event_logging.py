@@ -195,6 +195,22 @@ class ProviderEventLogging:
     """
     analysis_outcome_invalid: _EventLogger = field(repr=False)
 
+    """Log that one periodic provider hello could not be confirmed.
+
+    Hello is human-facing presentation rather than admission authority. A missed
+    publication is therefore recorded for operators and retried on the normal
+    publication cadence without stopping analysis lanes.
+    """
+    provider_hello_unavailable: _EventLogger = field(repr=False)
+
+    """Log Server A's acceptance of one current provider hello.
+
+    The message contains only the accepted timestamp returned for the prepared
+    product presentation. Each later publication is a new observation and may
+    use a newly loaded logging policy.
+    """
+    provider_hello_published: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -219,6 +235,8 @@ class ProviderEventLogging:
             analysis_retry_stopped_by_control=cls._warning,
             analysis_retry_cancelled=cls._info,
             analysis_outcome_invalid=cls._error,
+            provider_hello_unavailable=cls._info,
+            provider_hello_published=cls._info,
         )
 
     @staticmethod
