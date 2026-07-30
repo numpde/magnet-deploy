@@ -1492,10 +1492,12 @@ async def _recover_terminal_intent(
         error: TerminalIntentUnavailable,
     ) -> None:
         if phase not in reported_store_failure_phases:
-            _event(
-                "terminal_intent_store_unavailable",
-                operation=error.operation,
-                reason=error.reason,
+            event_logging.terminal_intent_store_unavailable(
+                _render_event(
+                    "terminal_intent_store_unavailable",
+                    operation=error.operation,
+                    reason=error.reason,
+                )
             )
             reported_store_failure_phases.add(phase)
         publish_terminal_redelivery_unready()
@@ -1511,7 +1513,8 @@ async def _recover_terminal_intent(
         except TerminalIntentError as error:
             return _terminal_recovery_failed(
                 status_board,
-                f"terminal_intent_{error.operation}_{error.reason}",
+                event_logging=event_logging,
+                reason=f"terminal_intent_{error.operation}_{error.reason}",
             )
     while True:
         try:
@@ -1524,20 +1527,25 @@ async def _recover_terminal_intent(
         except TerminalIntentError as error:
             return _terminal_recovery_failed(
                 status_board,
-                f"terminal_intent_{error.operation}_{error.reason}",
+                event_logging=event_logging,
+                reason=f"terminal_intent_{error.operation}_{error.reason}",
             )
     if reported_store_failure_phases:
-        _event("terminal_intent_store_recovered")
+        event_logging.terminal_intent_store_recovered(
+            _render_event("terminal_intent_store_recovered")
+        )
     if intent is None:
         return None
     if stop_event.is_set():
         # Loading is pre-effect. A stop observed at this boundary leaves the
         # durable command untouched rather than beginning a new HTTP mutation.
         return 0
-    _event(
-        "terminal_intent_recovered",
-        provider_attempt_key=intent.provider_attempt_key,
-        execution_attempt_ref=intent.command.execution_attempt_ref,
+    event_logging.terminal_intent_recovered(
+        _render_event(
+            "terminal_intent_recovered",
+            provider_attempt_key=intent.provider_attempt_key,
+            execution_attempt_ref=intent.command.execution_attempt_ref,
+        )
     )
     publish_terminal_redelivery_unready()
 
@@ -1584,7 +1592,8 @@ async def _recover_terminal_intent(
         if error.reconciliation is None:
             return _terminal_recovery_failed(
                 status_board,
-                error.reason,
+                event_logging=event_logging,
+                reason=error.reason,
             )
         return await _hold(
             status_board,
@@ -1604,25 +1613,29 @@ async def _recover_terminal_intent(
         )
     if type(outcome) not in (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled):
         raise FatalRunError("terminal_intent_recovery_outcome")
-    _event(
-        "terminal_intent_retired",
-        provider_attempt_key=intent.provider_attempt_key,
-        execution_attempt_ref=intent.command.execution_attempt_ref,
+    event_logging.terminal_intent_retired(
+        _render_event(
+            "terminal_intent_retired",
+            provider_attempt_key=intent.provider_attempt_key,
+            execution_attempt_ref=intent.command.execution_attempt_ref,
+        )
     )
     return None
 
 
 def _terminal_recovery_failed(
     status_board: AnalysisLaneStatusBoard,
+    *,
+    event_logging: ProviderEventLogging,
     reason: str,
 ) -> int:
     """Publish the closed local cause before startup cleanup removes context."""
 
-    _event("fatal_run", failure_reason=reason)
+    event_logging.fatal_run(_render_event("fatal_run", failure_reason=reason))
     try:
         status_board.publish_fatal()
     except _StatusPublishError:
-        _event("status_publish_failed")
+        event_logging.status_publish_failed(_render_event("status_publish_failed"))
     return 1
 
 

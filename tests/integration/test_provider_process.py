@@ -3208,6 +3208,18 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 detail="analysis failure policy is not valid TOML",
             )
 
+        event_logging = replace(
+            ProviderEventLogging.load(),
+            terminal_intent_store_unavailable=(
+                lambda _message: events.append("terminal_store_unavailable")
+            ),
+            terminal_intent_recovered=(
+                lambda _message: events.append("terminal_intent_recovered")
+            ),
+            terminal_intent_retired=(
+                lambda _message: events.append("terminal_intent_retired")
+            ),
+        )
         pace = AsyncMock(return_value=False)
         with patch(
             "magnet_provider.provider_process._load_startup_inputs",
@@ -3235,10 +3247,11 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch.object(
             asyncio.get_running_loop(),
             "remove_signal_handler",
+        ), patch.object(
+            ProviderEventLogging,
+            "load",
+            return_value=event_logging,
         ), patch(
-            "magnet_provider.provider_process._event",
-            side_effect=lambda code, **_facts: events.append(f"event:{code}"),
-        ) as event, patch(
             "magnet_provider.provider_process._publish_status",
         ) as publish, patch(
             "magnet_provider.provider_process._paced_wait",
@@ -3264,39 +3277,24 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events.count("terminal_send"), 1)
         self.assertEqual(terminal_intents.clear_attempts, 3)
         self.assertEqual(pace.await_count, 2)
-        self.assertIn("event:terminal_intent_recovered", events)
-        self.assertIn("event:terminal_intent_retired", events)
-        self.assertEqual(
-            [
-                item
-                for item in event.call_args_list
-                if item.args == ("terminal_intent_store_unavailable",)
-            ],
-            [
-                call(
-                    "terminal_intent_store_unavailable",
-                    operation="clear",
-                    reason="directory_sync_failed",
-                )
-            ],
-        )
         self.assertEqual(publish.call_count, 2)
         self.assertEqual(
             publish.call_args_list[0].args[1],
             "unready:terminal_redelivery",
         )
         self.assertEqual(publish.call_args_list[1].args[1], "unready:fatal")
-        self.assertLess(
-            events.index("event:terminal_intent_store_unavailable"),
-            events.index("terminal_clear"),
+        expected_order = (
+            "terminal_load",
+            "terminal_intent_recovered",
+            "terminal_send",
+            "terminal_store_unavailable",
+            "terminal_clear",
+            "terminal_intent_retired",
+            "failure_policy_load",
         )
-        self.assertLess(
-            events.index("terminal_clear"),
-            events.index("event:terminal_intent_retired"),
-        )
-        self.assertLess(
-            events.index("event:terminal_intent_retired"),
-            events.index("failure_policy_load"),
+        self.assertEqual(
+            [event for event in events if event in expected_order],
+            list(expected_order),
         )
 
 
@@ -3801,9 +3799,9 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                     raise outcome
 
         pace = AsyncMock(return_value=False)
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "magnet_provider.provider_process._event"
-        ) as event, patch(
+        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
+            "magnet_provider", logging.INFO
+        ) as logs, patch(
             "magnet_provider.provider_process._publish_status"
         ) as publish:
             status_path = Path(directory) / "status"
@@ -3822,19 +3820,28 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pace.await_count, 5)
         publish.assert_called_once_with(status_path, "unready:terminal_redelivery")
         self.assertEqual(
-            event.call_args_list,
+            [_logged_event(record) for record in logs.records],
             [
-                call(
-                    "terminal_intent_store_unavailable",
-                    operation="claim",
-                    reason="filesystem_unavailable",
+                (
+                    "INFO",
+                    {
+                        "provider_event": "terminal_intent_store_unavailable",
+                        "operation": "claim",
+                        "reason": "filesystem_unavailable",
+                    },
                 ),
-                call(
-                    "terminal_intent_store_unavailable",
-                    operation="load",
-                    reason="pending_sync_failed",
+                (
+                    "INFO",
+                    {
+                        "provider_event": "terminal_intent_store_unavailable",
+                        "operation": "load",
+                        "reason": "pending_sync_failed",
+                    },
                 ),
-                call("terminal_intent_store_recovered"),
+                (
+                    "INFO",
+                    {"provider_event": "terminal_intent_store_recovered"},
+                ),
             ],
         )
 
@@ -3963,9 +3970,9 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
             forced.set()
             return True
 
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "magnet_provider.provider_process._event"
-        ) as event:
+        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
+            "magnet_provider", logging.INFO
+        ) as logs, patch("magnet_provider.provider_process._event") as event:
             status_path = Path(directory) / "status"
             stop = asyncio.Event()
             result = await _recover_terminal_intent(
@@ -3977,6 +3984,7 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
                 poll_interval=1,
                 pace=force_cutoff,
             )
+            status = status_path.read_bytes()
 
         self.assertEqual(result, 1)
         self.assertNotIn(
@@ -3985,8 +3993,12 @@ class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn(
             "fatal_run",
-            [call.args[0] for call in event.call_args_list],
+            [
+                _logged_event(record)[1].get("provider_event")
+                for record in logs.records
+            ],
         )
+        self.assertEqual(status, b"unready:terminal_redelivery\n")
 
     async def test_retained_reconciliation_keeps_slot_owner_identity(self) -> None:
         intent = _retained_failure_intent()

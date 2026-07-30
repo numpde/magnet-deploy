@@ -116,6 +116,35 @@ class ProviderEventLogging:
     """
     terminal_intent_store_failed: _EventLogger = field(repr=False)
 
+    """Log a retryable terminal-intent store outage during startup recovery.
+
+    The message contains only the store's closed operation and reason labels.
+    It describes an outage from which startup recovery may still recover.
+    """
+    terminal_intent_store_unavailable: _EventLogger = field(repr=False)
+
+    """Log that startup recovery can read its terminal-intent store again.
+
+    This closes one or more previously reported store-outage phases. It does
+    not imply that a retained terminal command existed or was delivered.
+    """
+    terminal_intent_store_recovered: _EventLogger = field(repr=False)
+
+    """Log that startup recovery found a durable terminal command.
+
+    The message identifies the retained Attempt command. Delivery may still
+    require retries or reconciliation, so this reports recovered ownership
+    rather than successful upstream completion.
+    """
+    terminal_intent_recovered: _EventLogger = field(repr=False)
+
+    """Log that startup recovery retired a durable terminal command.
+
+    This event follows an authoritative receipt or cancellation outcome and
+    means the local replay obligation no longer remains in the store.
+    """
+    terminal_intent_retired: _EventLogger = field(repr=False)
+
     """Log one process-owned cleanup operation that did not finish cleanly.
 
     The cleanup campaign continues through later owners despite this warning.
@@ -123,6 +152,20 @@ class ProviderEventLogging:
     facts; private exception text remains outside the operator log.
     """
     cleanup_failed: _EventLogger = field(repr=False)
+
+    """Log the closed reason that makes a provider lane stop fatally.
+
+    The message is the last safe diagnosis before the lane publishes fatal
+    status. Private exception text is excluded from this operator boundary.
+    """
+    fatal_run: _EventLogger = field(repr=False)
+
+    """Log that the process could not publish a truthful status transition.
+
+    A retry could overwrite the last truthful state with one never reached, so
+    the process stops instead of treating status publication as best effort.
+    """
+    status_publish_failed: _EventLogger = field(repr=False)
 
     """Log why Attempt observation could no longer authorize local work.
 
@@ -266,7 +309,13 @@ class ProviderEventLogging:
             attempt_completed=cls._info,
             attempt_failed=cls._info,
             terminal_intent_store_failed=cls._warning,
+            terminal_intent_store_unavailable=cls._info,
+            terminal_intent_store_recovered=cls._info,
+            terminal_intent_recovered=cls._info,
+            terminal_intent_retired=cls._info,
             cleanup_failed=cls._warning,
+            fatal_run=cls._info,
+            status_publish_failed=cls._info,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,
