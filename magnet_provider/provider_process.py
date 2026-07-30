@@ -114,6 +114,7 @@ from magnet_provider.provider_product import (
     ProviderProduct,
     require_product_execution_plan,
 )
+from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.startup_documents import (
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderSigningCredential,
@@ -740,6 +741,11 @@ async def _publish_provider_hello(
         )
         if type(outcome) is ProviderHelloUnavailable:
             _event("provider_hello_unavailable")
+        else:
+            _event(
+                "provider_hello_published",
+                accepted_at=render_api_utc_timestamp(outcome),
+            )
         if await pace(stop_event, policy.hello_publication_interval_seconds):
             return 0
     return 0

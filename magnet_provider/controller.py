@@ -76,7 +76,10 @@ from magnet_provider.job_input import (
     VerifiedJobInput,
     parse_job_input_read_response,
 )
-from magnet_provider.protocol_values import is_sha256_fingerprint
+from magnet_provider.protocol_values import (
+    is_sha256_fingerprint,
+    render_api_utc_timestamp,
+)
 from magnet_provider.run_generation import (
     RunGenerationIdentity,
     run_generation_admits,
@@ -805,7 +808,10 @@ class _BoundAttemptProgressReporter:
             raise _ProgressAdapterRaised
         if type(delivery) is bytes:
             try:
-                parse_attempt_progress_response(delivery, command=command)
+                updated_at = parse_attempt_progress_response(
+                    delivery,
+                    command=command,
+                )
             except InvalidProgressResponse as exc:
                 reason = f"invalid_response:{exc.reason}"
             except ProgressResponseDrift as exc:
@@ -814,7 +820,7 @@ class _BoundAttemptProgressReporter:
                 _LOGGER.info(
                     "provider_event=progress_confirmed "
                     "provider_attempt_key=%s execution_attempt_ref=%s "
-                    "phase=%s condition_code=%s",
+                    "phase=%s condition_code=%s updated_at=%s",
                     self.provider_attempt_key,
                     self.execution_attempt_ref,
                     command.phase.value,
@@ -823,6 +829,7 @@ class _BoundAttemptProgressReporter:
                         if command.condition_code is None
                         else f'"{command.condition_code}"'
                     ),
+                    render_api_utc_timestamp(updated_at),
                 )
                 return
         elif type(delivery) is ExecutionAttemptUnavailable:
@@ -1053,10 +1060,12 @@ async def _deliver_terminal_intent(
             ) from None
         _LOGGER.info(
             "provider_event=attempt_completed provider_attempt_key=%s "
-            "execution_attempt_ref=%s analysis_result_ref=%s replayed=%s",
+            "execution_attempt_ref=%s analysis_result_ref=%s committed_at=%s "
+            "replayed=%s",
             attempt_key,
             receipt.execution_attempt_ref,
             receipt.analysis_result_ref,
+            render_api_utc_timestamp(receipt.committed_at),
             "true" if receipt.replayed else "false",
         )
         return receipt
@@ -1132,10 +1141,11 @@ async def _deliver_terminal_intent(
         ) from None
     _LOGGER.info(
         "provider_event=attempt_failed provider_attempt_key=%s "
-        "execution_attempt_ref=%s failure_code=%s replayed=%s",
+        "execution_attempt_ref=%s failure_code=%s committed_at=%s replayed=%s",
         attempt_key,
         receipt.execution_attempt_ref,
         command.failure_code,
+        render_api_utc_timestamp(receipt.committed_at),
         "true" if receipt.replayed else "false",
     )
     return receipt
@@ -1513,10 +1523,11 @@ async def _run_one_lifecycle(
 
     _LOGGER.info(
         "provider_event=attempt_started job_ref=%s provider_attempt_key=%s "
-        "execution_attempt_ref=%s",
+        "execution_attempt_ref=%s started_at=%s",
         feed.job_ref,
         attempt_key,
         start_receipt.execution_attempt_ref,
+        render_api_utc_timestamp(start_receipt.started_at),
     )
 
     request = AnalysisRequest(provider_attempt_key=attempt_key, job_input=job_input)

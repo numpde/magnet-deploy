@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Protocol, TypeGuard
 
@@ -119,12 +120,11 @@ def parse_attempt_progress_response(
     response_bytes: bytes,
     *,
     command: PreparedAttemptProgress,
-) -> None:
+) -> datetime:
     """Validate the projected receipt and bind it to the retained command.
 
-    The controller needs confirmation only. The server timestamp is checked as
-    receipt evidence but remains a provider API fact rather than becoming a
-    second local progress state.
+    The controller retains the server timestamp only as operator evidence. It
+    does not become a second local progress state or influence later snapshots.
     """
 
     if type(command) is not PreparedAttemptProgress:
@@ -147,7 +147,8 @@ def parse_attempt_progress_response(
         )
         phase = _parse_phase(document["phase"])
         condition_code = _require_condition_code(document["condition_code"])
-        if parse_api_utc_timestamp(document["updated_at"]) is None:
+        updated_at = parse_api_utc_timestamp(document["updated_at"])
+        if updated_at is None:
             raise AttemptProgressError("invalid_updated_at")
     except AttemptProgressError as exc:
         raise InvalidProgressResponse(exc.reason) from None
@@ -157,6 +158,7 @@ def parse_attempt_progress_response(
         raise ProgressResponseDrift("phase_mismatch")
     if condition_code != command.condition_code:
         raise ProgressResponseDrift("condition_code_mismatch")
+    return updated_at
 
 
 def _render_body(

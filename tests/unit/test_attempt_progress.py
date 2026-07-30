@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import unittest
 
 from magnet_provider.attempt_progress import (
@@ -126,7 +127,10 @@ class AttemptProgressContractTests(unittest.TestCase):
             command=command,
         )
 
-        self.assertIsNone(receipt)
+        self.assertEqual(
+            receipt,
+            datetime(2026, 7, 18, 9, 30, tzinfo=UTC),
+        )
 
     def test_rejects_untrusted_shape_and_command_drift(self) -> None:
         command = prepare_attempt_progress(

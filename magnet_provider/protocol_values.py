@@ -34,6 +34,12 @@ def parse_api_utc_timestamp(value: object) -> datetime | None:
     return parsed if parsed.tzinfo is UTC else None
 
 
+def render_api_utc_timestamp(value: datetime) -> str:
+    """Render a validated API receipt timestamp for operator evidence."""
+
+    return value.isoformat().replace("+00:00", "Z")
+
+
 def is_sha256_fingerprint(value: object) -> bool:
     """Return whether a value is the shared lowercase SHA-256 wire form."""
 

@@ -2314,9 +2314,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_hello_unavailability_repeats_at_configured_cadence(self) -> None:
+        accepted_at = datetime(2026, 7, 29, tzinfo=UTC)
         client = Mock()
         client.publish_hello = AsyncMock(
-            side_effect=(ProviderHelloUnavailable(), sentinel.receipt)
+            side_effect=(ProviderHelloUnavailable(), accepted_at)
         )
         pace = AsyncMock(side_effect=(False, True))
         stop = asyncio.Event()
@@ -2336,7 +2337,16 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, 0)
         self.assertEqual(client.publish_hello.await_count, 2)
         self.assertEqual(pace.await_args_list, [call(stop, 60.0), call(stop, 60.0)])
-        event.assert_called_once_with("provider_hello_unavailable")
+        self.assertEqual(
+            event.call_args_list,
+            [
+                call("provider_hello_unavailable"),
+                call(
+                    "provider_hello_published",
+                    accepted_at="2026-07-29T00:00:00Z",
+                ),
+            ],
+        )
 
     async def test_lane_executor_runs_recovery_binding_and_service_in_order(self) -> None:
         events: list[str] = []
@@ -3017,6 +3027,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             event.call_args_list,
             [
+                call(
+                    "provider_hello_published",
+                    accepted_at="2026-07-29T00:00:00Z",
+                ),
                 call("provider_operations_failed"),
                 call("status_publish_failed"),
                 call("cleanup_failed", operation="server_http_close"),
@@ -4500,11 +4514,11 @@ class _TrackedProviderClient:
         self._fail = fail
         self.origin = "https://api.example.test"
 
-    async def publish_hello(self, _command: object) -> object:
+    async def publish_hello(self, _command: object) -> datetime:
         self._events.append("hello_publish")
         if self._hello_published is not None:
             self._hello_published.set()
-        return sentinel.hello_receipt
+        return datetime(2026, 7, 29, tzinfo=UTC)
 
     async def join_response_cleanup(self) -> None:
         self._events.append("provider_join")
