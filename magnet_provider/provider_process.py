@@ -96,6 +96,7 @@ from magnet_provider.local_input import (
     LocalInputSnapshotError,
     read_bounded_regular_file,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.provider_hello import (
     MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
@@ -1412,6 +1413,10 @@ async def _recover_terminal_intent(
     stop_event = status_board.stop_event
     if stop_event.is_set():
         return 0
+    # One recovery pass and any redelivery it discovers share one policy
+    # snapshot. Choose it after the no-effect stop boundary and carry it into
+    # the shared delivery operation instead of reloading there midstream.
+    event_logging = ProviderEventLogging.load()
     reported_store_failure_phases: set[str] = set()
     terminal_redelivery_status_published = False
 
@@ -1494,6 +1499,7 @@ async def _recover_terminal_intent(
     try:
         outcome = await deliver_retained_terminal_intent(
             intent,
+            event_logging=event_logging,
             terminal_intents=terminal_intents,
             provider_client=provider_client,
             # The record proves the command, not whether a predecessor sent it

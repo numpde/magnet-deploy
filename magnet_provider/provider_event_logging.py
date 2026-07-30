@@ -92,6 +92,30 @@ class ProviderEventLogging:
     """
     attempt_started: _EventLogger = field(repr=False)
 
+    """Log that Server A committed one successful analysis result.
+
+    The message identifies the retained terminal command by its Attempt and
+    returned result identities. It reports both original and replayed receipts;
+    durable command ownership makes either receipt the same completed outcome.
+    """
+    attempt_completed: _EventLogger = field(repr=False)
+
+    """Log that Server A committed one policy-authorized analysis failure.
+
+    The message includes the bounded public failure code but not the scientific
+    failure explanation. The exact terminal command remains in durable storage
+    until the receipt has been accepted and the local intent can be retired.
+    """
+    attempt_failed: _EventLogger = field(repr=False)
+
+    """Log a terminal-intent storage failure that stops safe delivery.
+
+    The message contains only the store's closed operation and reason labels.
+    Delivery cannot continue because the provider can no longer prove durable
+    ownership or retirement of the exact terminal command.
+    """
+    terminal_intent_store_failed: _EventLogger = field(repr=False)
+
     @classmethod
     def load(cls) -> Self:
         return cls(
@@ -103,6 +127,9 @@ class ProviderEventLogging:
             progress_confirmed=cls._info,
             progress_unconfirmed=cls._warning,
             attempt_started=cls._info,
+            attempt_completed=cls._info,
+            attempt_failed=cls._info,
+            terminal_intent_store_failed=cls._warning,
         )
 
     @staticmethod

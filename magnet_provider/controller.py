@@ -981,6 +981,7 @@ _TerminalIntentOutcome: TypeAlias = (
 async def _deliver_terminal_intent(
     intent: TerminalIntent,
     *,
+    event_logging: ProviderEventLogging,
     provider_client: ProviderProtocolClient,
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
@@ -1073,15 +1074,13 @@ async def _deliver_terminal_intent(
                     terminal_command_sha256=command_sha256,
                 ),
             ) from None
-        _LOGGER.info(
-            "provider_event=attempt_completed provider_attempt_key=%s "
-            "execution_attempt_ref=%s analysis_result_ref=%s committed_at=%s "
-            "replayed=%s",
-            attempt_key,
-            receipt.execution_attempt_ref,
-            receipt.analysis_result_ref,
-            render_api_utc_timestamp(receipt.committed_at),
-            "true" if receipt.replayed else "false",
+        event_logging.attempt_completed(
+            "provider_event=attempt_completed "
+            f"provider_attempt_key={attempt_key} "
+            f"execution_attempt_ref={receipt.execution_attempt_ref} "
+            f"analysis_result_ref={receipt.analysis_result_ref} "
+            f"committed_at={render_api_utc_timestamp(receipt.committed_at)} "
+            f"replayed={'true' if receipt.replayed else 'false'}"
         )
         return receipt
 
@@ -1154,14 +1153,13 @@ async def _deliver_terminal_intent(
                 terminal_command_sha256=command_sha256,
             ),
         ) from None
-    _LOGGER.info(
-        "provider_event=attempt_failed provider_attempt_key=%s "
-        "execution_attempt_ref=%s failure_code=%s committed_at=%s replayed=%s",
-        attempt_key,
-        receipt.execution_attempt_ref,
-        command.failure_code,
-        render_api_utc_timestamp(receipt.committed_at),
-        "true" if receipt.replayed else "false",
+    event_logging.attempt_failed(
+        "provider_event=attempt_failed "
+        f"provider_attempt_key={attempt_key} "
+        f"execution_attempt_ref={receipt.execution_attempt_ref} "
+        f"failure_code={command.failure_code} "
+        f"committed_at={render_api_utc_timestamp(receipt.committed_at)} "
+        f"replayed={'true' if receipt.replayed else 'false'}"
     )
     return receipt
 
@@ -1169,16 +1167,23 @@ async def _deliver_terminal_intent(
 async def deliver_retained_terminal_intent(
     intent: TerminalIntent,
     *,
+    event_logging: ProviderEventLogging,
     terminal_intents: TerminalIntentStore,
     provider_client: ProviderProtocolClient,
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
     wait_before_retirement_retry: _TerminalStoreRetryWait,
 ) -> _TerminalIntentOutcome:
-    """Deliver an existing obligation without downgrading earlier uncertainty."""
+    """Deliver an existing obligation without downgrading earlier uncertainty.
+
+    The caller supplies the policy snapshot because this operation is used by
+    both a selected-Job lifecycle and startup recovery. Each owner chooses once
+    for its larger observation instead of this shared step reloading midstream.
+    """
 
     outcome = await _deliver_terminal_intent(
         intent,
+        event_logging=event_logging,
         provider_client=provider_client,
         prior_delivery_commit_possible=prior_delivery_commit_possible,
         wait_before_redelivery=wait_before_redelivery,
@@ -1200,7 +1205,7 @@ async def deliver_retained_terminal_intent(
                 f"terminal_intent_retirement_{error.reason}"
             ) from None
         except TerminalIntentError as error:
-            _report_terminal_store_failure(error)
+            _report_terminal_store_failure(error, event_logging=event_logging)
             raise FatalRunError(
                 f"terminal_intent_retirement_{error.reason}"
             ) from None
@@ -1208,6 +1213,7 @@ async def deliver_retained_terminal_intent(
 
 async def _retain_and_deliver_terminal_intent(
     *,
+    event_logging: ProviderEventLogging,
     terminal_intents: TerminalIntentStore,
     provider_attempt_key: str,
     job_ref: str,
@@ -1239,7 +1245,7 @@ async def _retain_and_deliver_terminal_intent(
                 ),
             ) from None
         except TerminalIntentError as error:
-            _report_terminal_store_failure(error)
+            _report_terminal_store_failure(error, event_logging=event_logging)
             raise FatalRunError(
                 f"terminal_intent_retention_{error.reason}",
                 reconciliation=_terminal_reconciliation_for_command(
@@ -1252,6 +1258,7 @@ async def _retain_and_deliver_terminal_intent(
             ) from None
     return await deliver_retained_terminal_intent(
         intent,
+        event_logging=event_logging,
         terminal_intents=terminal_intents,
         provider_client=provider_client,
         prior_delivery_commit_possible=False,
@@ -1260,11 +1267,14 @@ async def _retain_and_deliver_terminal_intent(
     )
 
 
-def _report_terminal_store_failure(error: TerminalIntentError) -> None:
-    _LOGGER.warning(
-        "provider_event=terminal_intent_store_failed operation=%s reason=%s",
-        error.operation,
-        error.reason,
+def _report_terminal_store_failure(
+    error: TerminalIntentError,
+    *,
+    event_logging: ProviderEventLogging,
+) -> None:
+    event_logging.terminal_intent_store_failed(
+        "provider_event=terminal_intent_store_failed "
+        f"operation={error.operation} reason={error.reason}"
     )
 
 
@@ -1669,6 +1679,7 @@ async def _run_one_lifecycle(
             canonical_result=outcome.canonical_result,
         )
         return await _retain_and_deliver_terminal_intent(
+            event_logging=event_logging,
             terminal_intents=terminal_intents,
             provider_attempt_key=attempt_key,
             job_ref=feed.job_ref,
@@ -1727,6 +1738,7 @@ async def _run_one_lifecycle(
     # carrier before I/O so detached delivery failures retain one representation.
     del outcome, resolved_failure
     return await _retain_and_deliver_terminal_intent(
+        event_logging=event_logging,
         terminal_intents=terminal_intents,
         provider_attempt_key=attempt_key,
         job_ref=feed.job_ref,

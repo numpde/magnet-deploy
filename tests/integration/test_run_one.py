@@ -96,6 +96,7 @@ from magnet_provider.job_input import (
     AdmittedFeedInputFacts,
     VerifiedJobInput,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.run_generation import (
     CreatedAtWindow,
     RunGenerationIdentity,
@@ -2495,7 +2496,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             def retain(self, **_arguments: object) -> TerminalIntent:
                 raise TerminalIntentError(operation="retain", reason="filesystem_unavailable")
 
-        with self.assertLogs("magnet_provider.controller", level="WARNING") as logs:
+        with self.assertLogs("magnet_provider", level="WARNING") as logs:
             with self.assertRaises(FatalRunError) as raised:
                 await self._run_one(
                     _selection(),
@@ -3062,10 +3063,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
         )
+        event_logging = ProviderEventLogging.load()
 
         with self.assertRaises(FatalRunError) as raised:
             await deliver_retained_terminal_intent(
                 intent,
+                event_logging=event_logging,
                 terminal_intents=store,
                 provider_client=client,
                 prior_delivery_commit_possible=True,
