@@ -1424,7 +1424,9 @@ async def _admit_serially(
                                 implementation.identity.implementation_ref, False
                             )
                         awaiting_feed_recovery = True
-                        _event("job_feed_unavailable")
+                        traversal_event_logging.job_feed_unavailable(
+                            _render_event("job_feed_unavailable")
+                        )
                         if await pace(stop_event, poll_interval):
                             return 0
                         break

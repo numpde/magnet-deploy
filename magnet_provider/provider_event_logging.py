@@ -290,6 +290,13 @@ class ProviderEventLogging:
     """
     server_a_unavailable: _EventLogger = field(repr=False)
 
+    """Log that one feed traversal could not complete with Server A.
+
+    The lane withdraws feed availability and paces before starting a fresh
+    traversal. Repeated unavailable traversals remain separate observations.
+    """
+    job_feed_unavailable: _EventLogger = field(repr=False)
+
     """Log why Attempt observation could no longer authorize local work.
 
     The message contains only the closed observation reason and Attempt
@@ -456,6 +463,7 @@ class ProviderEventLogging:
             job_cancelled=cls._info,
             attempt_terminal_replayed=cls._info,
             server_a_unavailable=cls._info,
+            job_feed_unavailable=cls._info,
             attempt_observation_failed=cls._warning,
             analysis_retry_boundary_violation=cls._error,
             analysis_failure_policy_drift=cls._warning,

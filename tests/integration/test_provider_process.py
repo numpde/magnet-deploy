@@ -1700,6 +1700,12 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
             nonlocal pace_count
             pace_count += 1
+            if pace_count == 1:
+                self.assertEqual(statuses, ["unready:server_a"])
+                self.assertEqual(
+                    [_logged_event(record) for record in logs.records],
+                    [("INFO", {"provider_event": "job_feed_unavailable"})],
+                )
             if pace_count == 2:
                 stop.set()
                 return True
@@ -1709,7 +1715,7 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "magnet_provider.provider_process._publish_status",
             side_effect=lambda _path, value: statuses.append(value),
-        ):
+        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
             exit_code = await _admit_serially(
                 **_admission_arguments(
                     provider,
@@ -1722,6 +1728,10 @@ class ProviderAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(provider.views, [True, True, False])
         self.assertEqual(statuses, ["unready:server_a", "ready"])
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [("INFO", {"provider_event": "job_feed_unavailable"})],
+        )
 
     async def test_page_budget_holds_capacity_without_restarting(self) -> None:
         selection = _selection("job:first")
