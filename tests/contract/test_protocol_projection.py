@@ -206,6 +206,31 @@ class ProtocolProjectionTests(unittest.TestCase):
 
         self.assertEqual(
             {
+                name: (
+                    document["method"],
+                    document["raw_path"],
+                )
+                for name, document in documents.items()
+            },
+            {
+                "jobs_list": ("GET", provider_http._JOB_FEED_PATH),
+                "job_input_read": ("GET", provider_http._JOB_INPUT_PATH),
+                "provider_hello": ("POST", provider_http._PROVIDER_HELLO_PATH),
+                "execution_attempt_start": (
+                    "POST", provider_http._ATTEMPT_START_PATH
+                ),
+                "execution_attempt_read": ("GET", provider_http._ATTEMPT_READ_PATH),
+                "execution_attempt_progress": (
+                    "PUT", provider_http._ATTEMPT_PROGRESS_PATH
+                ),
+                "execution_attempt_complete": (
+                    "POST", provider_http._ATTEMPT_COMPLETE_PATH
+                ),
+                "execution_attempt_fail": ("POST", provider_http._ATTEMPT_FAIL_PATH),
+            },
+        )
+        self.assertEqual(
+            {
                 name: document["max_response_body_bytes"]
                 for name, document in documents.items()
             },

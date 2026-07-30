@@ -212,6 +212,11 @@ class ProviderHttpClient:
     Lifecycle delivery methods translate HTTP transport failures into closed
     availability or commit-certainty facts, so lifecycle code does not infer
     mutation certainty from HTTP-library exceptions.
+
+    Each body-bearing operation requires its exact prepared command before
+    signing. The command bodies deliberately share transport fields, so
+    structural compatibility alone cannot prove that a body belongs on a
+    particular mutation route.
     """
 
     def __init__(
@@ -579,6 +584,8 @@ class ProviderHttpClient:
         query: bytes,
         body: bytes | None = None,
     ) -> httpx.Request:
+        """Build a request whose target and optional body are signed exactly."""
+
         if not path.startswith("/") or "?" in path:
             raise ValueError("signed request path must be absolute and query-free")
         try:
@@ -652,6 +659,12 @@ class ProviderHttpClient:
         *,
         success_limit: int,
     ) -> tuple[int, httpx.Headers, bytes]:
+        """Read and release one response within one aggregate I/O deadline.
+
+        An interruption after response acquisition transfers release ownership
+        to a retained cleanup task; callers never inherit a live response.
+        """
+
         response: httpx.Response | None = None
         deadline = (
             asyncio.get_running_loop().time()
@@ -907,8 +920,6 @@ def _report_non_success_response(
 
 
 def _api_request_instance(request_id: str) -> str:
-    """Render the API-owned reversible correlation identity exactly once."""
-
     return f"urn:nmr-api:request:{quote(request_id, safe='')}"
 
 
@@ -946,6 +957,8 @@ def _require_http_io_timeout(value: object) -> float:
 
 
 def _canonical_https_origin(value: object) -> tuple[str, str]:
+    """Return the canonical URL origin and authority covered by signatures."""
+
     if type(value) is not str or not value or value != value.strip():
         raise ValueError("origin must be one canonical HTTPS origin")
     try:
