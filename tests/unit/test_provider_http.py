@@ -676,8 +676,8 @@ class ProviderHttpOutcomeTests(unittest.IsolatedAsyncioTestCase):
         )
         for fact in (
             "provider_event='provider_endpoint_problem_diagnostic'",
-            "api_problem_code='request_rejected'",
-            "api_problem_detail='The signed request was rejected.'",
+            "api_problem_diagnostic.code='request_rejected'",
+            "api_problem_diagnostic.detail='The signed request was rejected.'",
         ):
             self.assertIn(fact, diagnostic_message)
 
