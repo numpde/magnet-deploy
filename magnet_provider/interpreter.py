@@ -22,7 +22,6 @@ from magnet_provider.attempt_outcome import (
     AttemptOutcomeError,
     require_failure_message,
 )
-from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.text_provenance import ModelGeneratedText, UserProvidedText
 
 
@@ -231,13 +230,16 @@ async def interpret(
     capability: InterpretationCapability[T],
     endpoints: tuple[InterpreterEndpoint, ...],
     interpretation_timeout_seconds: float,
+    report_endpoint_failure: Callable[[str], None],
 ) -> InterpretationResult[T]:
     """Return one typed interpretation using bounded repair and fallback.
 
     Prompt files are reread for every operation. Endpoints are tried in order
     under one aggregate deadline, each with bounded protocol-repair turns.
     Assistant-reported input problems remain distinct from local or endpoint
-    unavailability.
+    unavailability. Injecting the endpoint-failure destination keeps policy
+    selection outside generic interpretation and lets the caller reuse one
+    logging-policy snapshot across related events.
     """
 
     if type(source_text) is not str or not source_text:
@@ -280,6 +282,7 @@ async def interpret(
                         assistant = await endpoint.call(deepcopy(prompt))
                     except InterpreterTransportError as error:
                         _report_endpoint_failure(
+                            report_endpoint_failure,
                             endpoint.configuration_id,
                             failure_kind="transport",
                             failure_reason=error.reason,
@@ -287,6 +290,7 @@ async def interpret(
                         break
                     if type(assistant) is not InterpreterTurn:
                         _report_endpoint_failure(
+                            report_endpoint_failure,
                             endpoint.configuration_id,
                             failure_kind="protocol",
                             failure_reason="invalid_turn_type",
@@ -307,6 +311,7 @@ async def interpret(
                             or assistant.tool_call_ids is None
                         ):
                             _report_endpoint_failure(
+                                report_endpoint_failure,
                                 endpoint.configuration_id,
                                 failure_kind="protocol",
                                 failure_reason=error.reason,
@@ -349,6 +354,7 @@ async def interpret(
         # available for deliberate operator reporting.
         if attempted:
             _report_endpoint_failure(
+                report_endpoint_failure,
                 attempted[-1],
                 failure_kind="timeout",
                 failure_reason="aggregate_timeout",
@@ -365,13 +371,14 @@ async def interpret(
 
 
 def _report_endpoint_failure(
+    report: Callable[[str], None],
     configuration_id: str,
     *,
     failure_kind: str,
     failure_reason: str,
     failure_state: str | None = None,
 ) -> None:
-    """Log only validated endpoint identifiers and closed failure facts."""
+    """Render validated endpoint identity and closed facts for its destination."""
 
     message = (
         f"interpreter_event=endpoint_failed configuration_id={configuration_id} "
@@ -379,7 +386,7 @@ def _report_endpoint_failure(
     )
     if failure_state is not None:
         message += f" failure_state={failure_state}"
-    ProviderEventLogging.load().interpreter_endpoint_failure(message)
+    report(message)
 
 
 def _require_failure_reason(reason: object, /) -> str:

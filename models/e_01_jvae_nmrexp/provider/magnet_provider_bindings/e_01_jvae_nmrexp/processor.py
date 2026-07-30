@@ -176,6 +176,9 @@ class E01AnalysisProcessor:
 
         if type(request) is not AnalysisRequest:
             raise TypeError("request must be an AnalysisRequest")
+        # Interpretation fallback and its final route belong to one analysis
+        # attempt, so both reuse the policy snapshot taken at this boundary.
+        event_logging = ProviderEventLogging.load()
         await progress.report(AttemptProgressPhase.PREPARING)
         try:
             source_text = admit_provider_input(
@@ -194,9 +197,13 @@ class E01AnalysisProcessor:
                 interpretation_timeout_seconds=(
                     self._interpretation_timeout_seconds
                 ),
+                report_endpoint_failure=(
+                    event_logging.interpreter_endpoint_failure
+                ),
             )
         except ReportedInputProblem as problem:
             _report_interpreter_route(
+                event_logging=event_logging,
                 provider_attempt_key=request.provider_attempt_key,
                 disposition="reported_input_problem",
                 configuration_id=problem.configuration_id,
@@ -208,6 +215,7 @@ class E01AnalysisProcessor:
             )
         except InterpreterUnavailable as unavailable:
             _report_interpreter_route(
+                event_logging=event_logging,
                 provider_attempt_key=request.provider_attempt_key,
                 disposition="unavailable",
                 configuration_id=None,
@@ -219,6 +227,7 @@ class E01AnalysisProcessor:
                 _analysis_unavailability_kind(unavailable)
             )
         _report_interpreter_route(
+            event_logging=event_logging,
             provider_attempt_key=request.provider_attempt_key,
             disposition="submitted_interpretation",
             configuration_id=interpretation.configuration_id,
@@ -293,6 +302,7 @@ def _generation_result(
 
 def _report_interpreter_route(
     *,
+    event_logging: ProviderEventLogging,
     provider_attempt_key: str,
     disposition: str,
     configuration_id: str | None,
@@ -300,7 +310,7 @@ def _report_interpreter_route(
 ) -> None:
     """Render bounded route IDs in Docker logs; model content stays private."""
 
-    ProviderEventLogging.load().interpreter_route(
+    event_logging.interpreter_route(
         "interpreter_event=route "
         f"provider_attempt_key={provider_attempt_key} "
         f"disposition={disposition} "

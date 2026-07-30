@@ -48,6 +48,7 @@ from magnet_provider.interpreter import (
     interpret,
     require_interpreter_endpoint_identity,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
@@ -540,8 +541,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         primary = _MutatingEndpointCall(InterpreterTransportError())
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
 
-        with self.assertLogs(
-            "magnet_provider.provider_event_logging", level="WARNING"
+        with patch.object(
+            ProviderEventLogging,
+            "load",
+            wraps=ProviderEventLogging.load,
+        ) as load_event_logging, self.assertLogs(
+            "magnet_provider.provider_event_logging", level="INFO"
         ) as logs:
             outcome = await _processor(
                 _endpoint("remote", primary),
@@ -553,10 +558,16 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(len(fallback.prompts), 1)
         self.assertEqual(fallback.prompts[0][2]["content"], _source_text())
+        load_event_logging.assert_called_once_with()
         self.assertEqual(
-            logs.records[0].getMessage(),
-            "interpreter_event=endpoint_failed configuration_id=remote "
-            "failure_kind=transport failure_reason=unclassified",
+            [record.getMessage() for record in logs.records],
+            [
+                "interpreter_event=endpoint_failed configuration_id=remote "
+                "failure_kind=transport failure_reason=unclassified",
+                "interpreter_event=route provider_attempt_key=e01-test-attempt "
+                "disposition=submitted_interpretation configuration_id=local "
+                "attempted_configuration_ids=remote,local",
+            ],
         )
 
     async def test_interpretation_deadline_cancels_fallback_and_reports_route(
@@ -574,6 +585,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                     InterpreterEndpoint("local", "local-model", fallback),
                 ),
                 interpretation_timeout_seconds=0.01,
+                report_endpoint_failure=_ignore_event,
             )
 
         self.assertEqual(
@@ -602,6 +614,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                         capability=E01InterpretationCapability(),
                         endpoints=(endpoint,),
                         interpretation_timeout_seconds=value,
+                        report_endpoint_failure=_ignore_event,
                     )
 
     async def test_endpoint_timeout_must_use_the_transport_error_channel(
@@ -620,6 +633,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                     InterpreterEndpoint("only", "model", broken_adapter),
                 ),
                 interpretation_timeout_seconds=1,
+                report_endpoint_failure=_ignore_event,
             )
 
     async def test_reported_problem_is_terminal_and_reaches_processor_unchanged(
@@ -911,6 +925,10 @@ def _request(specification_text: str | None = None) -> AnalysisRequest:
 
 def _source_text() -> str:
     return "unassigned proton NMR description"
+
+
+def _ignore_event(_message: str) -> None:
+    pass
 
 
 def _semantic_input() -> dict[str, object]:

@@ -26,6 +26,7 @@ from magnet_provider.interpreter import (
     ReportedInputProblem,
     interpret,
 )
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.openai_chat_interpreter import (
     OpenAIChatCallPolicy,
     bind_openai_chat_endpoints,
@@ -272,6 +273,9 @@ async def _observe(
     case: _Case,
     forced_repair: bool,
 ) -> _Observation:
+    # One model-behavior observation may include fallback before its final
+    # result, so retain one logging-policy snapshot across the whole attempt.
+    event_logging = ProviderEventLogging.load()
     observed_call = _ObservedCall(endpoint, case.forbidden)
     observed_endpoint = InterpreterEndpoint(
         endpoint.configuration_id,
@@ -297,6 +301,9 @@ async def _observe(
             capability=capability,
             endpoints=(observed_endpoint,),
             interpretation_timeout_seconds=_INTERPRETATION_TIMEOUT_SECONDS,
+            report_endpoint_failure=(
+                event_logging.interpreter_endpoint_failure
+            ),
         )
         action = "submit_interpretation"
         value = result.value
