@@ -288,10 +288,9 @@ _SPOOL_IMPLEMENTATION = AnalysisImplementation(
     hello_description_path=Path("/fixture/spool-hello.md"),
     prepare=partial(_prepare_spool_binding, _SPOOL_CONFIG),
 )
-_IMPLEMENTATIONS = (_UNIX_IMPLEMENTATION, _SPOOL_IMPLEMENTATION)
 PRODUCT = ProviderProduct(
     product_id=_PRODUCT_ID,
-    implementations=_IMPLEMENTATIONS,
+    implementations=(_UNIX_IMPLEMENTATION, _SPOOL_IMPLEMENTATION),
     decode_document=_decode_product,
 )
 

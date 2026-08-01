@@ -8,6 +8,7 @@ from typing import cast
 
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
+    AnalysisImplementationIdentity,
     AnalysisImplementationPreparationError,
     PreparedAnalysisRuntime,
     prepare_document_analysis_implementation,
@@ -31,7 +32,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     POLICY_PATH,
     parse_e01_analysis_failure_policy,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.identity import IDENTITY
+from magnet_provider_bindings.e_01_jvae_nmrexp.identity import (
+    ANALYSIS_KIND_REF,
+    IMPLEMENTATION_REF,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     MAX_RESULT_BYTES,
     RESULT_SCHEMA_ID,
@@ -40,21 +44,22 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
     E01Runtime,
 )
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
+    RUNNER_CONTRACT_ID,
+    RUNNER_REF,
     RUNNER_SOCKET_NAME,
 )
 
 
-_IMPLEMENTATION_REF = IDENTITY.implementation_ref
 _E01_BINDING_DOCUMENT = LocalDocumentSpec(
-    Path(f"/run/config/magnet-provider/implementations/{_IMPLEMENTATION_REF}.toml"),
+    Path(f"/run/config/magnet-provider/implementations/{IMPLEMENTATION_REF}.toml"),
     MAXIMUM_DOCUMENT_BYTES,
 )
 _INTERPRETER_CONFIG_PATH = Path(
-    f"/run/secrets/magnet-provider/implementations/{_IMPLEMENTATION_REF}/"
+    f"/run/secrets/magnet-provider/implementations/{IMPLEMENTATION_REF}/"
     "openai-chat-completions.d"
 )
 _RUNNER_SOCKET_PATH = (
-    Path("/run/magnet/implementations") / _IMPLEMENTATION_REF / RUNNER_SOCKET_NAME
+    Path("/run/magnet/implementations") / IMPLEMENTATION_REF / RUNNER_SOCKET_NAME
 )
 
 
@@ -132,7 +137,12 @@ def _parse_failure_policy(raw: bytes) -> AnalysisFailurePolicy:
 
 
 E01_IMPLEMENTATION = AnalysisImplementation(
-    identity=IDENTITY,
+    identity=AnalysisImplementationIdentity(
+        implementation_ref=IMPLEMENTATION_REF,
+        analysis_kind_ref=ANALYSIS_KIND_REF,
+        runner_ref=RUNNER_REF,
+        runner_contract_id=RUNNER_CONTRACT_ID,
+    ),
     result_schema_id=RESULT_SCHEMA_ID,
     maximum_result_bytes=MAX_RESULT_BYTES,
     failure_policy_path=POLICY_PATH,

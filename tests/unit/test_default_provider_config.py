@@ -35,7 +35,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
         self.assertEqual(plan.config_schema_id, "magnet.provider.process.config.v1-2")
         self.assertIs(plan.lanes[0].implementation, E01_IMPLEMENTATION)
 
-    def test_lane_reads_and_prepares_its_e01_document(self) -> None:
+    def test_implementation_reads_and_prepares_its_e01_document(self) -> None:
         with patch(
             "magnet_provider.analysis_implementation.read_bounded_regular_file",
             return_value=_E01_CONFIG,
@@ -49,7 +49,7 @@ class DefaultProviderConfigTests(unittest.TestCase):
             maximum_bytes=8192,
         )
 
-    def test_lane_redacts_invalid_e01_document(self) -> None:
+    def test_implementation_redacts_invalid_e01_document(self) -> None:
         private = b'private_path = "/secret/config.toml"'
         with patch(
             "magnet_provider.analysis_implementation.read_bounded_regular_file",
