@@ -44,18 +44,17 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   process-facing processor, child-lifetime, and cleanup-evidence contract.
 - `~/repos/magnet-deploy/magnet_provider/analysis_implementation.py` owns the
-  implementation-identity contract, named runtime owner, and validated
-  authority/runtime binding.
-- `~/repos/magnet-deploy/magnet_provider/analysis_implementation_definition.py` owns the
-  immutable declaration contract consumed by the process root.
+  semantic identity, result and failure-policy contracts, terminal-state and
+  hello metadata, resource-free preparation entry point, named runtime owner,
+  and validated authority/runtime binding.
 - `~/repos/magnet-deploy/magnet_provider/analysis_lane.py` pairs one selected
-  definition with its generic lane policy and resource-free binding preparer;
-  its live context retains the bound runtime and borrowed process ports without
-  acquiring their cleanup authority.
+  implementation with its generic lane policy; its live context retains the
+  bound runtime and borrowed process ports without acquiring their cleanup
+  authority.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
   implementation tuple selected for one provider product.
 - `~/repos/magnet-deploy/products/default/provider/magnet_provider_products/default/__init__.py`
-  is the production composition root and selects the E01 definition.
+  is the production composition root and selects the E01 implementation.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
   single-slot record, crash-safe replacement, process-lifetime exclusion, and
   reconstruction through the existing complete/fail command types.
@@ -82,7 +81,7 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
   persisted signing-credential document contract.
 - `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
-  file loading, consumption of the product-selected definitions, initial
+  file loading, consumption of the product-selected implementations, initial
   readiness, per-implementation serial admission, status, signals, bounded
   drain, and parent cleanup order. It contains no E01 implementation import.
 
@@ -169,8 +168,8 @@ Caller progress
     processor does not learn HTTP or attempt identity.
 
 Runtime lifetime
-    `magnet_provider/provider_process.py` invokes each selected definition's
-    construction hooks and owns its serial admission task, pacing, lifecycle
+    `magnet_provider/provider_process.py` invokes each selected implementation's
+    preparation entry point and owns its serial admission task, pacing, lifecycle
     status, stop requests, exit status, and cleanup order. Lane polling remains
     private in this module because all of its decisions immediately change
     process state or lifetime.
@@ -178,7 +177,7 @@ Runtime lifetime
 Persisted startup documents
     `magnet_provider/startup_documents.py` parses configuration and signing
     credentials from already-bounded bytes. The process root remains the owner
-    of paths and safe file reads. The product-selected definition interprets
+    of paths and safe file reads. The product-selected implementation interprets
     its binding document and prepares its runtime. This prevents production
     startup and preflight from interpreting the same documents differently
     without hiding model choice in a generic settings module.
@@ -629,7 +628,7 @@ their fixed public messages. Runtime loads each implementation's policy when
 that lane prepares after retained-terminal recovery; preflight prepares every
 implementation immediately.
 
-Each implementation definition names its `about/hello.md` presentation file.
+Each implementation names its `about/hello.md` presentation file.
 The publisher rereads those files in product order for every complete hello;
 hello delivery is best-effort presence evidence and does not gate lane
 readiness.

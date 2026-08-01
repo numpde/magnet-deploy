@@ -32,7 +32,7 @@ The authenticated credential supplies provider identity. The named provider
 deployment owns its display name, service description, and publication
 interval.
 
-Each `AnalysisImplementationDefinition` will own the path to an
+Each `AnalysisImplementation` owns the path to an
 `about/hello.md` description paired with its existing `analysis_kind_ref`. The
 process will read that file for every publication. Changes made through an
 independently authorized container or mount mechanism will therefore be
@@ -69,8 +69,8 @@ Minimal implementation sequence
    method.
 3. [done] Add provider presentation and one publication interval to shared
    operator configuration.
-4. [done] Add one reloadable offering-description path to each implementation
-   definition; the existing request validator owns the description bound.
+4. [done] Add one reloadable offering-description path to each implementation;
+   the existing request validator owns the description bound.
 5. [done] Run one aggregate publisher beside the product lanes under
    parent-owned cancellation and cleanup.
 6. [done] Prove product order, repeated file reads and publication,

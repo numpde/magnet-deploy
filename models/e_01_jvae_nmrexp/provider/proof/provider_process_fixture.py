@@ -44,7 +44,7 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_DEFINITION
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_IMPLEMENTATION
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     RESULT_SCHEMA_ID,
@@ -372,7 +372,7 @@ class _ServerAHandler(_BaseHandler):
             analysis_offerings=(
                 ProviderHelloAnalysisOffering(
                     analysis_kind_ref=ANALYSIS_KIND_REF,
-                    description=E01_DEFINITION.hello_description_path.read_text(
+                    description=E01_IMPLEMENTATION.hello_description_path.read_text(
                         encoding="utf-8"
                     ),
                 ),

@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import Mock, patch
 
-from magnet_provider.analysis_implementation_definition import AnalysisImplementationPreparationError
+from magnet_provider.analysis_implementation import AnalysisImplementationPreparationError
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
@@ -61,7 +61,7 @@ class E01BindingConfigTests(unittest.TestCase):
                 interpretation_timeout_seconds=float("inf"),
             )
 
-class E01AnalysisImplementationDefinitionTests(unittest.TestCase):
+class E01BindingTests(unittest.TestCase):
     def test_constructs_runtime_only_when_invoked(self) -> None:
         runtime = object()
         with patch(f"{_BINDING_MODULE}.E01Runtime", return_value=runtime) as build:

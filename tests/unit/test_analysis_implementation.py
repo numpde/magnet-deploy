@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
 
 from magnet_provider.analysis_implementation import (
+    AnalysisImplementation,
+    AnalysisImplementationPreparationError,
     BoundAnalysisImplementation,
     AnalysisImplementationIdentity,
     NamedAnalysisRuntimeOwner,
+    prepare_document_analysis_implementation,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -14,6 +19,11 @@ from magnet_provider.controller import (
     RunAuthority,
 )
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
+from magnet_provider.local_input import (
+    LocalDocumentSpec,
+    LocalInputFailureReason,
+    LocalInputSnapshotError,
+)
 
 _ANALYSIS_KIND = "fixture_analysis"
 
@@ -78,6 +88,48 @@ class AnalysisImplementationIdentityTests(unittest.TestCase):
                 values = {**_identity_values(valid), field: value}
                 AnalysisImplementationIdentity(**values)
 
+
+class AnalysisImplementationTests(unittest.TestCase):
+    def test_rejects_invalid_terminal_state_slot(self) -> None:
+        for value in (
+            "../escape",
+            "terminal-intent.fixture.v1",
+            "terminal-intent.fixture.v1.json.lock",
+            "terminal-intent.fixture.v1.json.pending",
+        ):
+            with self.subTest(value=value), self.assertRaises(
+                (TypeError, ValueError)
+            ):
+                _implementation(terminal_state_slot=value)
+
+
+class AnalysisImplementationPreparationErrorTests(unittest.TestCase):
+    def test_rejects_unrenderable_evidence(self) -> None:
+        invalid = ("", "Upper", "two words", "line\nbreak", "a" * 65)
+        for value in invalid:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                AnalysisImplementationPreparationError(
+                    stage=value,
+                    reason="invalid_configuration",
+                )
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                AnalysisImplementationPreparationError(
+                    stage="endpoint_specs",
+                    reason=value,
+                )
+
+    def test_document_preparer_exports_only_closed_mechanical_reason(self) -> None:
+        document = LocalDocumentSpec(Path("/config/binding.toml"), 64)
+        with patch(
+            "magnet_provider.analysis_implementation.read_bounded_regular_file",
+            side_effect=LocalInputSnapshotError(LocalInputFailureReason.TOO_LARGE),
+        ), self.assertRaises(AnalysisImplementationPreparationError) as raised:
+            prepare_document_analysis_implementation(document, Mock())
+
+        self.assertEqual(raised.exception.stage, "binding_document")
+        self.assertEqual(raised.exception.reason, "too_large")
+
+
 class BoundAnalysisImplementationTests(unittest.IsolatedAsyncioTestCase):
     def test_rejects_kind_mismatch_without_claiming_cleanup(self) -> None:
         for authority_kind, processor_kind in (
@@ -126,6 +178,20 @@ def _identity() -> AnalysisImplementationIdentity:
         runner_ref="fixture_runner",
         runner_contract_id="fixture.runner.v1",
     )
+
+
+def _implementation(**changes: object) -> AnalysisImplementation:
+    values = {
+        "identity": _identity(),
+        "result_schema_id": "fixture.result.v1",
+        "maximum_result_bytes": 1024,
+        "failure_policy_path": Path("/reviewed/failure-policy.toml"),
+        "parse_failure_policy": Mock(),
+        "terminal_state_slot": "terminal-intent.fixture.v1.json",
+        "hello_description_path": Path("/reviewed/about/hello.md"),
+        "prepare": Mock(),
+    }
+    return AnalysisImplementation(**{**values, **changes})
 
 
 def _owner(

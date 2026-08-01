@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from magnet_provider.analysis_lane import AnalysisLaneSpec
-from magnet_provider.analysis_implementation_definition import (
-    ProductAnalysisImplementation,
-)
+from magnet_provider.analysis_implementation import AnalysisImplementation
+from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.process_config_v1_2 import SCHEMA_ID, decode_provider_policy_v1_2
 from magnet_provider.provider_product import ProviderExecutionPlan
 
@@ -14,10 +12,10 @@ def decode_default_config(
     raw: bytes,
     *,
     product_id: str,
-    implementations: tuple[ProductAnalysisImplementation, ...],
+    implementations: tuple[AnalysisImplementation, ...],
 ) -> ProviderExecutionPlan:
     implementation_refs = tuple(
-        item.definition.identity.implementation_ref for item in implementations
+        item.identity.implementation_ref for item in implementations
     )
     decoded = decode_provider_policy_v1_2(
         raw,
@@ -25,7 +23,7 @@ def decode_default_config(
         expected_implementation_refs=implementation_refs,
     )
     lanes = tuple(
-        AnalysisLaneSpec(implementation, policy)
+        ConfiguredAnalysisLane(implementation, policy)
         for implementation, policy in zip(implementations, decoded.policies)
     )
     return ProviderExecutionPlan(

@@ -16,16 +16,13 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from magnet_provider.analysis_implementation import (
+    AnalysisImplementation,
     BoundAnalysisImplementation,
     AnalysisImplementationIdentity,
     NamedAnalysisRuntimeOwner,
-)
-from magnet_provider.analysis_implementation_definition import (
-    AnalysisImplementationDefinition,
     PreparedAnalysisRuntime,
-    ProductAnalysisImplementation,
 )
-from magnet_provider.analysis_lane import AnalysisLaneSpec
+from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
@@ -79,24 +76,6 @@ _UNIX_IDENTITY = AnalysisImplementationIdentity(
 _SPOOL_IDENTITY = AnalysisImplementationIdentity(
     "spool_fixture", "spool_analysis", "spool_worker", "spool.worker.v1"
 )
-_UNIX_DEFINITION = AnalysisImplementationDefinition(
-    _UNIX_IDENTITY,
-    "fixture.unix.result.v1",
-    1024,
-    Path("/fixture/unix-policy.toml"),
-    lambda _raw: _FAILURE_POLICY,
-    "terminal-intent.unix-fixture.v1.json",
-    Path("/fixture/unix-hello.md"),
-)
-_SPOOL_DEFINITION = AnalysisImplementationDefinition(
-    _SPOOL_IDENTITY,
-    "fixture.spool.result.v1",
-    1024,
-    Path("/fixture/spool-policy.toml"),
-    lambda _raw: _FAILURE_POLICY,
-    "terminal-intent.spool-fixture.v1.json",
-    Path("/fixture/spool-hello.md"),
-)
 _SHARED_POLICY = ProviderSharedPolicy(
     server_a_origin="https://api.example.test",
     server_a_http_io_timeout_seconds=30,
@@ -123,7 +102,7 @@ def _decode_product(
     raw: bytes,
     *,
     product_id: str,
-    implementations: tuple[ProductAnalysisImplementation, ...],
+    implementations: tuple[AnalysisImplementation, ...],
 ) -> ProviderExecutionPlan:
     document = tomllib.loads(raw.decode("utf-8"))
     if product_id != _PRODUCT_ID:
@@ -135,7 +114,10 @@ def _decode_product(
     return ProviderExecutionPlan(
         config_schema_id="heterogeneous.fixture.v1",
         shared=_SHARED_POLICY,
-        lanes=tuple(AnalysisLaneSpec(item, _LANE_POLICY) for item in implementations),
+        lanes=tuple(
+            ConfiguredAnalysisLane(item, _LANE_POLICY)
+            for item in implementations
+        ),
     )
 
 
@@ -202,7 +184,7 @@ class _UnixRuntime:
         self.boot = _Boot()
         self.processor = _Processor(
             _UNIX_IDENTITY.analysis_kind_ref,
-            _UNIX_DEFINITION.result_schema_id,
+            _UNIX_IMPLEMENTATION.result_schema_id,
             self._ready,
         )
 
@@ -236,7 +218,7 @@ class _SpoolRuntime:
         self.closed = False
         self.processor = _Processor(
             _SPOOL_IDENTITY.analysis_kind_ref,
-            _SPOOL_DEFINITION.result_schema_id,
+            _SPOOL_IMPLEMENTATION.result_schema_id,
             self._ready,
         )
 
@@ -286,16 +268,27 @@ def _prepare_spool_runtime(config: _SpoolInput, runtime: object) -> None:
 _DOCUMENT = tomllib.loads(_CONFIG.decode("utf-8"))
 _UNIX_CONFIG = _unix_input(_DOCUMENT["unix_session"])
 _SPOOL_CONFIG = _spool_input(_DOCUMENT["spool"])
-_IMPLEMENTATIONS = (
-    ProductAnalysisImplementation(
-        _UNIX_DEFINITION,
-        partial(_prepare_unix_binding, _UNIX_CONFIG),
-    ),
-    ProductAnalysisImplementation(
-        _SPOOL_DEFINITION,
-        partial(_prepare_spool_binding, _SPOOL_CONFIG),
-    ),
+_UNIX_IMPLEMENTATION = AnalysisImplementation(
+    identity=_UNIX_IDENTITY,
+    result_schema_id="fixture.unix.result.v1",
+    maximum_result_bytes=1024,
+    failure_policy_path=Path("/fixture/unix-policy.toml"),
+    parse_failure_policy=lambda _raw: _FAILURE_POLICY,
+    terminal_state_slot="terminal-intent.unix-fixture.v1.json",
+    hello_description_path=Path("/fixture/unix-hello.md"),
+    prepare=partial(_prepare_unix_binding, _UNIX_CONFIG),
 )
+_SPOOL_IMPLEMENTATION = AnalysisImplementation(
+    identity=_SPOOL_IDENTITY,
+    result_schema_id="fixture.spool.result.v1",
+    maximum_result_bytes=1024,
+    failure_policy_path=Path("/fixture/spool-policy.toml"),
+    parse_failure_policy=lambda _raw: _FAILURE_POLICY,
+    terminal_state_slot="terminal-intent.spool-fixture.v1.json",
+    hello_description_path=Path("/fixture/spool-hello.md"),
+    prepare=partial(_prepare_spool_binding, _SPOOL_CONFIG),
+)
+_IMPLEMENTATIONS = (_UNIX_IMPLEMENTATION, _SPOOL_IMPLEMENTATION)
 PRODUCT = ProviderProduct(
     product_id=_PRODUCT_ID,
     implementations=_IMPLEMENTATIONS,

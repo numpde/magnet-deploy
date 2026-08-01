@@ -6,12 +6,13 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from magnet_provider.analysis_runtime import AnalysisRuntime
-from magnet_provider.analysis_implementation_definition import (
+from magnet_provider.analysis_implementation import (
+    AnalysisImplementation,
     AnalysisImplementationPreparationError,
-    AnalysisImplementationDefinition,
     PreparedAnalysisRuntime,
+    prepare_document_analysis_implementation,
 )
+from magnet_provider.analysis_runtime import AnalysisRuntime
 from magnet_provider.controller import AnalysisFailurePolicy
 from magnet_provider.local_input import LocalDocumentSpec
 from magnet_provider.openai_chat_interpreter import (
@@ -44,7 +45,7 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
 
 
 _IMPLEMENTATION_REF = IDENTITY.implementation_ref
-E01_BINDING_DOCUMENT = LocalDocumentSpec(
+_E01_BINDING_DOCUMENT = LocalDocumentSpec(
     Path(f"/run/config/magnet-provider/implementations/{_IMPLEMENTATION_REF}.toml"),
     MAXIMUM_DOCUMENT_BYTES,
 )
@@ -93,7 +94,7 @@ def prepare_e01_binding(
     )
 
 
-def prepare_e01_binding_document(
+def _prepare_e01_binding_document(
     raw: bytes,
 ) -> PreparedAnalysisRuntime:
     try:
@@ -130,7 +131,7 @@ def _parse_failure_policy(raw: bytes) -> AnalysisFailurePolicy:
         ) from None
 
 
-E01_DEFINITION = AnalysisImplementationDefinition(
+E01_IMPLEMENTATION = AnalysisImplementation(
     identity=IDENTITY,
     result_schema_id=RESULT_SCHEMA_ID,
     maximum_result_bytes=MAX_RESULT_BYTES,
@@ -138,4 +139,9 @@ E01_DEFINITION = AnalysisImplementationDefinition(
     parse_failure_policy=_parse_failure_policy,
     terminal_state_slot="terminal-intent.v1.json",
     hello_description_path=Path(__file__).with_name("about") / "hello.md",
+    prepare=partial(
+        prepare_document_analysis_implementation,
+        _E01_BINDING_DOCUMENT,
+        _prepare_e01_binding_document,
+    ),
 )

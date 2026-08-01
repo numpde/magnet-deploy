@@ -6,12 +6,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock
 
-from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
-from magnet_provider.analysis_implementation_definition import (
-    AnalysisImplementationDefinition,
-    ProductAnalysisImplementation,
+from magnet_provider.analysis_implementation import (
+    AnalysisImplementation,
+    AnalysisImplementationIdentity,
 )
-from magnet_provider.analysis_lane import AnalysisLaneSpec
+from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import (
     ProviderExecutionPlan,
@@ -25,18 +24,18 @@ from magnet_provider.run_generation import CreatedAtWindow
 _DECODER = Mock()
 
 
-def _definition(
+def _implementation(
     *,
     implementation_ref: str = "fixture",
     analysis_kind_ref: str = "fixture_analysis",
-) -> AnalysisImplementationDefinition:
+) -> AnalysisImplementation:
     identity = AnalysisImplementationIdentity(
         implementation_ref,
         analysis_kind_ref,
         f"{implementation_ref}_runner",
         f"{implementation_ref}.runner.v1",
     )
-    return AnalysisImplementationDefinition(
+    return AnalysisImplementation(
         identity=identity,
         result_schema_id=f"{implementation_ref}.result.v1",
         maximum_result_bytes=1,
@@ -44,16 +43,11 @@ def _definition(
         parse_failure_policy=Mock(),
         terminal_state_slot=f"terminal-intent.{implementation_ref}.v1.json",
         hello_description_path=Path(f"/{implementation_ref}.hello.md"),
+        prepare=Mock(),
     )
 
 
-def _implementation(
-    definition: AnalysisImplementationDefinition,
-) -> ProductAnalysisImplementation:
-    return ProductAnalysisImplementation(definition, Mock())
-
-
-def _lane(implementation: ProductAnalysisImplementation) -> AnalysisLaneSpec:
+def _lane(implementation: AnalysisImplementation) -> ConfiguredAnalysisLane:
     policy = AnalysisLanePolicy(
         generation_id="fixture-generation",
         generation_scope=CreatedAtWindow(datetime(2026, 7, 17, tzinfo=UTC)),
@@ -64,7 +58,7 @@ def _lane(implementation: ProductAnalysisImplementation) -> AnalysisLaneSpec:
         analysis_unavailable_initial_retry_interval_seconds=1,
         analysis_unavailable_maximum_retry_interval_seconds=1,
     )
-    return AnalysisLaneSpec(implementation, policy)
+    return ConfiguredAnalysisLane(implementation, policy)
 
 
 def _shared_policy() -> ProviderSharedPolicy:
@@ -80,12 +74,12 @@ def _shared_policy() -> ProviderSharedPolicy:
 
 
 def _two_implementation_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
-    first = _definition()
-    second = _definition(
+    first = _implementation()
+    second = _implementation(
         implementation_ref="other",
         analysis_kind_ref="other_analysis",
     )
-    implementations = (_implementation(first), _implementation(second))
+    implementations = (first, second)
     product = ProviderProduct(
         product_id="fixture",
         implementations=implementations,
@@ -113,10 +107,10 @@ class ProviderProductTests(unittest.TestCase):
         )
 
     def test_rejects_duplicate_implementation_refs_and_analysis_kinds(self) -> None:
-        first = _definition()
+        first = _implementation()
         for second, reason in (
-            (_definition(analysis_kind_ref="other_analysis"), "implementation refs"),
-            (_definition(implementation_ref="other"), "analysis kinds"),
+            (_implementation(analysis_kind_ref="other_analysis"), "implementation refs"),
+            (_implementation(implementation_ref="other"), "analysis kinds"),
         ):
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
@@ -124,16 +118,16 @@ class ProviderProductTests(unittest.TestCase):
                 ProviderProduct(
                     product_id="fixture",
                     implementations=(
-                        _implementation(first),
-                        _implementation(second),
+                        first,
+                        second,
                     ),
                     decode_document=_DECODER,
                 )
 
     def test_rejects_duplicate_terminal_state_slots(self) -> None:
-        first = _definition()
+        first = _implementation()
         second = replace(
-            _definition(
+            _implementation(
                 implementation_ref="other",
                 analysis_kind_ref="other_analysis",
             ),
@@ -144,8 +138,8 @@ class ProviderProductTests(unittest.TestCase):
             ProviderProduct(
                 product_id="fixture",
                 implementations=(
-                    _implementation(first),
-                    _implementation(second),
+                    first,
+                    second,
                 ),
                 decode_document=_DECODER,
             )
@@ -153,18 +147,15 @@ class ProviderProductTests(unittest.TestCase):
     def test_product_plan_rejects_implementation_drift(self) -> None:
         product, matching = _two_implementation_plan()
         first, _second = product.implementations
-        third = _definition(
+        third = _implementation(
             implementation_ref="third",
             analysis_kind_ref="third_analysis",
         )
-        replacement_preparer = ProductAnalysisImplementation(
-            first.definition,
-            Mock(),
-        )
+        replacement_preparer = replace(first, prepare=Mock())
         for lanes in (
             (matching.lanes[1], matching.lanes[0]),
             (_lane(first),),
-            (*matching.lanes, _lane(_implementation(third))),
+            (*matching.lanes, _lane(third)),
             (_lane(replacement_preparer), matching.lanes[1]),
         ):
             with self.assertRaisesRegex(ValueError, "product order"):

@@ -31,9 +31,12 @@ from typing import cast, NoReturn, TypeAlias, TypeVar
 import httpx
 
 from magnet_provider.analysis_implementation import (
+    AnalysisImplementation,
+    AnalysisImplementationPreparationError,
     BoundAnalysisImplementation,
     AnalysisImplementationIdentity,
     NamedAnalysisRuntimeOwner,
+    PreparedAnalysisRuntime,
 )
 from magnet_provider.analysis_runtime import (
     AnalysisRuntimeCleanupError,
@@ -44,15 +47,10 @@ from magnet_provider.attempt_outcome import (
     PreparedAttemptComplete,
     PreparedAttemptFail,
 )
-from magnet_provider.analysis_implementation_definition import (
-    AnalysisImplementationPreparationError,
-    AnalysisImplementationDefinition,
-    PreparedAnalysisRuntime,
-)
 from magnet_provider.analysis_lane import (
     AnalysisLanePace as _Pace,
-    AnalysisLaneSpec,
     AnalysisLaneStatusBoard,
+    ConfiguredAnalysisLane,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -639,7 +637,7 @@ async def _close_analysis_runtimes(
 
 @dataclass(slots=True)
 class _AnalysisRuntimeBinding:
-    spec: AnalysisLaneSpec
+    spec: ConfiguredAnalysisLane
     credential: ProviderSigningCredential
     runtime_owner: NamedAnalysisRuntimeOwner | None = field(init=False, default=None)
 
@@ -657,7 +655,7 @@ class _AnalysisRuntimeBinding:
     ) -> NamedAnalysisRuntimeOwner:
         """Retain ownership before preparation can acquire partial resources."""
 
-        identity = self.spec.implementation.definition.identity
+        identity = self.spec.implementation.identity
         # One activation attempt spans construction and resource preparation.
         # Use one policy snapshot for either failure boundary.
         event_logging = ProviderEventLogging.load()
@@ -697,7 +695,7 @@ class _AnalysisLaneResources:
 
     @property
     def identity(self) -> AnalysisImplementationIdentity:
-        return self.binding.spec.implementation.definition.identity
+        return self.binding.spec.implementation.identity
 
 
 async def _run_analysis_lane(
@@ -716,7 +714,7 @@ async def _run_analysis_lane(
     # Retained API work does not require new-analysis authority or model
     # resources. Retire that older obligation before invoking the binder.
     recovery_exit = await _recover_terminal_intent(
-        identity=spec.implementation.definition.identity,
+        identity=spec.implementation.identity,
         terminal_intents=terminal_intents,
         provider_client=provider_client,
         status_board=status_board,
@@ -727,7 +725,7 @@ async def _run_analysis_lane(
     if recovery_exit is not None:
         return recovery_exit
     status_board.set_terminal_redelivery(
-        spec.implementation.definition.identity.implementation_ref,
+        spec.implementation.identity.implementation_ref,
         False,
     )
     # A signal can race the empty/reconciled result. Do not bind the model once
@@ -884,7 +882,7 @@ async def _run_provider(
     stop_event = asyncio.Event()
     status_board = _ProviderStatusBoard(
         _STATUS_PATH,
-        tuple(item.definition.identity.implementation_ref for item in product.implementations),
+        tuple(item.identity.implementation_ref for item in product.implementations),
         stop_event,
     )
     loop = asyncio.get_running_loop()
@@ -909,7 +907,7 @@ async def _run_provider(
                     _AnalysisRuntimeBinding(spec, credential),
                     FileTerminalIntentStore(
                         _TERMINAL_INTENT_DIRECTORY
-                        / spec.implementation.definition.terminal_state_slot,
+                        / spec.implementation.terminal_state_slot,
                         server_a_origin=provider_client.origin,
                         provider_ref=credential.provider_ref,
                     ),
@@ -1012,14 +1010,13 @@ def _bind_analysis_implementation(
 
 
 def _prepare_analysis_implementation(
-    spec: AnalysisLaneSpec,
+    spec: ConfiguredAnalysisLane,
 ) -> PreparedAnalysisRuntime:
-    definition = spec.implementation.definition
     try:
         return spec.implementation.prepare()
     except AnalysisImplementationPreparationError as error:
         raise _AnalysisImplementationPreparationStartupError(
-            definition.identity,
+            spec.implementation.identity,
             error,
         ) from None
 
@@ -1067,10 +1064,10 @@ def _prepare_product_hello(
     offerings = tuple(
         ProviderHelloAnalysisOffering(
             analysis_kind_ref=(
-                implementation.definition.identity.analysis_kind_ref
+                implementation.identity.analysis_kind_ref
             ),
             description=_read_regular_file(
-                implementation.definition.hello_description_path,
+                implementation.hello_description_path,
                 maximum_bytes=(
                     4 * MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS
                 ),
@@ -1118,26 +1115,26 @@ def _load_startup_inputs(
 
 
 def _prepare_lane_binding(
-    spec: AnalysisLaneSpec,
+    spec: ConfiguredAnalysisLane,
     credential: ProviderSigningCredential,
 ) -> tuple[PreparedAnalysisRuntime, RunAuthority]:
     """Validate one binding and authority without acquiring runtime resources."""
 
-    definition = spec.implementation.definition
-    failure_policy = _load_failure_policy(definition)
+    implementation = spec.implementation
+    failure_policy = _load_failure_policy(implementation)
     prepared = _prepare_analysis_implementation(spec)
     authority = _construct_run_authority(
-        definition, spec.policy, credential, failure_policy
+        implementation, spec.policy, credential, failure_policy
     )
     return prepared, authority
 
 
 def _load_failure_policy(
-    definition: AnalysisImplementationDefinition,
+    implementation: AnalysisImplementation,
 ) -> AnalysisFailurePolicy:
     try:
         raw = _read_regular_file(
-            definition.failure_policy_path,
+            implementation.failure_policy_path,
             maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
         )
     except ValueError:
@@ -1146,35 +1143,35 @@ def _load_failure_policy(
             reason="input_unavailable",
         )
         raise _AnalysisImplementationPreparationStartupError(
-            definition.identity, error
+            implementation.identity, error
         ) from None
     try:
-        return definition.parse_failure_policy(raw)
+        return implementation.parse_failure_policy(raw)
     except AnalysisImplementationPreparationError as error:
         # Bindings own semantic interpretation. Generic code accepts only
         # their reviewed codes; arbitrary parser text remains a fatal defect.
         raise _AnalysisImplementationPreparationStartupError(
-            definition.identity,
+            implementation.identity,
             error,
         ) from None
 
 
 def _construct_run_authority(
-    definition: AnalysisImplementationDefinition,
+    implementation: AnalysisImplementation,
     policy: AnalysisLanePolicy,
     credential: ProviderSigningCredential,
     failure_policy: AnalysisFailurePolicy,
 ) -> RunAuthority:
     generation = RunGenerationIdentity(
         provider_ref=credential.provider_ref,
-        analysis_kind_ref=definition.identity.analysis_kind_ref,
+        analysis_kind_ref=implementation.identity.analysis_kind_ref,
         generation_id=policy.generation_id,
         scope=policy.generation_scope,
     )
     return RunAuthority(
         generation=generation,
-        result_schema_id=definition.result_schema_id,
-        maximum_result_bytes=definition.maximum_result_bytes,
+        result_schema_id=implementation.result_schema_id,
+        maximum_result_bytes=implementation.maximum_result_bytes,
         failure_policy=failure_policy,
     )
 

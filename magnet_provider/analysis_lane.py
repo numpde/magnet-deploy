@@ -7,9 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias
 
-from magnet_provider.analysis_implementation_definition import (
-    ProductAnalysisImplementation,
-)
+from magnet_provider.analysis_implementation import AnalysisImplementation
 from magnet_provider.provider_policy import AnalysisLanePolicy
 
 
@@ -49,8 +47,8 @@ class AnalysisLaneStatusBoard(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class AnalysisLaneSpec:
+class ConfiguredAnalysisLane:
     """Bind one product implementation to its decoded generic lane policy."""
 
-    implementation: ProductAnalysisImplementation
+    implementation: AnalysisImplementation
     policy: AnalysisLanePolicy

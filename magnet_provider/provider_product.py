@@ -6,10 +6,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from magnet_provider.analysis_lane import AnalysisLaneSpec
-from magnet_provider.analysis_implementation_definition import (
-    ProductAnalysisImplementation,
-)
+from magnet_provider.analysis_implementation import AnalysisImplementation
+from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.provider_policy import ProviderSharedPolicy
 
 
@@ -21,7 +19,7 @@ class ProviderConfigDecoder(Protocol):
         raw: bytes,
         *,
         product_id: str,
-        implementations: tuple[ProductAnalysisImplementation, ...],
+        implementations: tuple[AnalysisImplementation, ...],
     ) -> ProviderExecutionPlan: ...
 
 
@@ -31,13 +29,13 @@ class ProviderExecutionPlan:
 
     config_schema_id: str
     shared: ProviderSharedPolicy
-    lanes: tuple[AnalysisLaneSpec, ...]
+    lanes: tuple[ConfiguredAnalysisLane, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class ProviderProduct:
     product_id: str
-    implementations: tuple[ProductAnalysisImplementation, ...]
+    implementations: tuple[AnalysisImplementation, ...]
     decode_document: ProviderConfigDecoder
 
     def __post_init__(self) -> None:
@@ -57,7 +55,7 @@ def provider_contract_inventory(product: ProviderProduct) -> bytes:
     """Render the runner contracts selected by this exact product."""
 
     identities = (
-        implementation.definition.identity
+        implementation.identity
         for implementation in product.implementations
     )
     implementations: list[JsonValue] = [
@@ -74,12 +72,15 @@ def provider_contract_inventory(product: ProviderProduct) -> bytes:
 
 
 def _require_unique_product_facts(product: ProviderProduct) -> None:
-    definitions = tuple(item.definition for item in product.implementations)
-    keys = tuple(item.identity.implementation_ref for item in definitions)
-    analysis_kinds = tuple(
-        item.identity.analysis_kind_ref for item in definitions
+    keys = tuple(
+        item.identity.implementation_ref for item in product.implementations
     )
-    state_slots = tuple(item.terminal_state_slot for item in definitions)
+    analysis_kinds = tuple(
+        item.identity.analysis_kind_ref for item in product.implementations
+    )
+    state_slots = tuple(
+        item.terminal_state_slot for item in product.implementations
+    )
     _require_unique(keys, "implementation refs")
     _require_unique(analysis_kinds, "analysis kinds")
     _require_unique(state_slots, "terminal state slots")
