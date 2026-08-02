@@ -89,11 +89,18 @@ Current, implemented boundaries:
   persisted signing-credential document contract.
 - `~/repos/magnet-deploy/magnet_provider/provider_status.py` owns status
   projection, precedence, bounded reading, and atomic mode-0600 publication.
+- `~/repos/magnet-deploy/magnet_provider/provider_supervision.py` owns
+  concurrent operation outcomes, stop-aware pacing, graceful drain, and forced
+  cutoff.
+- `~/repos/magnet-deploy/magnet_provider/provider_cleanup.py` owns cleanup
+  evidence, cancellation shielding, Server A and lane-service teardown,
+  response cleanup joining, terminal-store closure, and signal removal.
 - `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
   file loading, consumption of the product-selected implementations, shared
-  clients, lane-service composition, hello publication, process operations,
-  signals, bounded drain, and parent cleanup order. It contains no E01
-  implementation import or one-lane lifecycle implementation.
+  clients, lane-service composition, hello publication, signal installation,
+  and invocation of process supervision and cleanup. It contains no E01
+  implementation import, one-lane lifecycle, supervision, or cleanup
+  implementation.
 
 The production deployment now consists of:
 
@@ -805,9 +812,8 @@ private container tmpfs. Failure to publish is fatal; continuing behind stale
 `ready` would be dishonest. This record is ephemeral observation, not a
 heartbeat, durable state, or completion authority. A Docker health check reads
 the same closed codec, bounds reads by the longest allowed record plus newline,
-and accepts only `ready`. Keep that codec private in the process module until
-Docker health becomes its second production consumer; if extraction is then
-useful, move the codec as one complete concern.
+and accepts only `ready`. The complete codec and persistence contract live in
+`provider_status.py`; process commands consume its bounded public reader.
 
 Operator `status` captures one Docker snapshot and reports each container's
 exact identity, image revision, runner target where applicable, state, checkout,
@@ -823,8 +829,10 @@ First implementation shape
 Add files only with these consumers:
 
     magnet_provider/analysis_lane_service.py  one configured lane lifecycle
+    magnet_provider/provider_supervision.py   operations, drain, forced cutoff
+    magnet_provider/provider_cleanup.py       ordered teardown and evidence
     magnet_provider/provider_status.py        status projection and file contract
-    magnet_provider/provider_process.py       process composition and teardown
+    magnet_provider/provider_process.py       startup and process composition
     magnet_provider/provider_product.py       static selection and policy join
     magnet_provider/process_config_v1_2.py    generic process-policy schema
     magnet_provider_products/default/         production composition root
@@ -833,6 +841,8 @@ Add files only with these consumers:
     magnet_provider/terminal_intent.py        one exact durable terminal command
     tests/integration/test_analysis_lane_service.py
                                                 one-lane lifecycle proof
+    tests/unit/test_provider_supervision.py    operation and shutdown proof
+    tests/unit/test_provider_cleanup.py        ordered cleanup proof
     tests/integration/test_provider_process.py real root with controlled ports
     config/provider.toml.example              deployment initialization template
     models/e_01_jvae_nmrexp/provider/e01.toml.example

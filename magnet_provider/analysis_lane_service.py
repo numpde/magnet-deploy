@@ -343,6 +343,8 @@ def _construct_run_authority(
         maximum_result_bytes=implementation.maximum_result_bytes,
         failure_policy=failure_policy,
     )
+
+
 def _report_implementation_activation_failure(
     identity: AnalysisImplementationIdentity,
     *,

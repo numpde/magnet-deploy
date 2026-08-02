@@ -424,7 +424,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "magnet_provider.analysis_lane_service._prepare_lane_activation",
             return_value=(prepared, _fixture_authority(configured.implementation)),
-        ), self.assertLogs("magnet_provider", level="ERROR"):
+        ), self.assertLogs("magnet_provider", level="ERROR") as logs:
             with self.assertRaises(RuntimeError) as first:
                 service.activate(_signing_credential())
             with self.assertRaisesRegex(RuntimeError, "already been attempted"):
@@ -432,6 +432,21 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(first.exception, failure)
         construct_owner.assert_called_once_with()
+        self.assertEqual(
+            [_logged_event(record) for record in logs.records],
+            [
+                (
+                    "ERROR",
+                    {
+                        "provider_event": "analysis_implementation_activation_failed",
+                        "identity.implementation_ref": "e01",
+                        "identity.analysis_kind_ref": "mol_from_1h_peaks",
+                        "reason": "runtime_construction_failed",
+                    },
+                )
+            ],
+        )
+        self.assertNotIn("private constructor failure", logs.records[0].getMessage())
 
 
 class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
@@ -2002,6 +2017,9 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         "magnet_provider.analysis_lane_service.AnalysisLaneService.activate"
                     ) as activate,
                     patch("magnet_provider.analysis_lane_service._admit_serially") as admit,
+                    patch(
+                        "magnet_provider.analysis_implementation.read_bounded_regular_file"
+                    ) as read_binding_document,
                 ):
                     result = await _run_lane_service(
                         **_lane_executor_arguments(resources=resources),
@@ -2010,6 +2028,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result, recovery_exit)
                 activate.assert_not_called()
                 admit.assert_not_called()
+                read_binding_document.assert_not_called()
 
     async def test_lane_executor_observed_stop_does_not_construct_owner(self) -> None:
         stop = asyncio.Event()

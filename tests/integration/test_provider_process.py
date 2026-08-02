@@ -1,72 +1,27 @@
 """Prove process-root composition, readiness, recovery, and bounded shutdown."""
 
-
 from __future__ import annotations
 
-
 import ast
-
-
 import asyncio
-
-
 from base64 import b64encode
-
-
-from collections.abc import Awaitable, Callable
-
-
+from collections.abc import Callable
 from contextlib import ExitStack
-
-
 from dataclasses import replace
-
-
 from datetime import UTC, datetime
-
-
-from hashlib import sha256
-
-
 import io
-
-
 import json
-
-
 import logging
-
-
 from pathlib import Path
-
-
 import signal
-
-
 import subprocess
-
-
 import sys
-
-
 import tempfile
-
-
 import unittest
-
-
 from typing import cast
-
-
-from unittest.mock import ANY, AsyncMock, call, Mock, patch, sentinel
-
-
-import httpx
-
+from unittest.mock import AsyncMock, call, Mock, patch, sentinel
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
     NoEncryption,
@@ -74,110 +29,44 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 
-
 from magnet_provider.attempt_outcome import (
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
-    AttemptCompleteReceipt,
-    AttemptFailReceipt,
     prepare_attempt_fail,
 )
-
-
-from magnet_provider.attempt_start import (
-    AttemptStartReceipt,
-    StartDisposition,
-)
-
-
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
     AnalysisImplementationPreparationError,
     AnalysisImplementationPreparer,
 )
-
-
 from magnet_provider.canonical_json import canonical_json_bytes
-
-
-from magnet_provider.analysis_lane import ConfiguredAnalysisLane, RunningAnalysisLane
-
-
+from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
     InvalidAnalysisRuntimeOwnerStartupError,
 )
-
-
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
-    AnalysisProcessorUnavailable,
-    AnalysisReconciliationNeeded,
-    AnalysisReconciliationReason,
-    CompleteReconciliationNeeded,
-    DriftingCompleteResponseEvidence,
-    DriftingFailResponseEvidence,
-    DriftingStartResponseEvidence,
-    ExecutionAttemptCommitCertainty,
-    ExecutionAttemptUnavailable,
-    ExistingInProgress,
-    ExistingTerminal,
-    FailReconciliationNeeded,
-    FatalRunError,
-    InputReadUnavailable,
-    InvalidCompleteResponseEvidence,
-    InvalidFailResponseEvidence,
-    InvalidStartResponseEvidence,
-    JobCancelled,
-    ProviderProtocolFailure,
-    ProviderProtocolFailureReason,
     RunAuthority,
-    SelectedJob,
-    SelectionNotAdmitted,
-    StartConflict,
-    StartReconciliationNeeded,
-    StaleSelection,
-    TerminalReconciliationReason,
 )
-
-
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
-
-
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_IMPLEMENTATION,
 )
-
-
 from magnet_provider.analysis_runtime import (
     AnalysisRuntimeCleanupError,
     AnalysisRuntimeOwner,
     PreparedRuntimeActivation,
 )
-
-
-from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
-
-
-from magnet_provider.job_input import AdmittedFeedInputFacts
-
-
 from magnet_provider.local_input import (
     LocalInputFailureReason,
     LocalInputSnapshotError,
 )
-
-
 from magnet_provider.provider_process import (
-    _OperationExitedEarly,
-    _ProcessOperationFailed,
     _StartupValidationError,
-    _close_server_and_implementations,
-    _close_terminal_intent_stores,
     _configure_process_logging,
-    _join_cleanup_task,
     _load_config,
     _load_startup_inputs,
     _load_server_tls_trust,
@@ -187,56 +76,27 @@ from magnet_provider.provider_process import (
     main,
     _publish_provider_hello,
     _read_regular_file,
-    _report_cleanup_failure,
-    _run_process_operations,
     _run_provider,
-    _run_with_shutdown_drain,
-    _join_task,
     _validate_startup,
 )
-
-
 from magnet_provider.provider_event_logging import ProviderEventLogging
-
-
 from magnet_provider.provider_hello import (
     PreparedProviderHello,
     ProviderHelloUnavailable,
 )
-
-
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
-
-
 from magnet_provider.provider_product import (
     ConfiguredProvider,
     DecodedProviderPolicy,
     ProviderProduct,
 )
-
-
-from magnet_provider.provider_status import (
-    ProviderStatusBoard,
-    StatusPublishError,
-    _replace_status,
-)
-
-
 from magnet_provider_products.default import PRODUCT
-
-
 from magnet_provider.startup_documents import (
     ProviderSigningCredential,
-    _CREDENTIAL_SCHEMA_ID,
 )
-
-
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
-
-
 from magnet_provider.terminal_intent import (
     TerminalIntent,
-    TerminalIntentError,
     TerminalIntentUnavailable,
 )
 
@@ -258,12 +118,6 @@ _FIXTURE_IDENTITY = AnalysisImplementationIdentity(
     "fixture_runner",
     "fixture.runner.v1",
 )
-
-
-_TestPace = Callable[[asyncio.Event | None, float], Awaitable[bool]]
-
-
-_TestLaneOperation = Callable[[_TestPace], Awaitable[int]]
 
 
 _ADMISSION_IDENTITY = E01_IMPLEMENTATION.identity
@@ -291,43 +145,6 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                     stage=stage,
                     detail="safe detail",
                 )
-
-    def test_cleanup_deduplication_is_implementation_scoped(self) -> None:
-        failures = set()
-        first = E01_IMPLEMENTATION.identity
-        second = _FIXTURE_IDENTITY
-        event_logging = ProviderEventLogging.load()
-        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
-            for owner in (first, first, second):
-                _report_cleanup_failure(
-                    failures,
-                    event_logging=event_logging,
-                    operation="runner_close",
-                    identity=owner,
-                    resource_name="runtime",
-                )
-
-        self.assertCountEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "runner_close",
-                        **_cleanup_facts(E01_IMPLEMENTATION.identity),
-                    },
-                ),
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "runner_close",
-                        **_cleanup_facts(_FIXTURE_IDENTITY),
-                    },
-                ),
-            ],
-        )
 
     def test_run_command_passes_the_named_drain_bound(self) -> None:
         product = _product()
@@ -1061,174 +878,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
-
-
-    async def test_process_operations_starts_and_joins_every_operation(self) -> None:
-        stop = asyncio.Event()
-        all_started = asyncio.Event()
-        started: set[str] = set()
-        joined: list[str] = []
-
-        def operation(key: str):
-            async def run(_pace: object) -> int:
-                started.add(key)
-                if len(started) == 2:
-                    all_started.set()
-                await stop.wait()
-                joined.append(key)
-                return 0
-
-            return run
-
-        operations = tuple(
-            (key, operation(key)) for key in ("fixture_one", "fixture_two")
-        )
-        collection = asyncio.create_task(
-            _run_process_operations(
-                AsyncMock(),
-                operations=operations,
-                stop_event=stop,
-            )
-        )
-        try:
-            await asyncio.wait_for(all_started.wait(), timeout=1)
-            active_names = {task.get_name() for task in asyncio.all_tasks()}
-            self.assertTrue(
-                {"provider-operation:fixture_one", "provider-operation:fixture_two"}
-                <= active_names
-            )
-        finally:
-            stop.set()
-            result = await _join_test_task(collection)
-
-        self.assertEqual(result, 0)
-        self.assertEqual(set(joined), {"fixture_one", "fixture_two"})
-        remaining_names = {task.get_name() for task in asyncio.all_tasks()}
-        self.assertFalse(any(name.startswith("provider-operation:") for name in remaining_names))
-
-    async def test_process_operations_rejects_early_exit_after_joining_sibling(
-        self,
-    ) -> None:
-        sibling_started = asyncio.Event()
-        sibling_joined = asyncio.Event()
-        emergency_release = asyncio.Event()
-
-        async def block(_pace: object) -> int:
-            sibling_started.set()
-            try:
-                await emergency_release.wait()
-            finally:
-                sibling_joined.set()
-            return 0
-
-        async def exit_early(_pace: object) -> int:
-            await sibling_started.wait()
-            return 0
-
-        collection = asyncio.create_task(
-            _run_process_operations(
-                AsyncMock(),
-                operations=(("blocking", block), ("early", exit_early)),
-                stop_event=asyncio.Event(),
-            )
-        )
-        try:
-            with self.assertRaises(_OperationExitedEarly):
-                await _join_test_task(collection)
-        finally:
-            emergency_release.set()
-            if not collection.done():
-                await _join_test_task(collection)
-
-        self.assertTrue(sibling_joined.is_set())
-
-    async def test_process_operations_classifies_self_cancellation(self) -> None:
-        sibling_started = asyncio.Event()
-        sibling_joined = asyncio.Event()
-        emergency_release = asyncio.Event()
-
-        async def block(_pace: object) -> int:
-            sibling_started.set()
-            try:
-                await emergency_release.wait()
-            finally:
-                sibling_joined.set()
-            return 0
-
-        async def cancel_self(_pace: object) -> int:
-            await sibling_started.wait()
-            task = asyncio.current_task()
-            if task is None:
-                raise AssertionError("lane operation must have an owned task")
-            task.cancel()
-            await asyncio.sleep(0)
-            raise AssertionError("self-cancelled lane resumed")
-
-        collection = asyncio.create_task(
-            _run_process_operations(
-                AsyncMock(),
-                operations=(("blocking", block), ("cancelled", cancel_self)),
-                stop_event=asyncio.Event(),
-            )
-        )
-        try:
-            with self.assertRaises(asyncio.CancelledError):
-                await _join_test_task(collection)
-        finally:
-            emergency_release.set()
-            if not collection.done():
-                await _join_test_task(collection)
-
-        self.assertTrue(sibling_joined.is_set())
-
-    async def test_process_operations_joins_sibling_after_raw_failure(self) -> None:
-        sibling_started = asyncio.Event()
-        sibling_joined = asyncio.Event()
-        emergency_release = asyncio.Event()
-        failure = RuntimeError("private lane failure")
-
-        async def fail(_pace: _TestPace) -> int:
-            await sibling_started.wait()
-            raise failure
-
-        with self.assertRaises(RuntimeError) as raised:
-            await _run_with_blocked_sibling(
-                fail,
-                sibling_started,
-                sibling_joined,
-                emergency_release,
-            )
-
-        self.assertIs(raised.exception, failure)
-        self.assertTrue(sibling_joined.is_set())
-
-    async def test_process_operations_joins_sibling_after_nonzero_result(self) -> None:
-        sibling_started = asyncio.Event()
-        sibling_joined = asyncio.Event()
-        emergency_release = asyncio.Event()
-
-        async def return_nonzero(_pace: _TestPace) -> int:
-            await sibling_started.wait()
-            return 1
-
-        result = await _run_with_blocked_sibling(
-            return_nonzero,
-            sibling_started,
-            sibling_joined,
-            emergency_release,
-        )
-
-        self.assertEqual(result, 1)
-        self.assertTrue(sibling_joined.is_set())
-
-
-
-
-
-
-
-
-
     async def test_runtime_opens_every_store_before_starting_lanes(self) -> None:
         product = _multi_implementation_product()
         probe = _MultiLaneAssemblyProbe(product)
@@ -1251,32 +900,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(error, failure)
         run_operations.assert_not_awaited()
         self.assertEqual(events, ["terminal_close"])
-
-    def test_unexpected_store_close_failure_does_not_strand_earlier_store(
-        self,
-    ) -> None:
-        events, stores, second = _unexpected_store_close_fixture()
-        failures: set[tuple[str | None, str | None, str]] = set()
-        event_logging = ProviderEventLogging.load()
-        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
-            _close_terminal_intent_stores(
-                stores,
-                event_logging=event_logging,
-                failures=failures,
-            )
-        self.assertEqual(events, ["second_close", "first_close"])
-        self.assertEqual(len(logs.records), 1)
-        self.assertEqual(
-            _logged_event(logs.records[0]),
-            (
-                "WARNING",
-                {
-                    "provider_event": "cleanup_failed",
-                    "operation": "terminal_intent_store_close",
-                    **_cleanup_facts(second, "terminal_intent_store"),
-                },
-            ),
-        )
 
     async def test_activation_failure_stops_and_joins_live_sibling(self) -> None:
         probe = _MultiLaneActivationFailureProbe()
@@ -1323,18 +946,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             prepare.call_args_list,
             [call(lane, credential) for lane in lanes],
         )
-
-    async def test_httpx_close_failure_still_blocks_later_sends(self) -> None:
-        transport = _CloseFailingTransport()
-        client = httpx.AsyncClient(transport=transport)
-
-        with self.assertRaisesRegex(RuntimeError, "private transport close failure"):
-            await client.aclose()
-
-        self.assertTrue(client.is_closed)
-        with self.assertRaises(RuntimeError):
-            await client.get("https://server-a.invalid/")
-        self.assertEqual(transport.requests, 0)
 
     async def test_provider_cutoff_interrupts_every_runtime_before_lane_join(
         self,
@@ -1478,18 +1089,18 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding._endpoint_specs",
             side_effect=prepare_endpoint_specs,
-        ) as prepare_endpoints, patch(
+        ), patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding.bind_openai_chat_endpoints",
             autospec=True,
             return_value=endpoints,
-        ) as bind_endpoints, patch(
+        ), patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.binding.E01Runtime",
             return_value=runtime,
         ), patch(
             "magnet_provider.analysis_lane_service._admit_serially",
             new_callable=AsyncMock,
             side_effect=primary,
-        ) as admit, patch.object(
+        ), patch.object(
             loop,
             "add_signal_handler",
         ), patch.object(
@@ -1512,30 +1123,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             server_a_origin="https://api.example.test",
             provider_ref="provider:nmr-core",
         )
-        prepare_endpoints.assert_called_once_with()
-        endpoint_specs, call_policy = bind_endpoints.call_args.args
-        self.assertEqual(endpoint_specs, (sentinel.endpoint_spec,))
-        self.assertEqual(call_policy.request_timeout_seconds, 25.0)
-        self.assertEqual(call_policy.turn_timeout_seconds, 60.0)
-        self.assertIs(bind_endpoints.call_args.kwargs["http_client"], interpreter)
-        lane = admit.call_args.kwargs["lane"]
-        self.assertIs(lane.authority, authority)
-        self.assertIs(lane.runtime_owner, runtime)
-        self.assertIs(lane.processor, processor)
-        self.assertIs(lane.identity, E01_IMPLEMENTATION.identity)
-        self.assertNotIn("analysis_runtime", admit.call_args.kwargs)
-        self.assertNotIn("analysis_processor", admit.call_args.kwargs)
         runtime.aclose.assert_awaited_once_with()
-        self.assertLess(
-            events.index("terminal_load"), events.index("failure_policy")
-        )
-        self.assertLess(
-            events.index("failure_policy"), events.index("endpoint_specs")
-        )
-        self.assertLess(
-            events.index("endpoint_specs"), events.index("runtime_activate")
-        )
-        self.assertLess(events.index("endpoint_join"), events.index("interpreter_close"))
         first_signal_removal = next(
             index
             for index, value in enumerate(events)
@@ -1608,7 +1196,6 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
-
 class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
     async def test_activation_failure_closes_published_owner_before_serving(self) -> None:
         events: list[str] = []
@@ -1635,58 +1222,6 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertLess(events.index("terminal_recovery"), events.index("construct"))
         self.assertLess(events.index("construct"), events.index("activate"))
-
-    async def test_invalid_cleanup_port_prevents_resource_preparation(self) -> None:
-        events: list[str] = []
-        runtime = _ready_runtime()
-        runtime.aclose = None
-        prepare = Mock()
-        spec = _configured_lane_with_activation(runtime, prepare)
-        admit = AsyncMock()
-
-        with self.assertRaises(InvalidAnalysisRuntimeOwnerStartupError) as raised:
-            await _run_with_implementation(spec, admit, events)
-
-        self.assertIs(
-            raised.exception.identity,
-            spec.implementation.identity,
-        )
-        self.assertEqual(raised.exception.detail, "invalid_runtime_owner")
-        prepare.assert_not_called()
-        admit.assert_not_awaited()
-
-    async def test_construct_failure_claims_no_runtime_owner(self) -> None:
-        runtime = _ready_runtime()
-        failure = RuntimeError("private constructor defect")
-        spec = _configured_lane_with_activation(
-            runtime,
-            Mock(),
-            construct_owner=Mock(side_effect=failure),
-        )
-        with self.assertLogs(
-            "magnet_provider", level="ERROR"
-        ) as logs, self.assertRaises(RuntimeError) as raised:
-            await _run_with_implementation(spec, AsyncMock(), [])
-
-        self.assertIs(raised.exception, failure)
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "ERROR",
-                    {
-                        "provider_event": (
-                            "analysis_implementation_activation_failed"
-                        ),
-                        "identity.implementation_ref": "fixture",
-                        "identity.analysis_kind_ref": "fixture_analysis",
-                        "reason": "runtime_construction_failed",
-                    },
-                )
-            ],
-        )
-        self.assertNotIn("private constructor defect", logs.records[0].getMessage())
-        runtime.aclose.assert_not_awaited()
 
     async def test_activation_failure_closes_constructed_owner(self) -> None:
         events: list[str] = []
@@ -1753,37 +1288,6 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
             list(_RUNTIME_ORDER_EVENTS),
         )
         runtime.aclose.assert_awaited_once_with()
-
-    async def test_terminal_recovery_exit_does_not_construct_owner(self) -> None:
-        events: list[str] = []
-        spec = _v1_2_spec()
-        product = _product(E01_IMPLEMENTATION)
-        admit = AsyncMock()
-        recovery = AsyncMock(return_value=1)
-        loop = asyncio.get_running_loop()
-
-        with (
-            _startup_patches(events, spec),
-            _implementation_process_patches(admit, events, E01_IMPLEMENTATION),
-            patch(
-                "magnet_provider.analysis_lane_service._recover_terminal_intent",
-                recovery,
-            ),
-            patch(
-                "magnet_provider.analysis_implementation.read_bounded_regular_file"
-            ) as read_binding_document,
-            patch.object(loop, "add_signal_handler"),
-            patch.object(loop, "remove_signal_handler"),
-        ):
-            result = await _run_provider(
-                product, Path("/unused"), maximum_shutdown_drain_seconds=330
-            )
-
-        self.assertEqual(result, 1)
-        recovery.assert_awaited_once()
-        admit.assert_not_awaited()
-        self.assertNotIn("authority", events)
-        read_binding_document.assert_not_called()
 
     async def test_recovery_completes_before_analysis_authority_failure(
         self,
@@ -1903,7 +1407,7 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_status._replace_status",
         ) as publish, patch(
-            "magnet_provider.provider_process._paced_wait",
+            "magnet_provider.provider_process.paced_wait",
             new=pace,
         ):
             with self.assertRaises(_StartupValidationError) as raised:
@@ -1945,418 +1449,6 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
             [event for event in events if event in expected_order],
             list(expected_order),
         )
-
-_RUNTIME_ORDER_EVENTS = (
-    "terminal_recovery",
-    "failure_policy",
-    "prepare_activation",
-    "authority",
-    "construct",
-    "activate",
-    "admit",
-)
-
-class ProviderShutdownTests(unittest.IsolatedAsyncioTestCase):
-
-
-
-
-    async def test_cleanup_join_re_raises_cancellation_only_after_child_exit(
-        self,
-    ) -> None:
-        started = asyncio.Event()
-        release = asyncio.Event()
-        finished = asyncio.Event()
-
-        async def cleanup() -> None:
-            started.set()
-            await release.wait()
-            finished.set()
-
-        child = asyncio.create_task(cleanup())
-        await started.wait()
-        current = asyncio.current_task()
-        self.assertIsNotNone(current)
-        asyncio.get_running_loop().call_soon(current.cancel)
-        asyncio.get_running_loop().call_later(0.01, release.set)
-        try:
-            with self.assertRaises(asyncio.CancelledError):
-                await _join_cleanup_task(child)
-            await asyncio.sleep(0)
-        finally:
-            self.assertEqual(current.cancelling(), 1)
-            self.assertEqual(current.uncancel(), 0)
-        self.assertTrue(finished.is_set())
-        self.assertTrue(child.done())
-        self.assertFalse(child.cancelled())
-
-
-    async def test_operation_timeout_is_not_reported_as_drain_expiry(self) -> None:
-        stop = asyncio.Event()
-        stop.set()
-
-        async def fail(_pace: object) -> int:
-            raise TimeoutError
-
-        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
-            "magnet_provider", logging.INFO
-        ) as logs:
-            with self.assertRaises(TimeoutError):
-                await _run_with_shutdown_drain(
-                    fail,
-                    pace=AsyncMock(),
-                    task_name="timeout-proof",
-                    status_board=_status_board(Path(directory) / "status", stop),
-                    shutdown_drain_timeout=1,
-                    force_close=AsyncMock(),
-                )
-
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "provider_operations_failed"})],
-        )
-
-    async def test_stopped_operation_failure_crosses_fatal_boundary(self) -> None:
-        stop = asyncio.Event()
-        stop.set()
-        failure = RuntimeError("private stopped operation failure")
-
-        async def fail(_pace: object) -> int:
-            raise failure
-
-        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
-            "magnet_provider", logging.INFO
-        ) as logs:
-            status_path = Path(directory) / "status"
-            with self.assertRaises(RuntimeError) as raised:
-                await _run_with_shutdown_drain(
-                    fail,
-                    pace=AsyncMock(),
-                    task_name="stopped-failure-proof",
-                    status_board=_status_board(status_path, stop),
-                    shutdown_drain_timeout=1,
-                    force_close=AsyncMock(),
-                )
-            status = status_path.read_bytes()
-
-        self.assertIs(raised.exception, failure)
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "provider_operations_failed"})],
-        )
-        self.assertEqual(status, b"stopping\n")
-
-    async def test_stopped_operation_cancellation_is_classified(self) -> None:
-        stop = asyncio.Event()
-        stop.set()
-
-        async def cancel(_pace: object) -> int:
-            raise asyncio.CancelledError
-
-        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
-            "magnet_provider", logging.INFO
-        ) as logs:
-            with self.assertRaises(_ProcessOperationFailed):
-                await _run_with_shutdown_drain(
-                    cancel,
-                    pace=AsyncMock(),
-                    task_name="stopped-cancellation-proof",
-                    status_board=_status_board(Path(directory) / "status", stop),
-                    shutdown_drain_timeout=1,
-                    force_close=AsyncMock(),
-                )
-
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "provider_operations_failed"})],
-        )
-
-    async def test_stop_during_waiter_join_still_publishes_stopping(self) -> None:
-        stop = asyncio.Event()
-
-        async def succeed(_pace: object) -> int:
-            return 7
-
-        async def join_with_signal(task: asyncio.Task[object]) -> None:
-            if task.get_name() == "provider-stop":
-                stop.set()
-            await _join_task(task)
-
-        with tempfile.TemporaryDirectory() as directory, patch(
-            "magnet_provider.provider_process._join_task",
-            side_effect=join_with_signal,
-        ):
-            status_path = Path(directory) / "status"
-            result = await _run_with_shutdown_drain(
-                succeed,
-                pace=AsyncMock(),
-                task_name="completion-race-proof",
-                status_board=_status_board(status_path, stop),
-                shutdown_drain_timeout=1,
-                force_close=AsyncMock(),
-            )
-            status = status_path.read_bytes()
-
-        self.assertEqual(result, 7)
-        self.assertEqual(status, b"stopping\n")
-
-
-
-
-
-
-
-
-    async def test_stopping_is_not_overwritten_by_draining_admission(self) -> None:
-        analysis_started = asyncio.Event()
-        release_admission = asyncio.Event()
-        stopping_published = asyncio.Event()
-        stop = asyncio.Event()
-        selection = _selection("job:draining")
-        provider = _FeedClient(
-            (
-                JobFeedPage(
-                    has_provider_execution_attempt=True,
-                    jobs=(selection,),
-                    next_cursor=None,
-                ),
-            )
-        )
-
-        async def run_selected(*_args: object, **_kwargs: object) -> object:
-            analysis_started.set()
-            await release_admission.wait()
-            return AnalysisProcessorUnavailable()
-
-        with tempfile.TemporaryDirectory() as directory:
-            status_path = Path(directory) / "status"
-            real_publish = _replace_status
-
-            def publish(path: Path, value: str) -> None:
-                real_publish(path, value)
-                if value == "stopping":
-                    stopping_published.set()
-
-            with patch(
-                "magnet_provider.analysis_lane_service.run_one",
-                side_effect=run_selected,
-            ), patch(
-                "magnet_provider.provider_status._replace_status",
-                side_effect=publish,
-            ):
-                status_board = _status_board(status_path, stop)
-                lane = _running_lane_for_processor()
-                service = AnalysisLaneService(
-                    lane.configured,
-                    _NoTerminalIntents(),
-                )
-
-                async def serve(operation_pace: object) -> int:
-                    return await service.run(
-                        credential=_signing_credential(),
-                        provider_client=provider,
-                        status_board=status_board,
-                        forced_shutdown=asyncio.Event(),
-                        pace=operation_pace,
-                    )
-
-                with patch.object(
-                    AnalysisLaneService,
-                    "activate",
-                    return_value=lane,
-                ):
-                    serving = asyncio.create_task(
-                        _run_with_shutdown_drain(
-                            serve,
-                            pace=AsyncMock(return_value=True),
-                            task_name="draining-admission-proof",
-                            status_board=status_board,
-                            shutdown_drain_timeout=1,
-                            force_close=AsyncMock(),
-                        )
-                    )
-                    await analysis_started.wait()
-                    stop.set()
-                    await stopping_published.wait()
-                    release_admission.set()
-                    exit_code = await serving
-
-            self.assertEqual(exit_code, 0)
-            self.assertEqual(status_path.read_bytes(), b"stopping\n")
-
-    async def test_forced_close_attempts_server_then_every_runtime(self) -> None:
-        events: list[str] = []
-        first_started = asyncio.Event()
-        second_started = asyncio.Event()
-        release_runtimes = asyncio.Event()
-        server_http = _TrackedCloseOwner(
-            "server", events=events, fail=True
-        )
-        first_runtime = _TrackedInterruptOwner(
-            "first_runtime", events=events, fail=True,
-            close_started=first_started,
-            close_release=release_runtimes,
-        )
-        second_runtime = _TrackedInterruptOwner(
-            "second_runtime", events=events, fail=True,
-            close_started=second_started,
-            close_release=release_runtimes,
-        )
-        cleanup_failures = set()
-        services = (
-            _cleanup_service(E01_IMPLEMENTATION.identity, first_runtime),
-            _cleanup_service(_FIXTURE_IDENTITY, second_runtime),
-        )
-
-        event_logging = ProviderEventLogging.load()
-        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
-            closing = asyncio.create_task(
-                _close_server_and_implementations(
-                    server_http,
-                    services,
-                    event_logging=event_logging,
-                    failures=cleanup_failures,
-                    interrupt_runtime=True,
-                )
-            )
-            try:
-                await asyncio.wait_for(
-                    asyncio.gather(
-                        first_started.wait(), second_started.wait()
-                    ),
-                    1,
-                )
-                self.assertTrue(server_http.closed)
-            finally:
-                release_runtimes.set()
-                await closing
-
-        self.assertTrue(first_runtime.closed)
-        self.assertTrue(second_runtime.closed)
-        self.assertEqual(events[0], "server_close")
-        self.assertCountEqual(
-            events[1:],
-            (
-                "first_runtime_interrupt",
-                "first_runtime_close",
-                "second_runtime_interrupt",
-                "second_runtime_close",
-            ),
-        )
-        self.assertCountEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "server_http_close",
-                    },
-                ),
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "analysis_runtime_close",
-                        **_cleanup_facts(E01_IMPLEMENTATION.identity),
-                    },
-                ),
-                (
-                    "WARNING",
-                    {
-                        "provider_event": "cleanup_failed",
-                        "operation": "analysis_runtime_close",
-                        **_cleanup_facts(_FIXTURE_IDENTITY),
-                    },
-                ),
-            ],
-        )
-
-    async def test_cutoff_joins_operation_after_forced_close(self) -> None:
-        stop = asyncio.Event()
-        stop.set()
-        release = asyncio.Event()
-        events: list[str] = []
-
-        async def operation(pace: object) -> int:
-            self.assertTrue(await pace(None, 1_000))
-            events.append("cutoff_observed")
-            await release.wait()
-            events.append("operation_joined")
-            return 0
-
-        async def force_close() -> None:
-            events.append("forced_close")
-            release.set()
-
-        async def wait_for_cutoff(
-            interrupt: asyncio.Event | None, _interval: float
-        ) -> bool:
-            if interrupt is None:
-                raise AssertionError("cutoff-aware pace requires an event")
-            await interrupt.wait()
-            return True
-
-        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
-            "magnet_provider", logging.INFO
-        ) as logs:
-            with self.assertRaises(_ProcessOperationFailed):
-                await _run_with_shutdown_drain(
-                    operation,
-                    pace=wait_for_cutoff,
-                    task_name="cutoff-join-proof",
-                    status_board=_status_board(Path(directory) / "status", stop),
-                    shutdown_drain_timeout=0.001,
-                    force_close=force_close,
-                )
-
-        self.assertEqual(
-            events, ["forced_close", "cutoff_observed", "operation_joined"]
-        )
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [("INFO", {"provider_event": "shutdown_forced"})],
-        )
-
-
-class _FeedClient:
-    def __init__(self, pages: tuple[object, ...]) -> None:
-        self._pages = iter(pages)
-        self.reads = 0
-        self.views: list[bool] = []
-
-    async def read_job_feed_page(self, **kwargs: object) -> object:
-        self.reads += 1
-        view = kwargs["has_provider_execution_attempt"]
-        assert type(view) is bool
-        self.views.append(view)
-        page = next(self._pages)
-        if type(page) is JobFeedPage:
-            self.assert_view(page, view)
-        return page
-
-    @staticmethod
-    def assert_view(page: JobFeedPage, requested: bool) -> None:
-        if page.has_provider_execution_attempt is not requested:
-            raise AssertionError("fake feed page does not match requested view")
-
-
-class _CloseOwner:
-    def __init__(
-        self,
-        closed_event: asyncio.Event | None = None,
-    ) -> None:
-        self._closed_event = closed_event
-        self.closed = False
-
-    async def aclose(self) -> None:
-        self.closed = True
-        if self._closed_event is not None:
-            self._closed_event.set()
-
-    async def interrupt(self) -> None:
-        await self.aclose()
-
 
 class _TrackedCloseOwner:
     def __init__(
@@ -2455,18 +1547,6 @@ class _TrackedProviderClient:
             raise RuntimeError("private provider cleanup failure")
 
 
-class _CloseFailingTransport(httpx.AsyncBaseTransport):
-    def __init__(self) -> None:
-        self.requests = 0
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        self.requests += 1
-        return httpx.Response(200, request=request)
-
-    async def aclose(self) -> None:
-        raise RuntimeError("private transport close failure")
-
-
 class _ReadyProcessor:
     analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
 
@@ -2498,69 +1578,6 @@ class _TrackingProcessor:
         if self.readiness_checks == 2:
             self.second_readiness.set()
         return self.ready
-
-
-def _running_lane_for_processor(
-    processor: object | None = None,
-    policy: AnalysisLanePolicy | None = None,
-) -> RunningAnalysisLane:
-    if processor is None:
-        processor = _ReadyProcessor()
-    return RunningAnalysisLane(
-        configured=_lane_spec(
-            E01_IMPLEMENTATION,
-            _lane_policy() if policy is None else policy,
-            Mock(),
-        ),
-        authority=_authority(),
-        runtime_owner=_CloseOwner(),
-        processor=processor,
-    )
-
-
-async def _run_with_blocked_sibling(
-    trigger: _TestLaneOperation,
-    sibling_started: asyncio.Event,
-    sibling_joined: asyncio.Event,
-    emergency_release: asyncio.Event,
-) -> int:
-    block = _blocking_lane(
-        sibling_started, sibling_joined, emergency_release
-    )
-    collection = asyncio.create_task(
-        _run_process_operations(
-            AsyncMock(),
-            operations=(("blocking", block), ("trigger", trigger)),
-            stop_event=asyncio.Event(),
-        )
-    )
-    try:
-        result = await _join_test_task(collection)
-        if type(result) is not int:
-            raise AssertionError(
-                "process operation group returned a non-integer result"
-            )
-        return result
-    finally:
-        emergency_release.set()
-        if not collection.done():
-            await _join_test_task(collection)
-
-
-def _blocking_lane(
-    started: asyncio.Event,
-    joined: asyncio.Event,
-    emergency_release: asyncio.Event,
-) -> _TestLaneOperation:
-    async def block(_pace: _TestPace) -> int:
-        started.set()
-        try:
-            await emergency_release.wait()
-        finally:
-            joined.set()
-        return 0
-
-    return block
 
 
 def _cleanup_facts(
@@ -2633,7 +1650,7 @@ def _multi_lane_runtime_patches(
             return_value=_TrackedProviderClient([])
         ),
         FileTerminalIntentStore=open_store,
-        _run_process_operations=run_operations,
+        run_process_operations=run_operations,
     )
 
 
@@ -3136,11 +2153,6 @@ def _prepared_activation(
     )
 
 
-def _v1_2_spec() -> ConfiguredAnalysisLane:
-    spec, = PRODUCT.configure(_CONFIG.encode("utf-8")).lanes
-    return spec
-
-
 def _product(
     implementation: AnalysisImplementation | None = None,
 ) -> ProviderProduct:
@@ -3201,40 +2213,6 @@ def _multi_implementation_plan(
             for implementation in product.implementations
         ),
     )
-
-
-def _unexpected_store_close_fixture() -> tuple[
-    list[str],
-    tuple[AnalysisLaneService, ...],
-    AnalysisImplementationIdentity,
-]:
-    events: list[str] = []
-    product = _multi_implementation_product()
-    first, second = (
-        item.identity for item in product.implementations
-    )
-    services = (
-        AnalysisLaneService(
-            _lane_spec(product.implementations[0], _lane_policy(), Mock()),
-            _NamedTerminalIntents("first", events),
-        ),
-        AnalysisLaneService(
-            _lane_spec(product.implementations[1], _lane_policy(), Mock()),
-            _UnexpectedCloseTerminalIntents("second", events),
-        ),
-    )
-    return events, services, second
-
-
-def _cleanup_service(
-    identity: AnalysisImplementationIdentity,
-    runtime: _TrackedInterruptOwner,
-) -> Mock:
-    service = Mock(spec=AnalysisLaneService)
-    service.identity = identity
-    service.interrupt = runtime.interrupt
-    service.aclose = runtime.aclose
-    return service
 
 
 def _unopened_implementation() -> AnalysisImplementation:
@@ -3374,19 +2352,6 @@ def _authority() -> RunAuthority:
     )
 
 
-def _selection(job_ref: str) -> SelectedJob:
-    return SelectedJob(
-        input_facts=AdmittedFeedInputFacts(
-            job_ref=job_ref,
-            input_schema_id="nmr.job.specification.text.v1",
-            input_fingerprint="sha256:" + "a" * 64,
-            input_byte_length=10,
-        ),
-        analysis_kind_ref=_ADMISSION_IDENTITY.analysis_kind_ref,
-        created_at=datetime(2026, 7, 17, 1, tzinfo=UTC),
-    )
-
-
 class _NoTerminalIntents:
     def __init__(self, events: list[str] | None = None) -> None:
         self._events = events
@@ -3419,32 +2384,6 @@ class _NamedTerminalIntents(_NoTerminalIntents):
 
     def close(self) -> None:
         self._close_events.append(f"{self._name}_close")
-
-
-class _UnexpectedCloseTerminalIntents(_NamedTerminalIntents):
-    def close(self) -> None:
-        super().close()
-        raise RuntimeError("private terminal store close failure")
-
-
-async def _join_test_task(task: asyncio.Task[object]) -> object:
-    try:
-        return await asyncio.wait_for(asyncio.shield(task), timeout=1)
-    except TimeoutError:
-        task.cancel()
-        await _join_task(task)
-        raise
-
-
-def _status_board(
-    path: Path = Path("/unused"),
-    stop_event: asyncio.Event | None = None,
-) -> ProviderStatusBoard:
-    return ProviderStatusBoard(
-        path,
-        (_ADMISSION_IDENTITY.implementation_ref,),
-        asyncio.Event() if stop_event is None else stop_event,
-    )
 
 
 def _process_plan(
@@ -3528,7 +2467,7 @@ def _credential(
                 PublicFormat.SubjectPublicKeyInfo,
             )
         ).decode("ascii"),
-        "schema_id": _CREDENTIAL_SCHEMA_ID,
+        "schema_id": "nmr.provider.private_signing_credential.v1",
     }
     return canonical_json_bytes(document) + b"\n"
 

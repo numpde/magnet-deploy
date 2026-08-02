@@ -9,31 +9,20 @@ root owns their composition and shared lifetime.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
 from functools import partial
 import logging
 import math
 from pathlib import Path
-import random
 import re
 import signal
 import ssl
 import sys
 import time
-from typing import NoReturn, TypeAlias, TypeVar
 
 import httpx
 
-from magnet_provider.analysis_implementation import (
-    AnalysisImplementationIdentity,
-)
-from magnet_provider.analysis_runtime import (
-    AnalysisRuntimeCleanupError,
-)
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
-    AnalysisLanePace as _Pace,
     AnalysisLaneService,
     InvalidAnalysisRuntimeOwnerStartupError,
     validate_analysis_lane_startup,
@@ -45,6 +34,12 @@ from magnet_provider.local_input import (
 )
 from magnet_provider.provider_event_logging import (
     ProviderEventLogging,
+)
+from magnet_provider.provider_cleanup import (
+    CleanupFailureKey,
+    close_server_and_services,
+    finalize_provider,
+    join_cleanup_task,
 )
 from magnet_provider.provider_http import ProviderHttpClient, ProviderHttpProfile
 from magnet_provider.provider_hello import (
@@ -65,8 +60,14 @@ from magnet_provider.provider_product import (
 from magnet_provider.provider_status import (
     STATUS_PATH,
     ProviderStatusBoard,
-    StatusPublishError,
     read_provider_status,
+)
+from magnet_provider.provider_supervision import (
+    ProcessOperationFailed,
+    ProviderPace,
+    paced_wait,
+    run_process_operations,
+    run_with_shutdown_drain,
 )
 from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.startup_documents import (
@@ -74,10 +75,7 @@ from magnet_provider.startup_documents import (
     ProviderSigningCredential,
     parse_provider_signing_credential,
 )
-from magnet_provider.terminal_intent import (
-    FileTerminalIntentStore,
-    TerminalIntentError,
-)
+from magnet_provider.terminal_intent import FileTerminalIntentStore
 
 
 _TERMINAL_INTENT_DIRECTORY = Path("/var/lib/magnet-provider")
@@ -88,73 +86,6 @@ _SIGNING_CREDENTIAL_PATH = Path(
     "/run/secrets/magnet-provider/provider.signing.private.json"
 )
 _LOG_FORMAT = "%(levelname)s %(message)s"
-
-
-_OperationResult = TypeVar("_OperationResult")
-_CleanupFailureKey = tuple[str | None, str | None, str]
-_ProcessOperation = Callable[[_Pace], Awaitable[_OperationResult]]
-
-
-
-
-
-
-
-
-class _ProcessOperationFailed(RuntimeError):
-    """A process-owned operation could not reach its native result."""
-
-
-class _OperationGroupStop(RuntimeError):
-    """One process operation decided the outcome and its siblings must stop."""
-
-
-class _OperationExitedEarly(RuntimeError):
-    """A process operation returned while the provider was still serving."""
-
-
-@dataclass(slots=True)
-class _OperationGroupState:
-    stop_event: asyncio.Event
-    owner: asyncio.Task[object] | None
-    # None remains when a sibling interruption prevents a native outcome.
-    outcomes: list[int | BaseException | None]
-    stopping_siblings: asyncio.Event = field(default_factory=asyncio.Event)
-
-    def record_outcome_and_stop_siblings(
-        self, index: int, outcome: int | BaseException
-    ) -> NoReturn:
-        self.outcomes[index] = outcome
-        self.stopping_siblings.set()
-        raise _OperationGroupStop
-
-    async def run(
-        self, index: int, operation: _ProcessOperation[int], pace: _Pace
-    ) -> None:
-        try:
-            exit_code = await operation(pace)
-        except asyncio.CancelledError as error:
-            if self.owner is not None and self.owner.cancelling():
-                raise
-            if self.stopping_siblings.is_set():
-                raise
-            self.record_outcome_and_stop_siblings(index, error)
-        except Exception as error:
-            self.record_outcome_and_stop_siblings(index, error)
-        if self.stop_event.is_set():
-            self.outcomes[index] = exit_code
-            return
-        outcome = _OperationExitedEarly() if exit_code == 0 else exit_code
-        self.record_outcome_and_stop_siblings(index, outcome)
-
-    def result(self) -> int:
-        has_nonzero_exit = False
-        for outcome in self.outcomes:
-            if isinstance(outcome, BaseException):
-                raise outcome
-            if outcome is not None and outcome != 0:
-                has_nonzero_exit = True
-        return 1 if has_nonzero_exit else 0
 
 
 class _StartupValidationError(RuntimeError):
@@ -181,228 +112,8 @@ class _StartupValidationError(RuntimeError):
         super().__init__(f"{stage}: {detail}")
 
 
-
-
-
-
-def _report_cleanup_failure(
-    failures: set[_CleanupFailureKey],
-    *,
-    event_logging: ProviderEventLogging,
-    operation: str,
-    reason: str | None = None,
-    identity: AnalysisImplementationIdentity | None = None,
-    resource_name: str | None = None,
-) -> None:
-    """Send each deduplicated failure through its cleanup campaign policy."""
-
-    owner_key = None if identity is None else identity.implementation_ref
-    failure_key = (owner_key, resource_name, operation)
-    if failure_key in failures:
-        return
-    failures.add(failure_key)
-    provider_event = "cleanup_failed"
-    message = f"{provider_event=}; {operation=}"
-    if reason is not None:
-        message += f"; {reason=}"
-    if identity is not None and resource_name is not None:
-        message += (
-            f"; {identity.implementation_ref=}; "
-            f"{identity.analysis_kind_ref=}; {identity.runner_ref=}; "
-            f"{resource_name=}"
-        )
-    event_logging.cleanup_failed(message)
-
-
-def _close_terminal_intent_stores(
-    services: tuple[AnalysisLaneService, ...],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[_CleanupFailureKey],
-) -> None:
-    for service in reversed(services):
-        _close_terminal_intent_store(
-            service,
-            event_logging=event_logging,
-            failures=failures,
-        )
-
-
-def _close_terminal_intent_store(
-    service: AnalysisLaneService,
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[_CleanupFailureKey],
-) -> None:
-    try:
-        service.close_terminal_intents()
-    except TerminalIntentError as error:
-        _report_cleanup_failure(
-            failures,
-            event_logging=event_logging,
-            operation="terminal_intent_store_close",
-            reason=error.reason,
-            identity=service.identity,
-            resource_name="terminal_intent_store",
-        )
-    except Exception:
-        _report_cleanup_failure(
-            failures,
-            event_logging=event_logging,
-            operation="terminal_intent_store_close",
-            identity=service.identity,
-            resource_name="terminal_intent_store",
-        )
-
-
-async def _attempt_cleanup(
-    cleanup: Awaitable[None],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[_CleanupFailureKey],
-    operation: str,
-) -> None:
-    """Report a bounded operation fact while allowing later cleanup."""
-
-    try:
-        await cleanup
-    except Exception:
-        _report_cleanup_failure(
-            failures,
-            event_logging=event_logging,
-            operation=operation,
-        )
-
-
-async def _attempt_runtime_cleanup(
-    identity: AnalysisImplementationIdentity,
-    cleanup: Awaitable[None],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[_CleanupFailureKey],
-) -> None:
-    try:
-        await cleanup
-    except AnalysisRuntimeCleanupError as error:
-        for operation in error.operations:
-            _report_cleanup_failure(
-                failures,
-                event_logging=event_logging,
-                operation=operation,
-                identity=identity,
-                resource_name="runtime",
-            )
-    except Exception:
-        _report_cleanup_failure(
-            failures,
-            event_logging=event_logging,
-            operation="analysis_runtime_close",
-            identity=identity,
-            resource_name="runtime",
-        )
-
-
-async def _join_cleanup_task(task: asyncio.Task[None]) -> None:
-    """Join owned cleanup before re-raising caller cancellation once."""
-
-    owner = asyncio.current_task()
-    if owner is None:
-        raise RuntimeError("cleanup join requires an owning task")
-    cancellation = await _wait_for_cleanup_exit(task, owner)
-    try:
-        task.result()
-    except BaseException:
-        if cancellation is None:
-            raise
-    if cancellation is not None:
-        raise cancellation
-
-
-async def _wait_for_cleanup_exit(
-    task: asyncio.Task[None], owner: asyncio.Task[object]
-) -> asyncio.CancelledError | None:
-    """Shield cleanup while retaining the caller's first cancellation.
-
-    Re-raising that delivery, rather than scheduling another cancellation,
-    lets a caller deliberately catch it without receiving a duplicate later.
-    """
-
-    cancellation: asyncio.CancelledError | None = None
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError as error:
-            if not owner.cancelling():
-                break
-            if cancellation is None:
-                cancellation = error
-        except Exception:
-            break
-    return cancellation
-
-
-async def _close_server_and_implementations(
-    server_http: httpx.AsyncClient,
-    services: tuple[AnalysisLaneService, ...],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[_CleanupFailureKey],
-    interrupt_runtime: bool = False,
-) -> None:
-    """Close delivery before interrupting or gracefully closing local analysis.
-
-    The pinned HTTPX client enters its closed state before transport teardown,
-    so even a failed teardown blocks later sends through this client. Mutation
-    requests already handed to the transport remain uncertain and are still
-    handled by the controller's reconciliation rules. A close failure is
-    evidence to report, but must not strand later owners.
-    """
-
-    await _attempt_cleanup(
-        server_http.aclose(),
-        event_logging=event_logging,
-        failures=failures,
-        operation="server_http_close",
-    )
-    await _close_analysis_runtimes(
-        services,
-        event_logging=event_logging,
-        failures=failures,
-        interrupt_runtime=interrupt_runtime,
-    )
-
-
-async def _close_analysis_runtimes(
-    services: tuple[AnalysisLaneService, ...],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[_CleanupFailureKey],
-    interrupt_runtime: bool,
-) -> None:
-    """Start every child cleanup before waiting for any one child to finish."""
-
-    async with asyncio.TaskGroup() as tasks:
-        for service in services:
-            tasks.create_task(
-                _attempt_runtime_cleanup(
-                    service.identity,
-                    (
-                        service.interrupt()
-                        if interrupt_runtime
-                        else service.aclose()
-                    ),
-                    event_logging=event_logging,
-                    failures=failures,
-                ),
-                name=(
-                    "provider-runtime-cleanup:"
-                    f"{service.identity.implementation_ref}"
-                ),
-            )
-
-
 async def _publish_provider_hello(
-    pace: _Pace,
+    pace: ProviderPace,
     *,
     product: ProviderProduct,
     policy: ProviderSharedPolicy,
@@ -432,88 +143,6 @@ async def _publish_provider_hello(
         if await pace(stop_event, policy.hello_publication_interval_seconds):
             return 0
     return 0
-
-
-async def _finalize_provider(
-    server_http: httpx.AsyncClient,
-    provider_client: ProviderHttpClient | None,
-    services: tuple[AnalysisLaneService, ...],
-    loop: asyncio.AbstractEventLoop,
-    installed_signal_handlers: tuple[signal.Signals, ...],
-    failures: set[_CleanupFailureKey],
-) -> None:
-    """Close process-owned resources under one final-cleanup policy snapshot."""
-
-    event_logging = ProviderEventLogging.load()
-    await _close_server_and_implementations(
-        server_http,
-        services,
-        event_logging=event_logging,
-        failures=failures,
-    )
-    if provider_client is not None:
-        await _attempt_cleanup(
-            provider_client.join_response_cleanup(),
-            event_logging=event_logging,
-            failures=failures,
-            operation="provider_response_cleanup_join",
-        )
-    if services:
-        _close_terminal_intent_stores(
-            services,
-            event_logging=event_logging,
-            failures=failures,
-        )
-    _remove_signal_handlers(
-        loop,
-        installed_signal_handlers,
-        event_logging=event_logging,
-        failures=failures,
-    )
-
-
-def _remove_signal_handlers(
-    loop: asyncio.AbstractEventLoop,
-    handlers: tuple[signal.Signals, ...],
-    *,
-    event_logging: ProviderEventLogging,
-    failures: set[_CleanupFailureKey],
-) -> None:
-    for handled_signal in reversed(handlers):
-        try:
-            loop.remove_signal_handler(handled_signal)
-        except Exception:
-            _report_cleanup_failure(
-                failures,
-                event_logging=event_logging,
-                operation="signal_handler_remove",
-            )
-
-
-async def _run_process_operations(
-    pace: _Pace,
-    *,
-    operations: tuple[tuple[str, _ProcessOperation[int]], ...],
-    stop_event: asyncio.Event,
-) -> int:
-    """Join every process operation and preserve declared failure precedence."""
-
-    state = _OperationGroupState(
-        stop_event,
-        asyncio.current_task(),
-        [None] * len(operations),
-    )
-
-    try:
-        async with asyncio.TaskGroup() as tasks:
-            for index, (key, operation) in enumerate(operations):
-                tasks.create_task(
-                    state.run(index, operation, pace),
-                    name=f"provider-operation:{key}",
-                )
-    except* _OperationGroupStop:
-        pass
-    return state.result()
 
 
 async def _run_provider(
@@ -548,7 +177,7 @@ async def _run_provider(
     installed_signal_handlers: list[signal.Signals] = []
     # Inner interruption and final teardown share bounded evidence: each owned
     # cleanup operation is published once before later cleanup can block.
-    cleanup_failures: set[_CleanupFailureKey] = set()
+    cleanup_failures: set[CleanupFailureKey] = set()
     forced_shutdown = asyncio.Event()
 
     try:
@@ -606,7 +235,7 @@ async def _run_provider(
             # the related failures reported within either campaign.
             event_logging = ProviderEventLogging.load()
             cleanup = asyncio.create_task(
-                _close_server_and_implementations(
+                close_server_and_services(
                     server_http,
                     tuple(services),
                     event_logging=event_logging,
@@ -615,16 +244,16 @@ async def _run_provider(
                 ),
                 name="provider-forced-cleanup",
             )
-            await _join_cleanup_task(cleanup)
+            await join_cleanup_task(cleanup)
 
         try:
-            exit_code = await _run_with_shutdown_drain(
+            exit_code = await run_with_shutdown_drain(
                 partial(
-                    _run_process_operations,
+                    run_process_operations,
                     operations=operations,
                     stop_event=stop_event,
                 ),
-                pace=_paced_wait,
+                pace=paced_wait,
                 task_name="provider-operations",
                 status_board=status_board,
                 shutdown_drain_timeout=(
@@ -632,14 +261,14 @@ async def _run_provider(
                 ),
                 force_close=force_close,
             )
-        except _ProcessOperationFailed:
+        except ProcessOperationFailed:
             exit_code = 1
     finally:
         # Repeated signals remain idempotent stop requests. External task
         # cancellation waits for owned cleanup; Docker's outer stop fence owns
         # hard preemption if a cleanup operation never returns.
         finalizer = asyncio.create_task(
-            _finalize_provider(
+            finalize_provider(
                 server_http,
                 provider_client,
                 tuple(services),
@@ -649,7 +278,7 @@ async def _run_provider(
             ),
             name="provider-final-cleanup",
         )
-        await _join_cleanup_task(finalizer)
+        await join_cleanup_task(finalizer)
     if cleanup_failures:
         return 1
     return exit_code
@@ -750,12 +379,6 @@ def _load_startup_inputs(
     return config, credential
 
 
-
-
-
-
-
-
 def _prepare_provider_http_profile(
     config: ProviderSharedPolicy,
     credential: ProviderSigningCredential,
@@ -810,115 +433,6 @@ def _open_server_http_client(
     )
 
 
-async def _run_with_shutdown_drain(
-    operation: _ProcessOperation[_OperationResult],
-    *,
-    pace: _Pace,
-    task_name: str,
-    status_board: ProviderStatusBoard,
-    shutdown_drain_timeout: float,
-    force_close: Callable[[], Awaitable[None]],
-) -> _OperationResult:
-    """Own graceful drain and forced cutoff without knowing operation policy."""
-
-    stop_event = status_board.stop_event
-    cutoff_event = asyncio.Event()
-
-    async def pace_with_shutdown_cutoff(
-        interrupt: asyncio.Event | None,
-        interval: float,
-    ) -> bool:
-        # None marks delay-only work that may drain through graceful stop. The
-        # private cutoff still wakes it before effect-capable owners close.
-        return await pace(
-            cutoff_event if interrupt is None else interrupt,
-            interval,
-        )
-
-    operation_task = asyncio.create_task(
-        operation(pace_with_shutdown_cutoff),
-        name=task_name,
-    )
-    stop_waiter = asyncio.create_task(stop_event.wait(), name="provider-stop")
-    try:
-        done, _ = await asyncio.wait(
-            (operation_task, stop_waiter),
-            return_when=asyncio.FIRST_COMPLETED,
-        )
-        stop_observed = stop_waiter in done
-        if not stop_observed:
-            stop_waiter.cancel()
-            await _join_task(stop_waiter)
-            # A signal can land after the operation wins but before its stop
-            # waiter is joined. Preserve the observable stopping transition.
-            stop_observed = stop_event.is_set()
-        # A provider may run for a long time. Sample policy when its operation
-        # or stop is observed, so this shutdown decision is internally
-        # consistent without freezing logging policy at process startup.
-        event_logging = ProviderEventLogging.load()
-        if stop_observed:
-            try:
-                status_board.publish_stopping()
-            except StatusPublishError:
-                provider_event = "status_publish_failed"
-                event_logging.status_publish_failed(f"{provider_event=}")
-                raise _ProcessOperationFailed from None
-            drain = asyncio.timeout(shutdown_drain_timeout)
-            try:
-                async with drain:
-                    # Drain waits for termination only. Classify the task's
-                    # result below through the same process-failure boundary.
-                    await asyncio.wait((operation_task,))
-            except TimeoutError:
-                provider_event = "shutdown_forced"
-                event_logging.shutdown_forced(f"{provider_event=}")
-                cutoff_event.set()
-                try:
-                    await force_close()
-                finally:
-                    await _join_task(operation_task)
-                raise _ProcessOperationFailed from None
-        operation_error = None if operation_task.cancelled() else operation_task.exception()
-        if operation_task.cancelled() or operation_error is not None:
-            provider_event = "provider_operations_failed"
-            event_logging.provider_operations_failed(f"{provider_event=}")
-            try:
-                status_board.publish_fatal()
-            except StatusPublishError:
-                provider_event = "status_publish_failed"
-                event_logging.status_publish_failed(f"{provider_event=}")
-            if operation_error is not None:
-                raise operation_error
-            raise _ProcessOperationFailed from None
-        return operation_task.result()
-    finally:
-        stop_waiter.cancel()
-        await _join_task(stop_waiter)
-        if not operation_task.done():
-            stop_event.set()
-            cutoff_event.set()
-            await force_close()
-            await _join_task(operation_task)
-
-
-async def _paced_wait(
-    stop_event: asyncio.Event | None,
-    interval: float,
-) -> bool:
-    """Wait with jitter; return whether an optional stop authority interrupted."""
-
-    delay = random.uniform(interval * 0.8, interval * 1.2)
-    if stop_event is None:
-        await asyncio.sleep(delay)
-        return False
-    try:
-        async with asyncio.timeout(delay):
-            await stop_event.wait()
-    except TimeoutError:
-        return False
-    return True
-
-
 def _load_config(
     product: ProviderProduct,
     path: Path,
@@ -955,18 +469,6 @@ def _read_regular_file(path: Path, *, maximum_bytes: int) -> bytes:
         if error.reason is LocalInputFailureReason.TOO_LARGE:
             raise ValueError("provider local file is too large") from None
         raise ValueError("provider local file is unreadable") from None
-
-
-async def _join_task(task: asyncio.Task[object]) -> None:
-    """Join sole-owned cleanup while consuming cancellation at this boundary."""
-
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            continue
-        except Exception:
-            break
 
 
 def _usage(program_name: str) -> int:
