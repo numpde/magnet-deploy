@@ -20,6 +20,7 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementationIdentity,
 )
 from magnet_provider.analysis_lane import RunningAnalysisLane
+from magnet_provider.analysis_lane_service import AnalysisLaneService
 from magnet_provider.analysis_runtime import (
     AnalysisRuntimeOwner,
     PreparedRuntimeActivation,
@@ -30,10 +31,6 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
-from magnet_provider.provider_process import (
-    _activate_analysis_lane,
-    _AnalysisLaneResources,
-)
 from magnet_provider.provider_product import (
     ConfiguredProvider,
     DecodedProviderPolicy,
@@ -330,10 +327,10 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
     async def test_both_bindings_activate_run_interrupt_and_close(self) -> None:
         configured = _configured_provider()
         with patch(
-            "magnet_provider.provider_process._load_failure_policy",
+            "magnet_provider.analysis_lane_service._load_failure_policy",
             return_value=_FAILURE_POLICY,
         ):
-            lanes = await _activate_lanes(configured)
+            lanes, services = await _activate_lanes(configured)
 
         for lane, configured_lane in zip(lanes, configured.lanes, strict=True):
             self.assertIs(lane.configured, configured_lane)
@@ -341,9 +338,9 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
 
         try:
             unix, spool = _assert_runtime_inputs(lanes)
-            await _exercise(lanes)
+            await _exercise(lanes, services)
         finally:
-            cleanup_errors = await _close_lanes(lanes)
+            cleanup_errors = await _close_services(services)
             if cleanup_errors:
                 raise cleanup_errors[0]
         self.assertTrue(unix.boot.closed)
@@ -372,28 +369,26 @@ def _configured_provider() -> ConfiguredProvider:
 
 async def _activate_lanes(
     configured: ConfiguredProvider,
-) -> tuple[RunningAnalysisLane, ...]:
+) -> tuple[tuple[RunningAnalysisLane, ...], tuple[AnalysisLaneService, ...]]:
     credential = _credential()
     retained: list[RunningAnalysisLane] = []
-    resources: list[_AnalysisLaneResources] = []
+    services: list[AnalysisLaneService] = []
     for configured_lane in configured.lanes:
-        owned = _AnalysisLaneResources(configured_lane, Mock())
-        resources.append(owned)
+        service = AnalysisLaneService(configured_lane, Mock())
+        services.append(service)
         try:
-            retained.append(_activate_analysis_lane(owned, credential))
+            retained.append(service.activate(credential))
         except BaseException:
-            owners = tuple(
-                item.runtime_owner
-                for item in resources
-                if item.runtime_owner is not None
-            )
-            await _close_owners(owners)
+            await _close_services(tuple(services))
             raise
-    return tuple(retained)
+    return tuple(retained), tuple(services)
 
 
-async def _exercise(lanes: tuple[RunningAnalysisLane, ...]) -> None:
-    for lane in lanes:
+async def _exercise(
+    lanes: tuple[RunningAnalysisLane, ...],
+    services: tuple[AnalysisLaneService, ...],
+) -> None:
+    for lane, service in zip(lanes, services, strict=True):
         ready = await lane.processor.ensure_ready()
         if ready is not True:
             raise AssertionError("fixture implementation did not become ready")
@@ -402,7 +397,7 @@ async def _exercise(lanes: tuple[RunningAnalysisLane, ...]) -> None:
             raise AssertionError("fixture result schema drifted from its authority")
         if result.canonical_result != b"{}":
             raise AssertionError("fixture implementation returned an unexpected result")
-        await lane.runtime_owner.interrupt()
+        await service.interrupt()
 
 
 def _assert_runtime_inputs(
@@ -421,17 +416,11 @@ def _assert_runtime_inputs(
     return unix, spool
 
 
-async def _close_lanes(
-    lanes: tuple[RunningAnalysisLane, ...],
-) -> tuple[BaseException, ...]:
-    return await _close_owners(tuple(item.runtime_owner for item in lanes))
-
-
-async def _close_owners(
-    owners: tuple[AnalysisRuntimeOwner, ...],
+async def _close_services(
+    services: tuple[AnalysisLaneService, ...],
 ) -> tuple[BaseException, ...]:
     results = await asyncio.gather(
-        *(item.aclose() for item in owners),
+        *(item.aclose() for item in services),
         return_exceptions=True,
     )
     return tuple(item for item in results if isinstance(item, BaseException))

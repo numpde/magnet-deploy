@@ -17,12 +17,13 @@ Decision in one paragraph
 
 Add one provider process beside the runner owner/worker processes. The selected
 product supplies a closed tuple of analysis implementations. For each one, the
-process root claims and drains its durable terminal-command slot before
-preparing that implementation's runtime and entering its private serial
-admission lane. Each runtime binds its interpreter, processor, and runner
-resources behind one child lifetime. The process root shares Server A access,
-status, signals, and bounded parent teardown across the lanes. Do not add a
-runtime plug-in registry: product composition remains static and reviewed.
+process root constructs one lane service, which claims and drains its durable
+terminal-command slot before preparing that implementation's runtime and
+entering serial admission. Each runtime binds its interpreter, processor, and
+runner resources behind one child lifetime. The process root shares Server A
+access, status composition, signals, and bounded parent teardown across the
+services. Do not add a runtime plug-in registry: product composition remains
+static and reviewed.
 
 
 Current facts and target facts
@@ -51,6 +52,11 @@ Current, implemented boundaries:
   configured implementation-policy pair and the sole live lane, which retains
   its configured lane, run authority, published runtime owner, and activated
   processor.
+- `~/repos/magnet-deploy/magnet_provider/analysis_lane_service.py` owns one
+  configured lane's startup preflight, partial activation resources, terminal
+  recovery, serial admission, one-Job control, readiness, retry, hold, and
+  lane-local status decisions. Its process-owned service retains a partial
+  runtime owner before activation but never stores a running lane.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
   implementation tuple selected for one provider product and joins decoded
   policy by implementation ref into product-ordered configured lanes.
@@ -81,10 +87,13 @@ Current, implemented boundaries:
   generic process-policy document contract.
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
   persisted signing-credential document contract.
+- `~/repos/magnet-deploy/magnet_provider/provider_status.py` owns status
+  projection, precedence, bounded reading, and atomic mode-0600 publication.
 - `~/repos/magnet-deploy/magnet_provider/provider_process.py` owns safe local
-  file loading, consumption of the product-selected implementations, initial
-  readiness, per-implementation serial admission, status, signals, bounded
-  drain, and parent cleanup order. It contains no E01 implementation import.
+  file loading, consumption of the product-selected implementations, shared
+  clients, lane-service composition, hello publication, process operations,
+  signals, bounded drain, and parent cleanup order. It contains no E01
+  implementation import or one-lane lifecycle implementation.
 
 The production deployment now consists of:
 
@@ -169,11 +178,12 @@ Caller progress
     processor does not learn HTTP or attempt identity.
 
 Runtime lifetime
-    `magnet_provider/provider_process.py` invokes each selected implementation's
-    preparation entry point and owns its serial admission task, pacing, lifecycle
-    status, stop requests, exit status, and cleanup order. Lane polling remains
-    private in this module because all of its decisions immediately change
-    process state or lifetime.
+    `magnet_provider/analysis_lane_service.py` validates and activates each
+    selected implementation, publishes partial runtime ownership before
+    resource acquisition, and owns its serial admission lifecycle. The process
+    root supplies shared clients and pacing, composes one service per configured
+    lane, owns stop requests and exit status, and starts every service cleanup
+    before joining any one cleanup.
 
 Persisted startup documents
     `magnet_provider/startup_documents.py` parses configuration and signing
@@ -812,13 +822,17 @@ First implementation shape
 
 Add files only with these consumers:
 
-    magnet_provider/provider_process.py       process root and private loop
+    magnet_provider/analysis_lane_service.py  one configured lane lifecycle
+    magnet_provider/provider_status.py        status projection and file contract
+    magnet_provider/provider_process.py       process composition and teardown
     magnet_provider/provider_product.py       static selection and policy join
     magnet_provider/process_config_v1_2.py    generic process-policy schema
     magnet_provider_products/default/         production composition root
     magnet_provider/startup_documents.py      persisted startup documents
     magnet_provider/attempt_read.py           identity-bound Attempt snapshots
     magnet_provider/terminal_intent.py        one exact durable terminal command
+    tests/integration/test_analysis_lane_service.py
+                                                one-lane lifecycle proof
     tests/integration/test_provider_process.py real root with controlled ports
     config/provider.toml.example              deployment initialization template
     models/e_01_jvae_nmrexp/provider/e01.toml.example
@@ -835,20 +849,17 @@ lifecycle mechanics. Named deployment actions select only `DEPLOYMENT`; the
 deployment document owns per-implementation targets and GPUs. Standalone runner
 build and proof actions retain explicit `RUNNER` and `TARGET` inputs.
 
-Do not add `polling.py`, `ProviderRuntime`, settings package, status service,
-generic process manager, port registry, or test-only production interface.
+Do not add `polling.py`, `ProviderRuntime`, settings package, generic process
+manager, port registry, or test-only production interface.
 
 
 Proof plan
 ----------
 
-The primary proof is the real process root with controlled production-port
-adapters, not a callback-only `test_polling.py`. Keep strict startup and status
-cases in that owning test module initially; add a unit module only if a later
-substantial parser or codec boundary warrants it. A narrow controlled pacing
-operation is supplied at root composition so tests do not sleep; production
-uses the same seam with interruptible time. It needs no class or public
-framework.
+The process root is proved with controlled production-port adapters; the
+one-lane service and status contract have tests at their owning modules. A
+narrow controlled pacing operation is supplied at root composition so tests do
+not sleep; production uses the same seam with interruptible time.
 
 Prove:
 

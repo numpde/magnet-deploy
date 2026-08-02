@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Protocol, TypeAlias
 
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
@@ -17,41 +14,6 @@ from magnet_provider.analysis_runtime import (
 )
 from magnet_provider.controller import ProviderAnalysisProcessor, RunAuthority
 from magnet_provider.provider_policy import AnalysisLanePolicy
-
-
-AnalysisLanePace: TypeAlias = Callable[
-    [asyncio.Event | None, float], Awaitable[bool]
-]
-
-
-class AnalysisLaneStatusBoard(Protocol):
-    stop_event: asyncio.Event
-
-    def set_runner_ready(self, implementation_ref: str, ready: bool, /) -> None: ...
-
-    def set_feed_available(
-        self, implementation_ref: str, available: bool, /
-    ) -> None: ...
-
-    def set_attempt_observation_available(
-        self, implementation_ref: str, available: bool, /
-    ) -> None: ...
-
-    def set_analysis_available(
-        self, implementation_ref: str, available: bool, /
-    ) -> None: ...
-
-    def set_terminal_redelivery(
-        self, implementation_ref: str, active: bool, /
-    ) -> None: ...
-
-    def revalidate_runner_after_terminal(self, implementation_ref: str, /) -> None: ...
-
-    def set_hold(self, *, implementation_ref: str, status: str) -> None: ...
-
-    def publish_fatal(self) -> None: ...
-
-    def publish_stopping(self) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
