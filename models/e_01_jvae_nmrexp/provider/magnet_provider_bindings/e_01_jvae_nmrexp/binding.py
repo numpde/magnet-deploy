@@ -10,6 +10,7 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
     AnalysisImplementationPreparationError,
+    RunnerContractRequirement,
     prepare_document_analysis_implementation,
 )
 from magnet_provider.analysis_runtime import (
@@ -151,6 +152,8 @@ E01_IMPLEMENTATION = AnalysisImplementation(
     identity=AnalysisImplementationIdentity(
         implementation_ref=IMPLEMENTATION_REF,
         analysis_kind_ref=ANALYSIS_KIND_REF,
+    ),
+    runner_requirement=RunnerContractRequirement(
         runner_ref=RUNNER_REF,
         runner_contract_id=RUNNER_CONTRACT_ID,
     ),

@@ -103,7 +103,9 @@ class _TerminalRetryCutoff(RuntimeError):
 class AnalysisLaneStatusBoard(Protocol):
     stop_event: asyncio.Event
 
-    def set_runner_ready(self, implementation_ref: str, ready: bool, /) -> None: ...
+    def set_processor_ready(
+        self, implementation_ref: str, ready: bool, /
+    ) -> None: ...
 
     def set_feed_available(
         self, implementation_ref: str, available: bool, /
@@ -121,7 +123,9 @@ class AnalysisLaneStatusBoard(Protocol):
         self, implementation_ref: str, active: bool, /
     ) -> None: ...
 
-    def revalidate_runner_after_terminal(self, implementation_ref: str, /) -> None: ...
+    def revalidate_processor_after_terminal(
+        self, implementation_ref: str, /
+    ) -> None: ...
 
     def set_hold(self, *, implementation_ref: str, status: str) -> None: ...
 
@@ -1025,7 +1029,9 @@ async def _run_selected_job(
                 # A terminal operation may retire processor availability. Withdraw
                 # ready before revalidation; restore the independently known
                 # Server A status only after the processor is available.
-                status_board.revalidate_runner_after_terminal(identity.implementation_ref)
+                status_board.revalidate_processor_after_terminal(
+                    identity.implementation_ref
+                )
                 if not await _wait_for_processor_ready(
                     lane,
                     event_logging=event_logging,
@@ -1120,21 +1126,20 @@ async def _wait_for_processor_ready(
 
     def publish_unavailable() -> None:
         nonlocal unavailability_reported
-        status_board.set_runner_ready(
+        status_board.set_processor_ready(
             lane.identity.implementation_ref, False
         )
         if unavailability_reported:
             return
-        provider_event = "runner_unavailable"
+        provider_event = "analysis_processor_unavailable"
         # The established structured fields include the implementation prefix.
         # Keep this diagnostic-only expression rooted there so the repository
         # checker can verify its debug-f-string labels mechanically.
         implementation = lane
-        event_logging.runner_unavailable(
+        event_logging.analysis_processor_unavailable(
             f"{provider_event=}; "
             f"{implementation.identity.implementation_ref=}; "
-            f"{implementation.identity.analysis_kind_ref=}; "
-            f"{implementation.identity.runner_ref=}"
+            f"{implementation.identity.analysis_kind_ref=}"
         )
         unavailability_reported = True
 
@@ -1152,7 +1157,7 @@ async def _wait_for_processor_ready(
         if stop_event.is_set():
             return False
         if processor_ready:
-            status_board.set_runner_ready(
+            status_board.set_processor_ready(
                 lane.identity.implementation_ref, True
             )
             return True

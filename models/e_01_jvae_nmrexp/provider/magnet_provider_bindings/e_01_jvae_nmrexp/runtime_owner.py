@@ -112,7 +112,10 @@ class E01Runtime:
             )
         if self._generation_backend is not None:
             operations.append(
-                ("runner_close", self._generation_backend.aclose())
+                (
+                    "generation_backend_close",
+                    self._generation_backend.aclose(),
+                )
             )
         if not operations:
             return ()

@@ -91,11 +91,10 @@ class RunningAnalysisLaneTests(unittest.TestCase):
 
 
 def _configured() -> ConfiguredAnalysisLane:
-    identity = AnalysisImplementationIdentity(
-        "fixture", _ANALYSIS_KIND, "fixture_runner", "fixture.runner.v1"
-    )
+    identity = AnalysisImplementationIdentity("fixture", _ANALYSIS_KIND)
     implementation = AnalysisImplementation(
         identity=identity,
+        runner_requirement=None,
         result_schema_id="fixture.result.v1",
         maximum_result_bytes=1024,
         failure_policy_path=Path("/reviewed/failure-policy.toml"),

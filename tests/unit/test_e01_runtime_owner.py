@@ -472,7 +472,7 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
             (
                 "interpreter_response_release_join",
                 "interpreter_http_close",
-                "runner_close",
+                "generation_backend_close",
             ),
         )
 

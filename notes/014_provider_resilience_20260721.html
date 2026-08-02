@@ -724,19 +724,19 @@
             <tr>
               <td><strong><a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">E01 processor</a></strong></td>
               <td>Nothing by itself; it maps exhausted interpreter availability to generic <code>AnalysisUnavailable</code>.</td>
-              <td>The processor owns E01 interpretation and runner mapping, but the generic controller owns retry and API lifecycle policy.</td>
+              <td>The processor owns E01 interpretation and generation-result mapping, but the generic controller owns retry and API lifecycle policy.</td>
               <td>A second Attempt, a Server A failure mutation, or generic endpoint policy.</td>
             </tr>
             <tr>
               <td><strong><a href="../magnet_provider/controller.py">One-Job controller</a></strong></td>
               <td>The immutable <code>AnalysisRequest</code> inside the already-started, concurrently observed Attempt.</td>
-              <td><code>AnalysisUnavailable</code> authorizes another processor invocation; the injected process-root callback publishes local degradation. Progress phases are coalesced.</td>
+              <td><code>AnalysisUnavailable</code> authorizes another processor invocation; the injected lane-service callback publishes local degradation. Progress phases are coalesced.</td>
               <td>A fresh Attempt or an API failure for the interpreter's operational outage.</td>
             </tr>
             <tr>
-              <td><strong><a href="../magnet_provider/provider_process.py">Provider process root</a></strong></td>
-              <td>Feed/read operations, runner readiness checks, and analysis retry pacing.</td>
-              <td>Closed <code>unready:*</code> status withdraws health. All process-root pacing is jittered; analysis retry alone doubles its nominal interval to the configured cap before jitter is applied, while Attempt read loss has a separate maximum-gap deadline.</td>
+              <td><strong><a href="../magnet_provider/analysis_lane_service.py">Analysis lane service</a></strong></td>
+              <td>Feed/read operations, processor readiness checks, and analysis retry pacing.</td>
+              <td>Closed <code>unready:*</code> status withdraws health. All lane-local pacing is jittered; analysis retry alone doubles its nominal interval to the configured cap before jitter is applied, while Attempt read loss has a separate maximum-gap deadline.</td>
               <td>Concurrent Job admission while the serial started Attempt is recovering.</td>
             </tr>
             <tr>

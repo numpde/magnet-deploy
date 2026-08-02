@@ -181,12 +181,12 @@ class ProviderEventLogging:
     """
     provider_operations_failed: _EventLogger = field(repr=False)
 
-    """Log one contiguous runner-readiness outage.
+    """Log one contiguous analysis-processor readiness outage.
 
-    The message identifies the selected implementation and required runner.
+    The message identifies the selected implementation and analysis kind.
     Repeated false probes in the same recovery campaign do not repeat it.
     """
-    runner_unavailable: _EventLogger = field(repr=False)
+    analysis_processor_unavailable: _EventLogger = field(repr=False)
 
     """Log loss of authoritative Attempt observation for one selected Job.
 
@@ -462,7 +462,7 @@ class ProviderEventLogging:
             status_publish_failed=cls._info,
             shutdown_forced=cls._info,
             provider_operations_failed=cls._info,
-            runner_unavailable=cls._info,
+            analysis_processor_unavailable=cls._info,
             attempt_observation_unavailable=cls._info,
             attempt_observation_recovered=cls._info,
             analysis_unavailable=cls._info,

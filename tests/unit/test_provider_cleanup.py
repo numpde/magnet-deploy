@@ -19,10 +19,10 @@ from magnet_provider.terminal_intent import TerminalIntentError
 
 
 _FIRST_IDENTITY = AnalysisImplementationIdentity(
-    "first", "first_analysis", "first_runner", "first.runner.v1"
+    "first", "first_analysis"
 )
 _SECOND_IDENTITY = AnalysisImplementationIdentity(
-    "second", "second_analysis", "second_runner", "second.runner.v1"
+    "second", "second_analysis"
 )
 
 
@@ -32,11 +32,26 @@ class ProviderCleanupEvidenceTests(unittest.TestCase):
         event_logging = _event_logging()
 
         cases = (
-            (_FIRST_IDENTITY, "runtime", "runner_close", "first_reason"),
-            (_FIRST_IDENTITY, "runtime", "runner_close", "ignored_reason"),
-            (_FIRST_IDENTITY, "terminal_store", "runner_close", None),
+            (
+                _FIRST_IDENTITY,
+                "runtime",
+                "generation_backend_close",
+                "first_reason",
+            ),
+            (
+                _FIRST_IDENTITY,
+                "runtime",
+                "generation_backend_close",
+                "ignored_reason",
+            ),
+            (
+                _FIRST_IDENTITY,
+                "terminal_store",
+                "generation_backend_close",
+                None,
+            ),
             (_FIRST_IDENTITY, "runtime", "interpreter_close", None),
-            (_SECOND_IDENTITY, "runtime", "runner_close", None),
+            (_SECOND_IDENTITY, "runtime", "generation_backend_close", None),
         )
         for identity, resource_name, operation, reason in cases:
             report_cleanup_failure(
@@ -51,10 +66,10 @@ class ProviderCleanupEvidenceTests(unittest.TestCase):
         self.assertEqual(
             failures,
             {
-                ("first", "runtime", "runner_close"),
-                ("first", "terminal_store", "runner_close"),
+                ("first", "runtime", "generation_backend_close"),
+                ("first", "terminal_store", "generation_backend_close"),
                 ("first", "runtime", "interpreter_close"),
-                ("second", "runtime", "runner_close"),
+                ("second", "runtime", "generation_backend_close"),
             },
         )
         self.assertEqual(event_logging.cleanup_failed.call_count, 4)
@@ -129,14 +144,14 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                     "operation='analysis_runtime_close'; "
                     "identity.implementation_ref='first'; "
                     "identity.analysis_kind_ref='first_analysis'; "
-                    "identity.runner_ref='first_runner'; resource_name='runtime'"
+                    "resource_name='runtime'"
                 ),
                 (
                     "provider_event='cleanup_failed'; "
                     "operation='analysis_runtime_close'; "
                     "identity.implementation_ref='second'; "
                     "identity.analysis_kind_ref='second_analysis'; "
-                    "identity.runner_ref='second_runner'; resource_name='runtime'"
+                    "resource_name='runtime'"
                 ),
             ],
         )
@@ -183,14 +198,14 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                     "operation='runner_session_close'; "
                     "identity.implementation_ref='first'; "
                     "identity.analysis_kind_ref='first_analysis'; "
-                    "identity.runner_ref='first_runner'; resource_name='runtime'"
+                    "resource_name='runtime'"
                 ),
                 (
                     "provider_event='cleanup_failed'; "
                     "operation='interpreter_close'; "
                     "identity.implementation_ref='first'; "
                     "identity.analysis_kind_ref='first_analysis'; "
-                    "identity.runner_ref='first_runner'; resource_name='runtime'"
+                    "resource_name='runtime'"
                 ),
             ],
         )
@@ -321,7 +336,6 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
                 "operation='terminal_intent_store_close'; "
                 "identity.implementation_ref='second'; "
                 "identity.analysis_kind_ref='second_analysis'; "
-                "identity.runner_ref='second_runner'; "
                 "resource_name='terminal_intent_store'"
             ),
         )

@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
+    RunnerContractRequirement,
 )
 from magnet_provider.analysis_lane import RunningAnalysisLane
 from magnet_provider.analysis_lane_service import AnalysisLaneService
@@ -35,6 +36,7 @@ from magnet_provider.provider_product import (
     ConfiguredProvider,
     DecodedProviderPolicy,
     ProviderProduct,
+    provider_contract_inventory,
 )
 from magnet_provider.run_generation import CreatedAtWindow
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
@@ -72,10 +74,10 @@ class _SpoolInput:
 
 
 _UNIX_IDENTITY = AnalysisImplementationIdentity(
-    "unix_fixture", "unix_analysis", "unix_runner", "unix.runner.v1"
+    "unix_fixture", "unix_analysis"
 )
 _SPOOL_IDENTITY = AnalysisImplementationIdentity(
-    "spool_fixture", "spool_analysis", "spool_worker", "spool.worker.v1"
+    "spool_fixture", "spool_analysis"
 )
 _SHARED_POLICY = ProviderSharedPolicy(
     server_a_origin="https://api.example.test",
@@ -277,6 +279,9 @@ _UNIX_CONFIG = _unix_input(_DOCUMENT["unix_session"])
 _SPOOL_CONFIG = _spool_input(_DOCUMENT["spool"])
 _UNIX_IMPLEMENTATION = AnalysisImplementation(
     identity=_UNIX_IDENTITY,
+    runner_requirement=RunnerContractRequirement(
+        "unix_runner", "unix.runner.v1"
+    ),
     result_schema_id="fixture.unix.result.v1",
     maximum_result_bytes=1024,
     failure_policy_path=Path("/fixture/unix-policy.toml"),
@@ -287,6 +292,7 @@ _UNIX_IMPLEMENTATION = AnalysisImplementation(
 )
 _SPOOL_IMPLEMENTATION = AnalysisImplementation(
     identity=_SPOOL_IDENTITY,
+    runner_requirement=None,
     result_schema_id="fixture.spool.result.v1",
     maximum_result_bytes=1024,
     failure_policy_path=Path("/fixture/spool-policy.toml"),
@@ -323,6 +329,15 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
             tuple(lane.policy.generation_id for lane in configured.lanes),
             ("unix-generation", "spool-generation"),
         )
+        self.assertEqual(
+            provider_contract_inventory(PRODUCT),
+            b'{"implementations":[{"implementation_ref":"unix_fixture",'
+            b'"runner_contract_id":"unix.runner.v1",'
+            b'"runner_ref":"unix_runner"},'
+            b'{"implementation_ref":"spool_fixture"}],'
+            b'"product_id":"heterogeneous_fixture"}',
+        )
+        self.assertIsNone(_SPOOL_IMPLEMENTATION.runner_requirement)
 
     async def test_both_bindings_activate_run_interrupt_and_close(self) -> None:
         configured = _configured_provider()

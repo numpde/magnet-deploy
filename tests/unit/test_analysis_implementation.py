@@ -8,6 +8,7 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationPreparationError,
     AnalysisImplementationIdentity,
+    RunnerContractRequirement,
     prepare_document_analysis_implementation,
 )
 from magnet_provider.local_input import (
@@ -24,18 +25,14 @@ class AnalysisImplementationIdentityTests(unittest.TestCase):
         identity = AnalysisImplementationIdentity(
             implementation_ref="a" + "1" * 127,
             analysis_kind_ref="a" + "1" * 127,
-            runner_ref="a" + "1" * 127,
-            runner_contract_id="a" + ".1" * 63 + "1",
         )
-        self.assertEqual(len(identity.runner_contract_id), 128)
+        self.assertEqual(len(identity.implementation_ref), 128)
 
     def test_rejects_wrong_types_and_unreviewed_spellings(self) -> None:
         valid = _identity()
         for field, value in (
             ("implementation_ref", True),
             ("analysis_kind_ref", "two__segments"),
-            ("runner_ref", "Runner"),
-            ("runner_contract_id", "runner contract"),
             ("implementation_ref", "a" * 129),
         ):
             with self.subTest(field=field, value=value), self.assertRaises(
@@ -44,8 +41,50 @@ class AnalysisImplementationIdentityTests(unittest.TestCase):
                 values = {**_identity_values(valid), field: value}
                 AnalysisImplementationIdentity(**values)
 
+    def test_identity_has_only_semantic_fields(self) -> None:
+        self.assertEqual(
+            tuple(AnalysisImplementationIdentity.__dataclass_fields__),
+            ("implementation_ref", "analysis_kind_ref"),
+        )
+
+
+class RunnerContractRequirementTests(unittest.TestCase):
+    def test_accepts_one_complete_bounded_requirement(self) -> None:
+        requirement = RunnerContractRequirement(
+            runner_ref="a" + "1" * 127,
+            runner_contract_id="a" + ".1" * 63 + "1",
+        )
+
+        self.assertEqual(len(requirement.runner_contract_id), 128)
+
+    def test_rejects_invalid_or_incomplete_requirements(self) -> None:
+        for field, value in (
+            ("runner_ref", "Runner"),
+            ("runner_contract_id", "runner contract"),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                RunnerContractRequirement(
+                    **{
+                        "runner_ref": "fixture_runner",
+                        "runner_contract_id": "fixture.runner.v1",
+                        field: value,
+                    }
+                )
+        with self.assertRaises(TypeError):
+            RunnerContractRequirement(runner_ref="fixture_runner")  # type: ignore[call-arg]
+
 
 class AnalysisImplementationTests(unittest.TestCase):
+    def test_runner_requirement_is_explicitly_optional(self) -> None:
+        self.assertIsNone(_implementation(runner_requirement=None).runner_requirement)
+        requirement = RunnerContractRequirement(
+            "fixture_runner", "fixture.runner.v1"
+        )
+        self.assertIs(
+            _implementation(runner_requirement=requirement).runner_requirement,
+            requirement,
+        )
+
     def test_rejects_invalid_terminal_state_slot(self) -> None:
         for value in (
             "../escape",
@@ -90,14 +129,13 @@ def _identity() -> AnalysisImplementationIdentity:
     return AnalysisImplementationIdentity(
         implementation_ref="fixture",
         analysis_kind_ref=_ANALYSIS_KIND,
-        runner_ref="fixture_runner",
-        runner_contract_id="fixture.runner.v1",
     )
 
 
 def _implementation(**changes: object) -> AnalysisImplementation:
     values = {
         "identity": _identity(),
+        "runner_requirement": None,
         "result_schema_id": "fixture.result.v1",
         "maximum_result_bytes": 1024,
         "failure_policy_path": Path("/reviewed/failure-policy.toml"),
@@ -113,6 +151,4 @@ def _identity_values(identity: AnalysisImplementationIdentity) -> dict[str, obje
     return {
         "implementation_ref": identity.implementation_ref,
         "analysis_kind_ref": identity.analysis_kind_ref,
-        "runner_ref": identity.runner_ref,
-        "runner_contract_id": identity.runner_contract_id,
     }

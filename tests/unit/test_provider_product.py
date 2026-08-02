@@ -9,6 +9,7 @@ from unittest.mock import Mock
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
+    RunnerContractRequirement,
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import (
@@ -27,15 +28,22 @@ def _implementation(
     *,
     implementation_ref: str = "fixture",
     analysis_kind_ref: str = "fixture_analysis",
+    runner_backed: bool = True,
 ) -> AnalysisImplementation:
     identity = AnalysisImplementationIdentity(
         implementation_ref,
         analysis_kind_ref,
-        f"{implementation_ref}_runner",
-        f"{implementation_ref}.runner.v1",
     )
     return AnalysisImplementation(
         identity=identity,
+        runner_requirement=(
+            RunnerContractRequirement(
+                f"{implementation_ref}_runner",
+                f"{implementation_ref}.runner.v1",
+            )
+            if runner_backed
+            else None
+        ),
         result_schema_id=f"{implementation_ref}.result.v1",
         maximum_result_bytes=1,
         failure_policy_path=Path(f"/{implementation_ref}.policy.toml"),
@@ -98,6 +106,30 @@ class ProviderProductTests(unittest.TestCase):
             b'"runner_ref":"fixture_runner"},{"implementation_ref":"other",'
             b'"runner_contract_id":"other.runner.v1",'
             b'"runner_ref":"other_runner"}],"product_id":"fixture"}',
+        )
+
+    def test_contract_inventory_omits_runner_facts_for_runnerless_implementation(
+        self,
+    ) -> None:
+        product = ProviderProduct(
+            product_id="fixture",
+            implementations=(
+                _implementation(),
+                _implementation(
+                    implementation_ref="spool",
+                    analysis_kind_ref="spool_analysis",
+                    runner_backed=False,
+                ),
+            ),
+            decode_policy=_DECODER,
+        )
+
+        self.assertEqual(
+            provider_contract_inventory(product),
+            b'{"implementations":[{"implementation_ref":"fixture",'
+            b'"runner_contract_id":"fixture.runner.v1",'
+            b'"runner_ref":"fixture_runner"},'
+            b'{"implementation_ref":"spool"}],"product_id":"fixture"}',
         )
 
     def test_configure_joins_reversed_policy_to_product_implementations(self) -> None:

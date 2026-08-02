@@ -25,7 +25,7 @@ _HOLD_STATUS_PRECEDENCE = (
 )
 _LANE_STATUS_PRECEDENCE = _HOLD_STATUS_PRECEDENCE + (
     "unready:terminal_redelivery",
-    "unready:runner",
+    "unready:processor",
     "unready:server_a",
     "unready:analysis",
 )
@@ -41,7 +41,7 @@ class StatusPublishError(RuntimeError):
 
 @dataclass(slots=True)
 class _AnalysisLaneStatusFacts:
-    runner_ready: bool | None = None
+    processor_ready: bool | None = None
     feed_available: bool = False
     attempt_observation_available: bool = True
     analysis_available: bool = True
@@ -64,9 +64,9 @@ class ProviderStatusBoard:
             ref: _AnalysisLaneStatusFacts() for ref in self.implementation_refs
         }
 
-    def set_runner_ready(self, implementation_ref: str, ready: bool, /) -> None:
+    def set_processor_ready(self, implementation_ref: str, ready: bool, /) -> None:
         self._require_boolean(ready)
-        self._lane(implementation_ref).runner_ready = ready
+        self._lane(implementation_ref).processor_ready = ready
         self._publish_projection()
 
     def set_feed_available(self, implementation_ref: str, available: bool, /) -> None:
@@ -98,12 +98,14 @@ class ProviderStatusBoard:
         facts.terminal_redelivery = active
         self._publish_projection()
 
-    def revalidate_runner_after_terminal(self, implementation_ref: str, /) -> None:
+    def revalidate_processor_after_terminal(
+        self, implementation_ref: str, /
+    ) -> None:
         facts = self._lane(implementation_ref)
         facts.terminal_redelivery = False
         facts.attempt_observation_available = True
         facts.analysis_available = True
-        facts.runner_ready = False
+        facts.processor_ready = False
         self._publish_projection()
 
     def set_hold(self, *, implementation_ref: str, status: str) -> None:
@@ -139,9 +141,9 @@ class ProviderStatusBoard:
         if self._fatal:
             return "unready:fatal"
         statuses = tuple(self._lane_status(ref) for ref in self.implementation_refs)
-        if len(statuses) == 1 and statuses[0] == "unready:runner":
+        if len(statuses) == 1 and statuses[0] == "unready:processor":
             only_facts = self._facts[self.implementation_refs[0]]
-            if only_facts.runner_ready is None:
+            if only_facts.processor_ready is None:
                 return None
         for candidate in _LANE_STATUS_PRECEDENCE:
             if candidate in statuses:
@@ -156,13 +158,13 @@ class ProviderStatusBoard:
             return facts.hold_status
         if facts.terminal_redelivery:
             return "unready:terminal_redelivery"
-        if facts.runner_ready is not True:
-            return "unready:runner"
+        if facts.processor_ready is not True:
+            return "unready:processor"
         if not facts.feed_available or not facts.attempt_observation_available:
-            return "unready:server_a" if facts.runner_ready else None
+            return "unready:server_a" if facts.processor_ready else None
         if not facts.analysis_available:
             return "unready:analysis"
-        return "ready" if facts.runner_ready else None
+        return "ready" if facts.processor_ready else None
 
     def _lane(self, implementation_ref: str) -> _AnalysisLaneStatusFacts:
         return self._facts[implementation_ref]

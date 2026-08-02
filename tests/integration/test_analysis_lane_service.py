@@ -226,8 +226,6 @@ from magnet_provider.terminal_intent import (
 _FIXTURE_IDENTITY = AnalysisImplementationIdentity(
     "fixture",
     "fixture_analysis",
-    "fixture_runner",
-    "fixture.runner.v1",
 )
 
 
@@ -557,7 +555,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "unready:analysis",
                 "unready:server_a",
                 "ready",
-                "unready:runner",
+                "unready:processor",
                 "ready",
             ],
         )
@@ -656,7 +654,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(outcome)
         self.assertEqual(
             statuses,
-            ["unready:server_a", "unready:runner", "ready"],
+            ["unready:server_a", "unready:processor", "ready"],
         )
         self.assertEqual(
             [_logged_event(record) for record in logs.records],
@@ -681,7 +679,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(pace_stops, [None])
 
-    async def test_ready_requires_runner_and_protocol_valid_feed(self) -> None:
+    async def test_ready_requires_processor_and_protocol_valid_feed(self) -> None:
         stop = asyncio.Event()
         processor = _ReadyProcessor((False, True))
         statuses: list[str] = []
@@ -719,7 +717,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processor.readiness_checks, 2)
         self.assertEqual(
             statuses,
-            ["unready:runner", "unready:server_a", "ready"],
+            ["unready:processor", "unready:server_a", "ready"],
         )
 
     async def test_admission_forwards_the_exact_running_lane(self) -> None:
@@ -786,7 +784,9 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scripted_run.await_count, 2)
         self.assertEqual(pace_calls, [5.0])
 
-    async def test_runner_unavailability_waits_for_recovery_before_retry(self) -> None:
+    async def test_processor_unavailability_waits_for_recovery_before_retry(
+        self,
+    ) -> None:
         selection = _selection("job:first")
         provider = _FeedClient(
             (
@@ -856,15 +856,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 (
                     "INFO",
                     {
-                        "provider_event": "runner_unavailable",
+                        "provider_event": "analysis_processor_unavailable",
                         "implementation.identity.implementation_ref": (
                             _ADMISSION_IDENTITY.implementation_ref
                         ),
                         "implementation.identity.analysis_kind_ref": (
                             _ADMISSION_IDENTITY.analysis_kind_ref
-                        ),
-                        "implementation.identity.runner_ref": (
-                            _ADMISSION_IDENTITY.runner_ref
                         ),
                     },
                 )
@@ -872,10 +869,12 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             statuses,
-            ["unready:server_a", "ready", "unready:runner", "ready"],
+            ["unready:server_a", "ready", "unready:processor", "ready"],
         )
 
-    async def test_stop_during_runner_recovery_does_not_republish_ready(self) -> None:
+    async def test_stop_during_processor_recovery_does_not_republish_ready(
+        self,
+    ) -> None:
         stop = asyncio.Event()
 
         class StopDuringReadiness:
@@ -912,7 +911,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(statuses, ["unready:runner"])
+        self.assertEqual(statuses, ["unready:processor"])
 
     async def test_terminal_recheck_preserves_server_outage_until_feed_recovers(
         self,
@@ -951,7 +950,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             async def ensure_ready(self) -> bool:
                 self.readiness_checks += 1
                 if self.readiness_checks == 2:
-                    test_case.assertEqual(statuses[-1], "unready:runner")
+                    test_case.assertEqual(statuses[-1], "unready:processor")
                     return False
                 return True
 
@@ -1007,7 +1006,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "unready:server_a",
                 "ready",
                 "unready:server_a",
-                "unready:runner",
+                "unready:processor",
                 "unready:server_a",
                 "ready",
             ],
@@ -1506,7 +1505,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     [_logged_event(record) for record in logs.records],
                     [("INFO", expected_logged_facts)],
                 )
-                self.assertNotIn("runner_ref=", logs.records[0].getMessage())
+                self.assertNotIn("runner", logs.records[0].getMessage())
                 self.assertNotIn(
                     "input_bearing_detail",
                     logs.records[0].getMessage(),
@@ -1660,7 +1659,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
         self.assertEqual(
             statuses,
-            ["unready:terminal_redelivery", "unready:runner", "ready"],
+            ["unready:terminal_redelivery", "unready:processor", "ready"],
         )
         self.assertEqual(pace.await_count, 6)
         self.assertEqual(
@@ -2114,14 +2113,14 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_runner_unavailability_does_not_block_another_lane(
+    async def test_processor_unavailability_does_not_block_another_lane(
         self,
     ) -> None:
         product = _multi_implementation_product()
         first, second = (item for item in product.implementations)
         stop = asyncio.Event()
         forced_shutdown = asyncio.Event()
-        runner_waiting = asyncio.Event()
+        processor_waiting = asyncio.Event()
 
         unavailable = _TrackingProcessor(
             first.identity.analysis_kind_ref, ready=False
@@ -2137,7 +2136,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             interrupt: asyncio.Event | None, _interval: float
         ) -> bool:
             self.assertIs(interrupt, stop)
-            runner_waiting.set()
+            processor_waiting.set()
             await stop.wait()
             return True
 
@@ -2147,7 +2146,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(selected, selection)
             self.assertEqual(arguments["implementation_ref"], second.identity.implementation_ref)
             self.assertIs(arguments["analysis_processor"], available)
-            await runner_waiting.wait()
+            await processor_waiting.wait()
             return _attempt_complete_receipt()
 
         with tempfile.TemporaryDirectory() as directory:
@@ -2179,7 +2178,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                     pace,
                     operations,
                     stop,
-                    runner_waiting,
+                    processor_waiting,
                     available.second_readiness,
                 )
 
@@ -3265,6 +3264,7 @@ def _event_message_facts(message: str) -> dict[str, object]:
 def _fixture_implementation() -> AnalysisImplementation:
     return AnalysisImplementation(
         identity=_FIXTURE_IDENTITY,
+        runner_requirement=None,
         result_schema_id="fixture.result.v1",
         maximum_result_bytes=1024,
         failure_policy_path=Path("/fixture.failure-policy.toml"),
@@ -3304,8 +3304,6 @@ def _multi_implementation_product() -> ProviderProduct:
         identity=AnalysisImplementationIdentity(
             "fixture_two",
             "fixture_two_analysis",
-            "fixture_two_runner",
-            "fixture_two.runner.v1",
         ),
         terminal_state_slot="terminal-intent.fixture-two.v1.json",
     )
@@ -3574,7 +3572,9 @@ def _ready_status_board(
 ) -> ProviderStatusBoard:
     board = _status_board(path, stop_event)
     with patch("magnet_provider.provider_status._replace_status"):
-        board.set_runner_ready(_ADMISSION_IDENTITY.implementation_ref, True)
+        board.set_processor_ready(
+            _ADMISSION_IDENTITY.implementation_ref, True
+        )
         board.set_feed_available(_ADMISSION_IDENTITY.implementation_ref, True)
     return board
 

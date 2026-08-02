@@ -115,8 +115,6 @@ _RUNTIME_ORDER_EVENTS = (
 _FIXTURE_IDENTITY = AnalysisImplementationIdentity(
     "fixture",
     "fixture_analysis",
-    "fixture_runner",
-    "fixture.runner.v1",
 )
 
 
@@ -177,8 +175,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         product = _product()
         cases = (
             ("healthcheck", "ready", 0, None),
-            ("healthcheck", "unready:runner", 1, None),
-            ("status", "unready:runner", 0, "unready:runner"),
+            ("healthcheck", "unready:processor", 1, None),
+            ("status", "unready:processor", 0, "unready:processor"),
         )
         for command, status, expected_exit, expected_output in cases:
             with self.subTest(command=command, status=status), patch(
@@ -1016,7 +1014,9 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         events: list[str] = []
         server = _TrackedCloseOwner("server", events=events, fail=True)
         interpreter = _TrackedCloseOwner("interpreter", events=events)
-        runner = _TrackedCloseOwner("runner", events=events)
+        generation_backend = _TrackedCloseOwner(
+            "generation_backend", events=events
+        )
         endpoints = _TrackedEndpointOwner(events, fail=True)
         provider = _TrackedProviderClient(events, fail=True)
         primary = RuntimeError("private runtime failure")
@@ -1041,7 +1041,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             except RuntimeError:
                 pass
             await interpreter.aclose()
-            await runner.aclose()
+            await generation_backend.aclose()
             raise AnalysisRuntimeCleanupError(
                 ("interpreter_response_release_join",)
             )
@@ -1137,7 +1137,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "endpoint_join",
             "server_close",
             "interpreter_close",
-            "runner_close",
+            "generation_backend_close",
             "provider_join",
             "terminal_close",
         ):
@@ -1591,7 +1591,6 @@ def _cleanup_facts(
     return {
         "identity.implementation_ref": identity.implementation_ref,
         "identity.analysis_kind_ref": identity.analysis_kind_ref,
-        "identity.runner_ref": identity.runner_ref,
         "resource_name": resource_name,
     }
 
@@ -2070,6 +2069,7 @@ async def _second_store_failure_evidence(
 def _fixture_implementation() -> AnalysisImplementation:
     return AnalysisImplementation(
         identity=_FIXTURE_IDENTITY,
+        runner_requirement=None,
         result_schema_id="fixture.result.v1",
         maximum_result_bytes=1024,
         failure_policy_path=Path("/fixture.failure-policy.toml"),
@@ -2176,8 +2176,6 @@ def _multi_implementation_product() -> ProviderProduct:
         identity=AnalysisImplementationIdentity(
             "fixture_two",
             "fixture_two_analysis",
-            "fixture_two_runner",
-            "fixture_two.runner.v1",
         ),
         terminal_state_slot="terminal-intent.fixture-two.v1.json",
     )

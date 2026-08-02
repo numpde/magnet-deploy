@@ -22,9 +22,13 @@ class ProviderStatusTests(unittest.TestCase):
             _replace_status(path, "ready")
             self.assertEqual(path.read_bytes(), b"ready\n")
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-            _replace_status(path, "unready:runner")
-            self.assertEqual(path.read_bytes(), b"unready:runner\n")
-            self.assertEqual(read_provider_status(path), "unready:runner")
+            _replace_status(path, "unready:processor")
+            self.assertEqual(path.read_bytes(), b"unready:processor\n")
+            self.assertEqual(read_provider_status(path), "unready:processor")
+            retired_status = "unready:" + "runner"
+            path.write_bytes(retired_status.encode("ascii") + b"\n")
+            with self.assertRaisesRegex(ValueError, "status is invalid"):
+                read_provider_status(path)
             self.assertEqual(list(path.parent.glob(".provider.status.*")), [])
             with self.assertRaises(ValueError):
                 _replace_status(path, "private-job-state")
@@ -57,8 +61,8 @@ class ProviderStatusTests(unittest.TestCase):
     def test_status_board_derives_one_lane_precedence(self) -> None:
         board = _status_board()
         with patch("magnet_provider.provider_status._replace_status") as publish:
-            board.set_runner_ready("e01", False)
-            board.set_runner_ready("e01", True)
+            board.set_processor_ready("e01", False)
+            board.set_processor_ready("e01", True)
             board.set_feed_available("e01", True)
             board.set_analysis_available("e01", False)
             board.set_attempt_observation_available("e01", False)
@@ -66,7 +70,7 @@ class ProviderStatusTests(unittest.TestCase):
         self.assertEqual(
             [item.args[1] for item in publish.call_args_list],
             [
-                "unready:runner",
+                "unready:processor",
                 "unready:server_a",
                 "ready",
                 "unready:analysis",
@@ -100,15 +104,15 @@ class ProviderStatusTests(unittest.TestCase):
             Path("/unused"), ("first", "second"), asyncio.Event()
         )
         with patch("magnet_provider.provider_status._replace_status") as publish:
-            board.set_runner_ready("first", False)
-            board.set_runner_ready("second", True)
+            board.set_processor_ready("first", False)
+            board.set_processor_ready("second", True)
             board.set_feed_available("second", True)
-            board.set_runner_ready("first", True)
+            board.set_processor_ready("first", True)
             board.set_feed_available("first", True)
 
         self.assertEqual(
             [item.args[1] for item in publish.call_args_list],
-            ["unready:runner", "unready:server_a", "ready"],
+            ["unready:processor", "unready:server_a", "ready"],
         )
 
     def test_status_board_exposes_recovery_before_runtime_activation(self) -> None:
@@ -121,7 +125,7 @@ class ProviderStatusTests(unittest.TestCase):
 
         self.assertEqual(
             [item.args[1] for item in publish.call_args_list],
-            ["unready:terminal_redelivery", "unready:runner"],
+            ["unready:terminal_redelivery", "unready:processor"],
         )
 
     def test_status_board_reveals_retained_lower_precedence(self) -> None:
@@ -130,25 +134,43 @@ class ProviderStatusTests(unittest.TestCase):
         )
         with patch("magnet_provider.provider_status._replace_status") as publish:
             for key in ("first", "second"):
-                board.set_runner_ready(key, True)
+                board.set_processor_ready(key, True)
                 board.set_feed_available(key, True)
             publish.reset_mock()
             board.set_analysis_available("second", False)
-            board.set_runner_ready("first", False)
-            board.set_runner_ready("first", True)
+            board.set_processor_ready("first", False)
+            board.set_processor_ready("first", True)
 
         self.assertEqual(
             [item.args[1] for item in publish.call_args_list],
-            ["unready:analysis", "unready:runner", "unready:analysis"],
+            ["unready:analysis", "unready:processor", "unready:analysis"],
+        )
+
+    def test_terminal_revalidation_resets_processor_and_lane_health(self) -> None:
+        board = _ready_status_board()
+        with patch("magnet_provider.provider_status._replace_status") as publish:
+            board.set_analysis_available("e01", False)
+            board.set_attempt_observation_available("e01", False)
+            board.set_terminal_redelivery("e01", True)
+            board.revalidate_processor_after_terminal("e01")
+
+        self.assertEqual(
+            [item.args[1] for item in publish.call_args_list],
+            [
+                "unready:analysis",
+                "unready:server_a",
+                "unready:terminal_redelivery",
+                "unready:processor",
+            ],
         )
 
     def test_status_board_suppresses_same_projection(self) -> None:
         board = _status_board()
         with patch("magnet_provider.provider_status._replace_status") as publish:
-            board.set_runner_ready("e01", False)
-            board.set_runner_ready("e01", False)
+            board.set_processor_ready("e01", False)
+            board.set_processor_ready("e01", False)
 
-        publish.assert_called_once_with(Path("/unused"), "unready:runner")
+        publish.assert_called_once_with(Path("/unused"), "unready:processor")
 
     def test_status_board_retries_an_unconfirmed_projection(self) -> None:
         board = _status_board()
@@ -157,22 +179,22 @@ class ProviderStatusTests(unittest.TestCase):
             side_effect=(StatusPublishError(), None),
         ) as publish:
             with self.assertRaises(StatusPublishError):
-                board.set_runner_ready("e01", False)
-            board.set_runner_ready("e01", False)
+                board.set_processor_ready("e01", False)
+            board.set_processor_ready("e01", False)
 
         self.assertEqual(publish.call_count, 2)
 
     def test_status_board_keeps_stopping_monotonic(self) -> None:
         board = _status_board()
         with patch("magnet_provider.provider_status._replace_status") as publish:
-            board.set_runner_ready("e01", False)
+            board.set_processor_ready("e01", False)
             board.publish_stopping()
-            board.set_runner_ready("e01", True)
+            board.set_processor_ready("e01", True)
             board.publish_fatal()
 
         self.assertEqual(
             [item.args[1] for item in publish.call_args_list],
-            ["unready:runner", "stopping"],
+            ["unready:processor", "stopping"],
         )
 
 
@@ -183,7 +205,7 @@ def _status_board() -> ProviderStatusBoard:
 def _ready_status_board() -> ProviderStatusBoard:
     board = _status_board()
     with patch("magnet_provider.provider_status._replace_status"):
-        board.set_runner_ready("e01", True)
+        board.set_processor_ready("e01", True)
         board.set_feed_available("e01", True)
     return board
 

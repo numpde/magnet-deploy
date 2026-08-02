@@ -359,7 +359,7 @@ Within either view, the loop consumes the same traversal after a completed,
 failed, stale, or unadmitted candidate. Restarting at the first page after each
 terminal replay could starve older submitted work. No-work is healthy, so the
 process remains `ready` while it waits to traverse again. On a fresh process,
-runner readiness alone publishes `unready:server_a`; only the normal signed
+processor readiness alone publishes `unready:server_a`; only the normal signed
 feed path may promote it to `ready`. This makes deployment readiness exercise
 the real route and credential without creating a second probe or signing path.
 
@@ -431,8 +431,8 @@ The existing typed facts decide the outer action once:
                                               retain unready until the next
                                               fresh feed response
 
-    AnalysisProcessorUnavailable             publish unready:runner, pace,
-                                              wait for observed runner
+    AnalysisProcessorUnavailable             publish unready:processor, pace,
+                                              wait for observed processor
                                               readiness, then retry the same
                                               selected Job
 
@@ -530,7 +530,7 @@ The status vocabulary is exactly:
     stopping
     unready:server_a
     unready:terminal_redelivery
-    unready:runner
+    unready:processor
     unready:analysis
     unready:feed_capacity
     unready:fatal
@@ -553,10 +553,10 @@ duplicate that taxonomy or contain command content. Live outbox retries forward
 their typed operation and reason to the process event owner, which reports the
 first exact cause for each of the three bounded retry stages rather than logging
 at polling cadence.
-Process-root analysis-availability and reconciliation events name the
-implementation ref and analysis kind. Runner-readiness events additionally name
-the runner ref;
-they do not claim that every analysis outage or reconciliation was runner-caused.
+Process-root processor-readiness, analysis-availability, and reconciliation
+events name only the implementation ref and analysis kind; they do not claim
+that every analysis outage or reconciliation was caused by a particular
+backend.
 Controller retry-family and retry-condition delivery events carry the same
 implementation ref and analysis kind as diagnostic facts; neither fact selects
 lifecycle policy.

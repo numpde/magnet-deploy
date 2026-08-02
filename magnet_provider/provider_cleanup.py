@@ -42,8 +42,7 @@ def report_cleanup_failure(
     if identity is not None and resource_name is not None:
         message += (
             f"; {identity.implementation_ref=}; "
-            f"{identity.analysis_kind_ref=}; {identity.runner_ref=}; "
-            f"{resource_name=}"
+            f"{identity.analysis_kind_ref=}; {resource_name=}"
         )
     event_logging.cleanup_failed(message)
 

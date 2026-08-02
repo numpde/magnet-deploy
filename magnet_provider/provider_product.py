@@ -91,20 +91,20 @@ class ProviderProduct:
 
 
 def provider_contract_inventory(product: ProviderProduct) -> bytes:
-    """Render the runner contracts selected by this exact product."""
+    """Render explicit runner requirements selected by this exact product."""
 
-    identities = (
-        implementation.identity
-        for implementation in product.implementations
-    )
-    implementations: list[JsonValue] = [
-        {
-            "implementation_ref": identity.implementation_ref,
-            "runner_ref": identity.runner_ref,
-            "runner_contract_id": identity.runner_contract_id,
+    implementations: list[JsonValue] = []
+    for implementation in product.implementations:
+        inventory: dict[str, JsonValue] = {
+            "implementation_ref": implementation.identity.implementation_ref,
         }
-        for identity in identities
-    ]
+        requirement = implementation.runner_requirement
+        if requirement is not None:
+            inventory |= {
+                "runner_ref": requirement.runner_ref,
+                "runner_contract_id": requirement.runner_contract_id,
+            }
+        implementations.append(inventory)
     return canonical_json_bytes(
         {"product_id": product.product_id, "implementations": implementations}
     )

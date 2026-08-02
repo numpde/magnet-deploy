@@ -43,11 +43,23 @@ _MAX_PREPARATION_EVIDENCE_CHARACTERS = 64
 class AnalysisImplementationIdentity:
     implementation_ref: str
     analysis_kind_ref: str
+
+    def __post_init__(self) -> None:
+        _validate_identity(self)
+
+
+@dataclass(frozen=True, slots=True)
+class RunnerContractRequirement:
     runner_ref: str
     runner_contract_id: str
 
     def __post_init__(self) -> None:
-        _validate_identity(self)
+        _require_key("runner_ref", self.runner_ref, _RUNNER_REF)
+        _require_key(
+            "runner_contract_id",
+            self.runner_contract_id,
+            _CONTRACT_ID,
+        )
 
 
 class FailurePolicyParser(Protocol):
@@ -95,6 +107,7 @@ def prepare_document_analysis_implementation(
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AnalysisImplementation:
     identity: AnalysisImplementationIdentity
+    runner_requirement: RunnerContractRequirement | None
     result_schema_id: str
     maximum_result_bytes: int
     failure_policy_path: Path
@@ -112,6 +125,8 @@ class AnalysisImplementation:
             raise ValueError(
                 "terminal_state_slot must be a bounded .json filename"
             )
+
+
 def _validate_identity(identity: AnalysisImplementationIdentity) -> None:
     implementation_ref = identity.implementation_ref
     if (
@@ -124,8 +139,6 @@ def _validate_identity(identity: AnalysisImplementationIdentity) -> None:
         )
     if not is_analysis_kind_ref(identity.analysis_kind_ref):
         raise ValueError("analysis_kind_ref must be a bounded lower-snake key")
-    _require_key("runner_ref", identity.runner_ref, _RUNNER_REF)
-    _require_key("runner_contract_id", identity.runner_contract_id, _CONTRACT_ID)
 
 
 def _require_key(name: str, value: object, contract: re.Pattern[str]) -> None:
