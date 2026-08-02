@@ -113,9 +113,10 @@ The production deployment now consists of:
 - `~/repos/magnet-deploy/containers/provider/Dockerfile`, which installs the
   materialized generic core, selected product, and selected binding packages;
 - `~/repos/magnet-deploy/compose/provider.yml`, which owns the provider-only
-  service, while each model-local `provider.compose.yml` contributes its
-  implementation's runner dependency, UDS, binding document, and secret
-  mounts; and
+  service, while each model-local `provider.compose.yml` contributes provider
+  mounts for its binding document and private inputs; runner-backed
+  implementations additionally contribute their runner dependency and UDS;
+  and
 - `make provider/test/runtime TARGET=cpu-x86_64`, which
   drives the production images through an internal-only TLS peer and one real
   checkpoint-backed Job without live credentials or external network access;
@@ -208,13 +209,13 @@ Persisted startup documents
 
 Deployment lifetime
     One operator-selected `DEPLOYMENT` owns the config and secret paths,
-    Compose project, lifecycle lock, provider and selected runner containers,
-    private UDS volumes, and retained terminal-delivery volume. Provider and
-    runner images stay deployment-independent and may be shared. Make remains
-    the host entrypoint:
-    the static product selects implementations and runners, while the named
-    deployment document selects one target and optional GPU per implementation.
-    Status, logs, and teardown address the deployment alone.
+    Compose project, lifecycle lock, provider container, any required runner
+    containers and UDS volumes, and retained terminal-delivery volume. Provider
+    and runner images stay deployment-independent and may be shared. Make
+    remains the host entrypoint: the static product selects implementations and
+    optional runner requirements, while the named deployment document selects
+    one target and optional GPU per runner-backed implementation. Status, logs,
+    and teardown address the deployment alone.
 
     An explicit `provider/deployment/up` always recreates the provider because its
     stable bind paths hide configuration and credential content changes from
@@ -255,13 +256,13 @@ Deployment lifetime
     built at an older commit is reusable when its complete input ID still
     matches. Before stopping the incumbent, `provider/deployment/up` validates
     each exact input ID, the provider product contract inventory, and every
-    runner ref, contract ID, and target. It resolves each tag once to an exact
-    local Docker image ID. Preflight, runner reconciliation, provider startup,
-    and final running-container checks all consume those immutable IDs, so a
-    concurrent retag cannot change the selected executables. Before replacement
-    effects, `provider/deployment/up` rechecks the clean checkout and publishes
-    the retained input generation and captured Compose model described under
-    Configuration and credential authority. Compose's checkout label, rather
+    required runner ref, contract ID, and target. It resolves each tag once to
+    an exact local Docker image ID. Preflight, runner reconciliation, provider
+    startup, and final running-container checks all consume those immutable
+    IDs, so a concurrent retag cannot change the selected executables. Before
+    replacement effects, `provider/deployment/up` rechecks the clean checkout
+    and publishes the retained input generation and captured Compose model
+    described under Configuration and credential authority. Compose's checkout label, rather
     than an image-name prefix, owns stable-project takeover protection.
 
     The terminal slot lives on a project-scoped Docker volume mounted only at
@@ -279,12 +280,12 @@ Operator sequence and effect state
 1. Initialize one named deployment, build the provider image, then install its
    API-issued credential and configure its API and interpreter endpoints as
    described in `~/repos/magnet-deploy/README.md`.
-2. From a clean committed checkout, build each selected runner image. The
+2. From a clean committed checkout, build each required runner image. The
    independently derived provider and runner input IDs allow either image to be
    reused after unrelated commits.
-3. Select each implementation target in the deployment's `deployment.toml`, then
-   run `provider/deployment/up` with explicit `DEPLOYMENT`; the selected
-   provider product supplies its runners.
+3. Select each runner-backed implementation target in the deployment's
+   `deployment.toml`, then run `provider/deployment/up` with explicit
+   `DEPLOYMENT`; runnerless implementations have no target entry.
 4. Use `provider/deployment/status` with `DEPLOYMENT` to observe the provider
    and selected runner containers and, while the provider is running, its live
    lifecycle record.
@@ -789,21 +790,21 @@ drain above that maximum. The remaining 270 seconds makes the normal cleanup
 ordering possible; it cannot turn non-cooperative Python or device cleanup into
 a guaranteed application bound. Raising the unmeasured 330-second starting
 point requires an explicit review against the outer fence.
-Normal teardown stops and waits for the provider before stopping the runner.
+Normal teardown stops and waits for the provider before stopping any runners.
 Replacement first runs the selected exact provider image as the production UID
 with the production read-only mounts to validate local configuration,
 credentials, derived authority, endpoint files, and adapter construction. This
 check is runnerless and performs no network requests. The replacement validates
 terminal state only after the old provider stops and exclusive ownership is
-acquired; lockless pre-stop inspection would race live retention. Runner attachment and service
-reachability remain post-replacement health concerns.
+acquired; lockless pre-stop inspection would race live retention. Attachment
+and reachability of any required runner remain post-replacement health concerns.
 Validation failure reports only its closed startup stage, not exception text,
 paths, or mounted-file content.
 This reduces, but cannot erase, the possibility of an indeterminate external
 mutation.
 
-Production provider and runner services use `restart: unless-stopped`. Docker
-therefore restores a previously active container after a process failure,
+Production provider and runner-backed services use `restart: unless-stopped`.
+Docker therefore restores a previously active container after a process failure,
 daemon restart, or host reboot, while an explicitly stopped deployment remains
 stopped. The disposable provider and runner proof projects override that policy
 to `restart: "no"` so their first terminal process result remains observable.
@@ -862,8 +863,9 @@ Extend the existing signed provider client, Makefile, and
 `scripts/provider-deployment.sh` only at their existing boundaries. The thin
 product entry point delegates to the generic runtime and must not duplicate
 lifecycle mechanics. Named deployment actions select only `DEPLOYMENT`; the
-deployment document owns per-implementation targets and GPUs. Standalone runner
-build and proof actions retain explicit `RUNNER` and `TARGET` inputs.
+deployment document owns targets and GPUs per runner-backed implementation.
+Standalone runner build and proof actions retain explicit `RUNNER` and `TARGET`
+inputs.
 
 Do not add `polling.py`, `ProviderRuntime`, settings package, generic process
 manager, port registry, or test-only production interface.

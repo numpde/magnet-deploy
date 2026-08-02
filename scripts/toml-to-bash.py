@@ -17,7 +17,10 @@ def _select(path: Path, keys: list[str]) -> object:
 
 def _strings(mode: str, selected: object) -> tuple[str, ...]:
     if mode == "keys" and isinstance(selected, dict):
-        return tuple(sorted(selected))
+        values = tuple(sorted(selected))
+        if any(not value for value in values):
+            raise ValueError("keys cannot represent empty table keys")
+        return values
     if mode == "string" and isinstance(selected, str):
         return (selected,)
     if mode != "strings" or type(selected) is not list:

@@ -61,6 +61,73 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_implementation_manifest_has_two_closed_shapes(self) -> None:
+        parser = REVIEWED_ROOT / "scripts/provider-implementation-manifest.py"
+        cases = (
+            ('implementation_ref = "embedded"\n', 0),
+            (
+                'implementation_ref = "e01"\n'
+                'runner_ref = "e_01_jvae_nmrexp"\n',
+                0,
+            ),
+            ('runner_ref = "runner"\n', 2),
+            ('implementation_ref = ""\n', 2),
+            ('implementation_ref = "embedded"\nrunner_ref = ""\n', 2),
+            ('implementation_ref = "embedded"\nextra = "fact"\n', 2),
+            ('implementation_ref = ["embedded"]\n', 2),
+            ('implementation_ref = "embedded"\n[runner_ref]\n', 2),
+            ('implementation_ref = """e01\nrunner_ref=forged"""\n', 2),
+            ('implementation_ref = "bad-ref"\n', 2),
+            ('implementation_ref = "' + "a" * 129 + '"\n', 2),
+            ('implementation_ref = "embedded"\nrunner_ref = "bad-ref"\n', 2),
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            manifest = Path(temporary_directory) / "deployment.toml"
+            for document, expected_status in cases:
+                with self.subTest(document=document):
+                    manifest.write_text(document, encoding="ascii")
+                    result = subprocess.run(
+                        [
+                            "python3",
+                            "-B",
+                            "-P",
+                            str(parser),
+                            str(manifest),
+                        ],
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(
+                        result.returncode, expected_status, result.stderr
+                    )
+
+    def test_runner_lifecycle_uses_runner_backed_traversal(
+        self,
+    ) -> None:
+        source = (
+            REVIEWED_ROOT / "scripts/provider-deployment.sh"
+        ).read_text(encoding="utf-8")
+        runner_callbacks = (
+            "require_runner_compose_topology",
+            "append_frozen_implementation_runner",
+            "append_implementation_runner",
+            "append_implementation_runner_service",
+            "verify_implementation_runner_image",
+            "retain_runner_selection",
+            "resolve_implementation_runner_image",
+            "retain_status_runner",
+            "append_runner_implementation_choice",
+        )
+        for callback in runner_callbacks:
+            with self.subTest(callback=callback):
+                self.assertIn(
+                    f"visit_runner_backed_implementations {callback}", source
+                )
+                self.assertNotIn(
+                    f"visit_provider_implementations {callback}", source
+                )
+
     def test_fake_docker_rejects_unmodeled_invocations(self) -> None:
         helper = Path("/test-tools/docker")
         for arguments in (
@@ -418,7 +485,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             product.write_text(
                 product.read_text().replace(
                     "]\n",
-                    '  "models/other/provider/deployment.toml",\n]\n',
+                    '  "models/other/provider/deployment.toml",\n'
+                    '  "models/embedded/provider/deployment.toml",\n]\n',
                 ),
                 encoding="ascii",
             )
@@ -451,6 +519,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             (other_template / "other.toml.example").write_text(
                 "other config\n", encoding="ascii"
             )
+            embedded_template = root / "models/embedded/provider"
+            embedded_template.mkdir(parents=True)
+            (embedded_template / "deployment.toml").write_text(
+                'implementation_ref = "embedded"\n', encoding="ascii"
+            )
+            (embedded_template / "embedded.toml.example").write_text(
+                "embedded config\n", encoding="ascii"
+            )
             endpoint = e01_template / "secrets/openai-chat-completions.d"
             endpoint.mkdir(parents=True)
             (endpoint / "00-remote.toml.example").write_text(
@@ -460,6 +536,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             other_input.mkdir(parents=True)
             (other_input / "00-local.toml.example").write_text(
                 "other input\n", encoding="ascii"
+            )
+            embedded_input = embedded_template / "secrets/api-credentials.d"
+            embedded_input.mkdir(parents=True)
+            (embedded_input / "00-api.toml.example").write_text(
+                "embedded input\n", encoding="ascii"
             )
             environment = {
                 "PATH": os.environ["PATH"],
@@ -489,6 +570,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             deployment_targets = config / "deployments/local-a/deployment.toml"
             e01_config = config / "deployments/local-a/implementations/e01.toml"
             other_config = config / "deployments/local-a/implementations/other.toml"
+            embedded_config = (
+                config / "deployments/local-a/implementations/embedded.toml"
+            )
             installed_example = (
                 root
                 / "secrets/deployments/local-a/implementations/e01"
@@ -498,6 +582,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 root
                 / "secrets/deployments/local-a/implementations/other"
                 / "batch-credentials.d/00-local.toml.example"
+            )
+            installed_embedded_example = (
+                root
+                / "secrets/deployments/local-a/implementations/embedded"
+                / "api-credentials.d/00-api.toml.example"
             )
             added_source_example = endpoint / "nested/01-added.toml.example"
             installed_added_example = installed_example.parent / (
@@ -522,6 +611,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
             self.assertEqual(other_config.read_text(), "other config\n")
             self.assertEqual(installed_other_example.read_text(), "other input\n")
+            self.assertEqual(embedded_config.read_text(), "embedded config\n")
+            self.assertEqual(
+                installed_embedded_example.read_text(), "embedded input\n"
+            )
+            self.assertNotIn("embedded", deployment_targets.read_text())
             installed_example_state = file_state(installed_example)
 
             provider_config.write_text("operator config\n", encoding="ascii")
@@ -610,6 +704,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 oneoff: str,
                 container_id: str,
                 state: str,
+                target: str = "cpu-x86_64",
             ) -> str:
                 return "\t".join(
                     (
@@ -620,7 +715,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                         f"image={image_id}",
                         f"inputs={input_id}",
                         f"revision={revision}",
-                        "target=cpu-x86_64",
+                        f"target={target}",
                         f"state={state}",
                         f"status={'Up' if state == 'running' else 'Exited'}",
                         f"checkout={root}",
@@ -745,6 +840,36 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 ),
             )
             unknown_runner_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            _select_mixed_product(root)
+            mixed = status(
+                FAKE_DOCKER_PS_OUTPUT="\n".join(rows[:2]),
+                FAKE_DOCKER_EXEC_OUTPUT="ready\n",
+            )
+            mixed_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            invented_embedded = status(
+                FAKE_DOCKER_PS_OUTPUT="\n".join(
+                    (*rows[:2], container_row(
+                        "runner-embedded", "False", "9" * 64, "running"
+                    ))
+                ),
+            )
+            invented_embedded_commands = docker_log.read_text().splitlines()
+            docker_log.unlink()
+            _select_runnerless_product(root)
+            provider_only_row = container_row(
+                "provider", "False", provider_id, "running", target=""
+            )
+            provider_only = status(
+                FAKE_DOCKER_PS_OUTPUT=provider_only_row,
+                FAKE_DOCKER_VOLUME_OUTPUT=(
+                    f"magnet-deploy-provider-{deployment}_provider-state\t"
+                    f"{project}\t{deployment}"
+                ),
+                FAKE_DOCKER_EXEC_OUTPUT="ready\n",
+            )
+            provider_only_commands = docker_log.read_text().splitlines()
 
         self.assertEqual(valid.returncode, 0, valid.stderr)
         self.assertEqual(
@@ -797,6 +922,18 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertEqual(unknown_runner.stdout, "")
         self.assertIn("unknown service", unknown_runner.stderr)
         assert_observation_commands(unknown_runner_commands, 1)
+        self.assertEqual(mixed.returncode, 0, mixed.stderr)
+        self.assertIn("service=runner-e01", mixed.stdout)
+        self.assertNotIn("service=runner-embedded", mixed.stdout)
+        assert_observation_commands(mixed_commands, 3)
+        self.assertEqual(invented_embedded.returncode, 2)
+        self.assertIn("unknown service", invented_embedded.stderr)
+        assert_observation_commands(invented_embedded_commands, 1)
+        self.assertEqual(provider_only.returncode, 0, provider_only.stderr)
+        self.assertIn("service=provider", provider_only.stdout)
+        self.assertNotIn("service=runner-", provider_only.stdout)
+        self.assertTrue(provider_only.stdout.endswith("ready\n"))
+        assert_observation_commands(provider_only_commands, 3)
 
     def test_named_deployment_logs_follow_one_owned_container(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -925,6 +1062,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     **{origin: "command line"},
                 )
                 unused_cases.append((origin, completed, commands))
+            _select_mixed_product(root)
+            embedded_runner, embedded_runner_commands = run_logs(
+                "runner-logs",
+                IMPLEMENTATION_INPUT="embedded",
+                IMPLEMENTATION_INPUT_ORIGIN="command line",
+            )
+            _select_runnerless_product(root)
+            no_runner, no_runner_commands = run_logs("runner-logs")
 
         def expected_selection(service: str) -> str:
             return (
@@ -1065,6 +1210,20 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 self.assertIn(origin.removesuffix("_INPUT_ORIGIN"), completed.stderr)
                 assert_not_followed(completed)
                 self.assertEqual(commands, [])
+        self.assertEqual(embedded_runner.returncode, 2)
+        self.assertIn(
+            "one runner-backed provider implementation",
+            embedded_runner.stderr,
+        )
+        assert_not_followed(embedded_runner)
+        self.assertEqual(embedded_runner_commands, [])
+        self.assertEqual(no_runner.returncode, 2)
+        self.assertIn(
+            "selected product declares no runner-backed implementation",
+            no_runner.stderr,
+        )
+        assert_not_followed(no_runner)
+        self.assertEqual(no_runner_commands, [])
 
     def test_named_deployment_down_preserves_owned_state_and_failure_truth(
         self,
@@ -1546,6 +1705,7 @@ def _copy_default_product_deployment(root: Path) -> None:
         "products/default/deployment.toml.example",
         "products/default/provider-deployment.toml",
         "models/e_01_jvae_nmrexp/provider/deployment.toml",
+        "scripts/provider-implementation-manifest.py",
         "scripts/toml-to-bash.py",
     )
     for relative in sources:
@@ -1563,6 +1723,28 @@ def _select_two_implementation_product(root: Path) -> None:
     destination = root / "models/other/provider/deployment.toml"
     destination.parent.mkdir(parents=True)
     shutil.copy2(fixture / "implementation-deployment-other.toml", destination)
+
+
+def _select_mixed_product(root: Path) -> None:
+    fixture = Path(__file__).parent / "fixtures/image-build-inputs"
+    shutil.copy2(
+        fixture / "provider-deployment-mixed.toml",
+        root / "products/default/provider-deployment.toml",
+    )
+    destination = root / "models/embedded/provider/deployment.toml"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(fixture / "implementation-deployment-embedded.toml", destination)
+
+
+def _select_runnerless_product(root: Path) -> None:
+    fixture = Path(__file__).parent / "fixtures/image-build-inputs"
+    shutil.copy2(
+        fixture / "provider-deployment-runnerless.toml",
+        root / "products/default/provider-deployment.toml",
+    )
+    destination = root / "models/embedded/provider/deployment.toml"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(fixture / "implementation-deployment-embedded.toml", destination)
 
 
 def _policy_lines_from_text(value: str) -> list[str]:

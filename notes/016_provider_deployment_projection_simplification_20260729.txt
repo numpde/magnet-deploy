@@ -18,9 +18,10 @@ generated environment file, or richer document model.
 Current product decision
 ------------------------
 
-One analysis implementation has exactly one runner contract and one local
-runner service. This is the current product model, not a promise that the
-deployment layer already supports zero, multiple, remote, or shared runners.
+An analysis implementation explicitly declares either no runner requirement or
+one runner contract and one local runner service. The default E01 composition
+remains runner-backed. The deployment layer does not infer a placeholder
+runner and does not generalize this seam to arbitrary implementation sidecars.
 
 Each implementation owns a reviewed `secrets/` example tree beside its
 provider code. Deployment initialization copies that tree without replacing
@@ -31,7 +32,7 @@ Authority model
 ---------------
 
     ProviderProduct
-        Semantic implementations, analysis kinds, and runner contracts.
+        Semantic implementations, analysis kinds, and optional runner contracts.
 
     Compose
         Services, volumes, mounts, dependencies, and resource posture.
@@ -40,11 +41,12 @@ Authority model
         Persisted operator target and GPU choices.
 
     model deployment manifest
-        Temporary pre-build implementation-to-runner facts.
+        Implementation identity and its optional runner requirement.
 
-`implementation_ref` is read and validated once at product ingestion. Runner
-service, runner volume, and Compose environment names are then constructed
-from it. They are not read from TOML and are not validated again.
+Each implementation manifest is parsed once at product ingestion. Its
+`implementation_ref` and optional `runner_ref` become normalized product-order
+state. Runner service, volume, and Compose environment names are constructed
+only for runner-backed implementations.
 
 Mechanical TOML boundary
 ------------------------
@@ -64,6 +66,11 @@ Its `closed` mode is removed. Persisted deployment targets still compare their
 `schema_id` through an ordinary string read, because that value selects the
 document semantics. Required values and exact implementation membership remain
 domain checks. Harmless unknown fields are ignored.
+
+`scripts/provider-implementation-manifest.py` separately owns the closed
+provider implementation manifest: one required implementation ref and one
+optional runner ref. Product loading invokes it once per manifest and retains
+only the normalized facts current consumers require.
 
 Constructive deployment names
 -----------------------------
@@ -101,9 +108,11 @@ must check the complete frozen composition before incumbent shutdown:
     docker compose ... config --services
     docker compose ... config --volumes
 
-Every selected derived runner service and volume must be present. Do not parse
-fragments separately or validate complete YAML. Missing environment inputs are
-left to Compose's required interpolation, which already fails before effects.
+Every runner-backed implementation's derived runner service and volume must be
+present, and those derived names must be absent for runnerless implementations.
+Do not parse fragments separately or validate complete YAML. Missing
+environment inputs are left to Compose's required interpolation, which already
+fails before effects.
 The implementation inventory and Compose fragments remain two peer authorities
 at this boundary. The effective rendered-plan check is the narrow guard; a
 third manifest renderer or fragment parser would add authority rather than
@@ -142,8 +151,8 @@ GOOD
 * Use Compose's own normalized service and volume outputs before effects.
 * Let missing keys, malformed TOML, invalid exports, and failed Compose
   interpolation report their natural failure with useful operation context.
-* Keep maps only for mutable selections or resolved artifacts such as target,
-  GPU, image ID, or frozen input generation.
+* Retain one normalized product-order implementation authority and derive its
+  runner-backed view from the optional runner fact.
 * Delete a manifest field, its collision claim, and its source-shaped tests in
   the same coherent slice.
 * Test deployment behavior with one real and one synthetic implementation.
@@ -152,11 +161,15 @@ BAD
 
 * Do not mirror the whole manifest in Python, a dataclass, a shell record, or
   parallel arrays.
-* Do not emit or evaluate shell assignments from TOML.
-* Do not return positional tuples or add a stringly `FACT` dispatch registry.
+* Do not emit shell source from TOML or evaluate parser output; fixed tagged
+  data lines are transport, not commands.
+* Do not add a generic positional fact tuple or stringly `FACT` dispatch
+  registry around the closed implementation-manifest pair.
 * Do not teach the generic TOML adapter about implementations or Compose.
 * Do not add defaults, aliases, compatibility paths, or silent repair.
-* Do not reject harmless unknown fields merely to preserve a closed schema.
+* Do not reject harmless unknown fields in extensible operator documents; keep
+  the small implementation manifest closed because every field grants host
+  deployment authority.
 * Do not revalidate derived service, volume, or environment names.
 * Do not write textual drift tests comparing TOML with YAML.
 * Do not parse or validate every Compose field; inspect only facts required
@@ -188,11 +201,6 @@ endpoint, and the real provider/runner composition proof checks that boundary.
 
 Follow-up boundaries
 --------------------
-
-Selected manifest facts remain cached because runner reconciliation still
-consumes them after the final checkout-revision check and incumbent shutdown.
-Delete that cache only when those consumers receive one immutable selected
-plan.
 
 Standalone runner proof still reads one provider implementation declaration
 through the runner directory. That lookup is valid under the current

@@ -63,6 +63,7 @@ scripts/*
 !scripts/resolve-image-identity.sh
 !scripts/runner-lock.sh
 !scripts/provider-deployment.sh
+!scripts/provider-implementation-manifest.py
 !scripts/toml-to-bash.py
 !products/
 products/*

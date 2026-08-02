@@ -1,0 +1,5 @@
+product_id = "runnerless_fixture"
+
+implementation_manifests = [
+  "models/embedded/provider/deployment.toml",
+]

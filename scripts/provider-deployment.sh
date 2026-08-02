@@ -153,10 +153,11 @@ readonly provider_check_compose="$repo_root/compose/provider-check.yml"
 readonly provider_product_deployment="$repo_root/products/default/provider-deployment.toml"
 readonly provider_targets_example="${provider_product_deployment%/*}/deployment.toml.example"
 readonly toml_to_bash="$repo_root/scripts/toml-to-bash.py"
+readonly implementation_manifest_reader="$repo_root/scripts/provider-implementation-manifest.py"
 readonly deployment_targets_schema_id=magnet.provider.deployment.targets.v1
-declare -a product_implementation_manifests=()
-declare -A product_implementation_fact_cache=()
-declare -A product_implementation_refs_seen=()
+declare -a product_implementation_refs=()
+declare -A product_implementation_manifest_by_ref=()
+declare -A product_runner_ref_by_implementation=()
 readonly image_build_inputs="$repo_root/scripts/image-build-inputs.sh"
 readonly image_identity_resolver="$repo_root/scripts/resolve-image-identity.sh"
 readonly local_image_reference="$repo_root/scripts/local-image-reference.sh"
@@ -177,11 +178,11 @@ product_secret_root_environment=
 provider_product_id=
 
 retain_e01_proof_implementation() {
-    [[ -z "$product_compose" ]] ||
-        fail 'E01 provider proof requires an E01-only product'
-    local key=$1 manifest=$2
+    local key=$1 manifest=$2 runner=$3
     [[ "$key" == e01 ]] || fail 'E01 provider proof requires implementation e01'
-    read_implementation_fact product_runner_ref "$manifest" runner_ref
+    [[ "$runner" == e_01_jvae_nmrexp ]] ||
+        fail 'E01 provider proof requires runner e_01_jvae_nmrexp'
+    product_runner_ref=$runner
     implementation_runner_service product_runner_service "$key"
     implementation_runner_image_environment \
         product_runner_image_environment "$key"
@@ -225,28 +226,37 @@ read_toml_keys() {
     [[ -z "$rendered" ]] || mapfile -t toml_output <<< "$rendered"
 }
 
-read_implementation_fact() {
-    local -n fact_output=$1
-    local manifest=$2 name=$3 fact_value index="$2"$'\t'"$3"
-    # Retain selected facts across the last clean-checkout check: runner
-    # reconciliation still consumes them after the incumbent has stopped.
-    if [[ -n "${product_implementation_fact_cache[$index]+cached}" ]]; then
-        fact_output=${product_implementation_fact_cache[$index]}
-        return 0
-    fi
-    read_toml_string fact_value "$manifest" "$name" || return
-    [[ -n "$fact_value" ]] ||
-        fail "provider implementation manifest has an empty $name: $manifest"
-    product_implementation_fact_cache[$index]=$fact_value
-    fact_output=$fact_value
+read_implementation_manifest() {
+    local -n implementation_output=$1 runner_output=$2
+    local manifest=$3 rendered
+    require_source_file "$manifest"
+    require_source_file "$implementation_manifest_reader"
+    rendered="$(
+        python3 -B -P "$implementation_manifest_reader" "$manifest"
+    )" || return
+    local -a facts=()
+    mapfile -t facts <<< "$rendered"
+    implementation_output=${facts[0]#implementation_ref=}
+    runner_output=${facts[1]#runner_ref=}
 }
 
 visit_provider_implementations() {
-    local callback=$1 manifest key
+    local callback=$1 key
     shift
-    for manifest in "${product_implementation_manifests[@]}"; do
-        read_implementation_fact key "$manifest" implementation_ref || return
-        "$callback" "$key" "$manifest" "$@" || return
+    for key in "${product_implementation_refs[@]}"; do
+        "$callback" "$key" \
+            "${product_implementation_manifest_by_ref[$key]}" "$@" || return
+    done
+}
+
+visit_runner_backed_implementations() {
+    local callback=$1 key runner
+    shift
+    for key in "${product_implementation_refs[@]}"; do
+        runner=${product_runner_ref_by_implementation[$key]}
+        [[ -n "$runner" ]] || continue
+        "$callback" "$key" "${product_implementation_manifest_by_ref[$key]}" \
+            "$runner" "$@" || return
     done
 }
 
@@ -281,23 +291,30 @@ implementation_secret_root_environment() {
 }
 
 product_declares_runner_volume() {
-    local observed=$1 ref expected
-    for ref in "${!product_implementation_refs_seen[@]}"; do
-        implementation_runner_volume expected "$ref"
+    local observed=$1 key expected
+    for key in "${product_implementation_refs[@]}"; do
+        [[ -n "${product_runner_ref_by_implementation[$key]}" ]] || continue
+        implementation_runner_volume expected "$key"
         [[ "$observed" != "$expected" ]] || return 0
     done
     return 1
 }
 
 retain_product_implementation_manifest() {
-    local manifest="$repo_root/$1" key
-    read_implementation_fact key "$manifest" implementation_ref
-    [[ "$key" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && ${#key} -le 128 ]] ||
-        fail "provider implementation ref must be bounded lower-snake: $manifest"
-    [[ -z "${product_implementation_refs_seen[$key]+declared}" ]] ||
+    local manifest="$repo_root/$1" key runner
+    read_implementation_manifest key runner "$manifest" || return
+    [[ -z "${product_implementation_manifest_by_ref[$key]+declared}" ]] ||
         fail "provider product repeats implementation ref: $key"
-    product_implementation_refs_seen[$key]=1
-    product_implementation_manifests+=("$manifest")
+    if [[ -n "$runner" ]]; then
+        local declared_ref
+        for declared_ref in "${product_implementation_refs[@]}"; do
+            [[ "${product_runner_ref_by_implementation[$declared_ref]}" != "$runner" ]] ||
+                fail "provider product repeats runner ref: $runner"
+        done
+    fi
+    product_implementation_refs+=("$key")
+    product_implementation_manifest_by_ref[$key]=$manifest
+    product_runner_ref_by_implementation[$key]=$runner
 }
 
 load_provider_product_identity() {
@@ -324,14 +341,22 @@ load_provider_product_declaration() {
 }
 
 require_target_implementation_refs() {
-    local source=$1 key
+    local source=$1 key runner_count=0
     local -a configured=()
     read_toml_keys configured "$source" implementations || return
-    ((${#configured[@]} == ${#product_implementation_manifests[@]})) ||
-        fail 'deployment targets do not match the provider implementations'
+    for key in "${product_implementation_refs[@]}"; do
+        [[ -z "${product_runner_ref_by_implementation[$key]}" ]] ||
+            ((runner_count += 1))
+    done
+    ((${#configured[@]} == runner_count)) ||
+        fail 'deployment targets do not match the runner-backed provider implementations'
     for key in "${configured[@]}"; do
-        [[ -n "${product_implementation_refs_seen[$key]+selected}" ]] ||
-            fail "deployment targets select an unknown implementation: $key"
+        [[ "$key" =~ ^[a-z][a-z0-9]*(_[a-z0-9]+)*$ && ${#key} -le 128 ]] ||
+            fail "deployment targets select a foreign implementation: $key"
+        [[ -n "${product_implementation_manifest_by_ref[$key]+declared}" ]] ||
+            fail "deployment targets select a foreign implementation: $key"
+        [[ -n "${product_runner_ref_by_implementation[$key]}" ]] ||
+            fail "deployment targets select an implementation without a runner requirement: $key"
     done
 }
 
@@ -361,17 +386,26 @@ read_selected_gpu() {
 
 load_e01_provider_proof() {
     load_provider_product_declaration
-    visit_provider_implementations retain_e01_proof_implementation
+    ((${#product_implementation_refs[@]} == 1)) ||
+        fail 'E01 provider proof requires an E01-only product'
+    local key=${product_implementation_refs[0]}
+    local runner=${product_runner_ref_by_implementation[$key]}
+    [[ -n "$runner" ]] ||
+        fail 'E01 provider proof requires an E01 runner requirement'
+    retain_e01_proof_implementation \
+        "$key" "${product_implementation_manifest_by_ref[$key]}" "$runner"
 }
 
 read_runner_compose_environments() {
     local -n image_environment=$1 gpu_environment=$2
-    local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml" key
+    local runner=$3 manifest="$repo_root/models/$3/provider/deployment.toml"
+    local key declared_runner
     # Standalone proof relies on the current rule that runners are not shared
     # between implementations. Shared runners need their own Compose-input
     # authority rather than a reverse lookup through provider declarations.
-    require_source_file "$toml_to_bash"
-    read_implementation_fact key "$manifest" implementation_ref || return
+    read_implementation_manifest key declared_runner "$manifest" || return
+    [[ "$declared_runner" == "$runner" ]] ||
+        fail "runner provider manifest selects $declared_runner instead of $runner"
     implementation_runner_image_environment image_environment "$key"
     implementation_gpu_device_environment gpu_environment "$key"
 }
@@ -410,9 +444,13 @@ read_selected_runner_contract() {
 }
 
 append_provider_contract_record() {
-    local key=$1 manifest=$2 records_name=$3 declared_runner selected_contract
+    local key=$1 _manifest=$2 records_name=$3 declared_runner selected_contract
     local -n output_records=$records_name
-    read_implementation_fact declared_runner "$manifest" runner_ref || return
+    declared_runner=${product_runner_ref_by_implementation[$key]}
+    if [[ -z "$declared_runner" ]]; then
+        output_records+=("{\"implementation_ref\":\"$key\"}")
+        return 0
+    fi
     read_selected_runner_contract selected_contract "$declared_runner" || return
     output_records+=(
         "{\"implementation_ref\":\"$key\",\"runner_contract_id\":\"$selected_contract\",\"runner_ref\":\"$declared_runner\"}"
@@ -448,17 +486,6 @@ resolve_product_runner_inputs() {
         resolve_runner_inputs "$1" "$2" 1
 }
 
-visit_selected_implementations() {
-    local callback=$1 source=$2 manifest key target gpu
-    shift 2
-    # Product membership fixes traversal order; TOML table order does not.
-    for manifest in "${product_implementation_manifests[@]}"; do
-        read_implementation_fact key "$manifest" implementation_ref || return
-        read_implementation_target target gpu "$source" "$key" || return
-        "$callback" "$key" "$manifest" "$target" "$gpu" "$@" || return
-    done
-}
-
 export_runner_compose_inputs() {
     local image_environment=$1 image=$2 gpu_environment=$3 gpu=$4
     export "$image_environment=$image" || return
@@ -487,34 +514,25 @@ resolve_preview_runner_image() {
     )" || return
 }
 
-retain_implementation_selection() {
-    local key=$1 manifest=$2 target=$3 configured=$4
-    local targets_name=$5 gpus_name=$6
+retain_runner_selection() {
+    local key=$1 _manifest=$2 runner=$3 source=$4
+    local targets_name=$5 gpus_name=$6 target configured
     local -n target_output=$targets_name gpu_output=$gpus_name
-    local runner gpu_environment
-    read_implementation_fact runner "$manifest" runner_ref || return
+    local gpu_environment
+    read_implementation_target target configured "$source" "$key" || return
     implementation_gpu_device_environment gpu_environment "$key"
     target_output[$key]=$target
     gpu_output[$key]="$(select_configured_runner_gpu_device \
         "$runner" "$target" "$gpu_environment" "$configured")" || return
 }
 
-visit_implementation_selections() {
-    local callback=$1 targets_name=$2 gpus_name=$3 manifest key
-    local -n targets=$targets_name gpus=$gpus_name
-    shift 3
-    for manifest in "${product_implementation_manifests[@]}"; do
-        read_implementation_fact key "$manifest" implementation_ref || return
-        "$callback" "$key" "$manifest" \
-            "${targets[$key]}" "${gpus[$key]}" "$@" || return
-    done
-}
-
 resolve_implementation_runner_image() {
-    local key=$1 manifest=$2 target=$3 _gpu=$4 revision=$5 platform=$6
-    local output_name=$7 runner input_id tag runner_contract image status=0
+    local key=$1 _manifest=$2 runner=$3 targets_name=$4
+    local revision=$5 platform=$6 output_name=$7
+    local -n targets=$targets_name
+    local target=${targets[$key]}
+    local input_id tag runner_contract image status=0
     local -n output=$output_name
-    read_implementation_fact runner "$manifest" runner_ref || return
     input_id="$("$image_build_inputs" id runner \
         "$revision" "$platform" "$runner" "$target")" || return
     tag="$("$local_image_reference" runner \
@@ -654,14 +672,25 @@ compose_inventory_contains() {
     return 1
 }
 
-require_implementation_compose_topology() {
-    local key=$1 _manifest=$2 services=$3 volumes=$4 service volume
+require_runner_compose_topology() {
+    local key=$1 _manifest=$2 _runner=$3 services=$4 volumes=$5
+    local service volume
     implementation_runner_service service "$key"
     compose_inventory_contains "$services" "$service" || fail \
         "provider implementation $key has no $service service in the selected Compose topology"
     implementation_runner_volume volume "$key"
     compose_inventory_contains "$volumes" "$volume" || fail \
         "provider implementation $key has no $volume volume in the selected Compose topology"
+}
+
+reject_invented_runner_topology() {
+    local key=$1 _manifest=$2 services=$3 volumes=$4
+    [[ -z "${product_runner_ref_by_implementation[$key]}" ]] || return 0
+    local service="runner-$key" volume="runner-session-$key"
+    ! compose_inventory_contains "$services" "$service" || fail \
+        "runnerless provider implementation $key has an invented $service service"
+    ! compose_inventory_contains "$volumes" "$volume" || fail \
+        "runnerless provider implementation $key has an invented $volume volume"
 }
 
 require_selected_compose_topology() {
@@ -677,7 +706,9 @@ require_selected_compose_topology() {
         60s "$project" "$composition" config --volumes)" ||
         exit_external_failure "$?" \
         'Cannot begin provider replacement: Docker Compose could not list the selected volumes. No existing provider was stopped.'
-    visit_provider_implementations require_implementation_compose_topology \
+    visit_runner_backed_implementations require_runner_compose_topology \
+        "$services" "$volumes" || return
+    visit_provider_implementations reject_invented_runner_topology \
         "$services" "$volumes"
 }
 
@@ -2019,8 +2050,9 @@ export_frozen_provider_inputs() {
 append_frozen_product_compose_files() {
     local targets_name=$1 images_name=$2 gpus_name=$3 bundle=$4 files_name=$5
     local -n files=$files_name
-    visit_implementation_selections append_frozen_implementation_runner \
-        "$targets_name" "$gpus_name" "$images_name" "$files_name" || return
+    visit_runner_backed_implementations append_frozen_implementation_runner \
+        "$targets_name" "$gpus_name" \
+        "$images_name" "$files_name" || return
     require_source_file "$provider_compose" || return
     files+=(-f "$provider_compose")
     visit_provider_implementations append_frozen_implementation_provider \
@@ -2153,9 +2185,9 @@ export_implementation_runner_inputs() {
 }
 
 append_implementation_runner() {
-    local key=$1 manifest=$2 target=$3 gpu=$4 revision=$5 platform=$6
-    local files_name=$7 runner
-    read_implementation_fact runner "$manifest" runner_ref || return
+    local key=$1 _manifest=$2 runner=$3 targets=$4
+    local revision=$5 platform=$6 files_name=$7 target gpu
+    read_implementation_target target gpu "$targets" "$key" || return
     export_implementation_runner_inputs \
         "$key" "$runner" "$target" "$revision" "$platform" "$gpu" || return
     append_runner_compose_files "$files_name" "$runner" "$target" || return
@@ -2202,7 +2234,7 @@ render_selected_compose_files() {
 append_product_compose_files() {
     local targets=$1 revision=$2 platform=$3 deployment=$4 files_name=$5
     local -n files=$files_name
-    visit_selected_implementations append_implementation_runner \
+    visit_runner_backed_implementations append_implementation_runner \
         "$targets" "$revision" "$platform" "$files_name" || return
     require_source_file "$provider_compose" || return
     files+=(-f "$provider_compose")
@@ -2222,11 +2254,11 @@ append_localhost_compose() {
 }
 
 append_frozen_implementation_runner() {
-    local key=$1 manifest=$2 target=$3 gpu=$4
-    local images_name=$5 files_name=$6
-    local -n images=$images_name
-    local runner image_environment gpu_environment
-    read_implementation_fact runner "$manifest" runner_ref || return
+    local key=$1 _manifest=$2 runner=$3 targets_name=$4 gpus_name=$5
+    local images_name=$6 files_name=$7
+    local -n targets=$targets_name gpus=$gpus_name images=$images_name
+    local target=${targets[$key]} gpu=${gpus[$key]}
+    local image_environment gpu_environment
     implementation_runner_image_environment image_environment "$key"
     implementation_gpu_device_environment gpu_environment "$key"
     export_runner_compose_inputs "$image_environment" "${images[$key]}" \
@@ -2529,15 +2561,15 @@ stop_provider_and_require_stable_stop() {
 }
 
 append_implementation_runner_service() {
-    local key=$1 _manifest=$2 _target=$3 _gpu=$4 services_name=$5 service
+    local key=$1 _manifest=$2 _runner=$3 services_name=$4 service
     local -n service_output=$services_name
     implementation_runner_service service "$key"
     service_output+=("$service")
 }
 
 verify_implementation_runner_image() {
-    local key=$1 _manifest=$2 _target=$3 _gpu=$4
-    local project=$5 composition=$6 images_name=$7 deployment=$8 service
+    local key=$1 _manifest=$2 _runner=$3
+    local project=$4 composition=$5 images_name=$6 deployment=$7 service
     local -n images=$images_name
     implementation_runner_service service "$key"
     require_running_service_image \
@@ -2547,11 +2579,11 @@ verify_implementation_runner_image() {
 }
 
 reconcile_selected_runners() {
-    local targets_name=$1 gpus_name=$2 project=$3 composition=$4
-    local images_name=$5 deployment=$6
+    local project=$1 composition=$2 images_name=$3 deployment=$4
     local -a services=()
-    visit_implementation_selections append_implementation_runner_service \
-        "$targets_name" "$gpus_name" services || return
+    visit_runner_backed_implementations append_implementation_runner_service \
+        services || return
+    ((${#services[@]} > 0)) || return 0
     local status=0
     run_captured_deployment_compose 2m "$project" "$composition" \
         up -d --remove-orphans --no-deps --no-build --pull never \
@@ -2560,8 +2592,7 @@ reconcile_selected_runners() {
         'Cannot continue provider replacement: the provider stopped, but runner reconciliation did not complete.' \
         'The provider is stopped or absent; runner state may be partial.' \
         "Inspect with: make provider/deployment/status DEPLOYMENT=$deployment"
-    visit_implementation_selections verify_implementation_runner_image \
-        "$targets_name" "$gpus_name" \
+    visit_runner_backed_implementations verify_implementation_runner_image \
         "$project" "$composition" "$images_name" "$deployment"
 }
 
@@ -2684,7 +2715,7 @@ run_deployment_up() (
     local targets="$bundle_stage/config/deployment.toml"
     require_deployment_targets "$targets"
     status=0
-    visit_selected_implementations retain_implementation_selection \
+    visit_runner_backed_implementations retain_runner_selection \
         "$targets" selected_targets selected_gpus || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -2692,8 +2723,8 @@ run_deployment_up() (
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot begin provider replacement: Docker Compose could not inspect the selected runner inputs. No existing provider was stopped.'
     status=0
-    visit_implementation_selections resolve_implementation_runner_image \
-        selected_targets selected_gpus \
+    visit_runner_backed_implementations resolve_implementation_runner_image \
+        selected_targets \
         "$revision" "$image_platform" runner_images || status=$?
     if (( status == 130 || status == 143 )); then
         exit "$status"
@@ -2768,8 +2799,7 @@ run_deployment_up() (
         "$deployment" "$project" "$composition_snapshot"
 
     reconcile_selected_runners \
-        selected_targets selected_gpus "$project" "$composition_snapshot" \
-        runner_images "$deployment"
+        "$project" "$composition_snapshot" runner_images "$deployment"
 
     status=0
     run_captured_deployment_compose 3m "$project" "$composition_snapshot" \
@@ -3130,7 +3160,7 @@ run_deployment_down() {
 }
 
 retain_status_runner() {
-    local key=$1 _manifest=$2 counts_name=$3 service
+    local key=$1 _manifest=$2 _runner=$3 counts_name=$4 service
     local -n counts=$counts_name
     implementation_runner_service service "$key"
     counts[$service]=0
@@ -3141,8 +3171,8 @@ run_deployment_status() {
     resolve_observed_deployment deployment
     local project="$deployment_project_prefix-$deployment"
     local -A runner_counts=()
-    visit_provider_implementations \
-        retain_status_runner runner_counts || return
+    visit_runner_backed_implementations retain_status_runner \
+        runner_counts || return
     local container_snapshot container_status=0
     container_snapshot="$(
         run_bounded 60s docker ps -a --no-trunc \
@@ -3359,21 +3389,27 @@ follow_deployment_logs() {
     exec docker logs --follow --timestamps --tail 200 "$container_id"
 }
 
-append_implementation_choice() {
-    local key=$1 _manifest=$2 choices_name=$3
+append_runner_implementation_choice() {
+    local key=$1 _manifest=$2 _runner=$3 choices_name=$4
     local -n choice_output=$choices_name
     choice_output+=("$key")
 }
 
 follow_runner_logs() {
     local -a choices=()
-    visit_provider_implementations append_implementation_choice choices || return
-    local implementation service
+    visit_runner_backed_implementations append_runner_implementation_choice \
+        choices || return
+    ((${#choices[@]} > 0)) || fail \
+        'Cannot show runner logs: the selected product declares no runner-backed implementation.'
+    local implementation service choice selected=0
     resolve_operator_input implementation IMPLEMENTATION \
         "${IMPLEMENTATION_INPUT_ORIGIN:-}" "${IMPLEMENTATION_INPUT:-}" \
         "${choices[@]}" || return
-    [[ -n "${product_implementation_refs_seen[$implementation]+declared}" ]] ||
-        fail 'IMPLEMENTATION must select one declared provider implementation'
+    for choice in "${choices[@]}"; do
+        [[ "$implementation" != "$choice" ]] || selected=1
+    done
+    (( selected == 1 )) ||
+        fail 'IMPLEMENTATION must select one runner-backed provider implementation'
     implementation_runner_service service "$implementation"
     follow_deployment_logs runner "$service" "$implementation"
 }

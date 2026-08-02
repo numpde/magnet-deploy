@@ -25,6 +25,7 @@ for name in \
     inspect-provider-credential.py \
     operator-input.sh \
     provider-credential-install.sh \
+    provider-implementation-manifest.py \
     local-image-reference.sh \
     provider-secret-access.sh \
     resolve-image-identity.sh \

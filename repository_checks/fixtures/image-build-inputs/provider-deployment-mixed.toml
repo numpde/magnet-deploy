@@ -1,0 +1,6 @@
+product_id = "default"
+
+implementation_manifests = [
+  "models/e_01_jvae_nmrexp/provider/deployment.toml",
+  "models/embedded/provider/deployment.toml",
+]
