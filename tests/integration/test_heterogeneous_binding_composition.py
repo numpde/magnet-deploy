@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
+from hashlib import sha256
 from pathlib import Path
 import tomllib
 from typing import cast
@@ -26,11 +27,14 @@ from magnet_provider.analysis_runtime import (
     AnalysisRuntimeOwner,
     PreparedRuntimeActivation,
 )
+from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
+    AnalysisRequest,
     AnalysisSucceeded,
 )
+from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import (
     ConfiguredProvider,
@@ -41,19 +45,24 @@ from magnet_provider.provider_product import (
 from magnet_provider.run_generation import CreatedAtWindow
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider.startup_documents import ProviderSigningCredential
+from magnet_provider_bindings.embedded_fixture.binding import (
+    EMBEDDED_FIXTURE_IMPLEMENTATION,
+)
+from magnet_provider_bindings.embedded_fixture.runtime_owner import (
+    EmbeddedFixtureRuntime,
+)
 
 
 _CONFIG = b"""
-[spool]
-spool_root = "/var/spool/fixture"
-lease_seconds = 13
-maximum_batch_items = 17
-
 [unix_session]
 socket_policy = "private-session"
 startup_timeout_seconds = 5
 request_timeout_seconds = 11
 """
+_EMBEDDED_BINDING_CONFIG = Path(
+    "/reviewed-root/models/embedded_fixture/provider/"
+    "embedded_fixture.toml.example"
+).read_bytes()
 _FAILURE_POLICY = AnalysisFailurePolicy(
     rules=(AnalysisFailureRule("fixture_failure", None),)
 )
@@ -66,18 +75,8 @@ class _UnixSessionInput:
     request_timeout_seconds: float
 
 
-@dataclass(frozen=True, slots=True)
-class _SpoolInput:
-    spool_root: Path
-    lease_seconds: float
-    maximum_batch_items: int
-
-
 _UNIX_IDENTITY = AnalysisImplementationIdentity(
     "unix_fixture", "unix_analysis"
-)
-_SPOOL_IDENTITY = AnalysisImplementationIdentity(
-    "spool_fixture", "spool_analysis"
 )
 _SHARED_POLICY = ProviderSharedPolicy(
     server_a_origin="https://api.example.test",
@@ -99,7 +98,7 @@ _LANE_POLICY = AnalysisLanePolicy(
     analysis_unavailable_maximum_retry_interval_seconds=60,
 )
 _UNIX_POLICY = replace(_LANE_POLICY, generation_id="unix-generation")
-_SPOOL_POLICY = replace(_LANE_POLICY, generation_id="spool-generation")
+_EMBEDDED_POLICY = replace(_LANE_POLICY, generation_id="embedded-generation")
 _PRODUCT_ID = "heterogeneous_fixture"
 
 
@@ -112,17 +111,15 @@ def _decode_policy(
     document = tomllib.loads(raw.decode("utf-8"))
     if expected_product_id != _PRODUCT_ID:
         raise ValueError("fixture product identity drift")
-    if expected_implementation_refs != ("unix_fixture", "spool_fixture"):
+    if expected_implementation_refs != ("unix_fixture", "embedded_fixture"):
         raise ValueError("fixture implementation identity drift")
     if _unix_input(document["unix_session"]) != _UNIX_CONFIG:
         raise ValueError("fixture Unix input drift")
-    if _spool_input(document["spool"]) != _SPOOL_CONFIG:
-        raise ValueError("fixture spool input drift")
     return DecodedProviderPolicy(
         config_schema_id="heterogeneous.fixture.v1",
         shared=_SHARED_POLICY,
         implementation_policies=(
-            ("spool_fixture", _SPOOL_POLICY),
+            ("embedded_fixture", _EMBEDDED_POLICY),
             ("unix_fixture", _UNIX_POLICY),
         ),
     )
@@ -138,14 +135,15 @@ def _unix_input(value: object) -> _UnixSessionInput:
     )
 
 
-def _spool_input(value: object) -> _SpoolInput:
-    if type(value) is not dict:
-        raise ValueError("spool input must be a table")
-    return _SpoolInput(
-        spool_root=Path(value["spool_root"]),
-        lease_seconds=value["lease_seconds"],
-        maximum_batch_items=value["maximum_batch_items"],
-    )
+class _Progress:
+    def __init__(self) -> None:
+        self.phases: list[AttemptProgressPhase] = []
+
+    async def report(self, phase: AttemptProgressPhase, /) -> None:
+        self.phases.append(phase)
+
+    async def report_condition(self, _condition_code: str | None, /) -> None:
+        raise AssertionError("fixture processors must not report conditions")
 
 
 class _Processor:
@@ -164,7 +162,7 @@ class _Processor:
         return True
 
     async def process(
-        self, _request: object, /, *, progress: object
+        self, _request: AnalysisRequest, /, *, progress: _Progress
     ) -> AnalysisSucceeded:
         return AnalysisSucceeded(self._result_schema_id, b"{}")
 
@@ -218,31 +216,6 @@ class _UnixRuntime:
             await self.owner.aclose()
 
 
-class _SpoolRuntime:
-    def __init__(self) -> None:
-        self.config: _SpoolInput | None = None
-        self.interrupted = False
-        self.closed = False
-
-    def activate(self, config: _SpoolInput) -> _Processor:
-        self.config = config
-        return _Processor(
-            _SPOOL_IDENTITY.analysis_kind_ref,
-            _SPOOL_IMPLEMENTATION.result_schema_id,
-            self._ready,
-        )
-
-    async def _ready(self) -> None:
-        if self.config is None:
-            raise AssertionError("spool runtime was not activated")
-
-    async def interrupt(self) -> None:
-        self.interrupted = True
-
-    async def aclose(self) -> None:
-        self.closed = True
-
-
 def _prepare_unix_binding(
     config: _UnixSessionInput,
 ) -> PreparedRuntimeActivation:
@@ -259,24 +232,8 @@ def _activate_unix_runtime(
     return cast(_UnixRuntime, runtime).activate(config)
 
 
-def _prepare_spool_binding(
-    config: _SpoolInput,
-) -> PreparedRuntimeActivation:
-    return PreparedRuntimeActivation(
-        construct_owner=_SpoolRuntime,
-        activate_owner=partial(_activate_spool_runtime, config),
-    )
-
-
-def _activate_spool_runtime(
-    config: _SpoolInput, runtime: AnalysisRuntimeOwner
-) -> _Processor:
-    return cast(_SpoolRuntime, runtime).activate(config)
-
-
 _DOCUMENT = tomllib.loads(_CONFIG.decode("utf-8"))
 _UNIX_CONFIG = _unix_input(_DOCUMENT["unix_session"])
-_SPOOL_CONFIG = _spool_input(_DOCUMENT["spool"])
 _UNIX_IMPLEMENTATION = AnalysisImplementation(
     identity=_UNIX_IDENTITY,
     runner_requirement=RunnerContractRequirement(
@@ -290,20 +247,9 @@ _UNIX_IMPLEMENTATION = AnalysisImplementation(
     hello_description_path=Path("/fixture/unix-hello.md"),
     prepare=partial(_prepare_unix_binding, _UNIX_CONFIG),
 )
-_SPOOL_IMPLEMENTATION = AnalysisImplementation(
-    identity=_SPOOL_IDENTITY,
-    runner_requirement=None,
-    result_schema_id="fixture.spool.result.v1",
-    maximum_result_bytes=1024,
-    failure_policy_path=Path("/fixture/spool-policy.toml"),
-    parse_failure_policy=lambda _raw: _FAILURE_POLICY,
-    terminal_state_slot="terminal-intent.spool-fixture.v1.json",
-    hello_description_path=Path("/fixture/spool-hello.md"),
-    prepare=partial(_prepare_spool_binding, _SPOOL_CONFIG),
-)
 PRODUCT = ProviderProduct(
     product_id=_PRODUCT_ID,
-    implementations=(_UNIX_IMPLEMENTATION, _SPOOL_IMPLEMENTATION),
+    implementations=(_UNIX_IMPLEMENTATION, EMBEDDED_FIXTURE_IMPLEMENTATION),
     decode_policy=_decode_policy,
 )
 
@@ -327,41 +273,58 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(lane.implementation, implementation)
         self.assertEqual(
             tuple(lane.policy.generation_id for lane in configured.lanes),
-            ("unix-generation", "spool-generation"),
+            ("unix-generation", "embedded-generation"),
         )
         self.assertEqual(
             provider_contract_inventory(PRODUCT),
             b'{"implementations":[{"implementation_ref":"unix_fixture",'
             b'"runner_contract_id":"unix.runner.v1",'
             b'"runner_ref":"unix_runner"},'
-            b'{"implementation_ref":"spool_fixture"}],'
+            b'{"implementation_ref":"embedded_fixture"}],'
             b'"product_id":"heterogeneous_fixture"}',
         )
-        self.assertIsNone(_SPOOL_IMPLEMENTATION.runner_requirement)
+        self.assertIsNone(EMBEDDED_FIXTURE_IMPLEMENTATION.runner_requirement)
 
     async def test_both_bindings_activate_run_interrupt_and_close(self) -> None:
         configured = _configured_provider()
-        with patch(
+        interrupt = EmbeddedFixtureRuntime.interrupt
+        close = EmbeddedFixtureRuntime.aclose
+        with patch.object(
+            EmbeddedFixtureRuntime,
+            "interrupt",
+            autospec=True,
+            side_effect=interrupt,
+        ) as interrupt_spy, patch.object(
+            EmbeddedFixtureRuntime,
+            "aclose",
+            autospec=True,
+            side_effect=close,
+        ) as close_spy, patch(
             "magnet_provider.analysis_lane_service._load_failure_policy",
             return_value=_FAILURE_POLICY,
+        ), patch(
+            "magnet_provider.analysis_implementation.read_bounded_regular_file",
+            return_value=_EMBEDDED_BINDING_CONFIG,
         ):
             lanes, services = await _activate_lanes(configured)
+            for lane, configured_lane in zip(
+                lanes, configured.lanes, strict=True
+            ):
+                self.assertIs(lane.configured, configured_lane)
+                self.assertIs(lane.configured.policy, configured_lane.policy)
 
-        for lane, configured_lane in zip(lanes, configured.lanes, strict=True):
-            self.assertIs(lane.configured, configured_lane)
-            self.assertIs(lane.configured.policy, configured_lane.policy)
-
-        try:
-            unix, spool = _assert_runtime_inputs(lanes)
-            await _exercise(lanes, services)
-        finally:
-            cleanup_errors = await _close_services(services)
-            if cleanup_errors:
-                raise cleanup_errors[0]
+            try:
+                unix, embedded = _assert_runtime_inputs(lanes)
+                await _exercise(lanes, services)
+            finally:
+                cleanup_errors = await _close_services(services)
+                if cleanup_errors:
+                    raise cleanup_errors[0]
+        self.assertEqual(interrupt_spy.await_count, 1)
+        self.assertEqual(close_spy.await_count, 1)
         self.assertTrue(unix.boot.closed)
         self.assertIs(type(unix.owner), SingleRunnerBootOwner)
-        self.assertTrue(spool.interrupted)
-        self.assertTrue(spool.closed)
+        self.assertIs(type(embedded), EmbeddedFixtureRuntime)
 
     async def test_unix_constructor_is_resource_empty(self) -> None:
         lane = _configured_provider().lanes[0]
@@ -403,32 +366,60 @@ async def _exercise(
     lanes: tuple[RunningAnalysisLane, ...],
     services: tuple[AnalysisLaneService, ...],
 ) -> None:
-    for lane, service in zip(lanes, services, strict=True):
+    request = _analysis_request()
+    expected_results = (
+        b"{}",
+        b'{"job_ref":"job:heterogeneous-fixture",'
+        b'"result_text":"embedded fixture result",'
+        b'"schema_id":"magnet.embedded_fixture.result.v1"}',
+    )
+    for lane, service, expected in zip(
+        lanes, services, expected_results, strict=True
+    ):
         ready = await lane.processor.ensure_ready()
         if ready is not True:
             raise AssertionError("fixture implementation did not become ready")
-        result = await lane.processor.process(object(), progress=object())
+        progress = _Progress()
+        result = await lane.processor.process(request, progress=progress)
         if result.result_schema_id != lane.authority.result_schema_id:
             raise AssertionError("fixture result schema drifted from its authority")
-        if result.canonical_result != b"{}":
+        if result.canonical_result != expected:
             raise AssertionError("fixture implementation returned an unexpected result")
+        if type(lane.runtime_owner) is EmbeddedFixtureRuntime and progress.phases != [
+            AttemptProgressPhase.PREPARING,
+            AttemptProgressPhase.RUNNING,
+        ]:
+            raise AssertionError("embedded fixture did not report generic progress")
         await service.interrupt()
 
 
 def _assert_runtime_inputs(
     lanes: tuple[RunningAnalysisLane, ...],
-) -> tuple[_UnixRuntime, _SpoolRuntime]:
-    unix, spool = tuple(item.runtime_owner for item in lanes)
-    if type(unix) is not _UnixRuntime or type(spool) is not _SpoolRuntime:
+) -> tuple[_UnixRuntime, EmbeddedFixtureRuntime]:
+    unix, embedded = tuple(item.runtime_owner for item in lanes)
+    if type(unix) is not _UnixRuntime or type(embedded) is not EmbeddedFixtureRuntime:
         raise AssertionError("product lanes activated the wrong runtime types")
     expected_unix = _UnixSessionInput("private-session", 5, 11)
-    expected_spool = _SpoolInput(Path("/var/spool/fixture"), 13, 17)
-    if unix.config != expected_unix or spool.config != expected_spool:
+    if unix.config != expected_unix:
         raise AssertionError("binding configuration drifted during activation")
     for lane, implementation in zip(lanes, PRODUCT.implementations, strict=True):
         if lane.configured.implementation is not implementation:
             raise AssertionError("running lane replaced its product implementation")
-    return unix, spool
+    return unix, embedded
+
+
+def _analysis_request() -> AnalysisRequest:
+    source = "heterogeneous runnerless composition"
+    exact = source.encode("utf-8")
+    return AnalysisRequest(
+        provider_attempt_key="heterogeneous-fixture-attempt",
+        job_input=VerifiedJobInput(
+            job_ref="job:heterogeneous-fixture",
+            input_fingerprint="sha256:" + sha256(exact).hexdigest(),
+            input_byte_length=len(exact),
+            specification_text=source,
+        ),
+    )
 
 
 async def _close_services(

@@ -129,9 +129,10 @@ write_fixture compose/provider-localhost.yml $'services: {}\n'
 mkdir -p "$fixture/products/default" \
     "$fixture/config/deployments/test" \
     "$fixture/models/e_01_jvae_nmrexp/provider" \
-    "$fixture/models/embedded/provider" \
     "$fixture/models/test_runner/provider" \
     "$fixture/models/other/provider"
+cp -a -- "$source_root/models/embedded_fixture" \
+    "$fixture/models/embedded_fixture"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment.toml" \
     "$fixture/products/default/provider-deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment.toml" \
@@ -140,16 +141,14 @@ cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation
     "$fixture/models/test_runner/provider/deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment-other.toml" \
     "$fixture/models/other/provider/deployment.toml"
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment-embedded.toml" \
-    "$fixture/models/embedded/provider/deployment.toml"
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
     "$fixture/config/deployments/test/deployment.toml"
 write_fixture config/deployments/test/provider.toml $'config = 1\n'
 write_fixture config/deployments/test/implementations/e01.toml $'e01 = 1\n'
 cp -- "$source_root/repository_checks/fixtures/image-build-inputs/binding-config-other.toml" \
     "$fixture/config/deployments/test/implementations/other.toml"
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/binding-config-embedded.toml" \
-    "$fixture/config/deployments/test/implementations/embedded.toml"
+cp -- "$source_root/models/embedded_fixture/provider/embedded_fixture.toml.example" \
+    "$fixture/config/deployments/test/implementations/embedded_fixture.toml"
 write_fixture models/e_01_jvae_nmrexp/provider/provider.compose.yml \
     $'services:\n  provider: {}\n'
 write_fixture models/e_01_jvae_nmrexp/provider/binding.py $'BINDING=1\n'
@@ -163,18 +162,12 @@ write_fixture models/other/provider/binding.py $'OTHER_BINDING=1\n'
 write_fixture models/other/provider/image-inputs.txt \
     $'models/other/provider/binding.py\nmodels/other/pyproject.toml\n'
 write_fixture models/other/pyproject.toml $'[project]\nname="fixture-other"\n'
-write_fixture models/embedded/provider/provider.compose.yml \
-    $'services:\n  provider: {}\n'
-write_fixture models/embedded/provider/binding.py $'EMBEDDED_BINDING=1\n'
-write_fixture models/embedded/provider/image-inputs.txt \
-    $'models/embedded/provider/binding.py\nmodels/embedded/pyproject.toml\n'
-write_fixture models/embedded/pyproject.toml \
-    $'[project]\nname="fixture-embedded"\n'
 write_fixture secrets/deployments/test/provider.signing.private.json \
     $'{"fixture": true}\n'
 write_fixture secrets/deployments/test/implementations/e01/openai-chat-completions.d/.keep ''
 write_fixture secrets/deployments/test/implementations/other/batch-credentials.d/.keep ''
-write_fixture secrets/deployments/test/implementations/embedded/api-credentials.d/.keep ''
+mkdir -p \
+    "$fixture/secrets/deployments/test/implementations/embedded_fixture"
 write_fixture localhost-ca.crt $'fixture CA\n'
 write_fixture shared/protocol.py $'PROTOCOL=1\n'
 write_fixture unrelated.txt $'one\n'
@@ -217,12 +210,14 @@ assert_context_paths "$work/provider-initial" \
     provider/process.py \
     shared/protocol.py
 cp "$work/actual-paths" "$work/provider-singleton-paths"
-write_fixture models/other/provider/binding.py $'OTHER_BINDING=2\n'
-revision=$(commit_fixture 'change unselected provider binding')
+printf '\n# unselected fixture drift\n' >> \
+    "$fixture/models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/processor.py"
+revision=$(commit_fixture 'change unselected embedded fixture binding')
 [[ "$(input_id "$revision" provider)" == "$provider_id" ]] ||
-    fail 'an unselected implementation altered provider inputs'
-write_fixture models/other/provider/binding.py $'OTHER_BINDING=1\n'
-revision=$(commit_fixture 'restore unselected provider binding')
+    fail 'the unselected embedded fixture altered default provider inputs'
+cp -- "$source_root/models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/processor.py" \
+    "$fixture/models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/processor.py"
+revision=$(commit_fixture 'restore unselected embedded fixture binding')
 provider_contract_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"}],"product_id":"default"}'
 for identity in "$provider_id" "$cpu_id" "$cuda_id"; do
     [[ "$identity" =~ ^sha256:[0-9a-f]{64}$ ]] ||
@@ -461,8 +456,8 @@ readonly other_runner_image_env=OTHER_RUNNER_IMAGE_REF
 readonly other_gpu_env=OTHER_GPU_DEVICE
 readonly other_binding_env=OTHER_BINDING_CONFIG_PATH
 readonly other_secret_env=OTHER_SECRET_ROOT
-readonly embedded_binding_env=EMBEDDED_BINDING_CONFIG_PATH
-readonly embedded_secret_env=EMBEDDED_SECRET_ROOT
+readonly embedded_binding_env=EMBEDDED_FIXTURE_BINDING_CONFIG_PATH
+readonly embedded_secret_env=EMBEDDED_FIXTURE_SECRET_ROOT
 readonly cpu_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly cuda_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_GPU_DEVICE true\nE01_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
 readonly two_implementation_variables=$'NAME REQUIRED DEFAULT VALUE ALTERNATE VALUE\nE01_RUNNER_IMAGE_REF true\nOTHER_GPU_DEVICE true\nOTHER_RUNNER_IMAGE_REF true\nIMAGE_PLATFORM true\n'
@@ -666,7 +661,7 @@ two_config_output="$(<"$config_stdout")"
     fail 'deployment config did not render every implementation in product order'
 
 select_mixed_deployment
-mixed_revision=$(commit_fixture 'select mixed runner-backed and embedded implementations')
+mixed_revision=$(commit_fixture 'select mixed runner-backed and embedded fixture implementations')
 mixed_provider_id=$(input_id "$mixed_revision" provider)
 mkdir "$work/provider-mixed"
 "$fixture/scripts/image-build-inputs.sh" materialize provider \
@@ -677,9 +672,16 @@ comm -13 "$work/provider-singleton-paths" "$work/provider-mixed-paths" \
 comm -23 "$work/provider-singleton-paths" "$work/provider-mixed-paths" \
     > "$work/provider-removed-paths"
 printf '%s\n' \
-    models/embedded/provider/binding.py \
-    models/embedded/provider/deployment.toml \
-    models/embedded/pyproject.toml > "$work/expected-paths"
+    models/embedded_fixture/provider/deployment.toml \
+    models/embedded_fixture/provider/embedded_fixture.toml.example \
+    models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/about/hello.md \
+    models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/analysis_failure_policy.toml \
+    models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/binding.py \
+    models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/binding_config_v1.py \
+    models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/processor.py \
+    models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/runtime_owner.py \
+    models/embedded_fixture/provider/provider.compose.yml \
+    models/embedded_fixture/pyproject.toml > "$work/expected-paths"
 [[ "$mixed_provider_id" != "$provider_id" && \
     ! -s "$work/provider-removed-paths" ]] && \
     diff -u "$work/expected-paths" "$work/provider-added-paths" ||
@@ -694,19 +696,19 @@ mixed_config_output="$(<"$config_stdout")"
     ${#config_commands[@]} -eq 2 && \
     "${config_commands[0]}" == *"models/test_runner/runner/targets/cpu/serve.compose.yml config --variables"* && \
     "${config_commands[1]}" == \
-        *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/models/embedded/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
+        *"-f $fixture/models/test_runner/runner/serve.compose.yml -f $fixture/models/test_runner/runner/targets/cpu/serve.compose.yml -f $fixture/compose/provider.yml -f $fixture/models/e_01_jvae_nmrexp/provider/provider.compose.yml -f $fixture/models/embedded_fixture/provider/provider.compose.yml -f $fixture/compose/provider-deployment.yml config"* && \
     "$mixed_config_output" == *"$e01_runner_image_env=$two_e01_reference"* && \
-    "$mixed_config_output" == *"$embedded_binding_env=$fixture/config/deployments/test/implementations/embedded.toml"* && \
-    "$mixed_config_output" == *"$embedded_secret_env=$fixture/secrets/deployments/test/implementations/embedded"* && \
-    "$mixed_config_output" != *'EMBEDDED_RUNNER_IMAGE_REF'* && \
-    "$mixed_config_output" != *'EMBEDDED_GPU_DEVICE'* ]] ||
+    "$mixed_config_output" == *"$embedded_binding_env=$fixture/config/deployments/test/implementations/embedded_fixture.toml"* && \
+    "$mixed_config_output" == *"$embedded_secret_env=$fixture/secrets/deployments/test/implementations/embedded_fixture"* && \
+    "$mixed_config_output" != *'EMBEDDED_FIXTURE_RUNNER_IMAGE_REF'* && \
+    "$mixed_config_output" != *'EMBEDDED_FIXTURE_GPU_DEVICE'* ]] ||
     fail 'mixed deployment did not render the runnerless provider contribution without runner inputs'
 
 write_fixture config/deployments/test/deployment.toml \
-    $'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "default"\n\n[implementations.embedded]\ntarget = []\n'
+    $'schema_id = "magnet.provider.deployment.targets.v1"\nproduct_id = "default"\n\n[implementations.embedded_fixture]\ntarget = []\n'
 run_deployment_config
 [[ "$config_status" == 2 && ! -s "$config_stdout" && ! -s "$docker_log" && \
-    "$(<"$config_stderr")" == *'implementation without a runner requirement: embedded'* ]] ||
+    "$(<"$config_stderr")" == *'implementation without a runner requirement: embedded_fixture'* ]] ||
     fail 'deployment targets accepted a runnerless implementation'
 
 write_fixture config/deployments/test/deployment.toml \
@@ -922,11 +924,12 @@ assert_file_excludes "${input_bundles[0]}/config/deployment.toml" \
     'frozen target selection changed with the live deployment document'
 
 select_mixed_deployment
-mixed_provider_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"embedded"}],"product_id":"default"}'
-mixed_runner_backed_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"embedded","runner_contract_id":"fixture.other-runner.v1","runner_ref":"other_runner"}],"product_id":"default"}'
-write_fixture models/embedded/provider/deployment.toml \
-    $'implementation_ref = "embedded"\nrunner_ref = "other_runner"\n'
-commit_fixture 'make only the host embedded implementation runner-backed' >/dev/null
+embedded_record='{"implementation_ref":"embedded_fixture"}'
+mixed_provider_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},'"$embedded_record"'],"product_id":"default"}'
+mixed_runner_backed_inventory='{"implementations":[{"implementation_ref":"e01","runner_contract_id":"fixture.test-runner.v1","runner_ref":"test_runner"},{"implementation_ref":"embedded_fixture","runner_contract_id":"fixture.other-runner.v1","runner_ref":"other_runner"}],"product_id":"default"}'
+write_fixture models/embedded_fixture/provider/deployment.toml \
+    $'implementation_ref = "embedded_fixture"\nrunner_ref = "other_runner"\n'
+commit_fixture 'make only the host embedded fixture runner-backed' >/dev/null
 run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$mixed_provider_inventory"
 [[ "$up_status" == 2 && \
@@ -935,9 +938,9 @@ run_deployment_up \
 assert_file_excludes "$docker_log" ' run --name ' \
     'contract-inventory mismatch reached provider startup validation'
 
-cp -- "$source_root/repository_checks/fixtures/image-build-inputs/implementation-deployment-embedded.toml" \
-    "$fixture/models/embedded/provider/deployment.toml"
-commit_fixture 'make the host embedded implementation runnerless again' >/dev/null
+cp -- "$source_root/models/embedded_fixture/provider/deployment.toml" \
+    "$fixture/models/embedded_fixture/provider/deployment.toml"
+commit_fixture 'make the host embedded fixture runnerless again' >/dev/null
 run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$mixed_runner_backed_inventory"
 [[ "$up_status" == 2 && \
@@ -947,9 +950,9 @@ run_deployment_up \
 run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$mixed_provider_inventory" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$mixed_implementation_echo_names" \
-    FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\nrunner-embedded\n'
+    FAKE_DOCKER_COMPOSE_SERVICES_OUTPUT=$'provider\nrunner-e01\nrunner-embedded_fixture\n'
 [[ "$up_status" == 2 && \
-    "$(<"$up_stderr")" == *'invented runner-embedded service'* ]] ||
+    "$(<"$up_stderr")" == *'invented runner-embedded_fixture service'* ]] ||
     fail 'mixed deployment accepted an invented runnerless service'
 assert_file_excludes "$docker_log" ' run --name ' \
     'invented runnerless service reached provider startup validation'
@@ -957,9 +960,9 @@ assert_file_excludes "$docker_log" ' run --name ' \
 run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$mixed_provider_inventory" \
     FAKE_DOCKER_COMPOSE_CONFIG_ECHO_NAMES="$mixed_implementation_echo_names" \
-    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\nrunner-session-e01\nrunner-session-embedded\n'
+    FAKE_DOCKER_COMPOSE_VOLUMES_OUTPUT=$'provider-state\nrunner-session-e01\nrunner-session-embedded_fixture\n'
 [[ "$up_status" == 2 && \
-    "$(<"$up_stderr")" == *'invented runner-session-embedded volume'* ]] ||
+    "$(<"$up_stderr")" == *'invented runner-session-embedded_fixture volume'* ]] ||
     fail 'mixed deployment accepted an invented runnerless volume'
 assert_file_excludes "$docker_log" ' run --name ' \
     'invented runnerless volume reached provider startup validation'
@@ -974,22 +977,22 @@ mapfile -t input_bundles < <(
 )
 [[ "$up_status" == 0 && ! -s "$up_stderr" && \
     "$(<"$up_stdout")" == *'runners=1'* && ${#input_bundles[@]} -eq 1 && \
-    -f "${input_bundles[0]}/config/implementations/embedded.toml" && \
-    -f "${input_bundles[0]}/secrets/implementations/embedded/api-credentials.d/.keep" ]] ||
+    -f "${input_bundles[0]}/config/implementations/embedded_fixture.toml" && \
+    -d "${input_bundles[0]}/secrets/implementations/embedded_fixture" ]] ||
     fail "mixed replacement did not retain runnerless provider inputs: $(<"$up_stderr")"
 assert_file_contains "$docker_log" \
     'up -d --remove-orphans --no-deps --no-build --pull never runner-e01' \
     'mixed replacement did not reconcile its one declared runner'
 assert_file_excludes "$docker_log" \
-    'runner-embedded' \
+    'runner-embedded_fixture' \
     'mixed replacement reconciled its runnerless implementation'
 assert_file_excludes "${input_bundles[0]}/compose.yml" \
-    'EMBEDDED_RUNNER_IMAGE_REF' \
+    'EMBEDDED_FIXTURE_RUNNER_IMAGE_REF' \
     'mixed frozen composition invented a runner image input'
 
 select_runnerless_deployment
 commit_fixture 'exercise provider-only replacement' >/dev/null
-runnerless_provider_inventory='{"implementations":[{"implementation_ref":"embedded"}],"product_id":"runnerless_fixture"}'
+runnerless_provider_inventory='{"implementations":['"$embedded_record"'],"product_id":"runnerless_fixture"}'
 run_deployment_up \
     FAKE_DOCKER_PROVIDER_CONTRACT_INVENTORY="$runnerless_provider_inventory" \
     FAKE_RUNNER_IMAGE_IDS='' \
@@ -1006,8 +1009,8 @@ mapfile -t input_bundles < <(
 )
 [[ "$up_status" == 0 && ! -s "$up_stderr" && \
     "$(<"$up_stdout")" == *'runners=0'* && ${#input_bundles[@]} -eq 1 && \
-    -f "${input_bundles[0]}/config/implementations/embedded.toml" && \
-    -f "${input_bundles[0]}/secrets/implementations/embedded/api-credentials.d/.keep" ]] ||
+    -f "${input_bundles[0]}/config/implementations/embedded_fixture.toml" && \
+    -d "${input_bundles[0]}/secrets/implementations/embedded_fixture" ]] ||
     fail "provider-only replacement did not reach healthy startup: $(<"$up_stderr")"
 assert_file_excludes "$docker_log" 'models/test_runner/runner' \
     'provider-only replacement inspected runner Compose inputs'

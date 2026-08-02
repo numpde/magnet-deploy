@@ -87,6 +87,8 @@ models/*/runner/*
 !models/*/provider/
 !models/*/provider/deployment.toml
 !models/*/provider/image-inputs.txt
+!models/*/provider/provider.compose.yml
+!models/*/provider/*.toml.example
 !models/*/provider/proof/
 !models/*/provider/proof/*.py
 !models/*/provider/proof/fixtures/
@@ -95,6 +97,8 @@ models/*/runner/*
 !models/*/provider/magnet_provider_bindings/*/
 !models/*/provider/magnet_provider_bindings/*/*.py
 !models/*/provider/magnet_provider_bindings/*/*.toml
+!models/*/provider/magnet_provider_bindings/*/about/
+!models/*/provider/magnet_provider_bindings/*/about/*.md
 !models/*/provider/magnet_provider_bindings/*/prompts/
 !models/*/provider/magnet_provider_bindings/*/prompts/*.md
 !models/*/pyproject.toml

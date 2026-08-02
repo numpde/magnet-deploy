@@ -1,0 +1,4 @@
+models/embedded_fixture/provider/embedded_fixture.toml.example
+models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/
+models/embedded_fixture/provider/provider.compose.yml
+models/embedded_fixture/pyproject.toml

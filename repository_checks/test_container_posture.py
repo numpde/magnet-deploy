@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ast
+import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 
@@ -61,6 +64,123 @@ class RuntimePostureTests(unittest.TestCase):
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
+    def test_embedded_fixture_is_one_complete_runnerless_contribution(self) -> None:
+        from magnet_provider.provider_product import (
+            ProviderProduct,
+            provider_contract_inventory,
+        )
+        from magnet_provider_products.default import PRODUCT
+        from magnet_provider_bindings.embedded_fixture.binding import (
+            EMBEDDED_FIXTURE_IMPLEMENTATION,
+        )
+
+        root = REVIEWED_ROOT / "models/embedded_fixture"
+        package = root / "provider/magnet_provider_bindings/embedded_fixture"
+        declarations = 0
+        forbidden_import_parts = (
+            "e_01",
+            "httpx",
+            "runner",
+            "single_runner_boot_owner",
+            "socket",
+        )
+        for source in package.rglob("*.py"):
+            tree = ast.parse(source.read_text(encoding="utf-8"), source)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    targets = (
+                        node.targets if isinstance(node, ast.Assign) else [node.target]
+                    )
+                    declarations += sum(
+                        isinstance(target, ast.Name)
+                        and target.id == "EMBEDDED_FIXTURE_IMPLEMENTATION"
+                        for target in targets
+                    )
+                if isinstance(node, ast.ImportFrom):
+                    module = node.module or ""
+                    self.assertFalse(
+                        any(part in module for part in forbidden_import_parts),
+                        f"forbidden fixture dependency: {module}",
+                    )
+                    if module.startswith("magnet_provider"):
+                        self.assertTrue(
+                            all(not alias.name.startswith("_") for alias in node.names)
+                        )
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertFalse(
+                            any(
+                                part in alias.name
+                                for part in forbidden_import_parts
+                            ),
+                            f"forbidden fixture dependency: {alias.name}",
+                        )
+        self.assertEqual(declarations, 1)
+        self.assertEqual(
+            EMBEDDED_FIXTURE_IMPLEMENTATION.identity.implementation_ref,
+            "embedded_fixture",
+        )
+        self.assertIsNone(EMBEDDED_FIXTURE_IMPLEMENTATION.runner_requirement)
+        self.assertNotIn(
+            "embedded_fixture",
+            {
+                item.identity.implementation_ref
+                for item in PRODUCT.implementations
+            },
+        )
+
+        manifest = tomllib.loads(
+            (root / "provider/deployment.toml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest, {"implementation_ref": "embedded_fixture"})
+        compose = (root / "provider/provider.compose.yml").read_text(
+            encoding="utf-8"
+        )
+        for forbidden in (
+            "depends_on",
+            "runner-embedded_fixture",
+            "runner-session-embedded_fixture",
+        ):
+            self.assertNotIn(forbidden, compose)
+
+        default_host = tomllib.loads(
+            (
+                REVIEWED_ROOT / "products/default/provider-deployment.toml"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertNotIn(
+            "models/embedded_fixture/provider/deployment.toml",
+            default_host["implementation_manifests"],
+        )
+        runnerless_product = ProviderProduct(
+            product_id="runnerless_fixture",
+            implementations=(EMBEDDED_FIXTURE_IMPLEMENTATION,),
+            decode_policy=PRODUCT.decode_policy,
+        )
+        python_record = json.loads(
+            provider_contract_inventory(runnerless_product)
+        )["implementations"][0]
+        host_proof = Path(
+            "/test-suites/repository/check-image-build-inputs.sh"
+        ).read_text(encoding="utf-8")
+        host_record_match = re.search(
+            r"^embedded_record='([^']+)'$",
+            host_proof,
+            flags=re.MULTILINE,
+        )
+        self.assertIsNotNone(host_record_match)
+        self.assertEqual(
+            host_record_match.group(1),
+            json.dumps(python_record, separators=(",", ":"), sort_keys=True),
+        )
+        fixture_root = Path(
+            "/test-suites/repository/fixtures/image-build-inputs"
+        )
+        self.assertFalse((fixture_root / "binding-config-embedded.toml").exists())
+        self.assertFalse(
+            (fixture_root / "implementation-deployment-embedded.toml").exists()
+        )
+
     def test_implementation_manifest_has_two_closed_shapes(self) -> None:
         parser = REVIEWED_ROOT / "scripts/provider-implementation-manifest.py"
         cases = (
@@ -486,7 +606,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 product.read_text().replace(
                     "]\n",
                     '  "models/other/provider/deployment.toml",\n'
-                    '  "models/embedded/provider/deployment.toml",\n]\n',
+                    '  "models/embedded_fixture/provider/deployment.toml",\n]\n',
                 ),
                 encoding="ascii",
             )
@@ -519,14 +639,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             (other_template / "other.toml.example").write_text(
                 "other config\n", encoding="ascii"
             )
-            embedded_template = root / "models/embedded/provider"
-            embedded_template.mkdir(parents=True)
-            (embedded_template / "deployment.toml").write_text(
-                'implementation_ref = "embedded"\n', encoding="ascii"
-            )
-            (embedded_template / "embedded.toml.example").write_text(
-                "embedded config\n", encoding="ascii"
-            )
+            _copy_embedded_fixture_contribution(root)
+            embedded_template = root / "models/embedded_fixture/provider"
             endpoint = e01_template / "secrets/openai-chat-completions.d"
             endpoint.mkdir(parents=True)
             (endpoint / "00-remote.toml.example").write_text(
@@ -536,11 +650,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             other_input.mkdir(parents=True)
             (other_input / "00-local.toml.example").write_text(
                 "other input\n", encoding="ascii"
-            )
-            embedded_input = embedded_template / "secrets/api-credentials.d"
-            embedded_input.mkdir(parents=True)
-            (embedded_input / "00-api.toml.example").write_text(
-                "embedded input\n", encoding="ascii"
             )
             environment = {
                 "PATH": os.environ["PATH"],
@@ -571,7 +680,8 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             e01_config = config / "deployments/local-a/implementations/e01.toml"
             other_config = config / "deployments/local-a/implementations/other.toml"
             embedded_config = (
-                config / "deployments/local-a/implementations/embedded.toml"
+                config
+                / "deployments/local-a/implementations/embedded_fixture.toml"
             )
             installed_example = (
                 root
@@ -583,10 +693,9 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 / "secrets/deployments/local-a/implementations/other"
                 / "batch-credentials.d/00-local.toml.example"
             )
-            installed_embedded_example = (
+            embedded_private_inputs = (
                 root
-                / "secrets/deployments/local-a/implementations/embedded"
-                / "api-credentials.d/00-api.toml.example"
+                / "secrets/deployments/local-a/implementations/embedded_fixture"
             )
             added_source_example = endpoint / "nested/01-added.toml.example"
             installed_added_example = installed_example.parent / (
@@ -611,11 +720,12 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
             self.assertEqual(other_config.read_text(), "other config\n")
             self.assertEqual(installed_other_example.read_text(), "other input\n")
-            self.assertEqual(embedded_config.read_text(), "embedded config\n")
             self.assertEqual(
-                installed_embedded_example.read_text(), "embedded input\n"
+                embedded_config.read_bytes(),
+                (embedded_template / "embedded_fixture.toml.example").read_bytes(),
             )
-            self.assertNotIn("embedded", deployment_targets.read_text())
+            self.assertEqual(embedded_private_inputs.stat().st_mode & 0o777, 0o700)
+            self.assertNotIn("embedded_fixture", deployment_targets.read_text())
             installed_example_state = file_state(installed_example)
 
             provider_config.write_text("operator config\n", encoding="ascii")
@@ -627,6 +737,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             e01_config.write_text("operator E01 config\n", encoding="ascii")
             e01_config.chmod(0o664)
             e01_config_inode = e01_config.stat().st_ino
+            embedded_config.write_text(
+                "operator embedded fixture config\n", encoding="ascii"
+            )
+            embedded_config.chmod(0o664)
+            embedded_config_inode = embedded_config.stat().st_ino
             (endpoint / "00-remote.toml.example").write_text(
                 "updated endpoint config\n", encoding="ascii"
             )
@@ -650,6 +765,11 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(e01_config.read_text(), "operator E01 config\n")
             self.assertEqual(e01_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(e01_config.stat().st_ino, e01_config_inode)
+            self.assertEqual(
+                embedded_config.read_text(), "operator embedded fixture config\n"
+            )
+            self.assertEqual(embedded_config.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(embedded_config.stat().st_ino, embedded_config_inode)
             self.assertEqual(file_state(installed_example), installed_example_state)
             self.assertEqual(
                 installed_added_example.read_text(), "added endpoint config\n"
@@ -668,6 +788,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             added_example_state = file_state(installed_added_example)
             other_state = file_state(other_config)
             other_example_state = file_state(installed_other_example)
+            embedded_state = file_state(embedded_config)
             third = initialize()
 
             self.assertEqual(third.returncode, 0, third.stderr)
@@ -680,6 +801,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(file_state(installed_added_example), added_example_state)
             self.assertEqual(file_state(other_config), other_state)
             self.assertEqual(file_state(installed_other_example), other_example_state)
+            self.assertEqual(file_state(embedded_config), embedded_state)
 
     def test_named_deployment_status_is_atomic_and_read_only(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -851,7 +973,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             invented_embedded = status(
                 FAKE_DOCKER_PS_OUTPUT="\n".join(
                     (*rows[:2], container_row(
-                        "runner-embedded", "False", "9" * 64, "running"
+                        "runner-embedded_fixture", "False", "9" * 64, "running"
                     ))
                 ),
             )
@@ -924,7 +1046,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         assert_observation_commands(unknown_runner_commands, 1)
         self.assertEqual(mixed.returncode, 0, mixed.stderr)
         self.assertIn("service=runner-e01", mixed.stdout)
-        self.assertNotIn("service=runner-embedded", mixed.stdout)
+        self.assertNotIn("service=runner-embedded_fixture", mixed.stdout)
         assert_observation_commands(mixed_commands, 3)
         self.assertEqual(invented_embedded.returncode, 2)
         self.assertIn("unknown service", invented_embedded.stderr)
@@ -1065,7 +1187,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             _select_mixed_product(root)
             embedded_runner, embedded_runner_commands = run_logs(
                 "runner-logs",
-                IMPLEMENTATION_INPUT="embedded",
+                IMPLEMENTATION_INPUT="embedded_fixture",
                 IMPLEMENTATION_INPUT_ORIGIN="command line",
             )
             _select_runnerless_product(root)
@@ -1731,9 +1853,7 @@ def _select_mixed_product(root: Path) -> None:
         fixture / "provider-deployment-mixed.toml",
         root / "products/default/provider-deployment.toml",
     )
-    destination = root / "models/embedded/provider/deployment.toml"
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(fixture / "implementation-deployment-embedded.toml", destination)
+    _copy_embedded_fixture_contribution(root)
 
 
 def _select_runnerless_product(root: Path) -> None:
@@ -1742,9 +1862,15 @@ def _select_runnerless_product(root: Path) -> None:
         fixture / "provider-deployment-runnerless.toml",
         root / "products/default/provider-deployment.toml",
     )
-    destination = root / "models/embedded/provider/deployment.toml"
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(fixture / "implementation-deployment-embedded.toml", destination)
+    _copy_embedded_fixture_contribution(root)
+
+
+def _copy_embedded_fixture_contribution(root: Path) -> None:
+    shutil.copytree(
+        REVIEWED_ROOT / "models/embedded_fixture",
+        root / "models/embedded_fixture",
+        dirs_exist_ok=True,
+    )
 
 
 def _policy_lines_from_text(value: str) -> list[str]:

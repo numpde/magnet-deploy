@@ -14,7 +14,7 @@ COPY models /build/models
 RUN python -B -P scripts/toml-to-bash.py strings \
         products/default/provider-deployment.toml implementation_manifests \
         > .provider-implementation-manifests \
-    && set -- . \
+    && set -- . models/embedded_fixture \
     && while IFS= read -r manifest; do \
         project="${manifest%/provider/deployment.toml}"; \
         model="${project#models/}"; \

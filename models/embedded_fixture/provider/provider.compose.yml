@@ -1,0 +1,8 @@
+# Contribute the runnerless fixture's binding document to the provider only.
+services:
+  provider:
+    volumes:
+      - type: bind
+        source: "${EMBEDDED_FIXTURE_BINDING_CONFIG_PATH:?set EMBEDDED_FIXTURE_BINDING_CONFIG_PATH through make}"
+        target: /run/config/magnet-provider/implementations/embedded_fixture.toml
+        read_only: true
