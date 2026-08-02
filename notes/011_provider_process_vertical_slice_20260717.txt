@@ -20,7 +20,7 @@ product supplies a closed tuple of analysis implementations. For each one, the
 process root constructs one lane service, which claims and drains its durable
 terminal-command slot before preparing that implementation's runtime and
 entering serial admission. Each runtime binds its interpreter, processor, and
-runner resources behind one child lifetime. The process root shares Server A
+injected generation backend behind one child lifetime. The process root shares Server A
 access, status composition, signals, and bounded parent teardown across the
 services. Do not add a runtime plug-in registry: product composition remains
 static and reviewed.
@@ -70,19 +70,25 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
   OpenAI-compatible transport and ordered endpoint configuration.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py` owns E01 input
-  interpretation, runner outcome classification, and result construction.
+  interpretation, E01 generation-outcome classification, and result
+  construction. It has no runner-session or Unix transport dependency.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/generation_backend.py` owns the E01
+  generation port, terminal outcome vocabulary, indeterminate outcome, and
+  resource-free structural validation.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runtime_owner.py` owns E01 processor
-  composition, interpreter and runner resources, forced interruption, and
-  ordered child cleanup.
+  composition, injected generation-backend ownership, interpreter resources,
+  forced interruption, and ordered child cleanup.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/binding.py` owns E01's exact
   identity, result and failure-policy facts, runtime preparation, startup
-  validation, and stable terminal-state slot.
+  validation, stable terminal-state slot, and production selection of the Unix
+  generation backend with its fixed socket and configured timeouts.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/analysis_failure_policy.toml` owns
   which classified E01 failures become exact API failures.
 - `~/repos/magnet-deploy/magnet_provider/single_runner_boot_owner.py` owns generic
   runner boot attachment, serial use, replacement, and close.
-- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner_boot_owner.py` binds the E01
-  ready handshake and typed generation call to that owner.
+- `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py` binds the E01
+  ready handshake and typed generation call to that owner, translating generic
+  runner-session outcomes into E01 generation outcomes.
 - `~/repos/magnet-deploy/magnet_provider/process_config_v1_2.py` owns the exact
   generic process-policy document contract.
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact

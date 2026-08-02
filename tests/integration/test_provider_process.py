@@ -419,6 +419,9 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                 "E01Runtime",
             ) as construct_runtime, patch(
                 "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
+                "E01UnixRunnerBackend"
+            ) as construct_backend, patch(
+                "magnet_provider_bindings.e_01_jvae_nmrexp.binding."
                 "bind_openai_chat_endpoints"
             ) as bind_endpoints, patch(
                 "magnet_provider.provider_process.httpx.AsyncClient"
@@ -435,6 +438,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exit_code, 0)
         prepare_activation_plan.assert_called_once_with()
         construct_runtime.assert_not_called()
+        construct_backend.assert_not_called()
         bind_endpoints.assert_not_called()
         construct_http.assert_not_called()
         construct_provider.assert_not_called()

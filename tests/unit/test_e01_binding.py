@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import unittest
-from unittest.mock import Mock, patch, sentinel
+from unittest.mock import AsyncMock, Mock, patch, sentinel
 
 from magnet_provider.analysis_implementation import AnalysisImplementationPreparationError
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
@@ -16,8 +16,14 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
     E01InterpreterPolicy,
     E01RunnerPolicy,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
+    E01AnalysisProcessor,
+)
+
+
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
+_BOOT_OWNER_MODULE = "magnet_provider.single_runner_boot_owner"
 _E01_CONFIG = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
 ).read_bytes()
@@ -66,7 +72,8 @@ class E01BindingConfigTests(unittest.TestCase):
                 interpretation_timeout_seconds=float("inf"),
             )
 
-class E01BindingTests(unittest.TestCase):
+
+class E01BindingTests(unittest.IsolatedAsyncioTestCase):
     def test_implementation_reads_and_prepares_its_e01_document(self) -> None:
         with patch(
             "magnet_provider.analysis_implementation.read_bounded_regular_file",
@@ -115,36 +122,65 @@ class E01BindingTests(unittest.TestCase):
         ):
             prepared = prepare_e01_binding(_e01_config())
         with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient") as http, patch(
-            f"{_RUNTIME_MODULE}.E01RunnerBootOwner"
-        ) as runner, patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor") as processor:
+            f"{_BINDING_MODULE}.E01UnixRunnerBackend"
+        ) as backend, patch(
+            f"{_BOOT_OWNER_MODULE}.ThreadPoolExecutor"
+        ) as executor, patch(
+            f"{_RUNTIME_MODULE}.E01AnalysisProcessor"
+        ) as processor:
             prepared.construct_owner()
 
         http.assert_not_called()
-        runner.assert_not_called()
+        backend.assert_not_called()
+        executor.assert_not_called()
         processor.assert_not_called()
 
-    def test_activates_owner_with_e01_resource_facts(self) -> None:
-        runtime = Mock()
-        runtime.activate.return_value = sentinel.processor
+    async def test_activates_owner_with_e01_resource_facts(self) -> None:
         config = _e01_config()
         specs = (object(),)
+        http = Mock(aclose=AsyncMock())
+        endpoints = Mock(
+            endpoints=(sentinel.endpoint,),
+            join_response_releases=AsyncMock(),
+        )
+        backend = Mock(
+            ensure_ready=AsyncMock(),
+            generate=AsyncMock(),
+            aclose=AsyncMock(),
+        )
         with patch(
             f"{_BINDING_MODULE}._endpoint_specs",
             return_value=specs,
-        ):
+        ), patch(
+            f"{_BINDING_MODULE}.E01UnixRunnerBackend",
+            return_value=backend,
+        ) as open_backend:
             prepared_binding = prepare_e01_binding(config)
-            processor = prepared_binding.activate_owner(runtime)
+            open_backend.assert_not_called()
+            runtime = prepared_binding.construct_owner()
+            open_backend.assert_not_called()
+            with patch(
+                f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+                return_value=http,
+            ), patch(
+                f"{_BINDING_MODULE}.bind_openai_chat_endpoints",
+                return_value=endpoints,
+            ) as bind_endpoints:
+                processor = prepared_binding.activate_owner(runtime)
 
-        self.assertIs(processor, sentinel.processor)
-        prepared = runtime.activate.call_args.kwargs
-        self.assertEqual(
-            prepared["runner_socket_path"],
-            "/run/magnet/implementations/e01/runner.sock",
+        self.assertIs(type(processor), E01AnalysisProcessor)
+        open_backend.assert_called_once_with(
+            socket_path="/run/magnet/implementations/e01/runner.sock",
+            startup_timeout=45.0,
+            request_timeout=300.0,
         )
-        self.assertEqual(prepared["interpretation_timeout_seconds"], 240.0)
-        self.assertEqual(prepared["runner_startup_timeout_seconds"], 45.0)
-        self.assertEqual(prepared["runner_request_timeout_seconds"], 300.0)
-        self.assertIn("bind_interpreter_endpoints", prepared)
+        bind_endpoints.assert_called_once_with(
+            specs,
+            config.interpreter.call_policy,
+            http_client=http,
+        )
+        await runtime.aclose()
+        backend.aclose.assert_awaited_once_with()
 
     def test_untyped_preparation_failure_remains_fatal(self) -> None:
         failure = ValueError("unexpected binding defect")

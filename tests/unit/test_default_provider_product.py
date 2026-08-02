@@ -73,6 +73,11 @@ class DefaultProviderProductTests(unittest.TestCase):
                     "E01Runtime",
                     side_effect=AssertionError("import constructed a runtime"),
                 ),
+                patch(
+                    "magnet_provider.single_runner_boot_owner."
+                    "ThreadPoolExecutor",
+                    side_effect=AssertionError("import acquired an executor"),
+                ),
             ):
                 from magnet_provider_products.default import PRODUCT
                 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (

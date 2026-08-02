@@ -16,8 +16,14 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
-    E01RunnerBootOwner,
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GenerationOutcome,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
+    GenerationIntent,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import (
+    E01UnixRunnerBackend,
 )
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
     RUNNER_SOCKET_PATH,
@@ -28,7 +34,6 @@ from magnet_provider.interpreter import (
     InterpreterTurn,
 )
 from magnet_provider.job_input import VerifiedJobInput
-from magnet_provider.runner_session import RunnerTerminalOutcome
 
 
 _INPUT_PATH = Path(__file__).with_name("serve-check-input.json")
@@ -38,7 +43,7 @@ _SOURCE_TEXT = "E01 composition check input"
 async def _check() -> None:
     semantic_value = json.loads(_INPUT_PATH.read_bytes())
     interpreted = Client1HNmrInput.from_json_dict(semantic_value)
-    owner = E01RunnerBootOwner(
+    backend = E01UnixRunnerBackend(
         socket_path=RUNNER_SOCKET_PATH,
         # This proof owns the measured provider-attach boundary. Inference may
         # still consume the independent request timeout below.
@@ -49,7 +54,7 @@ async def _check() -> None:
         # Time the provider-owned readiness boundary, after Compose has already
         # started this check container; Docker setup is not runner boot time.
         attach_started = monotonic()
-        await owner.ensure_ready()
+        await backend.ensure_ready()
         attach_seconds = monotonic() - attach_started
         print(
             "E01 provider attach-to-ready (Docker startup excluded): "
@@ -66,11 +71,12 @@ async def _check() -> None:
                 | {"solvent": "not-in-loaded-vocabulary"}
             }
         )
-        outcome, _ = await owner.generate(
+        outcome, _ = await backend.generate(
             client_input=rejected,
+            generation_intent=GenerationIntent(),
             provider_attempt_key="serve-check-rejected",
         )
-        if outcome is not RunnerTerminalOutcome.REQUEST_REJECTED:
+        if outcome is not E01GenerationOutcome.REQUEST_REJECTED:
             raise AssertionError("loaded-vocabulary rejection was not classified")
 
         async def interpreter_call(
@@ -115,7 +121,7 @@ async def _check() -> None:
                 ),
             ),
             interpretation_timeout_seconds=30,
-            generator=owner,
+            generation_backend=backend,
         )
         progress = _RecordingProgress()
         result = await processor.process(
@@ -130,9 +136,9 @@ async def _check() -> None:
         ]:
             raise AssertionError("processor progress phases drifted")
     finally:
-        # Closing the provider owner is the production shutdown signal. The
+        # Closing the Unix backend is the production shutdown signal. The
         # host check subsequently requires the supervisor's owner-loss status.
-        await owner.aclose()
+        await backend.aclose()
 
 
 def _analysis_request() -> AnalysisRequest:

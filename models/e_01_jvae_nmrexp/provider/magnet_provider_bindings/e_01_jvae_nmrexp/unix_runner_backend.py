@@ -1,4 +1,4 @@
-"""Bind the generic single-runner owner to the E01 runner contract."""
+"""Adapt the Unix runner session to the E01 generation backend port."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.canonical_json import JsonValue
 from magnet_provider.runner_session import (
+    RunnerRequestIndeterminate,
     RunnerSessionClosed,
     RunnerTerminalOutcome,
     abandon_runner_socket,
@@ -18,6 +19,10 @@ from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GenerationIndeterminate,
+    E01GenerationOutcome,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     MAX_FRAME_BYTES,
@@ -25,8 +30,8 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
 )
 
 
-class E01RunnerBootOwner:
-    """Expose E01 generation through one generic replaceable-boot owner."""
+class E01UnixRunnerBackend:
+    """Expose E01 generation through one replaceable Unix runner boot."""
 
     def __init__(
         self,
@@ -60,17 +65,34 @@ class E01RunnerBootOwner:
         client_input: Client1HNmrInput,
         generation_intent: GenerationIntent,
         provider_attempt_key: str,
-    ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
-        return await self._owner.use(
-            lambda runner: runner.generate(
-                client_input=client_input,
-                generation_intent=generation_intent,
-                provider_attempt_key=provider_attempt_key,
+    ) -> tuple[E01GenerationOutcome, dict[str, JsonValue]]:
+        try:
+            outcome, response = await self._owner.use(
+                lambda runner: runner.generate(
+                    client_input=client_input,
+                    generation_intent=generation_intent,
+                    provider_attempt_key=provider_attempt_key,
+                )
             )
-        )
+        except RunnerRequestIndeterminate:
+            raise E01GenerationIndeterminate() from None
+        return _generation_outcome(outcome), response
 
     async def aclose(self) -> None:
         await self._owner.aclose()
+
+
+def _generation_outcome(
+    outcome: RunnerTerminalOutcome,
+) -> E01GenerationOutcome:
+    match outcome:
+        case RunnerTerminalOutcome.SUCCEEDED:
+            return E01GenerationOutcome.SUCCEEDED
+        case RunnerTerminalOutcome.REQUEST_REJECTED:
+            return E01GenerationOutcome.REQUEST_REJECTED
+        case RunnerTerminalOutcome.EXECUTION_FAILED:
+            return E01GenerationOutcome.EXECUTION_FAILED
+    raise AssertionError("runner terminal outcome was not closed")
 
 
 def _open_e01_boot(

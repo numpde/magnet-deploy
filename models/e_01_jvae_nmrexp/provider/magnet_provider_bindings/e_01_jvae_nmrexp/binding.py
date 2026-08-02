@@ -48,6 +48,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import (
     E01Runtime,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import (
+    E01UnixRunnerBackend,
+)
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.identity import (
     RUNNER_CONTRACT_ID,
     RUNNER_REF,
@@ -84,9 +87,12 @@ def _activate_owner(
         interpretation_timeout_seconds=(
             config.interpreter.interpretation_timeout_seconds
         ),
-        runner_socket_path=str(_RUNNER_SOCKET_PATH),
-        runner_startup_timeout_seconds=config.runner.startup_timeout_seconds,
-        runner_request_timeout_seconds=config.runner.request_timeout_seconds,
+        open_generation_backend=partial(
+            E01UnixRunnerBackend,
+            socket_path=str(_RUNNER_SOCKET_PATH),
+            startup_timeout=config.runner.startup_timeout_seconds,
+            request_timeout=config.runner.request_timeout_seconds,
+        ),
     )
 
 

@@ -1,12 +1,28 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import ExitStack
+from hashlib import sha256
 import unittest
-from unittest.mock import Mock, patch, sentinel
+from unittest.mock import AsyncMock, Mock, patch, sentinel
+
+from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
+from magnet_provider.attempt_progress import AttemptProgressPhase
+from magnet_provider.controller import AnalysisRequest, ClassifiedAnalysisFailure
+from magnet_provider.interpreter import InterpretationResult
+from magnet_provider.job_input import VerifiedJobInput
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GenerationOutcome,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
+    GenerationIntent,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner import E01Runtime
+
+
+_RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
+_PROCESSOR_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.processor"
 
 
 class _EndpointOwner:
@@ -51,114 +67,273 @@ class _CloseOwner:
             raise RuntimeError(f"{self._name} failed")
 
 
+class _InMemoryBackend(_CloseOwner):
+    def __init__(self, events: list[str], **options: object) -> None:
+        super().__init__("backend_close", events, **options)
+        self.readiness_calls = 0
+        self.generation_calls: list[
+            tuple[Client1HNmrInput, GenerationIntent, str]
+        ] = []
+
+    async def ensure_ready(self) -> None:
+        self.readiness_calls += 1
+
+    async def generate(
+        self,
+        *,
+        client_input: Client1HNmrInput,
+        generation_intent: GenerationIntent,
+        provider_attempt_key: str,
+    ) -> tuple[E01GenerationOutcome, dict[str, object]]:
+        self.generation_calls.append(
+            (client_input, generation_intent, provider_attempt_key)
+        )
+        return E01GenerationOutcome.REQUEST_REJECTED, {}
+
+
 class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_unactivated_owners_support_both_cleanup_ports(self) -> None:
         await E01Runtime().interrupt()
         await E01Runtime().aclose()
 
-    def test_activation_wires_and_returns_one_owned_processor(self) -> None:
+    def test_activation_retains_exact_backend_after_interpreter(self) -> None:
         events: list[str] = []
         endpoints = _EndpointOwner(events)
-        loader = Mock(return_value=endpoints)
-        with (
-            patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.httpx.AsyncClient",
-                return_value=sentinel.http,
-            ) as open_http,
-            patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01RunnerBootOwner",
-                return_value=sentinel.runner,
-            ) as open_runner,
-            patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor",
-                return_value=sentinel.processor,
-            ) as open_processor,
-        ):
-            runtime = E01Runtime()
-            result = _activate(runtime, loader)
+        backend = _InMemoryBackend(events)
+
+        def open_http(**_arguments: object) -> object:
+            events.append("http")
+            return sentinel.http
+
+        def bind(**_arguments: object) -> _EndpointOwner:
+            events.append("bind")
+            return endpoints
+
+        def open_backend() -> _InMemoryBackend:
+            events.append("backend")
+            return backend
+
+        with patch(
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+            side_effect=open_http,
+        ) as http, patch(
+            f"{_RUNTIME_MODULE}.E01AnalysisProcessor",
+            return_value=sentinel.processor,
+        ) as construct_processor:
+            result = E01Runtime().activate(
+                bind_interpreter_endpoints=bind,
+                interpretation_timeout_seconds=7,
+                open_generation_backend=open_backend,
+            )
 
         self.assertIs(result, sentinel.processor)
-        open_http.assert_called_once_with(timeout=None, trust_env=False)
-        loader.assert_called_once_with(http_client=sentinel.http)
-        open_runner.assert_called_once_with(
-            socket_path="/run/runner.sock", startup_timeout=3, request_timeout=5
-        )
-        open_processor.assert_called_once_with(
+        self.assertEqual(events, ["http", "bind", "backend"])
+        http.assert_called_once_with(timeout=None, trust_env=False)
+        construct_processor.assert_called_once_with(
             interpreter_endpoints=endpoints.endpoints,
             interpretation_timeout_seconds=7,
-            generator=sentinel.runner,
+            generation_backend=backend,
         )
 
-    async def test_endpoint_loader_failure_retains_interpreter_http(self) -> None:
+    async def test_alternate_backend_runs_through_the_processor_and_closes(
+        self,
+    ) -> None:
         events: list[str] = []
+        backend = _InMemoryBackend(events)
+        endpoints = _EndpointOwner(events)
         http = _CloseOwner("http_close", events)
-        runtime = E01Runtime()
+        model_input = Client1HNmrInput.from_json_dict(
+            {
+                "atom_counts": {"C": 1, "H": 4},
+                "nmr": {
+                    "mhz": 400.0,
+                    "peaks": [
+                        {
+                            "integral": 4.0,
+                            "j_vals": [],
+                            "multiplicity": "s",
+                            "shift_hi": 1.0,
+                            "shift_lo": 1.0,
+                        }
+                    ],
+                    "solvent": "CDCl3",
+                },
+            }
+        )
+        interpreted = Mock(
+            model_input=model_input,
+            generation_intent=GenerationIntent(),
+        )
+        interpretation = InterpretationResult(
+            value=interpreted,
+            configuration_id="memory",
+            attempted_configuration_ids=("memory",),
+            model="in-memory",
+        )
         with patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.httpx.AsyncClient",
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
             return_value=http,
         ):
-            with self.assertRaisesRegex(ValueError, "endpoints invalid"):
-                _activate(runtime, Mock(side_effect=ValueError("endpoints invalid")))
+            runtime = E01Runtime()
+            processor = _activate(runtime, Mock(return_value=endpoints), backend)
 
+        self.assertTrue(await processor.ensure_ready())
+        progress = AsyncMock()
+        with patch(
+            f"{_PROCESSOR_MODULE}.interpret",
+            new=AsyncMock(return_value=interpretation),
+        ):
+            result = await processor.process(
+                _analysis_request(),
+                progress=progress,
+            )
+
+        self.assertIs(type(result), ClassifiedAnalysisFailure)
+        self.assertEqual(result.kind, "runner_request_rejected")
+        self.assertEqual(backend.readiness_calls, 1)
+        self.assertEqual(
+            backend.generation_calls,
+            [(model_input, GenerationIntent(), "runtime-backend-test")],
+        )
+        self.assertEqual(
+            [item.args[0] for item in progress.report.await_args_list],
+            [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
+        )
+        await runtime.aclose()
+        self.assertEqual(backend.close_calls, 1)
+
+    async def test_interpreter_failure_prevents_backend_construction(self) -> None:
+        events: list[str] = []
+        http = _CloseOwner("http_close", events)
+        open_backend = Mock()
+        runtime = E01Runtime()
+        with patch(
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+            return_value=http,
+        ), self.assertRaisesRegex(ValueError, "endpoints invalid"):
+            runtime.activate(
+                bind_interpreter_endpoints=Mock(
+                    side_effect=ValueError("endpoints invalid")
+                ),
+                interpretation_timeout_seconds=7,
+                open_generation_backend=open_backend,
+            )
+
+        open_backend.assert_not_called()
         await runtime.aclose()
         self.assertEqual(events, ["http_close"])
 
-    def test_rejects_repeated_activation(self) -> None:
-        runtime = E01Runtime()
-        with patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.httpx.AsyncClient"
-        ), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01RunnerBootOwner"
-        ), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor"
-        ):
-            _activate(runtime, Mock(return_value=_EndpointOwner([])))
-            with self.assertRaisesRegex(RuntimeError, "preparation is not available"):
-                _activate(runtime, Mock(return_value=_EndpointOwner([])))
-
-    async def test_runner_construction_failure_retains_interpreter_owner(self) -> None:
+    async def test_backend_construction_failure_retains_interpreter(self) -> None:
         events: list[str] = []
         endpoints = _EndpointOwner(events)
         http = _CloseOwner("http_close", events)
         runtime = E01Runtime()
-        with self.assertRaisesRegex(ValueError, "runner invalid"):
-            _prepare_with_runner_failure(runtime, http, endpoints)
+        with patch(
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+            return_value=http,
+        ), self.assertRaisesRegex(ValueError, "backend invalid"):
+            runtime.activate(
+                bind_interpreter_endpoints=Mock(return_value=endpoints),
+                interpretation_timeout_seconds=7,
+                open_generation_backend=Mock(
+                    side_effect=ValueError("backend invalid")
+                ),
+            )
 
         await runtime.aclose()
         self.assertEqual(events, ["release_join", "http_close"])
 
-    async def test_processor_construction_failure_keeps_resources_closable(self) -> None:
+    async def test_invalid_backend_is_rejected_before_processor(self) -> None:
         events: list[str] = []
         endpoints = _EndpointOwner(events)
         http = _CloseOwner("http_close", events)
-        runner = _CloseOwner("runner_close", events)
+        invalid_backend = Mock(ensure_ready=AsyncMock(), generate=AsyncMock())
+        invalid_backend.aclose = None
         runtime = E01Runtime()
-        with _patched_resources(http, runner), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor",
-            side_effect=ValueError("processor invalid"),
+        with patch(
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+            return_value=http,
+        ), patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor") as processor:
+            with self.assertRaisesRegex(
+                TypeError,
+                "E01 generation backend aclose must be callable",
+            ):
+                runtime.activate(
+                    bind_interpreter_endpoints=Mock(return_value=endpoints),
+                    interpretation_timeout_seconds=7,
+                    open_generation_backend=Mock(
+                        return_value=invalid_backend
+                    ),
+                )
+
+        processor.assert_not_called()
+        await runtime.aclose()
+        self.assertEqual(events, ["release_join", "http_close"])
+
+    def test_rejects_repeated_activation(self) -> None:
+        runtime = E01Runtime()
+        first_backend = Mock()
+        first_factory = Mock(return_value=first_backend)
+        second_factory = Mock()
+        with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient"), patch(
+            f"{_RUNTIME_MODULE}.E01AnalysisProcessor"
         ):
-            with self.assertRaisesRegex(ValueError, "processor invalid"):
-                _activate(runtime, Mock(return_value=endpoints))
+            runtime.activate(
+                bind_interpreter_endpoints=Mock(
+                    return_value=_EndpointOwner([])
+                ),
+                interpretation_timeout_seconds=7,
+                open_generation_backend=first_factory,
+            )
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "preparation is not available",
+            ):
+                runtime.activate(
+                    bind_interpreter_endpoints=Mock(
+                        return_value=_EndpointOwner([])
+                    ),
+                    interpretation_timeout_seconds=7,
+                    open_generation_backend=second_factory,
+                )
+
+        first_factory.assert_called_once_with()
+        second_factory.assert_not_called()
+
+    async def test_processor_failure_keeps_backend_closable(self) -> None:
+        events: list[str] = []
+        endpoints = _EndpointOwner(events)
+        http = _CloseOwner("http_close", events)
+        backend = _InMemoryBackend(events)
+        runtime = E01Runtime()
+        with patch(
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+            return_value=http,
+        ), patch(
+            f"{_RUNTIME_MODULE}.E01AnalysisProcessor",
+            side_effect=ValueError("processor invalid"),
+        ), self.assertRaisesRegex(ValueError, "processor invalid"):
+            _activate(runtime, Mock(return_value=endpoints), backend)
 
         await runtime.aclose()
         self.assertEqual(events[0], "release_join")
-        self.assertEqual(set(events[1:]), {"http_close", "runner_close"})
+        self.assertEqual(set(events[1:]), {"http_close", "backend_close"})
+        self.assertEqual(backend.close_calls, 1)
 
-    async def test_graceful_close_attempts_all_children_and_names_failures(self) -> None:
+    async def test_graceful_close_attempts_all_children_and_names_failures(
+        self,
+    ) -> None:
         events: list[str] = []
         endpoints = _EndpointOwner(events, fail=True)
         http = _CloseOwner("http_close", events, fail=True)
-        runner = _CloseOwner("runner_close", events, fail=True)
-        runtime = E01Runtime()
-        with _patched_resources(http, runner), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor"
-        ):
-            _activate(runtime, Mock(return_value=endpoints))
+        backend = _InMemoryBackend(events, fail=True)
+        runtime = _activated_runtime(http, endpoints, backend)
 
         with self.assertRaises(AnalysisRuntimeCleanupError) as raised:
             await runtime.aclose()
+
         self.assertEqual(events[0], "release_join")
-        self.assertEqual(set(events[1:]), {"http_close", "runner_close"})
+        self.assertEqual(set(events[1:]), {"http_close", "backend_close"})
         self.assertEqual(
             raised.exception.operations,
             (
@@ -168,29 +343,65 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-    async def test_interrupt_precedes_release_join_and_local_close_is_once(self) -> None:
+    async def test_interrupt_precedes_release_join_and_local_close_is_once(
+        self,
+    ) -> None:
         events: list[str] = []
         endpoints = _EndpointOwner(events)
         http = _CloseOwner("http_close", events)
-        runner = _CloseOwner("runner_close", events)
-        runtime = E01Runtime()
-        with _patched_resources(http, runner), patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor"
-        ):
-            _activate(runtime, Mock(return_value=endpoints))
+        backend = _InMemoryBackend(events)
+        runtime = _activated_runtime(http, endpoints, backend)
 
         await runtime.interrupt()
         self.assertNotIn("release_join", events)
         await runtime.aclose()
+
         self.assertEqual(events[-1], "release_join")
-        self.assertEqual((http.close_calls, runner.close_calls), (1, 1))
+        self.assertEqual((http.close_calls, backend.close_calls), (1, 1))
+
+    async def test_backend_and_interpreter_close_start_together(self) -> None:
+        events: list[str] = []
+        http_started = asyncio.Event()
+        backend_started = asyncio.Event()
+        release = asyncio.Event()
+        http = _CloseOwner(
+            "http_close",
+            events,
+            started=http_started,
+            release=release,
+        )
+        backend = _InMemoryBackend(
+            events,
+            started=backend_started,
+            release=release,
+        )
+        runtime = _activated_runtime(http, _EndpointOwner(events), backend)
+
+        closing = asyncio.create_task(runtime.aclose())
+        await asyncio.gather(http_started.wait(), backend_started.wait())
+        self.assertFalse(closing.done())
+        release.set()
+        await closing
 
     async def test_cancelled_close_joins_both_children_once(self) -> None:
         events: list[str] = []
-        runtime, http, runner, started, release = _blocked_runtime(events)
+        http_started = asyncio.Event()
+        backend_started = asyncio.Event()
+        release = asyncio.Event()
+        http = _CloseOwner(
+            "http_close",
+            events,
+            started=http_started,
+            release=release,
+        )
+        backend = _InMemoryBackend(
+            events,
+            started=backend_started,
+        )
+        runtime = _activated_runtime(http, _EndpointOwner(events), backend)
 
         closing = asyncio.create_task(runtime.aclose())
-        await asyncio.gather(*(event.wait() for event in started))
+        await asyncio.gather(http_started.wait(), backend_started.wait())
         closing.cancel()
         await asyncio.sleep(0)
         closing.cancel()
@@ -199,62 +410,48 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await closing
         await runtime.aclose()
-        self.assertEqual((http.close_calls, runner.close_calls), (1, 1))
+        self.assertEqual((http.close_calls, backend.close_calls), (1, 1))
 
 
-def _activate(runtime: E01Runtime, loader: Mock):
-    return runtime.activate(
-        bind_interpreter_endpoints=loader,
-        interpretation_timeout_seconds=7,
-        runner_socket_path="/run/runner.sock",
-        runner_startup_timeout_seconds=3,
-        runner_request_timeout_seconds=5,
-    )
-
-
-def _patched_resources(http: object, runner: object):
-    stack = ExitStack()
-    stack.enter_context(
-        patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.httpx.AsyncClient",
-            return_value=http,
-        )
-    )
-    stack.enter_context(
-        patch(
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01RunnerBootOwner",
-            return_value=runner,
-        )
-    )
-    return stack
-
-
-def _blocked_runtime(events: list[str]):
-    http_started = asyncio.Event()
-    runner_started = asyncio.Event()
-    release = asyncio.Event()
-    http = _CloseOwner(
-        "http_close", events, started=http_started, release=release
-    )
-    runner = _CloseOwner("runner_close", events, started=runner_started)
-    runtime = E01Runtime()
-    with _patched_resources(http, runner), patch(
-        "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor"
-    ):
-        _activate(runtime, Mock(return_value=_EndpointOwner(events)))
-    return runtime, http, runner, (http_started, runner_started), release
-
-
-def _prepare_with_runner_failure(
+def _activate(
     runtime: E01Runtime,
+    bind_endpoints: Mock,
+    backend: object,
+):
+    return runtime.activate(
+        bind_interpreter_endpoints=bind_endpoints,
+        interpretation_timeout_seconds=7,
+        open_generation_backend=Mock(return_value=backend),
+    )
+
+
+def _activated_runtime(
     http: object,
-    endpoints: object,
-) -> None:
+    endpoints: _EndpointOwner,
+    backend: object,
+) -> E01Runtime:
+    runtime = E01Runtime()
     with patch(
-        "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.httpx.AsyncClient",
+        f"{_RUNTIME_MODULE}.httpx.AsyncClient",
         return_value=http,
-    ), patch(
-        "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01RunnerBootOwner",
-        side_effect=ValueError("runner invalid"),
-    ):
-        _activate(runtime, Mock(return_value=endpoints))
+    ), patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor"):
+        _activate(runtime, Mock(return_value=endpoints), backend)
+    return runtime
+
+
+def _analysis_request() -> AnalysisRequest:
+    source = "runtime backend substitution"
+    exact = source.encode("utf-8")
+    return AnalysisRequest(
+        provider_attempt_key="runtime-backend-test",
+        job_input=VerifiedJobInput(
+            job_ref="job:runtime-backend-test",
+            input_fingerprint="sha256:" + sha256(exact).hexdigest(),
+            input_byte_length=len(exact),
+            specification_text=source,
+        ),
+    )
+
+
+if __name__ == "__main__":
+    unittest.main()

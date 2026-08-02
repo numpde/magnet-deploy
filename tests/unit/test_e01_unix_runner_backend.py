@@ -15,8 +15,12 @@ from magnet_provider.canonical_json import JsonValue
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
-    E01RunnerBootOwner,
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GenerationIndeterminate,
+    E01GenerationOutcome,
+)
+from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import (
+    E01UnixRunnerBackend,
     _open_e01_boot,
 )
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
@@ -31,21 +35,20 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     validate_ready_document,
 )
 from magnet_provider.runner_session import (
-    RunnerRequestIndeterminate,
     RunnerSessionClosed,
     RunnerTerminalOutcome,
 )
 
 
-class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
+class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
     def test_opener_retries_closed_session_with_one_startup_authority(self) -> None:
         with (
             patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner._open_ready_runner_session",
+                "magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend._open_ready_runner_session",
                 side_effect=(RunnerSessionClosed(), sentinel.connection),
             ) as open_session,
             patch(
-                "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner.E01Runner",
+                "magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend.E01Runner",
                 return_value=sentinel.runner,
             ) as runner,
         ):
@@ -66,7 +69,7 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
 
     def test_opener_abandons_connection_if_runner_construction_fails(self) -> None:
         target = (
-            "magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner."
+            "magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend."
         )
         with (
             patch(target + "_open_ready_runner_session", return_value=sentinel.connection),
@@ -84,16 +87,16 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
         for value in (True, 0, float("inf"), 10**1000):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, "finite and positive"):
-                    E01RunnerBootOwner(
+                    E01UnixRunnerBackend(
                         socket_path="/tmp/runner.sock",
                         startup_timeout=value,
                         request_timeout=1,
                     )
 
-    async def test_pipe_acquisition_failure_leaves_owner_idle_and_closable(
+    async def test_pipe_acquisition_failure_leaves_backend_idle_and_closable(
         self,
     ) -> None:
-        owner = E01RunnerBootOwner(
+        backend = E01UnixRunnerBackend(
             socket_path="/tmp/runner.sock",
             startup_timeout=1,
             request_timeout=1,
@@ -104,10 +107,10 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
         ):
             for _ in range(2):
                 with self.assertRaisesRegex(OSError, "too many open files"):
-                    await owner.ensure_ready()
+                    await backend.ensure_ready()
 
-        await asyncio.wait_for(owner.aclose(), timeout=1)
-        await owner.aclose()
+        await asyncio.wait_for(backend.aclose(), timeout=1)
+        await backend.aclose()
 
     async def test_reuses_one_boot_and_replaces_it_only_for_later_work(
         self,
@@ -127,41 +130,41 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             )
             server.start()
             self.assertTrue(await asyncio.to_thread(server.published.wait, 1))
-            owner = E01RunnerBootOwner(
+            backend = E01UnixRunnerBackend(
                 socket_path=socket_path,
                 startup_timeout=2,
                 request_timeout=1,
             )
             try:
-                await owner.ensure_ready()
-                await owner.ensure_ready()
+                await backend.ensure_ready()
+                await backend.ensure_ready()
                 for expected in (
-                    RunnerTerminalOutcome.SUCCEEDED,
-                    RunnerTerminalOutcome.REQUEST_REJECTED,
-                    RunnerTerminalOutcome.EXECUTION_FAILED,
+                    E01GenerationOutcome.SUCCEEDED,
+                    E01GenerationOutcome.REQUEST_REJECTED,
+                    E01GenerationOutcome.EXECUTION_FAILED,
                 ):
-                    outcome, _ = await owner.generate(
+                    outcome, _ = await backend.generate(
                         client_input=_client_input(),
                         generation_intent=GenerationIntent(),
-                        provider_attempt_key="boot-owner-test",
+                        provider_attempt_key="boot-backend-test",
                     )
                     self.assertIs(outcome, expected)
 
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
-                    await owner.generate(
+                    await backend.generate(
                         client_input=_client_input(),
                         generation_intent=GenerationIntent(),
-                        provider_attempt_key="boot-owner-test",
+                        provider_attempt_key="boot-backend-test",
                     )
-                await owner.ensure_ready()
-                outcome, _ = await owner.generate(
+                await backend.ensure_ready()
+                outcome, _ = await backend.generate(
                     client_input=_client_input(),
                     generation_intent=GenerationIntent(),
-                    provider_attempt_key="boot-owner-test",
+                    provider_attempt_key="boot-backend-test",
                 )
-                self.assertIs(outcome, RunnerTerminalOutcome.SUCCEEDED)
+                self.assertIs(outcome, E01GenerationOutcome.SUCCEEDED)
             finally:
-                await owner.aclose()
+                await backend.aclose()
                 server.join()
 
             self.assertEqual(server.accepted_boots, 2)
@@ -178,25 +181,25 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
             )
             server.start()
             self.assertTrue(await asyncio.to_thread(server.published.wait, 1))
-            owner = E01RunnerBootOwner(
+            backend = E01UnixRunnerBackend(
                 socket_path=socket_path,
                 startup_timeout=2,
                 request_timeout=1,
             )
             try:
-                await owner.ensure_ready()
+                await backend.ensure_ready()
                 self.assertTrue(
                     await asyncio.to_thread(server.idle_boot_closed.wait, 1)
                 )
-                await owner.ensure_ready()
-                outcome, _ = await owner.generate(
+                await backend.ensure_ready()
+                outcome, _ = await backend.generate(
                     client_input=_client_input(),
                     generation_intent=GenerationIntent(),
-                    provider_attempt_key="boot-owner-test",
+                    provider_attempt_key="boot-backend-test",
                 )
-                self.assertIs(outcome, RunnerTerminalOutcome.SUCCEEDED)
+                self.assertIs(outcome, E01GenerationOutcome.SUCCEEDED)
             finally:
-                await owner.aclose()
+                await backend.aclose()
                 server.join()
 
             self.assertEqual(server.accepted_boots, 2)
@@ -235,42 +238,42 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
 
             peer = threading.Thread(target=serve, daemon=True)
             peer.start()
-            owner = E01RunnerBootOwner(
+            backend = E01UnixRunnerBackend(
                 socket_path=socket_path,
                 startup_timeout=1,
                 request_timeout=1,
             )
             try:
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
-                    await owner.generate(
+                    await backend.generate(
                         client_input=_client_input(),
                         generation_intent=GenerationIntent(),
-                        provider_attempt_key="boot-owner-test",
+                        provider_attempt_key="boot-backend-test",
                     )
-                await owner.ensure_ready()
+                await backend.ensure_ready()
                 generation = asyncio.create_task(
-                    owner.generate(
+                    backend.generate(
                         client_input=_client_input(),
                         generation_intent=GenerationIntent(),
-                        provider_attempt_key="boot-owner-test",
+                        provider_attempt_key="boot-backend-test",
                     )
                 )
                 self.assertTrue(
                     await asyncio.to_thread(request_started.wait, 1)
                 )
                 with self.assertRaisesRegex(RuntimeError, "already active"):
-                    await owner.generate(
+                    await backend.generate(
                         client_input=_client_input(),
                         generation_intent=GenerationIntent(),
-                        provider_attempt_key="boot-owner-test",
+                        provider_attempt_key="boot-backend-test",
                     )
                 with self.assertRaisesRegex(RuntimeError, "operation is active"):
-                    await owner.ensure_ready()
+                    await backend.ensure_ready()
                 release.set()
                 await generation
             finally:
                 release.set()
-                await owner.aclose()
+                await backend.aclose()
                 peer.join(timeout=1)
                 listener.close()
             self.assertFalse(peer.is_alive())
@@ -280,18 +283,18 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            owner = E01RunnerBootOwner(
+            backend = E01UnixRunnerBackend(
                 socket_path=os.path.join(directory, "missing.sock"),
                 startup_timeout=30,
                 request_timeout=1,
             )
-            opening = asyncio.create_task(owner.ensure_ready())
+            opening = asyncio.create_task(backend.ensure_ready())
             await asyncio.sleep(0.02)
             opening.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await asyncio.wait_for(opening, timeout=1)
-            await owner.aclose()
-            await owner.aclose()
+            await backend.aclose()
+            await backend.aclose()
 
         self.assertFalse(
             any(
@@ -302,17 +305,17 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_close_interrupts_startup_owned_by_another_task(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            owner = E01RunnerBootOwner(
+            backend = E01UnixRunnerBackend(
                 socket_path=os.path.join(directory, "missing.sock"),
                 startup_timeout=30,
                 request_timeout=1,
             )
-            opening = asyncio.create_task(owner.ensure_ready())
+            opening = asyncio.create_task(backend.ensure_ready())
             await asyncio.sleep(0.02)
-            await asyncio.wait_for(owner.aclose(), timeout=1)
+            await asyncio.wait_for(backend.aclose(), timeout=1)
             with self.assertRaisesRegex(RuntimeError, "owner is closed"):
                 await opening
-            await owner.aclose()
+            await backend.aclose()
 
     async def test_close_interrupts_an_active_request_and_joins_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -338,23 +341,25 @@ class E01RunnerBootOwnerTests(unittest.IsolatedAsyncioTestCase):
 
             peer = threading.Thread(target=serve_without_response, daemon=True)
             peer.start()
-            owner = E01RunnerBootOwner(
+            backend = E01UnixRunnerBackend(
                 socket_path=socket_path,
                 startup_timeout=1,
                 request_timeout=30,
             )
-            await owner.ensure_ready()
+            await backend.ensure_ready()
             generation = asyncio.create_task(
-                owner.generate(
+                backend.generate(
                     client_input=_client_input(),
                     generation_intent=GenerationIntent(),
-                    provider_attempt_key="boot-owner-test",
+                    provider_attempt_key="boot-backend-test",
                 )
             )
             self.assertTrue(await asyncio.to_thread(request_started.wait, 1))
-            await owner.aclose()
-            with self.assertRaises(RunnerRequestIndeterminate):
+            await backend.aclose()
+            with self.assertRaises(E01GenerationIndeterminate) as raised:
                 await generation
+            self.assertIsNone(raised.exception.__cause__)
+            self.assertTrue(raised.exception.__suppress_context__)
             peer.join(timeout=1)
             listener.close()
             self.assertFalse(peer.is_alive())
@@ -479,7 +484,7 @@ def _client_input() -> Client1HNmrInput:
 def _private_listener(socket_path: str) -> socket.socket:
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     # Match the single-threaded production supervisor: the endpoint must be
-    # born owner-only, because bind-then-chmod publishes a rejectable window.
+    # born backend-only, because bind-then-chmod publishes a rejectable window.
     previous_umask = os.umask(0o177)
     try:
         listener.bind(socket_path)

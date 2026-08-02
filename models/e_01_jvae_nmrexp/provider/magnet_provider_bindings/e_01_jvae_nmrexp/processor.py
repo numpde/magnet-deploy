@@ -1,7 +1,7 @@
-"""Own E01 input admission and result projection around generic runtime ports.
+"""Own E01 input admission and result projection around semantic ports.
 
 This module supplies the E01 prompt and typed constructor, then maps generic
-interpreter and runner outcomes into classified analysis outcomes. Job/Attempt
+interpreter and generation outcomes into classified analysis outcomes. Job/Attempt
 mutations, operational retry pacing, and terminal publication remain generic.
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, cast
+from typing import cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
@@ -37,6 +37,12 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GenerationBackend,
+    E01GenerationIndeterminate,
+    E01GenerationOutcome,
+    require_e01_generation_backend,
+)
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
 from magnet_provider_bindings.e_01_jvae_nmrexp.provider_input import (
     ProviderInputError,
@@ -50,10 +56,6 @@ from magnet_provider.interpreter import (
     InterpreterUnavailableReason,
     ReportedInputProblem,
     interpret,
-)
-from magnet_provider.runner_session import (
-    RunnerRequestIndeterminate,
-    RunnerTerminalOutcome,
 )
 
 
@@ -83,26 +85,6 @@ def _analysis_unavailability_kind(
         case InterpreterUnavailableReason.ENDPOINTS_EXHAUSTED:
             return "interpreter_endpoints_exhausted"
     raise AssertionError("interpreter unavailable reason was not closed")
-
-
-class E01Generator(Protocol):
-    """Perform one E01 generation from the authoritative interpreted value.
-
-    Readiness returns only after a loaded boot is attached and uses
-    ``TimeoutError`` solely for bounded boot absence. A successful generation
-    is the exact correlated response already validated by the concrete E01
-    runner; protocol drift is raised, never returned.
-    """
-
-    async def ensure_ready(self) -> None: ...
-
-    async def generate(
-        self,
-        *,
-        client_input: Client1HNmrInput,
-        generation_intent: GenerationIntent,
-        provider_attempt_key: str,
-    ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]: ...
 
 
 class E01InterpretationCapability:
@@ -152,18 +134,16 @@ class E01AnalysisProcessor:
         *,
         interpreter_endpoints: tuple[InterpreterEndpoint, ...],
         interpretation_timeout_seconds: float,
-        generator: E01Generator,
+        generation_backend: E01GenerationBackend,
     ) -> None:
         if type(interpreter_endpoints) is not tuple or not interpreter_endpoints:
             raise TypeError("interpreter_endpoints must be a non-empty tuple")
-        if not callable(getattr(generator, "ensure_ready", None)):
-            raise TypeError("generator.ensure_ready must be callable")
-        if not callable(getattr(generator, "generate", None)):
-            raise TypeError("generator.generate must be callable")
         self._capability = E01InterpretationCapability()
         self._interpreter_endpoints = interpreter_endpoints
         self._interpretation_timeout_seconds = interpretation_timeout_seconds
-        self._generator = generator
+        self._generation_backend = require_e01_generation_backend(
+            generation_backend
+        )
 
     @property
     def analysis_kind_ref(self) -> str:
@@ -171,7 +151,7 @@ class E01AnalysisProcessor:
 
     async def ensure_ready(self) -> bool:
         try:
-            await self._generator.ensure_ready()
+            await self._generation_backend.ensure_ready()
         except TimeoutError:
             # A bounded absence of a loaded boot is retryable before Server A
             # admits the attempt. Every other attachment failure is drift or a
@@ -257,29 +237,29 @@ class E01AnalysisProcessor:
         interpreted = interpretation.value
         await progress.report(AttemptProgressPhase.RUNNING)
         try:
-            outcome, response = await self._generator.generate(
+            outcome, response = await self._generation_backend.generate(
                 client_input=interpreted.model_input,
                 generation_intent=interpreted.generation_intent,
                 provider_attempt_key=request.provider_attempt_key,
             )
-        except RunnerRequestIndeterminate:
+        except E01GenerationIndeterminate:
             return AnalysisIndeterminate()
 
-        if outcome is not RunnerTerminalOutcome.SUCCEEDED:
+        if outcome is not E01GenerationOutcome.SUCCEEDED:
             # Failure envelopes contain only their schema and the already
             # matched request ID. The outcome is their complete meaning.
             del response
 
         match outcome:
-            case RunnerTerminalOutcome.REQUEST_REJECTED:
+            case E01GenerationOutcome.REQUEST_REJECTED:
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_REQUEST_REJECTED.value,
                 )
-            case RunnerTerminalOutcome.EXECUTION_FAILED:
+            case E01GenerationOutcome.EXECUTION_FAILED:
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_EXECUTION_FAILED.value,
                 )
-            case RunnerTerminalOutcome.SUCCEEDED:
+            case E01GenerationOutcome.SUCCEEDED:
                 return _generation_result(
                     provider_attempt_key=request.provider_attempt_key,
                     interpretation=interpretation,

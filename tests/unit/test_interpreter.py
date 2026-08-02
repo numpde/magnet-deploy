@@ -39,6 +39,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GenerationIndeterminate,
+    E01GenerationOutcome,
+)
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
     MAX_INTERPRETER_CONFIGURATION_ID_BYTES,
@@ -52,10 +56,6 @@ from magnet_provider.interpreter import (
     require_interpreter_endpoint_identity,
 )
 from magnet_provider.job_input import VerifiedJobInput
-from magnet_provider.runner_session import (
-    RunnerRequestIndeterminate,
-    RunnerTerminalOutcome,
-)
 
 
 REPORTED_MESSAGE = "Provide the molecular formula before retrying. Δ"
@@ -140,11 +140,11 @@ class _HangingEndpointCall:
             self.cancelled = True
 
 
-class _RecordingGenerator:
+class _RecordingGenerationBackend:
     def __init__(
         self,
-        outcome: RunnerTerminalOutcome | RunnerRequestIndeterminate = (
-            RunnerTerminalOutcome.SUCCEEDED
+        outcome: E01GenerationOutcome | E01GenerationIndeterminate = (
+            E01GenerationOutcome.SUCCEEDED
         ),
         *,
         readiness_error: Exception | None = None,
@@ -165,14 +165,14 @@ class _RecordingGenerator:
         client_input: Client1HNmrInput,
         generation_intent: GenerationIntent,
         provider_attempt_key: str,
-    ) -> tuple[RunnerTerminalOutcome, dict[str, JsonValue]]:
+    ) -> tuple[E01GenerationOutcome, dict[str, JsonValue]]:
         self.calls.append(
             (client_input, generation_intent, provider_attempt_key)
         )
 
-        if isinstance(self.outcome, RunnerRequestIndeterminate):
+        if isinstance(self.outcome, E01GenerationIndeterminate):
             raise self.outcome
-        if self.outcome is RunnerTerminalOutcome.SUCCEEDED:
+        if self.outcome is E01GenerationOutcome.SUCCEEDED:
             response: dict[str, JsonValue] = {
                 "branch": "nmr",
                 "candidates": [
@@ -186,6 +186,9 @@ class _RecordingGenerator:
         else:
             response = {}
         return self.outcome, response
+
+    async def aclose(self) -> None:
+        pass
 
 
 class _RecordingProgress:
@@ -285,37 +288,10 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             prompt_patch.stop()
         self._temporary_directory.cleanup()
 
-    def test_processor_rejects_incomplete_generator_at_composition(self) -> None:
-        class MissingReadiness:
-            async def generate(self) -> None:
-                return None
-
-        class MissingGeneration:
-            async def ensure_ready(self) -> None:
-                return None
-
-        endpoint = _endpoint("only", _ScriptedEndpointCall())
-        for generator, missing_method in (
-            (MissingReadiness(), "ensure_ready"),
-            (MissingGeneration(), "generate"),
-        ):
-            with self.subTest(missing_method=missing_method):
-                with self.assertRaisesRegex(
-                    TypeError,
-                    rf"generator\.{missing_method} must be callable",
-                ):
-                    E01AnalysisProcessor(
-                        interpreter_endpoints=(endpoint,),
-                        interpretation_timeout_seconds=(
-                            _INTERPRETATION_TIMEOUT_SECONDS
-                        ),
-                        generator=generator,
-                    )
-
-    async def test_processor_maps_only_bounded_runner_absence_to_unready(
+    async def test_processor_maps_only_bounded_backend_absence_to_unready(
         self,
     ) -> None:
-        unavailable = _RecordingGenerator(readiness_error=TimeoutError())
+        unavailable = _RecordingGenerationBackend(readiness_error=TimeoutError())
         processor = _processor(
             _endpoint("only", _ScriptedEndpointCall()),
             unavailable,
@@ -324,7 +300,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await processor.ensure_ready())
         self.assertEqual(unavailable.readiness_calls, 1)
 
-        invalid = _RecordingGenerator(
+        invalid = _RecordingGenerationBackend(
             readiness_error=RuntimeError("invalid runner readiness"),
         )
         processor = _processor(
@@ -336,9 +312,9 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_e01_rejected_text_stops_before_interpretation(self) -> None:
         call = _ScriptedEndpointCall()
-        generator = _RecordingGenerator()
+        generation_backend = _RecordingGenerationBackend()
 
-        processor = _processor(_endpoint("only", call), generator)
+        processor = _processor(_endpoint("only", call), generation_backend)
         progress = _RecordingProgress()
         outcome = await processor.process(
             _request("private\rinput"),
@@ -348,18 +324,18 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processor.analysis_kind_ref, ANALYSIS_KIND_REF)
         self.assertEqual(outcome.kind, "provider_input_rejected")
         self.assertEqual(call.prompts, [])
-        self.assertEqual(generator.calls, [])
+        self.assertEqual(generation_backend.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
     async def test_missing_prompt_maps_to_explicit_unavailability(self) -> None:
         self.e01_prompt_path.unlink()
         call = _ScriptedEndpointCall()
-        generator = _RecordingGenerator()
+        generation_backend = _RecordingGenerationBackend()
         progress = _RecordingProgress()
 
         outcome = await _processor(
             _endpoint("only", call),
-            generator,
+            generation_backend,
         ).process(_request(), progress=progress)
 
         self.assertEqual(
@@ -367,7 +343,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             AnalysisUnavailable("interpreter_prompt_unavailable"),
         )
         self.assertEqual(call.prompts, [])
-        self.assertEqual(generator.calls, [])
+        self.assertEqual(generation_backend.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
     async def test_all_interpreter_endpoints_map_to_explicit_unavailability(
@@ -375,12 +351,12 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         primary = _ScriptedEndpointCall(InterpreterTransportError())
         fallback = _ScriptedEndpointCall(InterpreterTransportError())
-        generator = _RecordingGenerator()
+        generation_backend = _RecordingGenerationBackend()
         progress = _RecordingProgress()
 
         outcome = await _processor(
             _endpoint("remote", primary),
-            generator,
+            generation_backend,
             _endpoint("local", fallback),
         ).process(_request(), progress=progress)
 
@@ -390,7 +366,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(primary.prompts), 1)
         self.assertEqual(len(fallback.prompts), 1)
-        self.assertEqual(generator.calls, [])
+        self.assertEqual(generation_backend.calls, [])
         self.assertEqual(
             progress.phases,
             [AttemptProgressPhase.PREPARING],
@@ -401,7 +377,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         primary = _ScriptedEndpointCall(InterpreterTransportError())
         fallback = _HangingEndpointCall()
-        generator = _RecordingGenerator()
+        generation_backend = _RecordingGenerationBackend()
         progress = _RecordingProgress()
         processor = E01AnalysisProcessor(
             interpreter_endpoints=(
@@ -409,7 +385,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                 _endpoint("local", fallback),
             ),
             interpretation_timeout_seconds=0.01,
-            generator=generator,
+            generation_backend=generation_backend,
         )
 
         outcome = await processor.process(_request(), progress=progress)
@@ -419,7 +395,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             AnalysisUnavailable("interpreter_deadline_exceeded"),
         )
         self.assertTrue(fallback.cancelled)
-        self.assertEqual(generator.calls, [])
+        self.assertEqual(generation_backend.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
     async def test_prompts_are_reread_for_each_interpretation(self) -> None:
@@ -427,7 +403,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             _submitted_turn(_semantic_input(), call_id="call-1"),
             _submitted_turn(_semantic_input(), call_id="call-2"),
         )
-        processor = _processor(_endpoint("only", call), _RecordingGenerator())
+        processor = _processor(_endpoint("only", call), _RecordingGenerationBackend())
 
         await processor.process(_request(), progress=_RecordingProgress())
         self.generic_prompt_path.write_text("generic-v2\n", encoding="utf-8")
@@ -448,7 +424,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         second = _unknown_turn("call-2")
         third = _unknown_turn("call-3")
         call = _ScriptedEndpointCall(first, second, third)
-        generator = _RecordingGenerator()
+        generation_backend = _RecordingGenerationBackend()
         progress = _RecordingProgress()
 
         with self.assertLogs(
@@ -456,14 +432,14 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         ) as logs:
             outcome = await _processor(
                 _endpoint("only", call),
-                generator,
+                generation_backend,
             ).process(_request(), progress=progress)
 
         self.assertEqual(
             outcome,
             AnalysisUnavailable("interpreter_endpoints_exhausted"),
         )
-        self.assertEqual(generator.calls, [])
+        self.assertEqual(generation_backend.calls, [])
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
         self.assertEqual([len(prompt) for prompt in call.prompts], [3, 6, 9])
         self.assertEqual(call.prompts[1][3], first.assistant_message)
@@ -496,11 +472,11 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             _unknown_turn("primary-3"),
         )
         fallback = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
-        generator = _RecordingGenerator()
+        generation_backend = _RecordingGenerationBackend()
 
         outcome = await _processor(
             _endpoint("remote", primary, model="remote-model"),
-            generator,
+            generation_backend,
             _endpoint("local", fallback, model="local-model"),
         ).process(_request(), progress=_RecordingProgress())
 
@@ -537,7 +513,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["model_input"], _scripted_model_input())
         self.assertEqual(result["candidates"][0]["index"], 0)
         self.assertEqual(
-            generator.calls,
+            generation_backend.calls,
             [
                 (
                     Client1HNmrInput.from_json_dict(_semantic_input()),
@@ -556,7 +532,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         ) as logs:
             outcome = await _processor(
                 _endpoint("remote", primary),
-                _RecordingGenerator(),
+                _RecordingGenerationBackend(),
                 _endpoint("local", fallback),
             ).process(_request(), progress=_RecordingProgress())
 
@@ -663,7 +639,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         ) as logs:
             outcome = await _processor(
                 _endpoint("remote", primary),
-                _RecordingGenerator(),
+                _RecordingGenerationBackend(),
                 _endpoint("local", fallback),
             ).process(_request(), progress=_RecordingProgress())
 
@@ -694,7 +670,7 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
 
         outcome = await _processor(
             _endpoint("only", call),
-            _RecordingGenerator(),
+            _RecordingGenerationBackend(),
         ).process(_request(), progress=_RecordingProgress())
 
         self.assertEqual(outcome.reported_message, REPORTED_MESSAGE)
@@ -708,19 +684,19 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             first,
             _submitted_turn(_semantic_input(), call_id="call-2"),
         )
-        generator = _RecordingGenerator()
+        generation_backend = _RecordingGenerationBackend()
         progress = _RecordingProgress()
 
         outcome = await _processor(
             _endpoint("only", call),
-            generator,
+            generation_backend,
         ).process(_request(), progress=progress)
 
         self.assertIs(type(outcome), AnalysisSucceeded)
         self.assertEqual(len(call.prompts), 2)
         self.assertEqual(call.prompts[1][3], first.assistant_message)
         self.assertEqual(
-            generator.calls,
+            generation_backend.calls,
             [
                 (
                     Client1HNmrInput.from_json_dict(_semantic_input()),
@@ -734,55 +710,55 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
             [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
         )
 
-    async def test_runner_failure_channel_does_not_capture_reporter_errors(
+    async def test_generation_failure_channel_does_not_capture_reporter_errors(
         self,
     ) -> None:
         class BrokenProgress(_RecordingProgress):
             async def report(self, phase: AttemptProgressPhase, /) -> None:
                 await super().report(phase)
                 if phase is AttemptProgressPhase.RUNNING:
-                    raise RunnerRequestIndeterminate()
+                    raise E01GenerationIndeterminate()
 
         progress = BrokenProgress()
-        generator = _RecordingGenerator()
-        with self.assertRaises(RunnerRequestIndeterminate):
+        generation_backend = _RecordingGenerationBackend()
+        with self.assertRaises(E01GenerationIndeterminate):
             await _processor(
                 _endpoint(
                     "only",
                     _ScriptedEndpointCall(_submitted_turn(_semantic_input())),
                 ),
-                generator,
+                generation_backend,
             ).process(_request(), progress=progress)
 
         self.assertEqual(
             progress.phases,
             [AttemptProgressPhase.PREPARING, AttemptProgressPhase.RUNNING],
         )
-        self.assertEqual(generator.calls, [])
+        self.assertEqual(generation_backend.calls, [])
 
-    async def test_runner_terminal_outcomes_map_without_policy_injection(self) -> None:
+    async def test_generation_outcomes_map_without_policy_injection(self) -> None:
         cases = (
             (
-                RunnerTerminalOutcome.REQUEST_REJECTED,
+                E01GenerationOutcome.REQUEST_REJECTED,
                 ClassifiedAnalysisFailure,
                 "runner_request_rejected",
             ),
             (
-                RunnerTerminalOutcome.EXECUTION_FAILED,
+                E01GenerationOutcome.EXECUTION_FAILED,
                 ClassifiedAnalysisFailure,
                 "runner_execution_failed",
             ),
-            (RunnerRequestIndeterminate(), AnalysisIndeterminate, None),
+            (E01GenerationIndeterminate(), AnalysisIndeterminate, None),
         )
-        for runner_outcome, expected_type, expected_code in cases:
-            with self.subTest(runner_outcome=runner_outcome):
+        for generation_outcome, expected_type, expected_code in cases:
+            with self.subTest(generation_outcome=generation_outcome):
                 call = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
-                generator = _RecordingGenerator(runner_outcome)
+                generation_backend = _RecordingGenerationBackend(generation_outcome)
 
                 progress = _RecordingProgress()
                 outcome = await _processor(
                     _endpoint("only", call),
-                    generator,
+                    generation_backend,
                 ).process(_request(), progress=progress)
 
                 self.assertIs(type(outcome), expected_type)
@@ -875,13 +851,13 @@ def _endpoint(
 
 def _processor(
     first_endpoint: InterpreterEndpoint,
-    generator: _RecordingGenerator,
+    generation_backend: _RecordingGenerationBackend,
     *remaining_endpoints: InterpreterEndpoint,
 ) -> E01AnalysisProcessor:
     return E01AnalysisProcessor(
         interpreter_endpoints=(first_endpoint, *remaining_endpoints),
         interpretation_timeout_seconds=_INTERPRETATION_TIMEOUT_SECONDS,
-        generator=generator,
+        generation_backend=generation_backend,
     )
 
 

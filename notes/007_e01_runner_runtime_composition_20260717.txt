@@ -1,7 +1,12 @@
 E01 runner runtime composition
 ==============================
 
-Status: implemented; static/container checks and the exact local CPU
+Historical implementation record: this note describes the original July 2026
+runner composition. The current semantic backend boundary and renamed Unix
+adapter are documented in `notes/000_analysis_lifecycle.html` and
+`notes/011_provider_process_vertical_slice_20260717.txt`.
+
+Status at implementation time: implemented; static/container checks and the exact local CPU
 production-image composition proof pass, while the current CUDA proof remains
 to be run on ProArt
 Date: 2026-07-17
@@ -29,8 +34,8 @@ Replacement restores capacity for a later analysis. It never retries the
 current analysis on another model boot.
 
 
-Current facts
--------------
+Facts at implementation time
+----------------------------
 
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner.py` owns one already-ready
   E01 boot. It projects the existing typed `Client1HNmrInput`, derives the

@@ -4,7 +4,8 @@ Generic interpreter tool wiring and caller-visible failures
 Status: generic dispatch, E01 processor mapping, and generic failure-code
 authorization are implemented; note 008 owns the implemented OpenAI-compatible
 transport, hot-loaded prompts, bounded conversational repair, and fallback;
-production provider composition and the public failure-read route remain open
+production provider composition is implemented, while the public failure-read
+route remains open
 Date: 2026-07-16
 Parent design: notes/001_gpu_provider_pull_worker_design_20260710.txt
 Lifecycle overview: notes/000_analysis_lifecycle.html
@@ -57,14 +58,15 @@ Current facts
   and safe selection provenance. The concrete Chat Completions adapter lives in
   `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py`.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py` owns E01
-  construction/admission, runner-outcome mapping, and the canonical
-  generation-observation result. It depends only on a typed async generation
-  port. `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner.py` implements that
-  port and owns projection, fixed decode settings, deterministic seed, request
-  correlation, and boot reuse over the generic session owner. Production
+  construction/admission, E01 generation-outcome mapping, and the canonical
+  generation-observation result. It depends only on the semantic port in
+  `generation_backend.py`. The Unix adapter in `unix_runner_backend.py`
+  translates generic runner-session outcomes into that E01 vocabulary;
+  `runner.py` owns one boot's wire projection, fixed decode settings,
+  deterministic seed, request correlation, and reuse eligibility. Production
   runner startup/readiness composition is implemented by the supervisor,
-  target images, and Compose boundary specified in note 007; the production
-  provider process that will own this component remains absent.
+  target images, and Compose boundary specified in note 007; the provider
+  binding and runtime now inject that backend into the production processor.
 - `~/repos/nmr-api-v1/nmr_api/operations/models.py` already stores
   `failure_code` and `failure_message` on each `ExecutionAttempt`, and
   `~/repos/nmr-api-v1/nmr_api/operations/execution_attempt_outcome.py` commits

@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import Protocol
 
 import httpx
 
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.openai_chat_interpreter import OpenAIChatEndpoints
-from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
-from magnet_provider_bindings.e_01_jvae_nmrexp.runner_boot_owner import (
-    E01RunnerBootOwner,
+from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GenerationBackend,
+    require_e01_generation_backend,
 )
+from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
 
 
 class BindInterpreterEndpoints(Protocol):
@@ -24,12 +26,12 @@ class BindInterpreterEndpoints(Protocol):
 
 
 class E01Runtime:
-    """Bind and close the interpreter and runner resources for E01."""
+    """Bind and close the interpreter and generation resources for E01."""
 
     def __init__(self) -> None:
         self._interpreter_http: httpx.AsyncClient | None = None
         self._interpreter_endpoints: OpenAIChatEndpoints | None = None
-        self._runner_owner: E01RunnerBootOwner | None = None
+        self._generation_backend: E01GenerationBackend | None = None
         self._local_close_task: asyncio.Task[tuple[str, ...]] | None = None
         self._close_task: asyncio.Task[tuple[str, ...]] | None = None
 
@@ -38,22 +40,20 @@ class E01Runtime:
         *,
         bind_interpreter_endpoints: BindInterpreterEndpoints,
         interpretation_timeout_seconds: float,
-        runner_socket_path: str,
-        runner_startup_timeout_seconds: float,
-        runner_request_timeout_seconds: float,
+        open_generation_backend: Callable[[], object],
     ) -> E01AnalysisProcessor:
         """Construct one processor while retaining every acquired resource."""
 
         if self._interpreter_http is not None or self._local_close_task is not None:
             raise RuntimeError("E01 runtime preparation is not available")
         endpoints = self._open_interpreter(bind_interpreter_endpoints)
-        runner = self._construct_runner_owner(
-            socket_path=runner_socket_path,
-            startup_timeout=runner_startup_timeout_seconds,
-            request_timeout=runner_request_timeout_seconds,
+        generation_backend = self._open_generation_backend(
+            open_generation_backend
         )
         return self._construct_processor(
-            endpoints, runner, interpretation_timeout_seconds
+            endpoints,
+            generation_backend,
+            interpretation_timeout_seconds,
         )
 
     async def interrupt(self) -> None:
@@ -82,31 +82,26 @@ class E01Runtime:
         self._interpreter_endpoints = endpoints
         return endpoints
 
-    def _construct_runner_owner(
+    def _open_generation_backend(
         self,
-        *,
-        socket_path: str,
-        startup_timeout: float,
-        request_timeout: float,
-    ) -> E01RunnerBootOwner:
-        runner = E01RunnerBootOwner(
-            socket_path=socket_path,
-            startup_timeout=startup_timeout,
-            request_timeout=request_timeout,
+        open_generation_backend: Callable[[], object],
+    ) -> E01GenerationBackend:
+        generation_backend = require_e01_generation_backend(
+            open_generation_backend()
         )
-        self._runner_owner = runner
-        return runner
+        self._generation_backend = generation_backend
+        return generation_backend
 
     def _construct_processor(
         self,
         endpoints: OpenAIChatEndpoints,
-        runner: E01RunnerBootOwner,
+        generation_backend: E01GenerationBackend,
         timeout: float,
     ) -> E01AnalysisProcessor:
         return E01AnalysisProcessor(
             interpreter_endpoints=endpoints.endpoints,
             interpretation_timeout_seconds=timeout,
-            generator=runner,
+            generation_backend=generation_backend,
         )
 
     async def _interrupt(self) -> tuple[str, ...]:
@@ -115,8 +110,10 @@ class E01Runtime:
             operations.append(
                 ("interpreter_http_close", self._interpreter_http.aclose())
             )
-        if self._runner_owner is not None:
-            operations.append(("runner_close", self._runner_owner.aclose()))
+        if self._generation_backend is not None:
+            operations.append(
+                ("runner_close", self._generation_backend.aclose())
+            )
         if not operations:
             return ()
         results = await asyncio.gather(
