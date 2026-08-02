@@ -70,11 +70,11 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the
   OpenAI-compatible transport and ordered endpoint configuration.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py` owns E01 input
-  interpretation, E01 generation-outcome classification, and result
+  interpretation, E01 generation-result classification, and result
   construction. It has no runner-session or Unix transport dependency.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/generation_backend.py` owns the E01
-  generation port, terminal outcome vocabulary, indeterminate outcome, and
-  resource-free structural validation.
+  generation port, typed success and payload-free failure vocabulary,
+  readiness/indeterminate exceptions, and resource-free structural validation.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runtime_owner.py` owns E01 processor
   composition, injected generation-backend ownership, interpreter resources,
   forced interruption, and ordered child cleanup.
@@ -88,7 +88,7 @@ Current, implemented boundaries:
   runner boot attachment, serial use, replacement, and close.
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py` binds the E01
   ready handshake and typed generation call to that owner, translating generic
-  runner-session outcomes into E01 generation outcomes.
+  runner-session outcomes and raw response envelopes into detached E01 results.
 - `~/repos/magnet-deploy/magnet_provider/process_config_v1_2.py` owns the exact
   generic process-policy document contract.
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact

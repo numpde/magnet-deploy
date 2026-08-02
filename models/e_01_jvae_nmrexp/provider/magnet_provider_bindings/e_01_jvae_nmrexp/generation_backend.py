@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol, cast
+from typing import Protocol, TypeAlias, cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
@@ -13,10 +14,16 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
 )
 
 
-class E01GenerationOutcome(Enum):
-    SUCCEEDED = "succeeded"
+class E01GenerationFailure(Enum):
     REQUEST_REJECTED = "request_rejected"
     EXECUTION_FAILED = "execution_failed"
+
+
+class E01GenerationUnavailable(RuntimeError):
+    """The backend could not establish readiness within its bounded policy."""
+
+    def __init__(self) -> None:
+        super().__init__("E01 generation backend is unavailable")
 
 
 class E01GenerationIndeterminate(RuntimeError):
@@ -24,6 +31,57 @@ class E01GenerationIndeterminate(RuntimeError):
 
     def __init__(self) -> None:
         super().__init__("E01 generation has no exact terminal result")
+
+
+@dataclass(frozen=True, slots=True)
+class E01GeneratedCandidate:
+    text: str
+    token_ids: tuple[int, ...]
+    tokens: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.text) is not str:
+            raise TypeError("candidate text must be exact text")
+        if type(self.token_ids) is not tuple:
+            raise TypeError("candidate token_ids must be a tuple")
+        if any(type(token_id) is not int for token_id in self.token_ids):
+            raise TypeError("candidate token_ids must contain exact integers")
+        if any(token_id < 0 for token_id in self.token_ids):
+            raise ValueError("candidate token_ids must be non-negative integers")
+        if type(self.tokens) is not tuple or any(
+            type(token) is not str for token in self.tokens
+        ):
+            raise TypeError("candidate tokens must be a tuple of exact text")
+        if self.text != "".join(self.tokens):
+            raise ValueError("candidate text must equal its joined tokens")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class E01GenerationSucceeded:
+    candidates: tuple[E01GeneratedCandidate, ...]
+    decode: dict[str, JsonValue]
+    model_input: dict[str, JsonValue]
+    seed: int
+
+    def __post_init__(self) -> None:
+        if type(self.candidates) is not tuple or not self.candidates:
+            raise TypeError("generation candidates must be a non-empty tuple")
+        if any(
+            type(candidate) is not E01GeneratedCandidate
+            for candidate in self.candidates
+        ):
+            raise TypeError("generation candidates must contain E01 candidates")
+        if type(self.decode) is not dict:
+            raise TypeError("generation decode must be a dictionary")
+        if type(self.model_input) is not dict:
+            raise TypeError("generation model_input must be a dictionary")
+        if type(self.seed) is not int:
+            raise TypeError("generation seed must be an exact integer")
+        if self.seed < 0:
+            raise ValueError("generation seed must be a non-negative integer")
+
+
+E01GenerationResult: TypeAlias = E01GenerationSucceeded | E01GenerationFailure
 
 
 class E01GenerationBackend(Protocol):
@@ -35,7 +93,7 @@ class E01GenerationBackend(Protocol):
         client_input: Client1HNmrInput,
         generation_intent: GenerationIntent,
         provider_attempt_key: str,
-    ) -> tuple[E01GenerationOutcome, dict[str, JsonValue]]: ...
+    ) -> E01GenerationResult: ...
 
     async def aclose(self) -> None: ...
 

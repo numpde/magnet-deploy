@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from functools import partial
 import math
+from typing import cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
-from magnet_provider.canonical_json import JsonValue
+from magnet_provider.canonical_json import (
+    JsonValue,
+    canonical_json_bytes,
+    parse_canonical_json_bytes,
+)
 from magnet_provider.runner_session import (
     RunnerRequestIndeterminate,
     RunnerSessionClosed,
@@ -20,8 +25,12 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GeneratedCandidate,
+    E01GenerationFailure,
     E01GenerationIndeterminate,
-    E01GenerationOutcome,
+    E01GenerationResult,
+    E01GenerationSucceeded,
+    E01GenerationUnavailable,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.runner import E01Runner
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
@@ -57,7 +66,10 @@ class E01UnixRunnerBackend:
         )
 
     async def ensure_ready(self) -> None:
-        await self._owner.ensure_ready()
+        try:
+            await self._owner.ensure_ready()
+        except TimeoutError:
+            raise E01GenerationUnavailable() from None
 
     async def generate(
         self,
@@ -65,7 +77,7 @@ class E01UnixRunnerBackend:
         client_input: Client1HNmrInput,
         generation_intent: GenerationIntent,
         provider_attempt_key: str,
-    ) -> tuple[E01GenerationOutcome, dict[str, JsonValue]]:
+    ) -> E01GenerationResult:
         try:
             outcome, response = await self._owner.use(
                 lambda runner: runner.generate(
@@ -76,23 +88,47 @@ class E01UnixRunnerBackend:
             )
         except RunnerRequestIndeterminate:
             raise E01GenerationIndeterminate() from None
-        return _generation_outcome(outcome), response
+        return _generation_result(outcome, response)
 
     async def aclose(self) -> None:
         await self._owner.aclose()
 
 
-def _generation_outcome(
+def _generation_result(
     outcome: RunnerTerminalOutcome,
-) -> E01GenerationOutcome:
+    response: dict[str, JsonValue],
+) -> E01GenerationResult:
     match outcome:
         case RunnerTerminalOutcome.SUCCEEDED:
-            return E01GenerationOutcome.SUCCEEDED
+            candidates = cast(
+                list[dict[str, JsonValue]],
+                response["candidates"],
+            )
+            return E01GenerationSucceeded(
+                candidates=tuple(
+                    E01GeneratedCandidate(
+                        text=cast(str, candidate["text"]),
+                        token_ids=tuple(
+                            cast(list[int], candidate["token_ids"])
+                        ),
+                        tokens=tuple(cast(list[str], candidate["tokens"])),
+                    )
+                    for candidate in candidates
+                ),
+                decode=_detached_json_object(response["decode"]),
+                model_input=_detached_json_object(response["model_input"]),
+                seed=cast(int, response["seed"]),
+            )
         case RunnerTerminalOutcome.REQUEST_REJECTED:
-            return E01GenerationOutcome.REQUEST_REJECTED
+            return E01GenerationFailure.REQUEST_REJECTED
         case RunnerTerminalOutcome.EXECUTION_FAILED:
-            return E01GenerationOutcome.EXECUTION_FAILED
+            return E01GenerationFailure.EXECUTION_FAILED
     raise AssertionError("runner terminal outcome was not closed")
+
+
+def _detached_json_object(value: JsonValue) -> dict[str, JsonValue]:
+    snapshot = parse_canonical_json_bytes(canonical_json_bytes(value))
+    return cast(dict[str, JsonValue], snapshot)
 
 
 def _open_e01_boot(

@@ -40,8 +40,12 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GeneratedCandidate,
+    E01GenerationFailure,
     E01GenerationIndeterminate,
-    E01GenerationOutcome,
+    E01GenerationResult,
+    E01GenerationSucceeded,
+    E01GenerationUnavailable,
 )
 from magnet_provider.interpreter import (
     InterpreterEndpoint,
@@ -143,13 +147,11 @@ class _HangingEndpointCall:
 class _RecordingGenerationBackend:
     def __init__(
         self,
-        outcome: E01GenerationOutcome | E01GenerationIndeterminate = (
-            E01GenerationOutcome.SUCCEEDED
-        ),
+        result: object | E01GenerationIndeterminate = None,
         *,
         readiness_error: Exception | None = None,
     ) -> None:
-        self.outcome = outcome
+        self.result = _scripted_generation() if result is None else result
         self.readiness_error = readiness_error
         self.readiness_calls = 0
         self.calls: list[tuple[Client1HNmrInput, GenerationIntent, str]] = []
@@ -165,30 +167,28 @@ class _RecordingGenerationBackend:
         client_input: Client1HNmrInput,
         generation_intent: GenerationIntent,
         provider_attempt_key: str,
-    ) -> tuple[E01GenerationOutcome, dict[str, JsonValue]]:
+    ) -> E01GenerationResult:
         self.calls.append(
             (client_input, generation_intent, provider_attempt_key)
         )
 
-        if isinstance(self.outcome, E01GenerationIndeterminate):
-            raise self.outcome
-        if self.outcome is E01GenerationOutcome.SUCCEEDED:
-            response: dict[str, JsonValue] = {
-                "branch": "nmr",
-                "candidates": [
-                    {"text": "C", "token_ids": [7], "tokens": ["C"]}
-                    for _ in range(2)
-                ],
-                "decode": _scripted_decode(),
-                "model_input": _scripted_model_input(),
-                "seed": _SCRIPTED_GENERATION_SEED,
-            }
-        else:
-            response = {}
-        return self.outcome, response
+        if isinstance(self.result, E01GenerationIndeterminate):
+            raise self.result
+        return self.result  # type: ignore[return-value]
 
     async def aclose(self) -> None:
         pass
+
+
+def _scripted_generation() -> E01GenerationSucceeded:
+    return E01GenerationSucceeded(
+        candidates=tuple(
+            E01GeneratedCandidate("C", (7,), ("C",)) for _ in range(2)
+        ),
+        decode=_scripted_decode(),
+        model_input=_scripted_model_input(),
+        seed=_SCRIPTED_GENERATION_SEED,
+    )
 
 
 class _RecordingProgress:
@@ -291,7 +291,9 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
     async def test_processor_maps_only_bounded_backend_absence_to_unready(
         self,
     ) -> None:
-        unavailable = _RecordingGenerationBackend(readiness_error=TimeoutError())
+        unavailable = _RecordingGenerationBackend(
+            readiness_error=E01GenerationUnavailable()
+        )
         processor = _processor(
             _endpoint("only", _ScriptedEndpointCall()),
             unavailable,
@@ -736,24 +738,26 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(generation_backend.calls, [])
 
-    async def test_generation_outcomes_map_without_policy_injection(self) -> None:
+    async def test_generation_results_map_without_policy_injection(self) -> None:
         cases = (
             (
-                E01GenerationOutcome.REQUEST_REJECTED,
+                E01GenerationFailure.REQUEST_REJECTED,
                 ClassifiedAnalysisFailure,
                 "runner_request_rejected",
             ),
             (
-                E01GenerationOutcome.EXECUTION_FAILED,
+                E01GenerationFailure.EXECUTION_FAILED,
                 ClassifiedAnalysisFailure,
                 "runner_execution_failed",
             ),
             (E01GenerationIndeterminate(), AnalysisIndeterminate, None),
         )
-        for generation_outcome, expected_type, expected_code in cases:
-            with self.subTest(generation_outcome=generation_outcome):
+        for generation_result, expected_type, expected_code in cases:
+            with self.subTest(generation_result=generation_result):
                 call = _ScriptedEndpointCall(_submitted_turn(_semantic_input()))
-                generation_backend = _RecordingGenerationBackend(generation_outcome)
+                generation_backend = _RecordingGenerationBackend(
+                    generation_result
+                )
 
                 progress = _RecordingProgress()
                 outcome = await _processor(
@@ -771,6 +775,24 @@ class InterpreterWiringTests(unittest.IsolatedAsyncioTestCase):
                         AttemptProgressPhase.RUNNING,
                     ],
                 )
+
+    async def test_unexpected_generation_result_fails_internally(self) -> None:
+        processor = _processor(
+            _endpoint(
+                "only",
+                _ScriptedEndpointCall(_submitted_turn(_semantic_input())),
+            ),
+            _RecordingGenerationBackend(object()),
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "unexpected E01 generation result",
+        ):
+            await processor.process(
+                _request(),
+                progress=_RecordingProgress(),
+            )
 
 
 class PackagedPromptTests(unittest.TestCase):

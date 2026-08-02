@@ -7,7 +7,7 @@ import socket
 import tempfile
 import threading
 import unittest
-from unittest.mock import call, patch, sentinel
+from unittest.mock import AsyncMock, call, patch, sentinel
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
@@ -16,11 +16,15 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GeneratedCandidate,
+    E01GenerationFailure,
     E01GenerationIndeterminate,
-    E01GenerationOutcome,
+    E01GenerationSucceeded,
+    E01GenerationUnavailable,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.unix_runner_backend import (
     E01UnixRunnerBackend,
+    _generation_result,
     _open_e01_boot,
 )
 from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
@@ -41,6 +45,31 @@ from magnet_provider.runner_session import (
 
 
 class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_readiness_translates_only_bounded_boot_absence(self) -> None:
+        backend = E01UnixRunnerBackend(
+            socket_path="/tmp/runner.sock",
+            startup_timeout=1,
+            request_timeout=1,
+        )
+        with patch.object(
+            backend._owner,
+            "ensure_ready",
+            new=AsyncMock(side_effect=TimeoutError("private timeout")),
+        ):
+            with self.assertRaises(E01GenerationUnavailable) as raised:
+                await backend.ensure_ready()
+
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertTrue(raised.exception.__suppress_context__)
+        with patch.object(
+            backend._owner,
+            "ensure_ready",
+            new=AsyncMock(side_effect=RuntimeError("fatal readiness")),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "fatal readiness"):
+                await backend.ensure_ready()
+        await backend.aclose()
+
     def test_opener_retries_closed_session_with_one_startup_authority(self) -> None:
         with (
             patch(
@@ -139,16 +168,19 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                 await backend.ensure_ready()
                 await backend.ensure_ready()
                 for expected in (
-                    E01GenerationOutcome.SUCCEEDED,
-                    E01GenerationOutcome.REQUEST_REJECTED,
-                    E01GenerationOutcome.EXECUTION_FAILED,
+                    E01GenerationSucceeded,
+                    E01GenerationFailure.REQUEST_REJECTED,
+                    E01GenerationFailure.EXECUTION_FAILED,
                 ):
-                    outcome, _ = await backend.generate(
+                    result = await backend.generate(
                         client_input=_client_input(),
                         generation_intent=GenerationIntent(),
                         provider_attempt_key="boot-backend-test",
                     )
-                    self.assertIs(outcome, expected)
+                    if expected is E01GenerationSucceeded:
+                        self.assertIs(type(result), expected)
+                    else:
+                        self.assertIs(result, expected)
 
                 with self.assertRaisesRegex(RuntimeError, "not ready"):
                     await backend.generate(
@@ -157,12 +189,12 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                         provider_attempt_key="boot-backend-test",
                     )
                 await backend.ensure_ready()
-                outcome, _ = await backend.generate(
+                result = await backend.generate(
                     client_input=_client_input(),
                     generation_intent=GenerationIntent(),
                     provider_attempt_key="boot-backend-test",
                 )
-                self.assertIs(outcome, E01GenerationOutcome.SUCCEEDED)
+                self.assertIs(type(result), E01GenerationSucceeded)
             finally:
                 await backend.aclose()
                 server.join()
@@ -192,18 +224,67 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.to_thread(server.idle_boot_closed.wait, 1)
                 )
                 await backend.ensure_ready()
-                outcome, _ = await backend.generate(
+                result = await backend.generate(
                     client_input=_client_input(),
                     generation_intent=GenerationIntent(),
                     provider_attempt_key="boot-backend-test",
                 )
-                self.assertIs(outcome, E01GenerationOutcome.SUCCEEDED)
+                self.assertIs(type(result), E01GenerationSucceeded)
             finally:
                 await backend.aclose()
                 server.join()
 
             self.assertEqual(server.accepted_boots, 2)
             self.assertEqual(server.failures, [])
+
+    def test_projects_detached_success_and_discards_failure_payloads(self) -> None:
+        response: dict[str, JsonValue] = {
+            "branch": "nmr",
+            "candidates": [
+                {"text": "CN", "token_ids": [1, 2], "tokens": ["C", "N"]}
+            ],
+            "decode": {"num_return_sequences": 1},
+            "model_input": {"atom_counts": {"C": 1, "N": 1}},
+            "request_id": 9,
+            "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
+            "seed": 41,
+        }
+
+        result = _generation_result(RunnerTerminalOutcome.SUCCEEDED, response)
+
+        self.assertEqual(
+            result,
+            E01GenerationSucceeded(
+                candidates=(
+                    E01GeneratedCandidate("CN", (1, 2), ("C", "N")),
+                ),
+                decode={"num_return_sequences": 1},
+                model_input={"atom_counts": {"C": 1, "N": 1}},
+                seed=41,
+            ),
+        )
+        response["candidates"][0]["tokens"][0] = "mutated"
+        response["decode"]["num_return_sequences"] = 7
+        response["model_input"]["atom_counts"]["C"] = 99
+        self.assertEqual(result.candidates[0].tokens, ("C", "N"))
+        self.assertEqual(result.decode, {"num_return_sequences": 1})
+        self.assertEqual(
+            result.model_input,
+            {"atom_counts": {"C": 1, "N": 1}},
+        )
+
+        for outcome, expected in (
+            (
+                RunnerTerminalOutcome.REQUEST_REJECTED,
+                E01GenerationFailure.REQUEST_REJECTED,
+            ),
+            (
+                RunnerTerminalOutcome.EXECUTION_FAILED,
+                E01GenerationFailure.EXECUTION_FAILED,
+            ),
+        ):
+            with self.subTest(outcome=outcome):
+                self.assertIs(_generation_result(outcome, response), expected)
 
     async def test_refuses_hidden_queueing_during_generation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

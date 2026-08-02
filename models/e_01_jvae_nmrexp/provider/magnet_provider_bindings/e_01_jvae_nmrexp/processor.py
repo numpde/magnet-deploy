@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     Client1HNmrInput,
@@ -39,8 +38,10 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationBackend,
+    E01GenerationFailure,
     E01GenerationIndeterminate,
-    E01GenerationOutcome,
+    E01GenerationSucceeded,
+    E01GenerationUnavailable,
     require_e01_generation_backend,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.identity import ANALYSIS_KIND_REF
@@ -152,7 +153,7 @@ class E01AnalysisProcessor:
     async def ensure_ready(self) -> bool:
         try:
             await self._generation_backend.ensure_ready()
-        except TimeoutError:
+        except E01GenerationUnavailable:
             # A bounded absence of a loaded boot is retryable before Server A
             # admits the attempt. Every other attachment failure is drift or a
             # broken local invariant and must remain fatal to the controller.
@@ -237,7 +238,7 @@ class E01AnalysisProcessor:
         interpreted = interpretation.value
         await progress.report(AttemptProgressPhase.RUNNING)
         try:
-            outcome, response = await self._generation_backend.generate(
+            generation = await self._generation_backend.generate(
                 client_input=interpreted.model_input,
                 generation_intent=interpreted.generation_intent,
                 provider_attempt_key=request.provider_attempt_key,
@@ -245,46 +246,45 @@ class E01AnalysisProcessor:
         except E01GenerationIndeterminate:
             return AnalysisIndeterminate()
 
-        if outcome is not E01GenerationOutcome.SUCCEEDED:
-            # Failure envelopes contain only their schema and the already
-            # matched request ID. The outcome is their complete meaning.
-            del response
-
-        match outcome:
-            case E01GenerationOutcome.REQUEST_REJECTED:
+        match generation:
+            case E01GenerationFailure.REQUEST_REJECTED:
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_REQUEST_REJECTED.value,
                 )
-            case E01GenerationOutcome.EXECUTION_FAILED:
+            case E01GenerationFailure.EXECUTION_FAILED:
                 return ClassifiedAnalysisFailure(
                     E01FailureKind.RUNNER_EXECUTION_FAILED.value,
                 )
-            case E01GenerationOutcome.SUCCEEDED:
+            case E01GenerationSucceeded():
                 return _generation_result(
                     provider_attempt_key=request.provider_attempt_key,
                     interpretation=interpretation,
-                    response=response,
+                    generation=generation,
                 )
             case _:
-                raise RuntimeError("unexpected E01 generation outcome")
+                raise RuntimeError("unexpected E01 generation result")
 
 
 def _generation_result(
     *,
     provider_attempt_key: str,
     interpretation: InterpretationResult[_E01InterpretedInput],
-    response: dict[str, JsonValue],
+    generation: E01GenerationSucceeded,
 ) -> AnalysisSucceeded:
-    """Project validated runner evidence and interpreter provenance as E01 JSON."""
+    """Project semantic generation and interpreter provenance as E01 JSON."""
 
-    candidates = cast(list[JsonValue], response["candidates"])
     document: dict[str, JsonValue] = {
-        "branch": response["branch"],
+        "branch": "nmr",
         "candidates": [
-            {"index": index} | cast(dict[str, JsonValue], candidate)
-            for index, candidate in enumerate(candidates)
+            {
+                "index": index,
+                "text": candidate.text,
+                "token_ids": list(candidate.token_ids),
+                "tokens": list(candidate.tokens),
+            }
+            for index, candidate in enumerate(generation.candidates)
         ],
-        "decode": response["decode"],
+        "decode": generation.decode,
         "interpretation": {
             "attempted_configuration_ids": list(
                 interpretation.attempted_configuration_ids
@@ -292,10 +292,10 @@ def _generation_result(
             "configuration_id": interpretation.configuration_id,
             "model": interpretation.model,
         },
-        "model_input": response["model_input"],
+        "model_input": generation.model_input,
         "provider_attempt_key": provider_attempt_key,
         "schema_id": RESULT_SCHEMA_ID,
-        "seed": response["seed"],
+        "seed": generation.seed,
     }
     return AnalysisSucceeded(RESULT_SCHEMA_ID, canonical_json_bytes(document))
 

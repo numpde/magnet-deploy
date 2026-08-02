@@ -17,7 +17,7 @@ from magnet_provider.controller import (
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GenerationOutcome,
+    E01GenerationFailure,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
@@ -71,12 +71,12 @@ async def _check() -> None:
                 | {"solvent": "not-in-loaded-vocabulary"}
             }
         )
-        outcome, _ = await backend.generate(
+        result = await backend.generate(
             client_input=rejected,
             generation_intent=GenerationIntent(),
             provider_attempt_key="serve-check-rejected",
         )
-        if outcome is not E01GenerationOutcome.REQUEST_REJECTED:
+        if result is not E01GenerationFailure.REQUEST_REJECTED:
             raise AssertionError("loaded-vocabulary rejection was not classified")
 
         async def interpreter_call(

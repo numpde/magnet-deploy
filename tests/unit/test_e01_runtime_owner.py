@@ -9,11 +9,20 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.controller import AnalysisRequest, ClassifiedAnalysisFailure
+from magnet_provider.controller import (
+    AnalysisIndeterminate,
+    AnalysisRequest,
+    ClassifiedAnalysisFailure,
+)
 from magnet_provider.interpreter import InterpretationResult
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
-    E01GenerationOutcome,
+    E01GeneratedCandidate,
+    E01GenerationFailure,
+    E01GenerationIndeterminate,
+    E01GenerationResult,
+    E01GenerationSucceeded,
+    E01GenerationUnavailable,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
@@ -68,8 +77,21 @@ class _CloseOwner:
 
 
 class _InMemoryBackend(_CloseOwner):
-    def __init__(self, events: list[str], **options: object) -> None:
+    def __init__(
+        self,
+        events: list[str],
+        *,
+        result: E01GenerationResult | E01GenerationIndeterminate | None = None,
+        readiness_error: E01GenerationUnavailable | None = None,
+        **options: object,
+    ) -> None:
         super().__init__("backend_close", events, **options)
+        self.result = (
+            E01GenerationFailure.REQUEST_REJECTED
+            if result is None
+            else result
+        )
+        self.readiness_error = readiness_error
         self.readiness_calls = 0
         self.generation_calls: list[
             tuple[Client1HNmrInput, GenerationIntent, str]
@@ -77,6 +99,8 @@ class _InMemoryBackend(_CloseOwner):
 
     async def ensure_ready(self) -> None:
         self.readiness_calls += 1
+        if self.readiness_error is not None:
+            raise self.readiness_error
 
     async def generate(
         self,
@@ -84,11 +108,13 @@ class _InMemoryBackend(_CloseOwner):
         client_input: Client1HNmrInput,
         generation_intent: GenerationIntent,
         provider_attempt_key: str,
-    ) -> tuple[E01GenerationOutcome, dict[str, object]]:
+    ) -> E01GenerationResult:
         self.generation_calls.append(
             (client_input, generation_intent, provider_attempt_key)
         )
-        return E01GenerationOutcome.REQUEST_REJECTED, {}
+        if isinstance(self.result, E01GenerationIndeterminate):
+            raise self.result
+        return self.result
 
 
 class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
@@ -139,7 +165,15 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         events: list[str] = []
-        backend = _InMemoryBackend(events)
+        backend = _InMemoryBackend(
+            events,
+            result=E01GenerationSucceeded(
+                candidates=(E01GeneratedCandidate("C", (7,), ("C",)),),
+                decode={"num_return_sequences": 1},
+                model_input={"atom_counts": {"C": 1, "H": 4}},
+                seed=41,
+            ),
+        )
         endpoints = _EndpointOwner(events)
         http = _CloseOwner("http_close", events)
         model_input = Client1HNmrInput.from_json_dict(
@@ -188,8 +222,18 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
                 progress=progress,
             )
 
-        self.assertIs(type(result), ClassifiedAnalysisFailure)
-        self.assertEqual(result.kind, "runner_request_rejected")
+        self.assertEqual(
+            result.canonical_result,
+            b'{"branch":"nmr","candidates":[{"index":0,"text":"C",'
+            b'"token_ids":[7],"tokens":["C"]}],"decode":'
+            b'{"num_return_sequences":1},"interpretation":'
+            b'{"attempted_configuration_ids":["memory"],'
+            b'"configuration_id":"memory","model":"in-memory"},'
+            b'"model_input":{"atom_counts":{"C":1,"H":4}},'
+            b'"provider_attempt_key":"runtime-backend-test",'
+            b'"schema_id":"magnet.e01.generation_observation.v1",'
+            b'"seed":41}',
+        )
         self.assertEqual(backend.readiness_calls, 1)
         self.assertEqual(
             backend.generation_calls,
@@ -201,6 +245,95 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
         )
         await runtime.aclose()
         self.assertEqual(backend.close_calls, 1)
+
+    async def test_alternate_backend_uses_every_semantic_absence_result(
+        self,
+    ) -> None:
+        model_input = Client1HNmrInput.from_json_dict(
+            {
+                "atom_counts": {"C": 1, "H": 4},
+                "nmr": {
+                    "mhz": 400.0,
+                    "peaks": [
+                        {
+                            "integral": 4.0,
+                            "j_vals": [],
+                            "multiplicity": "s",
+                            "shift_hi": 1.0,
+                            "shift_lo": 1.0,
+                        }
+                    ],
+                    "solvent": "CDCl3",
+                },
+            }
+        )
+        interpretation = InterpretationResult(
+            value=Mock(
+                model_input=model_input,
+                generation_intent=GenerationIntent(),
+            ),
+            configuration_id="memory",
+            attempted_configuration_ids=("memory",),
+            model="in-memory",
+        )
+        cases = (
+            (
+                E01GenerationFailure.REQUEST_REJECTED,
+                ClassifiedAnalysisFailure,
+                "runner_request_rejected",
+            ),
+            (
+                E01GenerationFailure.EXECUTION_FAILED,
+                ClassifiedAnalysisFailure,
+                "runner_execution_failed",
+            ),
+            (E01GenerationIndeterminate(), AnalysisIndeterminate, None),
+        )
+        for generation, expected_type, expected_kind in cases:
+            with self.subTest(generation=generation):
+                events: list[str] = []
+                backend = _InMemoryBackend(events, result=generation)
+                runtime = E01Runtime()
+                with patch(
+                    f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+                    return_value=_CloseOwner("http_close", events),
+                ):
+                    processor = _activate(
+                        runtime,
+                        Mock(return_value=_EndpointOwner(events)),
+                        backend,
+                    )
+                with patch(
+                    f"{_PROCESSOR_MODULE}.interpret",
+                    new=AsyncMock(return_value=interpretation),
+                ):
+                    result = await processor.process(
+                        _analysis_request(),
+                        progress=AsyncMock(),
+                    )
+
+                self.assertIs(type(result), expected_type)
+                if expected_kind is not None:
+                    self.assertEqual(result.kind, expected_kind)
+                await runtime.aclose()
+
+        events = []
+        unavailable_backend = _InMemoryBackend(
+            events,
+            readiness_error=E01GenerationUnavailable(),
+        )
+        runtime = E01Runtime()
+        with patch(
+            f"{_RUNTIME_MODULE}.httpx.AsyncClient",
+            return_value=_CloseOwner("http_close", events),
+        ):
+            processor = _activate(
+                runtime,
+                Mock(return_value=_EndpointOwner(events)),
+                unavailable_backend,
+            )
+        self.assertFalse(await processor.ensure_ready())
+        await runtime.aclose()
 
     async def test_interpreter_failure_prevents_backend_construction(self) -> None:
         events: list[str] = []
