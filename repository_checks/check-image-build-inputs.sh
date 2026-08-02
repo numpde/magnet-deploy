@@ -579,14 +579,14 @@ select_two_implementation_deployment() {
 }
 
 select_mixed_deployment() {
-    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment-mixed.toml" \
+    cp -- "$source_root/repository_checks/fixtures/provider-products/mixed.toml" \
         "$fixture/products/default/provider-deployment.toml"
     cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets.toml" \
         "$fixture/config/deployments/test/deployment.toml"
 }
 
 select_runnerless_deployment() {
-    cp -- "$source_root/repository_checks/fixtures/image-build-inputs/provider-deployment-runnerless.toml" \
+    cp -- "$source_root/repository_checks/fixtures/provider-products/runnerless.toml" \
         "$fixture/products/default/provider-deployment.toml"
     cp -- "$source_root/repository_checks/fixtures/image-build-inputs/deployment-targets-runnerless.toml" \
         "$fixture/config/deployments/test/deployment.toml"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import json
 import os
 from pathlib import Path
 import re
@@ -62,14 +61,13 @@ class RuntimePostureTests(unittest.TestCase):
         self.assertEqual((cgroup / "memory.swap.max").read_text().strip(), "0")
         self.assertEqual((cgroup / "cpu.max").read_text().strip(), "50000 100000")
 
+    def test_fixture_install_retains_no_build_source(self) -> None:
+        self.assertEqual(tuple(Path("/build").iterdir()), ())
+        self.assertFalse(Path("/fixture-stage").exists())
+
 
 class ReviewedSourcePostureTests(unittest.TestCase):
-    def test_embedded_fixture_is_one_complete_runnerless_contribution(self) -> None:
-        from magnet_provider.provider_product import (
-            ProviderProduct,
-            provider_contract_inventory,
-        )
-        from magnet_provider_products.default import PRODUCT
+    def test_embedded_fixture_python_authority_is_runnerless(self) -> None:
         from magnet_provider_bindings.embedded_fixture.binding import (
             EMBEDDED_FIXTURE_IMPLEMENTATION,
         )
@@ -77,13 +75,6 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         root = REVIEWED_ROOT / "models/embedded_fixture"
         package = root / "provider/magnet_provider_bindings/embedded_fixture"
         declarations = 0
-        forbidden_import_parts = (
-            "e_01",
-            "httpx",
-            "runner",
-            "single_runner_boot_owner",
-            "socket",
-        )
         for source in package.rglob("*.py"):
             tree = ast.parse(source.read_text(encoding="utf-8"), source)
             for node in ast.walk(tree):
@@ -96,39 +87,86 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                         and target.id == "EMBEDDED_FIXTURE_IMPLEMENTATION"
                         for target in targets
                     )
-                if isinstance(node, ast.ImportFrom):
-                    module = node.module or ""
-                    self.assertFalse(
-                        any(part in module for part in forbidden_import_parts),
-                        f"forbidden fixture dependency: {module}",
-                    )
-                    if module.startswith("magnet_provider"):
-                        self.assertTrue(
-                            all(not alias.name.startswith("_") for alias in node.names)
-                        )
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        self.assertFalse(
-                            any(
-                                part in alias.name
-                                for part in forbidden_import_parts
-                            ),
-                            f"forbidden fixture dependency: {alias.name}",
-                        )
         self.assertEqual(declarations, 1)
         self.assertEqual(
             EMBEDDED_FIXTURE_IMPLEMENTATION.identity.implementation_ref,
             "embedded_fixture",
         )
         self.assertIsNone(EMBEDDED_FIXTURE_IMPLEMENTATION.runner_requirement)
-        self.assertNotIn(
-            "embedded_fixture",
+
+    def test_embedded_fixture_package_dependencies_are_minimal(self) -> None:
+        root = REVIEWED_ROOT / "models/embedded_fixture"
+        package = root / "provider/magnet_provider_bindings/embedded_fixture"
+        metadata = tomllib.loads(
+            (root / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            metadata["project"]["name"],
+            "magnet-provider-binding-embedded-fixture",
+        )
+        self.assertEqual(
+            metadata["project"]["dependencies"],
+            ["magnet-provider-core==0.1.0"],
+        )
+        self.assertEqual(
+            metadata["tool"]["setuptools"]["packages"]["find"],
             {
-                item.identity.implementation_ref
-                for item in PRODUCT.implementations
+                "where": ["provider"],
+                "include": ["magnet_provider_bindings.embedded_fixture"],
+                "namespaces": True,
+            },
+        )
+        self.assertEqual(
+            metadata["tool"]["setuptools"]["package-data"],
+            {
+                "magnet_provider_bindings.embedded_fixture": [
+                    "about/*.md",
+                    "analysis_failure_policy.toml",
+                ]
             },
         )
 
+        imported_names: set[str] = set()
+        for source in package.rglob("*.py"):
+            tree = ast.parse(source.read_text(encoding="utf-8"), source)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imported_names.update(alias.name for alias in node.names)
+                if isinstance(node, ast.ImportFrom):
+                    module = node.module or ""
+                    imported_names.add(module)
+                    imported_names.update(
+                        f"{module}.{alias.name}" for alias in node.names
+                    )
+                    if module == "magnet_provider" or module.startswith(
+                        "magnet_provider."
+                    ):
+                        self.assertTrue(
+                            all(not alias.name.startswith("_") for alias in node.names)
+                        )
+        forbidden_roots = (
+            "httpx",
+            "socket",
+            "magnet_provider.runner_session",
+            "magnet_provider.single_runner_boot_owner",
+            "magnet_runner_contracts",
+            "magnet_provider_bindings.e_01_jvae_nmrexp",
+        )
+        for imported in imported_names:
+            with self.subTest(imported=imported):
+                self.assertFalse(
+                    any(
+                        imported == forbidden
+                        or imported.startswith(f"{forbidden}.")
+                        for forbidden in forbidden_roots
+                    ),
+                    f"forbidden fixture dependency: {imported}",
+                )
+
+    def test_embedded_fixture_host_manifest_and_compose_are_runnerless(
+        self,
+    ) -> None:
+        root = REVIEWED_ROOT / "models/embedded_fixture"
         manifest = tomllib.loads(
             (root / "provider/deployment.toml").read_text(encoding="utf-8")
         )
@@ -143,6 +181,16 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, compose)
 
+    def test_embedded_fixture_is_absent_from_the_default_product(self) -> None:
+        from magnet_provider_products.default import PRODUCT
+
+        self.assertNotIn(
+            "embedded_fixture",
+            {
+                item.identity.implementation_ref
+                for item in PRODUCT.implementations
+            },
+        )
         default_host = tomllib.loads(
             (
                 REVIEWED_ROOT / "products/default/provider-deployment.toml"
@@ -152,33 +200,48 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             "models/embedded_fixture/provider/deployment.toml",
             default_host["implementation_manifests"],
         )
+
+    def test_embedded_fixture_inventory_is_implementation_only(self) -> None:
+        from magnet_provider.provider_product import (
+            ProviderProduct,
+            provider_contract_inventory,
+        )
+        from magnet_provider_products.default import PRODUCT
+        from magnet_provider_bindings.embedded_fixture.binding import (
+            EMBEDDED_FIXTURE_IMPLEMENTATION,
+        )
+
         runnerless_product = ProviderProduct(
             product_id="runnerless_fixture",
             implementations=(EMBEDDED_FIXTURE_IMPLEMENTATION,),
             decode_policy=PRODUCT.decode_policy,
         )
-        python_record = json.loads(
-            provider_contract_inventory(runnerless_product)
-        )["implementations"][0]
-        host_proof = Path(
-            "/test-suites/repository/check-image-build-inputs.sh"
-        ).read_text(encoding="utf-8")
-        host_record_match = re.search(
-            r"^embedded_record='([^']+)'$",
-            host_proof,
-            flags=re.MULTILINE,
-        )
-        self.assertIsNotNone(host_record_match)
         self.assertEqual(
-            host_record_match.group(1),
-            json.dumps(python_record, separators=(",", ":"), sort_keys=True),
+            provider_contract_inventory(runnerless_product),
+            b'{"implementations":[{"implementation_ref":"embedded_fixture"}],'
+            b'"product_id":"runnerless_fixture"}',
         )
+
+    def test_obsolete_synthetic_embedded_files_are_absent(self) -> None:
         fixture_root = Path(
             "/test-suites/repository/fixtures/image-build-inputs"
         )
         self.assertFalse((fixture_root / "binding-config-embedded.toml").exists())
         self.assertFalse(
             (fixture_root / "implementation-deployment-embedded.toml").exists()
+        )
+        provider_products = Path(
+            "/test-suites/repository/fixtures/provider-products"
+        )
+        self.assertEqual(
+            {path.name for path in provider_products.iterdir()},
+            {"mixed.toml", "runnerless.toml"},
+        )
+        self.assertFalse(
+            (fixture_root / "provider-deployment-mixed.toml").exists()
+        )
+        self.assertFalse(
+            (fixture_root / "provider-deployment-runnerless.toml").exists()
         )
 
     def test_implementation_manifest_has_two_closed_shapes(self) -> None:
@@ -1632,6 +1695,32 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         self.assertNotIn("!magnet_provider/", lock_context)
         self.assertNotIn("!tests/", lock_context)
 
+    def test_test_image_stages_the_declared_runnerless_product(self) -> None:
+        dockerfile = (
+            REVIEWED_ROOT / "containers/test/Dockerfile"
+        ).read_text(encoding="utf-8")
+        obsolete_direct_install = "set -- . models/" + "embedded_fixture"
+        self.assertNotIn(obsolete_direct_install, dockerfile)
+        for required in (
+            "repository_checks/fixtures/provider-products/runnerless.toml",
+            "test-products/runnerless.toml implementation_manifests",
+            'inputs="$project/provider/image-inputs.txt"',
+            'cp -p "$manifest" "$stage/$manifest"',
+            'done < "$inputs"',
+            'test -f "$stage/$project/pyproject.toml"',
+            'set -- "$@" "$stage/$project"',
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, dockerfile)
+
+        remove_original = dockerfile.index('rm -rf "$project"')
+        leave_build_tree = dockerfile.index("&& cd /tmp")
+        install = dockerfile.index("&& python -m pip install")
+        remove_staging = dockerfile.index('&& rm -rf /build "$stage"')
+        self.assertLess(remove_original, leave_build_tree)
+        self.assertLess(leave_build_tree, install)
+        self.assertLess(install, remove_staging)
+
     def test_production_services_restart_unless_stopped(self) -> None:
         production_compose = [REVIEWED_ROOT / "compose/provider.yml"]
         production_compose.extend(
@@ -1848,18 +1937,18 @@ def _select_two_implementation_product(root: Path) -> None:
 
 
 def _select_mixed_product(root: Path) -> None:
-    fixture = Path(__file__).parent / "fixtures/image-build-inputs"
+    fixture = Path(__file__).parent / "fixtures/provider-products"
     shutil.copy2(
-        fixture / "provider-deployment-mixed.toml",
+        fixture / "mixed.toml",
         root / "products/default/provider-deployment.toml",
     )
     _copy_embedded_fixture_contribution(root)
 
 
 def _select_runnerless_product(root: Path) -> None:
-    fixture = Path(__file__).parent / "fixtures/image-build-inputs"
+    fixture = Path(__file__).parent / "fixtures/provider-products"
     shutil.copy2(
-        fixture / "provider-deployment-runnerless.toml",
+        fixture / "runnerless.toml",
         root / "products/default/provider-deployment.toml",
     )
     _copy_embedded_fixture_contribution(root)

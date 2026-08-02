@@ -9,24 +9,80 @@ COPY magnet_provider /build/magnet_provider
 COPY scripts/toml-to-bash.py /build/scripts/toml-to-bash.py
 COPY products/default/provider-deployment.toml /build/products/default/provider-deployment.toml
 COPY products/default/provider /build/products/default/provider
+COPY repository_checks/fixtures/provider-products/runnerless.toml /build/test-products/runnerless.toml
 COPY models /build/models
-# Product membership selects the binding projects installed beside the core.
+# Install the default product from its membership declaration. Stage the
+# runnerless acceptance product from only its implementation manifest and
+# provider image-input declarations, then remove its original source tree.
 RUN python -B -P scripts/toml-to-bash.py strings \
         products/default/provider-deployment.toml implementation_manifests \
-        > .provider-implementation-manifests \
-    && set -- . models/embedded_fixture \
+        > .default-implementation-manifests \
+    && python -B -P scripts/toml-to-bash.py strings \
+        test-products/runnerless.toml implementation_manifests \
+        > .runnerless-implementation-manifests \
+    && test -s .runnerless-implementation-manifests \
+    && test "$(cat .runnerless-implementation-manifests)" = \
+        models/embedded_fixture/provider/deployment.toml \
+    && set -- /build \
     && while IFS= read -r manifest; do \
         project="${manifest%/provider/deployment.toml}"; \
         model="${project#models/}"; \
         case "$model" in [a-z0-9]*) ;; *) exit 2 ;; esac; \
         case "$model" in *[!a-z0-9_]*) exit 2 ;; esac; \
         test -f "$project/pyproject.toml"; \
-        set -- "$@" "$project"; \
-    done < .provider-implementation-manifests \
+        set -- "$@" "/build/$project"; \
+    done < .default-implementation-manifests \
+    && stage=/fixture-stage \
+    && mkdir -p "$stage" \
+    && : > .staged-implementation-manifests \
+    && while IFS= read -r manifest; do \
+        case "$manifest" in \
+            ""|/*|.|..|./*|../*|*/.|*/..|*/./*|*/../*|*//*) exit 2 ;; \
+        esac; \
+        grep -Fqx -- "$manifest" .staged-implementation-manifests \
+            && exit 2; \
+        grep -Fqx -- "$manifest" .default-implementation-manifests \
+            && exit 2; \
+        printf '%s\n' "$manifest" >> .staged-implementation-manifests; \
+        project="${manifest%/provider/deployment.toml}"; \
+        test "$project" != "$manifest"; \
+        inputs="$project/provider/image-inputs.txt"; \
+        test -f "$manifest"; \
+        test -f "$inputs"; \
+        mkdir -p "$stage/${manifest%/*}"; \
+        cp -p "$manifest" "$stage/$manifest"; \
+        : > .staged-provider-inputs; \
+        while IFS= read -r declared || test -n "$declared"; do \
+            normalized="${declared%/}"; \
+            case "$normalized" in \
+                ""|/*|.|..|./*|../*|*/.|*/..|*/./*|*/../*|*//*) exit 2 ;; \
+            esac; \
+            test "$normalized" != "$manifest"; \
+            grep -Fqx -- "$normalized" .staged-provider-inputs && exit 2; \
+            printf '%s\n' "$normalized" >> .staged-provider-inputs; \
+            source="/build/$normalized"; \
+            target="$stage/$normalized"; \
+            test ! -L "$source"; \
+            mkdir -p "${target%/*}"; \
+            if test -f "$source"; then \
+                cp -p "$source" "$target"; \
+            elif test -d "$source"; then \
+                test -z "$(find "$source" -type l -print -quit)"; \
+                cp -a "$source" "$target"; \
+            else \
+                exit 2; \
+            fi; \
+        done < "$inputs"; \
+        test -f "$stage/$project/pyproject.toml"; \
+        rm -rf "$project"; \
+        set -- "$@" "$stage/$project"; \
+    done < .runnerless-implementation-manifests \
+    && set -- "$@" /build/products/default/provider \
+    && cd /tmp \
     && python -m pip install --no-index --no-deps --no-build-isolation \
-        "$@" products/default/provider \
+        "$@" \
     && python -m pip check \
-    && rm -rf /build
+    && rm -rf /build "$stage"
 
 COPY --chown=65532:65532 tests/unit /test-suites/unit
 COPY --chown=65532:65532 tests/contract /test-suites/contract
