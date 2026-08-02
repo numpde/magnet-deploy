@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -22,7 +22,6 @@ from magnet_provider.analysis_implementation import (
     NamedAnalysisRuntimeOwner,
     PreparedAnalysisRuntime,
 )
-from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
     AnalysisFailureRule,
@@ -31,9 +30,9 @@ from magnet_provider.controller import (
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_process import _AnalysisRuntimeBinding
 from magnet_provider.provider_product import (
-    ProviderExecutionPlan,
+    ConfiguredProvider,
+    DecodedProviderPolicy,
     ProviderProduct,
-    require_product_execution_plan,
 )
 from magnet_provider.run_generation import CreatedAtWindow
 from magnet_provider.single_runner_boot_owner import SingleRunnerBootOwner
@@ -95,28 +94,32 @@ _LANE_POLICY = AnalysisLanePolicy(
     analysis_unavailable_initial_retry_interval_seconds=5,
     analysis_unavailable_maximum_retry_interval_seconds=60,
 )
+_UNIX_POLICY = replace(_LANE_POLICY, generation_id="unix-generation")
+_SPOOL_POLICY = replace(_LANE_POLICY, generation_id="spool-generation")
 _PRODUCT_ID = "heterogeneous_fixture"
 
 
-def _decode_product(
+def _decode_policy(
     raw: bytes,
     *,
-    product_id: str,
-    implementations: tuple[AnalysisImplementation, ...],
-) -> ProviderExecutionPlan:
+    expected_product_id: str,
+    expected_implementation_refs: tuple[str, ...],
+) -> DecodedProviderPolicy:
     document = tomllib.loads(raw.decode("utf-8"))
-    if product_id != _PRODUCT_ID:
+    if expected_product_id != _PRODUCT_ID:
         raise ValueError("fixture product identity drift")
+    if expected_implementation_refs != ("unix_fixture", "spool_fixture"):
+        raise ValueError("fixture implementation identity drift")
     if _unix_input(document["unix_session"]) != _UNIX_CONFIG:
         raise ValueError("fixture Unix input drift")
     if _spool_input(document["spool"]) != _SPOOL_CONFIG:
         raise ValueError("fixture spool input drift")
-    return ProviderExecutionPlan(
+    return DecodedProviderPolicy(
         config_schema_id="heterogeneous.fixture.v1",
         shared=_SHARED_POLICY,
-        lanes=tuple(
-            ConfiguredAnalysisLane(item, _LANE_POLICY)
-            for item in implementations
+        implementation_policies=(
+            ("spool_fixture", _SPOOL_POLICY),
+            ("unix_fixture", _UNIX_POLICY),
         ),
     )
 
@@ -291,7 +294,7 @@ _SPOOL_IMPLEMENTATION = AnalysisImplementation(
 PRODUCT = ProviderProduct(
     product_id=_PRODUCT_ID,
     implementations=(_UNIX_IMPLEMENTATION, _SPOOL_IMPLEMENTATION),
-    decode_document=_decode_product,
+    decode_policy=_decode_policy,
 )
 
 
@@ -305,21 +308,25 @@ def _credential() -> ProviderSigningCredential:
 
 
 class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
-    def test_product_decoder_emits_static_product_order(self) -> None:
-        plan = _decoded_plan()
+    def test_product_configure_restores_static_product_order(self) -> None:
+        configured = _configured_provider()
 
         for lane, implementation in zip(
-            plan.lanes, PRODUCT.implementations, strict=True
+            configured.lanes, PRODUCT.implementations, strict=True
         ):
             self.assertIs(lane.implementation, implementation)
+        self.assertEqual(
+            tuple(lane.policy.generation_id for lane in configured.lanes),
+            ("unix-generation", "spool-generation"),
+        )
 
     async def test_both_bindings_activate_run_interrupt_and_close(self) -> None:
-        plan = _decoded_plan()
+        configured = _configured_provider()
         with patch(
             "magnet_provider.provider_process._load_failure_policy",
             return_value=_FAILURE_POLICY,
         ):
-            implementations = await _bind_implementations(plan)
+            implementations = await _bind_implementations(configured)
 
         try:
             unix, spool = _assert_runtime_inputs(implementations)
@@ -334,7 +341,7 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(spool.closed)
 
     async def test_unix_constructor_is_resource_empty(self) -> None:
-        lane = _decoded_plan().lanes[0]
+        lane = _configured_provider().lanes[0]
         prepared = lane.implementation.prepare()
         runtime = prepared.construct_runtime()
         self.assertIsNone(runtime.owner)
@@ -345,17 +352,16 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
             await runtime.aclose()
 
 
-def _decoded_plan() -> ProviderExecutionPlan:
-    decoded = PRODUCT.decode_config(_CONFIG)
-    return require_product_execution_plan(PRODUCT, decoded)
+def _configured_provider() -> ConfiguredProvider:
+    return PRODUCT.configure(_CONFIG)
 
 
 async def _bind_implementations(
-    plan: ProviderExecutionPlan,
+    configured: ConfiguredProvider,
 ) -> tuple[BoundAnalysisImplementation, ...]:
     credential = _credential()
     retained: list[BoundAnalysisImplementation] = []
-    for lane in plan.lanes:
+    for lane in configured.lanes:
         binding = _AnalysisRuntimeBinding(lane, credential)
         try:
             retained.append(binding.bind())

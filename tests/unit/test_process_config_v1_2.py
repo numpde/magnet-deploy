@@ -1,4 +1,4 @@
-"""Prove generic policy binds implementations in static product order."""
+"""Prove generic policy decoding preserves expected implementation-ref order."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ publication_interval_seconds = 60
 
 
 class ProcessConfigV12Tests(unittest.TestCase):
-    def test_binds_reversed_tables_in_static_product_order(self) -> None:
+    def test_decodes_reversed_tables_in_expected_ref_order(self) -> None:
         decoded = decode_provider_policy_v1_2(
             _document("second", "first"),
             expected_product_id="fixture",
@@ -60,8 +60,17 @@ class ProcessConfigV12Tests(unittest.TestCase):
         )
 
         self.assertEqual(
-            tuple(policy.generation_id for policy in decoded.policies),
-            ("first-generation", "second-generation"),
+            tuple(
+                (implementation_ref, policy.generation_id)
+                for implementation_ref, policy in decoded.implementation_policies
+            ),
+            (
+                ("first", "first-generation"),
+                ("second", "second-generation"),
+            ),
+        )
+        self.assertEqual(
+            decoded.config_schema_id, "magnet.provider.process.config.v1-2"
         )
         self.assertEqual(decoded.shared.hello_display_name, "Fixture provider")
         self.assertEqual(decoded.shared.hello_publication_interval_seconds, 60.0)
@@ -78,6 +87,26 @@ class ProcessConfigV12Tests(unittest.TestCase):
             ):
                 decode_provider_policy_v1_2(
                     _document("first"),
+                    expected_product_id=product_id,
+                    expected_implementation_refs=implementation_refs,
+                )
+
+    def test_rejects_product_drift_before_interpreting_lane_bodies(self) -> None:
+        malformed_lane = _document("first").replace(
+            b"operational_poll_interval_seconds = 5",
+            b'operational_poll_interval_seconds = "invalid"',
+        )
+        cases = (
+            ("other", ("first",), "product_id"),
+            ("fixture", ("missing",), "implementation refs"),
+        )
+
+        for product_id, implementation_refs, reason in cases:
+            with self.subTest(reason=reason), self.assertRaisesRegex(
+                ValueError, reason
+            ):
+                decode_provider_policy_v1_2(
+                    malformed_lane,
                     expected_product_id=product_id,
                     expected_implementation_refs=implementation_refs,
                 )

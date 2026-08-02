@@ -8,23 +8,20 @@ from typing import Protocol
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.analysis_implementation import AnalysisImplementation
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane
-from magnet_provider.provider_policy import ProviderSharedPolicy
-
-
-class ProviderConfigDecoder(Protocol):
-    """Decode the document format statically selected by one product."""
-
-    def __call__(
-        self,
-        raw: bytes,
-        *,
-        product_id: str,
-        implementations: tuple[AnalysisImplementation, ...],
-    ) -> ProviderExecutionPlan: ...
+from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 
 
 @dataclass(frozen=True, slots=True)
-class ProviderExecutionPlan:
+class DecodedProviderPolicy:
+    """Carry document-decoded policy keyed by implementation reference."""
+
+    config_schema_id: str
+    shared: ProviderSharedPolicy
+    implementation_policies: tuple[tuple[str, AnalysisLanePolicy], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ConfiguredProvider:
     """Carry configured shared policy and product-ordered lanes."""
 
     config_schema_id: str
@@ -32,22 +29,64 @@ class ProviderExecutionPlan:
     lanes: tuple[ConfiguredAnalysisLane, ...]
 
 
+class ProviderPolicyDecoder(Protocol):
+    """Decode policy without receiving static implementations."""
+
+    def __call__(
+        self,
+        raw: bytes,
+        *,
+        expected_product_id: str,
+        expected_implementation_refs: tuple[str, ...],
+    ) -> DecodedProviderPolicy: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderProduct:
     product_id: str
     implementations: tuple[AnalysisImplementation, ...]
-    decode_document: ProviderConfigDecoder
+    decode_policy: ProviderPolicyDecoder
 
     def __post_init__(self) -> None:
         _require_unique_product_facts(self)
 
-    def decode_config(self, raw: bytes, /) -> ProviderExecutionPlan:
-        """Decode through the document contract selected by this product."""
+    def configure(self, raw: bytes, /) -> ConfiguredProvider:
+        """Join decoded policy to this product's static implementations."""
 
-        return self.decode_document(
+        implementation_refs = tuple(
+            implementation.identity.implementation_ref
+            for implementation in self.implementations
+        )
+        decoded = self.decode_policy(
             raw,
-            product_id=self.product_id,
-            implementations=self.implementations,
+            expected_product_id=self.product_id,
+            expected_implementation_refs=implementation_refs,
+        )
+        decoded_refs = tuple(
+            implementation_ref
+            for implementation_ref, _policy in decoded.implementation_policies
+        )
+        if len(set(decoded_refs)) != len(decoded_refs):
+            raise ValueError(
+                "decoded provider policy implementation refs must be unique"
+            )
+        if set(decoded_refs) != set(implementation_refs):
+            raise ValueError(
+                "decoded provider policy implementation refs do not match product"
+            )
+        policies_by_ref = dict(decoded.implementation_policies)
+        return ConfiguredProvider(
+            config_schema_id=decoded.config_schema_id,
+            shared=decoded.shared,
+            lanes=tuple(
+                ConfiguredAnalysisLane(
+                    implementation=implementation,
+                    policy=policies_by_ref[
+                        implementation.identity.implementation_ref
+                    ],
+                )
+                for implementation in self.implementations
+            ),
         )
 
 
@@ -89,18 +128,3 @@ def _require_unique_product_facts(product: ProviderProduct) -> None:
 def _require_unique(values: tuple[str, ...], fact_name: str) -> None:
     if len(set(values)) != len(values):
         raise ValueError(f"provider product {fact_name} must be unique")
-
-
-def require_product_execution_plan(
-    product: ProviderProduct,
-    plan: ProviderExecutionPlan,
-) -> ProviderExecutionPlan:
-    """Require exact static implementation order."""
-
-    actual = tuple(lane.implementation for lane in plan.lanes)
-    if len(actual) != len(product.implementations) or any(
-        item is not expected
-        for item, expected in zip(actual, product.implementations, strict=True)
-    ):
-        raise ValueError("execution plan does not match provider product order")
-    return plan

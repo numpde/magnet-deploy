@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from pathlib import Path
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, sentinel
 
 from magnet_provider.analysis_implementation import AnalysisImplementationPreparationError
 from magnet_provider.openai_chat_interpreter import OpenAIChatCallPolicy
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
+    E01_IMPLEMENTATION,
     prepare_e01_binding,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
@@ -16,6 +18,9 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.binding_policy import (
 )
 _BINDING_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.binding"
 _RUNTIME_MODULE = "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner"
+_E01_CONFIG = Path(
+    "/reviewed-root/models/e_01_jvae_nmrexp/provider/e01.toml.example"
+).read_bytes()
 
 
 def _e01_config() -> E01BindingConfig:
@@ -62,6 +67,33 @@ class E01BindingConfigTests(unittest.TestCase):
             )
 
 class E01BindingTests(unittest.TestCase):
+    def test_implementation_reads_and_prepares_its_e01_document(self) -> None:
+        with patch(
+            "magnet_provider.analysis_implementation.read_bounded_regular_file",
+            return_value=_E01_CONFIG,
+        ) as read, patch.object(
+            e01_binding, "_endpoint_specs", return_value=(sentinel.endpoint,)
+        ):
+            E01_IMPLEMENTATION.prepare()
+
+        read.assert_called_once_with(
+            Path("/run/config/magnet-provider/implementations/e01.toml"),
+            maximum_bytes=8192,
+        )
+
+    def test_implementation_redacts_invalid_e01_document(self) -> None:
+        private = b'private_path = "/secret/config.toml"'
+        with patch(
+            "magnet_provider.analysis_implementation.read_bounded_regular_file",
+            return_value=private,
+        ):
+            with self.assertRaises(AnalysisImplementationPreparationError) as raised:
+                E01_IMPLEMENTATION.prepare()
+
+        self.assertEqual(raised.exception.stage, "binding_config")
+        self.assertEqual(raised.exception.reason, "invalid_configuration")
+        self.assertNotIn("secret", str(raised.exception))
+
     def test_constructs_runtime_only_when_invoked(self) -> None:
         runtime = object()
         with patch(f"{_BINDING_MODULE}.E01Runtime", return_value=runtime) as build:

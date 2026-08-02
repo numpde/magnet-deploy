@@ -139,7 +139,11 @@ from magnet_provider.provider_hello import (
     ProviderHelloUnavailable,
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
-from magnet_provider.provider_product import ProviderExecutionPlan, ProviderProduct
+from magnet_provider.provider_product import (
+    ConfiguredProvider,
+    DecodedProviderPolicy,
+    ProviderProduct,
+)
 from magnet_provider_products.default import PRODUCT
 from magnet_provider.startup_documents import (
     ProviderSigningCredential,
@@ -734,14 +738,21 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private_operator_label", str(raised.exception))
         self.assertNotIn("must-not-appear", str(raised.exception))
 
-    def test_plan_drift_fails_before_signing_or_preparation(self) -> None:
+    def test_policy_ref_drift_precedes_signing_and_preparation(self) -> None:
         prepare_binding = Mock()
-        copied = replace(E01_IMPLEMENTATION)
-        plan = _process_plan(
-            drain_timeout=330,
-            spec=_lane_spec(copied, _lane_policy(), prepare_binding),
+        product = replace(
+            PRODUCT,
+            implementations=(
+                replace(E01_IMPLEMENTATION, prepare=prepare_binding),
+            ),
+            decode_policy=Mock(
+                return_value=DecodedProviderPolicy(
+                    config_schema_id="fixture.config.v1",
+                    shared=_shared_policy(drain_timeout=330),
+                    implementation_policies=(("foreign", _lane_policy()),),
+                )
+            ),
         )
-        product = replace(PRODUCT, decode_document=Mock(return_value=plan))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.toml"
             path.write_bytes(b"ignored by fixture decoder")
@@ -757,7 +768,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.stage, "provider_config")
         self.assertEqual(
             raised.exception.detail,
-            "execution plan does not match provider product order",
+            "decoded provider policy implementation refs do not match product",
         )
         load_credential.assert_not_called()
         prepare_binding.assert_not_called()
@@ -917,10 +928,14 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
     def test_product_decoder_cannot_bypass_the_deployment_drain_maximum(
         self,
     ) -> None:
-        spec = ConfiguredAnalysisLane(PRODUCT.implementations[0], _lane_policy())
-        plan = _process_plan(drain_timeout=13, spec=spec)
-        decoder = Mock(return_value=plan)
-        product = replace(PRODUCT, decode_document=decoder)
+        decoder = Mock(
+            return_value=DecodedProviderPolicy(
+                config_schema_id="fixture.config.v1",
+                shared=_shared_policy(drain_timeout=13),
+                implementation_policies=(("e01", _lane_policy()),),
+            )
+        )
+        product = replace(PRODUCT, decode_policy=decoder)
 
         error = self._startup_config_error(
             product,
@@ -931,8 +946,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("deployment maximum", error.detail)
         decoder.assert_called_once_with(
             b"ignored by fixture decoder",
-            product_id=product.product_id,
-            implementations=product.implementations,
+            expected_product_id=product.product_id,
+            expected_implementation_refs=("e01",),
         )
 
     def _startup_config_error(
@@ -3186,7 +3201,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             ConfiguredAnalysisLane(item, _lane_policy())
             for item in product.implementations
         )
-        plan = ProviderExecutionPlan(
+        plan = ConfiguredProvider(
             "fixture.config.v1",
             _shared_policy(drain_timeout=330),
             lanes,
@@ -3327,7 +3342,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             )
 
         runtime.aclose = AsyncMock(side_effect=close_runtime)
-        plan = PRODUCT.decode_config(_CONFIG.encode("utf-8"))
+        plan = PRODUCT.configure(_CONFIG.encode("utf-8"))
 
         class FailingTerminalStore(_NoTerminalIntents):
             def close(self) -> None:
@@ -5348,7 +5363,7 @@ def _startup_patches(
 
 
 def _multi_lane_runtime_patches(
-    plan: ProviderExecutionPlan,
+    plan: ConfiguredProvider,
     open_store: object,
     run_operations: object,
 ):
@@ -5577,7 +5592,7 @@ class _MultiLaneCutoffProbe:
         }
 
     @staticmethod
-    def _product_plan() -> tuple[ProviderProduct, ProviderExecutionPlan]:
+    def _product_plan() -> tuple[ProviderProduct, ConfiguredProvider]:
         product = _multi_implementation_product()
         plan = _multi_implementation_plan(product)
         return product, replace(
@@ -5739,7 +5754,7 @@ class _MultiLaneCutoffProbe:
 
 async def _run_multi_lane_provider(
     product: ProviderProduct,
-    plan: ProviderExecutionPlan,
+    plan: ConfiguredProvider,
     open_store: object,
     run_operations: object,
 ) -> int:
@@ -5850,7 +5865,7 @@ def _prepared_binding(
 
 
 def _v1_2_spec() -> ConfiguredAnalysisLane:
-    spec, = PRODUCT.decode_config(_CONFIG.encode("utf-8")).lanes
+    spec, = PRODUCT.configure(_CONFIG.encode("utf-8")).lanes
     return spec
 
 
@@ -5879,7 +5894,7 @@ def _product(
     return ProviderProduct(
         product_id="fixture",
         implementations=(replace(implementation, prepare=Mock()),),
-        decode_document=Mock(),
+        decode_policy=Mock(),
     )
 
 
@@ -5898,7 +5913,7 @@ def _multi_implementation_product() -> ProviderProduct:
     return ProviderProduct(
         product_id="multi_fixture",
         implementations=(first, second),
-        decode_document=Mock(),
+        decode_policy=Mock(),
     )
 
 
@@ -5922,8 +5937,8 @@ def _hello_descriptions(command: PreparedProviderHello) -> list[str]:
 
 def _multi_implementation_plan(
     product: ProviderProduct,
-) -> ProviderExecutionPlan:
-    return ProviderExecutionPlan(
+) -> ConfiguredProvider:
+    return ConfiguredProvider(
         "fixture.config.v1",
         _shared_policy(drain_timeout=330),
         tuple(
@@ -6257,10 +6272,10 @@ def _process_plan(
     *,
     drain_timeout: float,
     spec: ConfiguredAnalysisLane | None = None,
-) -> ProviderExecutionPlan:
+) -> ConfiguredProvider:
     if spec is None:
         spec = _lane_spec(E01_IMPLEMENTATION, _lane_policy(), Mock())
-    return ProviderExecutionPlan(
+    return ConfiguredProvider(
         config_schema_id="fixture.config.v1",
         shared=_shared_policy(drain_timeout=drain_timeout),
         lanes=(spec,),

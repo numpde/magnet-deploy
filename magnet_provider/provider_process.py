@@ -111,9 +111,8 @@ from magnet_provider.provider_policy import (
     require_shutdown_drain_limit,
 )
 from magnet_provider.provider_product import (
-    ProviderExecutionPlan,
+    ConfiguredProvider,
     ProviderProduct,
-    require_product_execution_plan,
 )
 from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.startup_documents import (
@@ -867,15 +866,17 @@ async def _run_provider(
 ) -> int:
     """Recover retained API work before loading new-analysis authority."""
 
-    plan, credential = _load_startup_inputs(
+    configured, credential = _load_startup_inputs(
         product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     # Prove every local Server A fact before opening the connection pool, so a
     # configuration failure has no live transport that must be unwound.
-    server_tls_trust = _load_server_tls_trust(plan.shared)
-    provider_http_profile = _prepare_provider_http_profile(plan.shared, credential)
+    server_tls_trust = _load_server_tls_trust(configured.shared)
+    provider_http_profile = _prepare_provider_http_profile(
+        configured.shared, credential
+    )
     server_http = _open_server_http_client(server_tls_trust)
     provider_client: ProviderHttpClient | None = None
     resources: list[_AnalysisLaneResources] = []
@@ -901,7 +902,7 @@ async def _run_provider(
             profile=provider_http_profile,
             clock=lambda: int(time.time()),
         )
-        for spec in plan.lanes:
+        for spec in configured.lanes:
             resources.append(
                 _AnalysisLaneResources(
                     _AnalysisRuntimeBinding(spec, credential),
@@ -933,7 +934,7 @@ async def _run_provider(
                 partial(
                     _publish_provider_hello,
                     product=product,
-                    policy=plan.shared,
+                    policy=configured.shared,
                     provider_ref=credential.provider_ref,
                     provider_client=provider_client,
                     stop_event=stop_event,
@@ -970,7 +971,7 @@ async def _run_provider(
                 task_name="provider-operations",
                 status_board=status_board,
                 shutdown_drain_timeout=(
-                    plan.shared.shutdown_drain_timeout_seconds
+                    configured.shared.shutdown_drain_timeout_seconds
                 ),
                 force_close=force_close,
             )
@@ -1029,6 +1030,8 @@ async def _validate_startup(
 ) -> int:
     """Validate mounted inputs without implementation activation or network requests."""
 
+    # This local name owns the established structured diagnostic field rendered
+    # below; debug interpolation keeps its label mechanically checked.
     plan, credential = _load_startup_inputs(
         product,
         config_path,
@@ -1088,7 +1091,7 @@ def _load_startup_inputs(
     config_path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> tuple[ProviderExecutionPlan, ProviderSigningCredential]:
+) -> tuple[ConfiguredProvider, ProviderSigningCredential]:
     """Load process configuration and signing identity ahead of recovery."""
 
     try:
@@ -2436,15 +2439,16 @@ def _load_config(
     path: Path,
     *,
     maximum_shutdown_drain_seconds: float,
-) -> ProviderExecutionPlan:
+) -> ConfiguredProvider:
     """Read the configured file and delegate its document contract."""
 
     raw = _read_regular_file(path, maximum_bytes=_CONFIG_MAX_BYTES)
-    plan = product.decode_config(raw)
-    plan = require_product_execution_plan(product, plan)
+    configured = product.configure(raw)
     # Product decoders cannot grant more shutdown authority than deployment.
-    require_shutdown_drain_limit(plan.shared, maximum_shutdown_drain_seconds)
-    return plan
+    require_shutdown_drain_limit(
+        configured.shared, maximum_shutdown_drain_seconds
+    )
+    return configured
 
 
 def _load_signing_credential(path: Path) -> ProviderSigningCredential:

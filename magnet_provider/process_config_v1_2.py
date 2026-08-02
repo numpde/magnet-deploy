@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 import tomllib
 
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_product import DecodedProviderPolicy
 from magnet_provider.run_generation import CreatedAtWindow
 
 
@@ -33,19 +33,13 @@ _LANE_FIELDS = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
-class _DecodedProviderPolicyV1_2:
-    shared: ProviderSharedPolicy
-    policies: tuple[AnalysisLanePolicy, ...]
-
-
 def decode_provider_policy_v1_2(
     raw: bytes,
     /,
     *,
     expected_product_id: str,
     expected_implementation_refs: tuple[str, ...],
-) -> _DecodedProviderPolicyV1_2:
+) -> DecodedProviderPolicy:
     """Validate product facts before lane bodies, in static product order."""
 
     document = _document(raw)
@@ -58,10 +52,11 @@ def decode_provider_policy_v1_2(
         raise ValueError(
             "provider configuration implementation refs do not match product"
         )
-    return _DecodedProviderPolicyV1_2(
-        _shared_policy(document),
-        tuple(
-            _lane_policy(implementations[ref])
+    return DecodedProviderPolicy(
+        config_schema_id=SCHEMA_ID,
+        shared=_shared_policy(document),
+        implementation_policies=tuple(
+            (ref, _lane_policy(implementations[ref]))
             for ref in expected_implementation_refs
         ),
     )

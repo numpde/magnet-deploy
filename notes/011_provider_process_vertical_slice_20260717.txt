@@ -52,7 +52,8 @@ Current, implemented boundaries:
   bound runtime and borrowed process ports without acquiring their cleanup
   authority.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
-  implementation tuple selected for one provider product.
+  implementation tuple selected for one provider product and joins decoded
+  policy by implementation ref into product-ordered configured lanes.
 - `~/repos/magnet-deploy/products/default/provider/magnet_provider_products/default/__init__.py`
   is the production composition root and selects the E01 implementation.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
@@ -634,9 +635,12 @@ hello delivery is best-effort presence evidence and does not gate lane
 readiness.
 
 The process policy identifies the selected product and keys every generic lane
-policy by implementation ref. Required values have no ambient fallback or guessed
-default. E01 kind, prompts, result policy, UDS path, artifacts, device, and
-protocol limits remain code or deployment facts at their existing owners.
+policy by implementation ref. Its decoder receives only the expected product
+id and implementation refs and returns policy only; `ProviderProduct` performs
+the sole join to static implementation objects. Required values have no ambient
+fallback or guessed default. E01 kind, prompts, result policy, UDS path,
+artifacts, device, and protocol limits remain code or deployment facts at their
+existing owners.
 CPU/CUDA target and GPU UUID remain host deployment selectors. The process root
 combines the configured generation with the credential's provider ref and the
 code-owned analysis kind; TOML does not duplicate either identity.
@@ -808,7 +812,7 @@ First implementation shape
 Add files only with these consumers:
 
     magnet_provider/provider_process.py       process root and private loop
-    magnet_provider/provider_product.py       closed implementation selection
+    magnet_provider/provider_product.py       static selection and policy join
     magnet_provider/process_config_v1_2.py    generic process-policy schema
     magnet_provider_products/default/         production composition root
     magnet_provider/startup_documents.py      persisted startup documents

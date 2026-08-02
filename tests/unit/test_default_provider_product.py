@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from pathlib import Path
 import subprocess
 import sys
 import textwrap
 import unittest
+from unittest.mock import patch
 
 from magnet_provider.provider_product import provider_contract_inventory
+from magnet_provider_bindings.e_01_jvae_nmrexp.binding import E01_IMPLEMENTATION
 from magnet_provider_products.default import PRODUCT
 
 
@@ -14,9 +17,26 @@ _EXPECTED_INVENTORY = (
     b'"runner_contract_id":"magnet.e01.runner.v1",'
     b'"runner_ref":"e_01_jvae_nmrexp"}],"product_id":"default"}'
 )
+_POLICY = Path("/reviewed-root/config/provider.toml.example").read_bytes()
 
 
 class DefaultProviderProductTests(unittest.TestCase):
+    def test_product_selects_the_e01_authority_by_identity(self) -> None:
+        self.assertEqual(PRODUCT.implementations, (E01_IMPLEMENTATION,))
+        self.assertIs(PRODUCT.implementations[0], E01_IMPLEMENTATION)
+
+    def test_configuration_is_resource_free(self) -> None:
+        with patch(
+            "magnet_provider.analysis_implementation.read_bounded_regular_file",
+            side_effect=AssertionError("configuration read binding document"),
+        ):
+            configured = PRODUCT.configure(_POLICY)
+
+        self.assertEqual(
+            configured.config_schema_id, "magnet.provider.process.config.v1-2"
+        )
+        self.assertIs(configured.lanes[0].implementation, E01_IMPLEMENTATION)
+
     def test_importing_the_product_acquires_no_resources(self) -> None:
         script = textwrap.dedent(
             """
