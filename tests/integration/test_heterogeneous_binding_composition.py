@@ -11,16 +11,18 @@ from pathlib import Path
 import tomllib
 from typing import cast
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
-    BoundAnalysisImplementation,
     AnalysisImplementationIdentity,
-    NamedAnalysisRuntimeOwner,
-    PreparedAnalysisRuntime,
+)
+from magnet_provider.analysis_lane import RunningAnalysisLane
+from magnet_provider.analysis_runtime import (
+    AnalysisRuntimeOwner,
+    PreparedRuntimeActivation,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -28,7 +30,10 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
-from magnet_provider.provider_process import _AnalysisRuntimeBinding
+from magnet_provider.provider_process import (
+    _activate_analysis_lane,
+    _AnalysisLaneResources,
+)
 from magnet_provider.provider_product import (
     ConfiguredProvider,
     DecodedProviderPolicy,
@@ -185,13 +190,8 @@ class _UnixRuntime:
         self.config: _UnixSessionInput | None = None
         self.owner: SingleRunnerBootOwner[_Boot] | None = None
         self.boot = _Boot()
-        self.processor = _Processor(
-            _UNIX_IDENTITY.analysis_kind_ref,
-            _UNIX_IMPLEMENTATION.result_schema_id,
-            self._ready,
-        )
 
-    def prepare(self, config: _UnixSessionInput) -> None:
+    def activate(self, config: _UnixSessionInput) -> _Processor:
         self.config = config
         # The owner creates an executor, so it belongs after generic code has
         # published this runtime for cleanup, never in the empty constructor.
@@ -200,10 +200,15 @@ class _UnixRuntime:
             startup_timeout=config.startup_timeout_seconds,
             open_boot=lambda **_arguments: self.boot,
         )
+        return _Processor(
+            _UNIX_IDENTITY.analysis_kind_ref,
+            _UNIX_IMPLEMENTATION.result_schema_id,
+            self._ready,
+        )
 
     async def _ready(self) -> None:
         if self.owner is None:
-            raise AssertionError("unix runtime was not prepared")
+            raise AssertionError("unix runtime was not activated")
         await self.owner.ensure_ready()
 
     async def interrupt(self) -> None:
@@ -219,18 +224,18 @@ class _SpoolRuntime:
         self.config: _SpoolInput | None = None
         self.interrupted = False
         self.closed = False
-        self.processor = _Processor(
+
+    def activate(self, config: _SpoolInput) -> _Processor:
+        self.config = config
+        return _Processor(
             _SPOOL_IDENTITY.analysis_kind_ref,
             _SPOOL_IMPLEMENTATION.result_schema_id,
             self._ready,
         )
 
-    def prepare(self, config: _SpoolInput) -> None:
-        self.config = config
-
     async def _ready(self) -> None:
         if self.config is None:
-            raise AssertionError("spool runtime was not prepared")
+            raise AssertionError("spool runtime was not activated")
 
     async def interrupt(self) -> None:
         self.interrupted = True
@@ -241,31 +246,33 @@ class _SpoolRuntime:
 
 def _prepare_unix_binding(
     config: _UnixSessionInput,
-) -> PreparedAnalysisRuntime:
-    return PreparedAnalysisRuntime(
-        construct_runtime=_UnixRuntime,
-        prepare_runtime=partial(_prepare_unix_runtime, config),
+) -> PreparedRuntimeActivation:
+    return PreparedRuntimeActivation(
+        construct_owner=_UnixRuntime,
+        activate_owner=partial(_activate_unix_runtime, config),
     )
 
 
-def _prepare_unix_runtime(
+def _activate_unix_runtime(
     config: _UnixSessionInput,
-    runtime: object,
-) -> None:
-    cast(_UnixRuntime, runtime).prepare(config)
+    runtime: AnalysisRuntimeOwner,
+) -> _Processor:
+    return cast(_UnixRuntime, runtime).activate(config)
 
 
 def _prepare_spool_binding(
     config: _SpoolInput,
-) -> PreparedAnalysisRuntime:
-    return PreparedAnalysisRuntime(
-        construct_runtime=_SpoolRuntime,
-        prepare_runtime=partial(_prepare_spool_runtime, config),
+) -> PreparedRuntimeActivation:
+    return PreparedRuntimeActivation(
+        construct_owner=_SpoolRuntime,
+        activate_owner=partial(_activate_spool_runtime, config),
     )
 
 
-def _prepare_spool_runtime(config: _SpoolInput, runtime: object) -> None:
-    cast(_SpoolRuntime, runtime).prepare(config)
+def _activate_spool_runtime(
+    config: _SpoolInput, runtime: AnalysisRuntimeOwner
+) -> _Processor:
+    return cast(_SpoolRuntime, runtime).activate(config)
 
 
 _DOCUMENT = tomllib.loads(_CONFIG.decode("utf-8"))
@@ -326,13 +333,17 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._load_failure_policy",
             return_value=_FAILURE_POLICY,
         ):
-            implementations = await _bind_implementations(configured)
+            lanes = await _activate_lanes(configured)
+
+        for lane, configured_lane in zip(lanes, configured.lanes, strict=True):
+            self.assertIs(lane.configured, configured_lane)
+            self.assertIs(lane.configured.policy, configured_lane.policy)
 
         try:
-            unix, spool = _assert_runtime_inputs(implementations)
-            await _exercise(implementations)
+            unix, spool = _assert_runtime_inputs(lanes)
+            await _exercise(lanes)
         finally:
-            cleanup_errors = await _close_implementations(implementations)
+            cleanup_errors = await _close_lanes(lanes)
             if cleanup_errors:
                 raise cleanup_errors[0]
         self.assertTrue(unix.boot.closed)
@@ -343,10 +354,13 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
     async def test_unix_constructor_is_resource_empty(self) -> None:
         lane = _configured_provider().lanes[0]
         prepared = lane.implementation.prepare()
-        runtime = prepared.construct_runtime()
+        runtime = prepared.construct_owner()
         self.assertIsNone(runtime.owner)
+        self.assertFalse(hasattr(runtime, "processor"))
         try:
-            prepared.prepare_runtime(runtime)
+            await runtime.aclose()
+            runtime = prepared.construct_owner()
+            prepared.activate_owner(runtime)
             self.assertIs(type(runtime.owner), SingleRunnerBootOwner)
         finally:
             await runtime.aclose()
@@ -356,60 +370,65 @@ def _configured_provider() -> ConfiguredProvider:
     return PRODUCT.configure(_CONFIG)
 
 
-async def _bind_implementations(
+async def _activate_lanes(
     configured: ConfiguredProvider,
-) -> tuple[BoundAnalysisImplementation, ...]:
+) -> tuple[RunningAnalysisLane, ...]:
     credential = _credential()
-    retained: list[BoundAnalysisImplementation] = []
-    for lane in configured.lanes:
-        binding = _AnalysisRuntimeBinding(lane, credential)
+    retained: list[RunningAnalysisLane] = []
+    resources: list[_AnalysisLaneResources] = []
+    for configured_lane in configured.lanes:
+        owned = _AnalysisLaneResources(configured_lane, Mock())
+        resources.append(owned)
         try:
-            retained.append(binding.bind())
+            retained.append(_activate_analysis_lane(owned, credential))
         except BaseException:
-            owners = tuple(item.runtime_owner for item in retained)
-            if binding.runtime_owner is not None:
-                owners += (binding.runtime_owner,)
+            owners = tuple(
+                item.runtime_owner
+                for item in resources
+                if item.runtime_owner is not None
+            )
             await _close_owners(owners)
             raise
     return tuple(retained)
 
 
-async def _exercise(implementations: tuple[BoundAnalysisImplementation, ...]) -> None:
-    for implementation in implementations:
-        ready = await implementation.processor.ensure_ready()
+async def _exercise(lanes: tuple[RunningAnalysisLane, ...]) -> None:
+    for lane in lanes:
+        ready = await lane.processor.ensure_ready()
         if ready is not True:
             raise AssertionError("fixture implementation did not become ready")
-        result = await implementation.processor.process(object(), progress=object())
-        if result.result_schema_id != implementation.authority.result_schema_id:
+        result = await lane.processor.process(object(), progress=object())
+        if result.result_schema_id != lane.authority.result_schema_id:
             raise AssertionError("fixture result schema drifted from its authority")
         if result.canonical_result != b"{}":
             raise AssertionError("fixture implementation returned an unexpected result")
-        await implementation.runtime_owner.interrupt()
+        await lane.runtime_owner.interrupt()
 
 
 def _assert_runtime_inputs(
-    implementations: tuple[BoundAnalysisImplementation, ...],
+    lanes: tuple[RunningAnalysisLane, ...],
 ) -> tuple[_UnixRuntime, _SpoolRuntime]:
-    unix, spool = tuple(item.runtime_owner.owner for item in implementations)
+    unix, spool = tuple(item.runtime_owner for item in lanes)
     if type(unix) is not _UnixRuntime or type(spool) is not _SpoolRuntime:
         raise AssertionError("product lanes activated the wrong runtime types")
     expected_unix = _UnixSessionInput("private-session", 5, 11)
     expected_spool = _SpoolInput(Path("/var/spool/fixture"), 13, 17)
     if unix.config != expected_unix or spool.config != expected_spool:
         raise AssertionError("binding configuration drifted during activation")
+    for lane, implementation in zip(lanes, PRODUCT.implementations, strict=True):
+        if lane.configured.implementation is not implementation:
+            raise AssertionError("running lane replaced its product implementation")
     return unix, spool
 
 
-async def _close_implementations(
-    implementations: tuple[BoundAnalysisImplementation, ...],
+async def _close_lanes(
+    lanes: tuple[RunningAnalysisLane, ...],
 ) -> tuple[BaseException, ...]:
-    return await _close_owners(
-        tuple(item.runtime_owner for item in implementations)
-    )
+    return await _close_owners(tuple(item.runtime_owner for item in lanes))
 
 
 async def _close_owners(
-    owners: tuple[NamedAnalysisRuntimeOwner, ...],
+    owners: tuple[AnalysisRuntimeOwner, ...],
 ) -> tuple[BaseException, ...]:
     results = await asyncio.gather(
         *(item.aclose() for item in owners),

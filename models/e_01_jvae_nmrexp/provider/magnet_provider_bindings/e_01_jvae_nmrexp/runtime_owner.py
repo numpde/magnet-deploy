@@ -30,11 +30,10 @@ class E01Runtime:
         self._interpreter_http: httpx.AsyncClient | None = None
         self._interpreter_endpoints: OpenAIChatEndpoints | None = None
         self._runner_owner: E01RunnerBootOwner | None = None
-        self._processor: E01AnalysisProcessor | None = None
         self._local_close_task: asyncio.Task[tuple[str, ...]] | None = None
         self._close_task: asyncio.Task[tuple[str, ...]] | None = None
 
-    def prepare(
+    def activate(
         self,
         *,
         bind_interpreter_endpoints: BindInterpreterEndpoints,
@@ -42,28 +41,20 @@ class E01Runtime:
         runner_socket_path: str,
         runner_startup_timeout_seconds: float,
         runner_request_timeout_seconds: float,
-    ) -> None:
+    ) -> E01AnalysisProcessor:
         """Construct one processor while retaining every acquired resource."""
 
         if self._interpreter_http is not None or self._local_close_task is not None:
             raise RuntimeError("E01 runtime preparation is not available")
-        endpoints = self._prepare_interpreter(bind_interpreter_endpoints)
-        runner = self._prepare_runner(
+        endpoints = self._open_interpreter(bind_interpreter_endpoints)
+        runner = self._construct_runner_owner(
             socket_path=runner_socket_path,
             startup_timeout=runner_startup_timeout_seconds,
             request_timeout=runner_request_timeout_seconds,
         )
-        processor = self._construct_processor(
+        return self._construct_processor(
             endpoints, runner, interpretation_timeout_seconds
         )
-        self._processor = processor
-
-    @property
-    def processor(self) -> E01AnalysisProcessor:
-        processor = self._processor
-        if processor is None:
-            raise RuntimeError("E01 runtime is not prepared")
-        return processor
 
     async def interrupt(self) -> None:
         """Interrupt local I/O before joining effectful parent work."""
@@ -81,7 +72,7 @@ class E01Runtime:
         failures = await _join_cleanup(self._close_task)
         _raise_cleanup_failures(failures)
 
-    def _prepare_interpreter(
+    def _open_interpreter(
         self,
         bind: BindInterpreterEndpoints,
     ) -> OpenAIChatEndpoints:
@@ -91,7 +82,7 @@ class E01Runtime:
         self._interpreter_endpoints = endpoints
         return endpoints
 
-    def _prepare_runner(
+    def _construct_runner_owner(
         self,
         *,
         socket_path: str,

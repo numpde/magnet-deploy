@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -8,17 +7,9 @@ from unittest.mock import Mock, patch
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationPreparationError,
-    BoundAnalysisImplementation,
     AnalysisImplementationIdentity,
-    NamedAnalysisRuntimeOwner,
     prepare_document_analysis_implementation,
 )
-from magnet_provider.controller import (
-    AnalysisFailurePolicy,
-    AnalysisFailureRule,
-    RunAuthority,
-)
-from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 from magnet_provider.local_input import (
     LocalDocumentSpec,
     LocalInputFailureReason,
@@ -26,41 +17,6 @@ from magnet_provider.local_input import (
 )
 
 _ANALYSIS_KIND = "fixture_analysis"
-
-
-class _Processor:
-    def __init__(self, analysis_kind_ref: object = _ANALYSIS_KIND) -> None:
-        self.analysis_kind_ref = analysis_kind_ref
-
-
-class _Runtime:
-    def __init__(
-        self,
-        processor: object | None = None,
-    ) -> None:
-        self.processor = _Processor() if processor is None else processor
-        self.interrupts = 0
-        self.closes = 0
-
-    async def interrupt(self) -> None:
-        self.interrupts += 1
-
-    async def aclose(self) -> None:
-        self.closes += 1
-
-
-class _ChangingProcessorRuntime(_Runtime):
-    def __init__(self) -> None:
-        self.processors = (_Processor(), _Processor("other_analysis"))
-        self.reads = 0
-        self.interrupts = 0
-        self.closes = 0
-
-    @property
-    def processor(self) -> _Processor:
-        processor = self.processors[min(self.reads, 1)]
-        self.reads += 1
-        return processor
 
 
 class AnalysisImplementationIdentityTests(unittest.TestCase):
@@ -130,47 +86,6 @@ class AnalysisImplementationPreparationErrorTests(unittest.TestCase):
         self.assertEqual(raised.exception.reason, "too_large")
 
 
-class BoundAnalysisImplementationTests(unittest.IsolatedAsyncioTestCase):
-    def test_rejects_kind_mismatch_without_claiming_cleanup(self) -> None:
-        for authority_kind, processor_kind in (
-            ("other_analysis", _ANALYSIS_KIND),
-            (_ANALYSIS_KIND, "other_analysis"),
-        ):
-            runtime = _Runtime(_Processor(processor_kind))
-            with self.subTest(
-                authority_kind=authority_kind,
-                processor_kind=processor_kind,
-            ), self.assertRaisesRegex(ValueError, "analysis kind"):
-                BoundAnalysisImplementation(
-                    _authority(authority_kind), _owner(runtime)
-                )
-            self.assertEqual((runtime.interrupts, runtime.closes), (0, 0))
-
-    def test_retains_the_processor_validated_during_binding(self) -> None:
-        runtime = _ChangingProcessorRuntime()
-        binding = BoundAnalysisImplementation(_authority(), _owner(runtime))
-
-        self.assertIs(binding.processor, runtime.processors[0])
-        self.assertIs(runtime.processor, runtime.processors[1])
-
-class NamedAnalysisRuntimeOwnerTests(unittest.IsolatedAsyncioTestCase):
-    def test_requires_cleanup_ports(self) -> None:
-        for port in ("interrupt", "aclose"):
-            with self.subTest(port=port):
-                runtime = _Runtime()
-                setattr(runtime, port, None)
-                with self.assertRaisesRegex(TypeError, f"runtime.{port}"):
-                    _owner(runtime)
-
-    async def test_retains_identity_name_and_delegates_cleanup(self) -> None:
-        runtime = _Runtime()
-        owner = _owner(runtime)
-
-        await owner.interrupt()
-        await owner.aclose()
-
-        self.assertEqual((runtime.interrupts, runtime.closes), (1, 1))
-
 def _identity() -> AnalysisImplementationIdentity:
     return AnalysisImplementationIdentity(
         implementation_ref="fixture",
@@ -194,16 +109,6 @@ def _implementation(**changes: object) -> AnalysisImplementation:
     return AnalysisImplementation(**{**values, **changes})
 
 
-def _owner(
-    runtime: object,
-    identity: AnalysisImplementationIdentity | None = None,
-) -> NamedAnalysisRuntimeOwner:
-    return NamedAnalysisRuntimeOwner(
-        _identity() if identity is None else identity,
-        runtime,
-    )
-
-
 def _identity_values(identity: AnalysisImplementationIdentity) -> dict[str, object]:
     return {
         "implementation_ref": identity.implementation_ref,
@@ -211,20 +116,3 @@ def _identity_values(identity: AnalysisImplementationIdentity) -> dict[str, obje
         "runner_ref": identity.runner_ref,
         "runner_contract_id": identity.runner_contract_id,
     }
-
-
-def _authority(analysis_kind_ref: str = _ANALYSIS_KIND) -> RunAuthority:
-    generation = RunGenerationIdentity(
-        provider_ref="provider:nmr-core",
-        analysis_kind_ref=analysis_kind_ref,
-        generation_id="fixture",
-        scope=CreatedAtWindow(datetime(2026, 7, 26, tzinfo=UTC)),
-    )
-    return RunAuthority(
-        generation=generation,
-        result_schema_id="fixture.result.v1",
-        maximum_result_bytes=1024,
-        failure_policy=AnalysisFailurePolicy(
-            (AnalysisFailureRule("fixture_failure", None),)
-        ),
-    )

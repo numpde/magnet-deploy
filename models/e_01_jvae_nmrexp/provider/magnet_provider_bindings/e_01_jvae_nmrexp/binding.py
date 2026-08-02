@@ -10,11 +10,16 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
     AnalysisImplementationPreparationError,
-    PreparedAnalysisRuntime,
     prepare_document_analysis_implementation,
 )
-from magnet_provider.analysis_runtime import AnalysisRuntime
-from magnet_provider.controller import AnalysisFailurePolicy
+from magnet_provider.analysis_runtime import (
+    AnalysisRuntimeOwner,
+    PreparedRuntimeActivation,
+)
+from magnet_provider.controller import (
+    AnalysisFailurePolicy,
+    ProviderAnalysisProcessor,
+)
 from magnet_provider.local_input import LocalDocumentSpec
 from magnet_provider.openai_chat_interpreter import (
     OpenAIChatEndpointSpec,
@@ -63,14 +68,14 @@ _RUNNER_SOCKET_PATH = (
 )
 
 
-def _prepare_runtime(
-    runtime: AnalysisRuntime,
+def _activate_owner(
+    owner: AnalysisRuntimeOwner,
     *,
     config: _E01BindingConfig,
     endpoint_specs: tuple[OpenAIChatEndpointSpec, ...],
-) -> None:
-    e01_runtime = cast(E01Runtime, runtime)
-    e01_runtime.prepare(
+) -> ProviderAnalysisProcessor:
+    e01_runtime = cast(E01Runtime, owner)
+    return e01_runtime.activate(
         bind_interpreter_endpoints=partial(
             bind_openai_chat_endpoints,
             endpoint_specs,
@@ -87,12 +92,12 @@ def _prepare_runtime(
 
 def prepare_e01_binding(
     config: _E01BindingConfig,
-) -> PreparedAnalysisRuntime:
+) -> PreparedRuntimeActivation:
     endpoint_specs = _endpoint_specs()
-    return PreparedAnalysisRuntime(
-        construct_runtime=E01Runtime,
-        prepare_runtime=partial(
-            _prepare_runtime,
+    return PreparedRuntimeActivation(
+        construct_owner=E01Runtime,
+        activate_owner=partial(
+            _activate_owner,
             config=config,
             endpoint_specs=endpoint_specs,
         ),
@@ -101,7 +106,7 @@ def prepare_e01_binding(
 
 def _prepare_e01_binding_document(
     raw: bytes,
-) -> PreparedAnalysisRuntime:
+) -> PreparedRuntimeActivation:
     try:
         config = parse_e01_binding_config_v1(raw)
     except (TypeError, ValueError):

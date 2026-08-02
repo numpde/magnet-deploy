@@ -32,14 +32,14 @@ import httpx
 
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
-    AnalysisImplementationPreparationError,
-    BoundAnalysisImplementation,
     AnalysisImplementationIdentity,
-    NamedAnalysisRuntimeOwner,
-    PreparedAnalysisRuntime,
+    AnalysisImplementationPreparationError,
 )
 from magnet_provider.analysis_runtime import (
     AnalysisRuntimeCleanupError,
+    AnalysisRuntimeOwner,
+    PreparedRuntimeActivation,
+    require_analysis_runtime_owner,
 )
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
@@ -51,6 +51,7 @@ from magnet_provider.analysis_lane import (
     AnalysisLanePace as _Pace,
     AnalysisLaneStatusBoard,
     ConfiguredAnalysisLane,
+    RunningAnalysisLane,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -509,7 +510,8 @@ async def _attempt_cleanup(
 
 
 async def _attempt_runtime_cleanup(
-    owner: NamedAnalysisRuntimeOwner,
+    identity: AnalysisImplementationIdentity,
+    owner: AnalysisRuntimeOwner,
     cleanup: Awaitable[None],
     *,
     event_logging: ProviderEventLogging,
@@ -523,7 +525,7 @@ async def _attempt_runtime_cleanup(
                 failures,
                 event_logging=event_logging,
                 operation=operation,
-                identity=owner.identity,
+                identity=identity,
                 resource_name="runtime",
             )
     except Exception:
@@ -531,7 +533,7 @@ async def _attempt_runtime_cleanup(
             failures,
             event_logging=event_logging,
             operation="analysis_runtime_close",
-            identity=owner.identity,
+            identity=identity,
             resource_name="runtime",
         )
 
@@ -577,7 +579,9 @@ async def _wait_for_cleanup_exit(
 
 async def _close_server_and_implementations(
     server_http: httpx.AsyncClient,
-    runtime_owners: tuple[NamedAnalysisRuntimeOwner | None, ...],
+    runtime_owners: tuple[
+        tuple[AnalysisImplementationIdentity, AnalysisRuntimeOwner | None], ...
+    ],
     *,
     event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
@@ -607,7 +611,9 @@ async def _close_server_and_implementations(
 
 
 async def _close_analysis_runtimes(
-    runtime_owners: tuple[NamedAnalysisRuntimeOwner | None, ...],
+    runtime_owners: tuple[
+        tuple[AnalysisImplementationIdentity, AnalysisRuntimeOwner | None], ...
+    ],
     *,
     event_logging: ProviderEventLogging,
     failures: set[_CleanupFailureKey],
@@ -616,11 +622,12 @@ async def _close_analysis_runtimes(
     """Start every child cleanup before waiting for any one child to finish."""
 
     async with asyncio.TaskGroup() as tasks:
-        for runtime_owner in runtime_owners:
+        for identity, runtime_owner in runtime_owners:
             if runtime_owner is None:
                 continue
             tasks.create_task(
                 _attempt_runtime_cleanup(
+                    identity,
                     runtime_owner,
                     (
                         runtime_owner.interrupt()
@@ -630,91 +637,41 @@ async def _close_analysis_runtimes(
                     event_logging=event_logging,
                     failures=failures,
                 ),
-                name=f"provider-runtime-cleanup:{runtime_owner.identity.implementation_ref}",
+                name=f"provider-runtime-cleanup:{identity.implementation_ref}",
             )
 
 
 @dataclass(slots=True)
-class _AnalysisRuntimeBinding:
-    spec: ConfiguredAnalysisLane
-    credential: ProviderSigningCredential
-    runtime_owner: NamedAnalysisRuntimeOwner | None = field(init=False, default=None)
-
-    def bind(self) -> BoundAnalysisImplementation:
-        prepared, authority = _prepare_lane_binding(
-            self.spec,
-            self.credential,
-        )
-        owner = self._activate(prepared)
-        return _bind_analysis_implementation(authority, owner)
-
-    def _activate(
-        self,
-        prepared: PreparedAnalysisRuntime,
-    ) -> NamedAnalysisRuntimeOwner:
-        """Retain ownership before preparation can acquire partial resources."""
-
-        identity = self.spec.implementation.identity
-        # One activation attempt spans construction and resource preparation.
-        # Use one policy snapshot for either failure boundary.
-        event_logging = ProviderEventLogging.load()
-        try:
-            runtime = prepared.construct_runtime()
-        except Exception:
-            _report_implementation_activation_failure(
-                identity,
-                reason="runtime_construction_failed",
-                event_logging=event_logging,
-            )
-            raise
-        try:
-            owner = NamedAnalysisRuntimeOwner(identity, runtime)
-        except TypeError:
-            raise _InvalidAnalysisRuntimeOwnerStartupError(identity) from None
-        self.runtime_owner = owner
-        try:
-            prepared.prepare_runtime(runtime)
-        except Exception:
-            # The published owner closes any resources acquired before failure.
-            _report_implementation_activation_failure(
-                identity,
-                reason="resource_preparation_failed",
-                event_logging=event_logging,
-            )
-            raise
-        return owner
-
-
-@dataclass(frozen=True, slots=True)
 class _AnalysisLaneResources:
-    """Keep one lane's runtime binding paired with its terminal-intent store."""
+    """Retain one configured lane's process-owned resources."""
 
-    binding: _AnalysisRuntimeBinding
+    configured: ConfiguredAnalysisLane
     terminal_intents: FileTerminalIntentStore
+    runtime_owner: AnalysisRuntimeOwner | None = field(init=False, default=None)
 
     @property
     def identity(self) -> AnalysisImplementationIdentity:
-        return self.binding.spec.implementation.identity
+        return self.configured.implementation.identity
 
 
 async def _run_analysis_lane(
     pace: _Pace,
     *,
-    binding: _AnalysisRuntimeBinding,
+    resources: _AnalysisLaneResources,
+    credential: ProviderSigningCredential,
     provider_client: ProviderHttpClient,
-    terminal_intents: FileTerminalIntentStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
 ) -> int:
-    """Recover one lane before binding and serving its live runtime."""
+    """Recover one lane before activating and serving its live runtime."""
 
-    spec = binding.spec
+    spec = resources.configured
     stop_event = status_board.stop_event
     # Retained API work does not require new-analysis authority or model
-    # resources. Retire that older obligation before invoking the binder.
+    # resources. Retire that older obligation before constructing an owner.
     recovery_exit = await _recover_terminal_intent(
         identity=spec.implementation.identity,
-        terminal_intents=terminal_intents,
+        terminal_intents=resources.terminal_intents,
         provider_client=provider_client,
         status_board=status_board,
         forced_shutdown=forced_shutdown,
@@ -727,16 +684,15 @@ async def _run_analysis_lane(
         spec.implementation.identity.implementation_ref,
         False,
     )
-    # A signal can race the empty/reconciled result. Do not bind the model once
+    # A signal can race the empty/reconciled result. Do not activate the model once
     # shutdown has become observable.
     if stop_event.is_set():
         return 0
 
     return await _admit_serially(
-        implementation=binding.bind(),
-        policy=spec.policy,
+        lane=_activate_analysis_lane(resources, credential),
         provider_client=provider_client,
-        terminal_intents=terminal_intents,
+        terminal_intents=resources.terminal_intents,
         status_board=status_board,
         forced_shutdown=forced_shutdown,
         pace=pace,
@@ -789,7 +745,7 @@ async def _finalize_provider(
     event_logging = ProviderEventLogging.load()
     await _close_server_and_implementations(
         server_http,
-        tuple(item.binding.runtime_owner for item in resources),
+        tuple((item.identity, item.runtime_owner) for item in resources),
         event_logging=event_logging,
         failures=failures,
     )
@@ -905,7 +861,7 @@ async def _run_provider(
         for spec in configured.lanes:
             resources.append(
                 _AnalysisLaneResources(
-                    _AnalysisRuntimeBinding(spec, credential),
+                    spec,
                     FileTerminalIntentStore(
                         _TERMINAL_INTENT_DIRECTORY
                         / spec.implementation.terminal_state_slot,
@@ -920,8 +876,8 @@ async def _run_provider(
                     item.identity.implementation_ref,
                     partial(
                         _run_analysis_lane,
-                        binding=item.binding,
-                        terminal_intents=item.terminal_intents,
+                        resources=item,
+                        credential=credential,
                         provider_client=provider_client,
                         status_board=status_board,
                         forced_shutdown=forced_shutdown,
@@ -951,7 +907,9 @@ async def _run_provider(
             cleanup = asyncio.create_task(
                 _close_server_and_implementations(
                     server_http,
-                    tuple(item.binding.runtime_owner for item in resources),
+                    tuple(
+                        (item.identity, item.runtime_owner) for item in resources
+                    ),
                     event_logging=event_logging,
                     failures=cleanup_failures,
                     interrupt_runtime=True,
@@ -998,21 +956,53 @@ async def _run_provider(
     return exit_code
 
 
-def _bind_analysis_implementation(
-    authority: RunAuthority,
-    runtime_owner: NamedAnalysisRuntimeOwner,
-) -> BoundAnalysisImplementation:
+def _activate_analysis_lane(
+    resources: _AnalysisLaneResources,
+    credential: ProviderSigningCredential,
+) -> RunningAnalysisLane:
+    prepared, authority = _prepare_lane_activation(
+        resources.configured,
+        credential,
+    )
+    identity = resources.identity
+    event_logging = ProviderEventLogging.load()
     try:
-        return BoundAnalysisImplementation(authority, runtime_owner)
+        candidate = prepared.construct_owner()
+    except Exception:
+        _report_implementation_activation_failure(
+            identity,
+            reason="runtime_construction_failed",
+            event_logging=event_logging,
+        )
+        raise
+    try:
+        owner = require_analysis_runtime_owner(candidate)
+    except TypeError:
+        raise _InvalidAnalysisRuntimeOwnerStartupError(identity) from None
+    resources.runtime_owner = owner
+    try:
+        processor = prepared.activate_owner(owner)
+    except Exception:
+        _report_implementation_activation_failure(
+            identity,
+            reason="resource_preparation_failed",
+            event_logging=event_logging,
+        )
+        raise
+    try:
+        return RunningAnalysisLane(
+            configured=resources.configured,
+            authority=authority,
+            runtime_owner=owner,
+            processor=processor,
+        )
     except (TypeError, ValueError):
-        raise _InvalidAnalysisRuntimeOwnerStartupError(
-            runtime_owner.identity,
-        ) from None
+        raise _InvalidAnalysisRuntimeOwnerStartupError(identity) from None
 
 
 def _prepare_analysis_implementation(
     spec: ConfiguredAnalysisLane,
-) -> PreparedAnalysisRuntime:
+) -> PreparedRuntimeActivation:
     try:
         return spec.implementation.prepare()
     except AnalysisImplementationPreparationError as error:
@@ -1046,7 +1036,7 @@ async def _validate_startup(
     # keeps competing-invalid-input precedence identical without moving model
     # preparation ahead of retained-terminal recovery in the live path.
     for spec in plan.lanes:
-        _prepare_lane_binding(spec, credential)
+        _prepare_lane_activation(spec, credential)
     # A successful validation command is one completed observation. Load here,
     # after all checks, so failed preflight does not choose unused event policy.
     event_logging = ProviderEventLogging.load()
@@ -1117,11 +1107,11 @@ def _load_startup_inputs(
     return config, credential
 
 
-def _prepare_lane_binding(
+def _prepare_lane_activation(
     spec: ConfiguredAnalysisLane,
     credential: ProviderSigningCredential,
-) -> tuple[PreparedAnalysisRuntime, RunAuthority]:
-    """Validate one binding and authority without acquiring runtime resources."""
+) -> tuple[PreparedRuntimeActivation, RunAuthority]:
+    """Prepare one activation plan and authority without acquiring resources."""
 
     implementation = spec.implementation
     failure_policy = _load_failure_policy(implementation)
@@ -1326,16 +1316,16 @@ async def _run_with_shutdown_drain(
 
 async def _admit_serially(
     *,
-    implementation: BoundAnalysisImplementation,
+    lane: RunningAnalysisLane,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
-    policy: AnalysisLanePolicy,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: _Pace,
 ) -> int:
     """Consume complete feed traversals while admitting at most one Job."""
 
+    policy = lane.configured.policy
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
     awaiting_feed_recovery = True
@@ -1353,7 +1343,7 @@ async def _admit_serially(
             if first_traversal:
                 first_traversal = False
                 if not await _wait_for_processor_ready(
-                    implementation,
+                    lane,
                     event_logging=traversal_event_logging,
                     starts_unavailable=False,
                     status_board=status_board,
@@ -1362,7 +1352,7 @@ async def _admit_serially(
                 ):
                     return 0
             traversal = traverse_job_feed(
-                implementation.authority.generation,
+                lane.authority.generation,
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 page_limit=policy.feed_page_size,
                 maximum_pages=policy.feed_maximum_pages,
@@ -1381,7 +1371,7 @@ async def _admit_serially(
                     # recovery fact. Controller calls may recover sooner, but
                     # they do not acquire a second health-publication seam.
                     status_board.set_feed_available(
-                        implementation.identity.implementation_ref, True
+                        lane.identity.implementation_ref, True
                     )
                     awaiting_feed_recovery = False
                 is_first_feed_outcome = False
@@ -1402,13 +1392,13 @@ async def _admit_serially(
                         return await _hold(
                             status_board,
                             feed_outcome,
-                            identity=implementation.identity,
+                            identity=lane.identity,
                             event_logging=traversal_event_logging,
                         )
                     case JobFeedUnavailable():
                         if not awaiting_feed_recovery:
                             status_board.set_feed_available(
-                                implementation.identity.implementation_ref, False
+                                lane.identity.implementation_ref, False
                             )
                         awaiting_feed_recovery = True
                         provider_event = "job_feed_unavailable"
@@ -1425,12 +1415,11 @@ async def _admit_serially(
                     case SelectedJob():
                         action = await _run_selected_job(
                             feed_outcome,
-                            implementation=implementation,
+                            lane=lane,
                             provider_client=provider_client,
                             terminal_intents=terminal_intents,
                             status_board=status_board,
                             forced_shutdown=forced_shutdown,
-                            policy=policy,
                             pace=pace,
                         )
                         if type(action) in {
@@ -1853,12 +1842,11 @@ class _SelectedJobControl:
 async def _run_selected_job(
     selection: SelectedJob,
     *,
-    implementation: BoundAnalysisImplementation,
+    lane: RunningAnalysisLane,
     provider_client: ProviderHttpClient,
     terminal_intents: TerminalIntentRecoveryStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
-    policy: AnalysisLanePolicy,
     pace: _Pace,
 ) -> int | None | InputReadUnavailable | StartNotDelivered:
     """Own process status and pacing around one controller lifecycle.
@@ -1871,7 +1859,8 @@ async def _run_selected_job(
     unavailability; an integer ends the process operation.
     """
 
-    identity = implementation.identity
+    policy = lane.configured.policy
+    identity = lane.identity
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
     # One selected Job is one lifecycle observation. Controller events and
@@ -1891,9 +1880,9 @@ async def _run_selected_job(
                 selection,
                 event_logging=event_logging,
                 implementation_ref=identity.implementation_ref,
-                authority=implementation.authority,
+                authority=lane.authority,
                 provider_client=provider_client,
-                analysis_processor=implementation.processor,
+                analysis_processor=lane.processor,
                 terminal_intents=terminal_intents,
                 report_attempt_observation_availability=(
                     control.report_attempt_observation_availability
@@ -1994,7 +1983,7 @@ async def _run_selected_job(
                 # Server A status only after the processor is available.
                 status_board.revalidate_runner_after_terminal(identity.implementation_ref)
                 if not await _wait_for_processor_ready(
-                    implementation,
+                    lane,
                     event_logging=event_logging,
                     starts_unavailable=False,
                     status_board=status_board,
@@ -2019,7 +2008,7 @@ async def _run_selected_job(
                 return None
             case AnalysisProcessorUnavailable():
                 if not await _wait_for_processor_ready(
-                    implementation,
+                    lane,
                     event_logging=event_logging,
                     starts_unavailable=True,
                     status_board=status_board,
@@ -2062,7 +2051,7 @@ async def _run_selected_job(
 
 
 async def _wait_for_processor_ready(
-    implementation: BoundAnalysisImplementation,
+    lane: RunningAnalysisLane,
     *,
     event_logging: ProviderEventLogging,
     starts_unavailable: bool,
@@ -2088,11 +2077,15 @@ async def _wait_for_processor_ready(
     def publish_unavailable() -> None:
         nonlocal unavailability_reported
         status_board.set_runner_ready(
-            implementation.identity.implementation_ref, False
+            lane.identity.implementation_ref, False
         )
         if unavailability_reported:
             return
         provider_event = "runner_unavailable"
+        # The established structured fields include the implementation prefix.
+        # Keep this diagnostic-only expression rooted there so the repository
+        # checker can verify its debug-f-string labels mechanically.
+        implementation = lane
         event_logging.runner_unavailable(
             f"{provider_event=}; "
             f"{implementation.identity.implementation_ref=}; "
@@ -2107,7 +2100,7 @@ async def _wait_for_processor_ready(
             return False
     while not stop_event.is_set():
         try:
-            processor_ready = await implementation.processor.ensure_ready()
+            processor_ready = await lane.processor.ensure_ready()
         except Exception:
             raise FatalRunError("analysis_processor_readiness_exception") from None
         if type(processor_ready) is not bool:
@@ -2116,7 +2109,7 @@ async def _wait_for_processor_ready(
             return False
         if processor_ready:
             status_board.set_runner_ready(
-                implementation.identity.implementation_ref, True
+                lane.identity.implementation_ref, True
             )
             return True
         publish_unavailable()

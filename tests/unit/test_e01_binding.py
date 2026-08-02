@@ -103,7 +103,7 @@ class E01BindingTests(unittest.TestCase):
             ):
                 prepared = prepare_e01_binding(_e01_config())
             build.assert_not_called()
-            constructed = prepared.construct_runtime()
+            constructed = prepared.construct_owner()
 
         self.assertIs(constructed, runtime)
         build.assert_called_once_with()
@@ -117,14 +117,15 @@ class E01BindingTests(unittest.TestCase):
         with patch(f"{_RUNTIME_MODULE}.httpx.AsyncClient") as http, patch(
             f"{_RUNTIME_MODULE}.E01RunnerBootOwner"
         ) as runner, patch(f"{_RUNTIME_MODULE}.E01AnalysisProcessor") as processor:
-            prepared.construct_runtime()
+            prepared.construct_owner()
 
         http.assert_not_called()
         runner.assert_not_called()
         processor.assert_not_called()
 
-    def test_prepares_runtime_with_e01_resource_facts(self) -> None:
+    def test_activates_owner_with_e01_resource_facts(self) -> None:
         runtime = Mock()
+        runtime.activate.return_value = sentinel.processor
         config = _e01_config()
         specs = (object(),)
         with patch(
@@ -132,9 +133,10 @@ class E01BindingTests(unittest.TestCase):
             return_value=specs,
         ):
             prepared_binding = prepare_e01_binding(config)
-            prepared_binding.prepare_runtime(runtime)
+            processor = prepared_binding.activate_owner(runtime)
 
-        prepared = runtime.prepare.call_args.kwargs
+        self.assertIs(processor, sentinel.processor)
+        prepared = runtime.activate.call_args.kwargs
         self.assertEqual(
             prepared["runner_socket_path"],
             "/run/magnet/implementations/e01/runner.sock",
@@ -183,8 +185,8 @@ class E01BindingTests(unittest.TestCase):
             return_value=endpoints,
         ) as bind:
             prepared_binding = prepare_e01_binding(config)
-            prepared_binding.prepare_runtime(runtime)
-            callback = runtime.prepare.call_args.kwargs["bind_interpreter_endpoints"]
+            prepared_binding.activate_owner(runtime)
+            callback = runtime.activate.call_args.kwargs["bind_interpreter_endpoints"]
             self.assertIs(callback(http_client=interpreter_http), endpoints)
 
         prepare.assert_called_once_with()

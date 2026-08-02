@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from typing import Protocol
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import cast, Protocol
 
 from magnet_provider.controller import ProviderAnalysisProcessor
 
@@ -30,10 +32,31 @@ class AnalysisRuntimeCleanupError(RuntimeError):
         super().__init__("analysis runtime cleanup failed")
 
 
-class AnalysisRuntime(Protocol):
+class AnalysisRuntimeOwner(Protocol):
     async def interrupt(self) -> None: ...
 
     async def aclose(self) -> None: ...
 
-    @property
-    def processor(self) -> ProviderAnalysisProcessor: ...
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PreparedRuntimeActivation:
+    """Retain a resource-free plan for constructing and activating one owner.
+
+    ``construct_owner`` acquires no live resources and returns an immediately
+    closable owner. Generic code validates and publishes that owner before
+    calling ``activate_owner``. Successful activation returns the processor
+    retained by the running lane.
+    """
+
+    construct_owner: Callable[[], object]
+    activate_owner: Callable[[AnalysisRuntimeOwner], ProviderAnalysisProcessor]
+
+
+def require_analysis_runtime_owner(value: object) -> AnalysisRuntimeOwner:
+    """Return one owner only when both cleanup ports are callable."""
+
+    if not callable(getattr(value, "interrupt", None)):
+        raise TypeError("runtime.interrupt must be callable")
+    if not callable(getattr(value, "aclose", None)):
+        raise TypeError("runtime.aclose must be callable")
+    return cast(AnalysisRuntimeOwner, value)

@@ -1,19 +1,17 @@
-"""Declare and bind one analysis implementation to its runtime authority."""
+"""Declare one analysis implementation's static contracts and preparation."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 import re
-from typing import cast, Protocol
+from typing import Protocol
 
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
-from magnet_provider.analysis_runtime import AnalysisRuntime
+from magnet_provider.analysis_runtime import PreparedRuntimeActivation
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
-    ProviderAnalysisProcessor,
-    RunAuthority,
 )
 from magnet_provider.local_input import (
     LocalDocumentSpec,
@@ -56,18 +54,6 @@ class FailurePolicyParser(Protocol):
     def __call__(self, raw: bytes, /) -> AnalysisFailurePolicy: ...
 
 
-class RuntimeConstructor(Protocol):
-    def __call__(self) -> AnalysisRuntime: ...
-
-
-class RuntimePreparer(Protocol):
-    def __call__(
-        self,
-        runtime: AnalysisRuntime,
-        /,
-    ) -> None: ...
-
-
 class AnalysisImplementationPreparationError(RuntimeError):
     """Carry binding-owned safe codes across the generic startup boundary.
 
@@ -83,26 +69,14 @@ class AnalysisImplementationPreparationError(RuntimeError):
         super().__init__(f"{stage}: {reason}")
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class PreparedAnalysisRuntime:
-    """Retain a resource-free activation plan.
-
-    ``construct_runtime`` must acquire no live resources. Resource acquisition
-    belongs to ``prepare_runtime``, after the process has published the owner.
-    """
-
-    construct_runtime: RuntimeConstructor
-    prepare_runtime: RuntimePreparer
-
-
 class AnalysisImplementationPreparer(Protocol):
-    def __call__(self) -> PreparedAnalysisRuntime: ...
+    def __call__(self) -> PreparedRuntimeActivation: ...
 
 
 def prepare_document_analysis_implementation(
     document: LocalDocumentSpec,
-    prepare: Callable[[bytes], PreparedAnalysisRuntime],
-) -> PreparedAnalysisRuntime:
+    prepare: Callable[[bytes], PreparedRuntimeActivation],
+) -> PreparedRuntimeActivation:
     """Snapshot binding bytes mechanically, then delegate their meaning."""
 
     try:
@@ -138,44 +112,6 @@ class AnalysisImplementation:
             raise ValueError(
                 "terminal_state_slot must be a bounded .json filename"
             )
-
-
-@dataclass(frozen=True, slots=True)
-class NamedAnalysisRuntimeOwner:
-    identity: AnalysisImplementationIdentity
-    owner: AnalysisRuntime
-
-    def __post_init__(self) -> None:
-        if not callable(getattr(self.owner, "interrupt", None)):
-            raise TypeError("runtime.interrupt must be callable")
-        if not callable(getattr(self.owner, "aclose", None)):
-            raise TypeError("runtime.aclose must be callable")
-
-    async def interrupt(self) -> None:
-        await self.owner.interrupt()
-
-    async def aclose(self) -> None:
-        await self.owner.aclose()
-
-
-@dataclass(frozen=True, slots=True)
-class BoundAnalysisImplementation:
-    authority: RunAuthority
-    runtime_owner: NamedAnalysisRuntimeOwner
-    _processor: ProviderAnalysisProcessor = field(init=False, repr=False)
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "_processor", _validate_binding(self))
-
-    @property
-    def processor(self) -> ProviderAnalysisProcessor:
-        return self._processor
-
-    @property
-    def identity(self) -> AnalysisImplementationIdentity:
-        return self.runtime_owner.identity
-
-
 def _validate_identity(identity: AnalysisImplementationIdentity) -> None:
     implementation_ref = identity.implementation_ref
     if (
@@ -209,23 +145,3 @@ def _validate_preparation_evidence(value: object, name: str) -> None:
         or _PREPARATION_EVIDENCE.fullmatch(value) is None
     ):
         raise ValueError(f"preparation {name} must be a bounded lower-snake code")
-
-
-def _validate_binding(
-    binding: BoundAnalysisImplementation,
-) -> ProviderAnalysisProcessor:
-    processor = getattr(binding.runtime_owner.owner, "processor", None)
-    if processor is None:
-        raise TypeError("runtime.processor must be available") from None
-    processor = cast(ProviderAnalysisProcessor, processor)
-    analysis_kind_ref = binding.identity.analysis_kind_ref
-    if binding.authority.generation.analysis_kind_ref != analysis_kind_ref:
-        raise ValueError(
-            "implementation authority analysis kind does not match identity"
-        )
-    processor_kind = processor.analysis_kind_ref
-    if processor_kind != analysis_kind_ref:
-        raise ValueError(
-            "implementation processor analysis kind does not match identity"
-        )
-    return processor

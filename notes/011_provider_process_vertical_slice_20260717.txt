@@ -42,15 +42,15 @@ Current, implemented boundaries:
   from authoritative input read through attempt start and one exact terminal
   intent through authoritative receipt or reconciliation.
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
-  process-facing processor, child-lifetime, and cleanup-evidence contract.
+  resource-free activation plan, runtime-owner cleanup ports, and bounded
+  cleanup evidence.
 - `~/repos/magnet-deploy/magnet_provider/analysis_implementation.py` owns the
   semantic identity, result and failure-policy contracts, terminal-state and
-  hello metadata, resource-free preparation entry point, named runtime owner,
-  and validated authority/runtime binding.
-- `~/repos/magnet-deploy/magnet_provider/analysis_lane.py` pairs one selected
-  implementation with its generic lane policy; its live context retains the
-  bound runtime and borrowed process ports without acquiring their cleanup
-  authority.
+  hello metadata, and resource-free activation-preparation entry point.
+- `~/repos/magnet-deploy/magnet_provider/analysis_lane.py` owns both the
+  configured implementation-policy pair and the sole live lane, which retains
+  its configured lane, run authority, published runtime owner, and activated
+  processor.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
   implementation tuple selected for one provider product and joins decoded
   policy by implementation ref into product-ordered configured lanes.
@@ -179,7 +179,7 @@ Persisted startup documents
     `magnet_provider/startup_documents.py` parses configuration and signing
     credentials from already-bounded bytes. The process root remains the owner
     of paths and safe file reads. The product-selected implementation interprets
-    its binding document and prepares its runtime. This prevents production
+    its binding document and prepares its activation plan. This prevents production
     startup and preflight from interpreting the same documents differently
     without hiding model choice in a generic settings module.
 
@@ -317,7 +317,8 @@ Each selected implementation admits at most one Job at a time. There is no
 pool, scheduler, per-Job task registry, or speculative prefetch. The process
 opens every terminal store in product order before starting operations. Each
 lane then recovers its retained terminal command before loading its failure
-policy, preparing its binding and authority, and acquiring runtime resources.
+policy, preparing its activation plan and authority, publishing its cleanup
+owner, and acquiring runtime resources.
 It traverses provider-attempted Jobs once, then repeatedly traverses
 never-attempted Jobs and invokes `run_one(...)` serially. A product hello
 publisher runs beside the lanes. On stop, one parent fence drains all operations

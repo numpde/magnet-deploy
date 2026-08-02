@@ -52,7 +52,11 @@ class _CloseOwner:
 
 
 class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
-    def test_prepare_wires_and_exposes_one_owned_processor(self) -> None:
+    async def test_unactivated_owners_support_both_cleanup_ports(self) -> None:
+        await E01Runtime().interrupt()
+        await E01Runtime().aclose()
+
+    def test_activation_wires_and_returns_one_owned_processor(self) -> None:
         events: list[str] = []
         endpoints = _EndpointOwner(events)
         loader = Mock(return_value=endpoints)
@@ -71,10 +75,9 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
             ) as open_processor,
         ):
             runtime = E01Runtime()
-            result = _prepare(runtime, loader)
+            result = _activate(runtime, loader)
 
-        self.assertIsNone(result)
-        self.assertIs(runtime.processor, sentinel.processor)
+        self.assertIs(result, sentinel.processor)
         open_http.assert_called_once_with(timeout=None, trust_env=False)
         loader.assert_called_once_with(http_client=sentinel.http)
         open_runner.assert_called_once_with(
@@ -95,10 +98,23 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
             return_value=http,
         ):
             with self.assertRaisesRegex(ValueError, "endpoints invalid"):
-                _prepare(runtime, Mock(side_effect=ValueError("endpoints invalid")))
+                _activate(runtime, Mock(side_effect=ValueError("endpoints invalid")))
 
         await runtime.aclose()
         self.assertEqual(events, ["http_close"])
+
+    def test_rejects_repeated_activation(self) -> None:
+        runtime = E01Runtime()
+        with patch(
+            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.httpx.AsyncClient"
+        ), patch(
+            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01RunnerBootOwner"
+        ), patch(
+            "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor"
+        ):
+            _activate(runtime, Mock(return_value=_EndpointOwner([])))
+            with self.assertRaisesRegex(RuntimeError, "preparation is not available"):
+                _activate(runtime, Mock(return_value=_EndpointOwner([])))
 
     async def test_runner_construction_failure_retains_interpreter_owner(self) -> None:
         events: list[str] = []
@@ -122,13 +138,11 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
             side_effect=ValueError("processor invalid"),
         ):
             with self.assertRaisesRegex(ValueError, "processor invalid"):
-                _prepare(runtime, Mock(return_value=endpoints))
+                _activate(runtime, Mock(return_value=endpoints))
 
         await runtime.aclose()
         self.assertEqual(events[0], "release_join")
         self.assertEqual(set(events[1:]), {"http_close", "runner_close"})
-        with self.assertRaisesRegex(RuntimeError, "not prepared"):
-            _ = runtime.processor
 
     async def test_graceful_close_attempts_all_children_and_names_failures(self) -> None:
         events: list[str] = []
@@ -139,7 +153,7 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
         with _patched_resources(http, runner), patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor"
         ):
-            _prepare(runtime, Mock(return_value=endpoints))
+            _activate(runtime, Mock(return_value=endpoints))
 
         with self.assertRaises(AnalysisRuntimeCleanupError) as raised:
             await runtime.aclose()
@@ -163,7 +177,7 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
         with _patched_resources(http, runner), patch(
             "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor"
         ):
-            _prepare(runtime, Mock(return_value=endpoints))
+            _activate(runtime, Mock(return_value=endpoints))
 
         await runtime.interrupt()
         self.assertNotIn("release_join", events)
@@ -188,8 +202,8 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((http.close_calls, runner.close_calls), (1, 1))
 
 
-def _prepare(runtime: E01Runtime, loader: Mock):
-    return runtime.prepare(
+def _activate(runtime: E01Runtime, loader: Mock):
+    return runtime.activate(
         bind_interpreter_endpoints=loader,
         interpretation_timeout_seconds=7,
         runner_socket_path="/run/runner.sock",
@@ -227,7 +241,7 @@ def _blocked_runtime(events: list[str]):
     with _patched_resources(http, runner), patch(
         "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01AnalysisProcessor"
     ):
-        _prepare(runtime, Mock(return_value=_EndpointOwner(events)))
+        _activate(runtime, Mock(return_value=_EndpointOwner(events)))
     return runtime, http, runner, (http_started, runner_started), release
 
 
@@ -243,4 +257,4 @@ def _prepare_with_runner_failure(
         "magnet_provider_bindings.e_01_jvae_nmrexp.runtime_owner.E01RunnerBootOwner",
         side_effect=ValueError("runner invalid"),
     ):
-        _prepare(runtime, Mock(return_value=endpoints))
+        _activate(runtime, Mock(return_value=endpoints))
