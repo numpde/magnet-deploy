@@ -2957,7 +2957,7 @@ copy_implementation_secret_examples() {
     local source=$1 destination=$2
     if [[ -e "$source" || -L "$source" ]]; then
         run_initialization_effect \
-            cp -a --update=none -- "$source/." "$destination/" || return
+            cp -a --no-clobber -- "$source/." "$destination/" || return
         run_initialization_effect chmod -R u+rwX,go-rwx -- "$destination"
     fi
 }

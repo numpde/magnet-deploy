@@ -499,6 +499,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                 / "secrets/deployments/local-a/implementations/other"
                 / "batch-credentials.d/00-local.toml.example"
             )
+            added_source_example = endpoint / "nested/01-added.toml.example"
+            installed_added_example = installed_example.parent / (
+                "nested/01-added.toml.example"
+            )
 
             other_config.mkdir(parents=True)
             rejected = initialize()
@@ -518,6 +522,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
             self.assertEqual(other_config.read_text(), "other config\n")
             self.assertEqual(installed_other_example.read_text(), "other input\n")
+            installed_example_state = file_state(installed_example)
 
             provider_config.write_text("operator config\n", encoding="ascii")
             provider_config.chmod(0o664)
@@ -534,6 +539,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             (other_input / "00-local.toml.example").write_text(
                 "updated other input\n", encoding="ascii"
             )
+            added_source_example.parent.mkdir()
+            added_source_example.write_text(
+                "added endpoint config\n", encoding="ascii"
+            )
             second = initialize()
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(provider_config.read_text(), "operator config\n")
@@ -547,11 +556,14 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             self.assertEqual(e01_config.read_text(), "operator E01 config\n")
             self.assertEqual(e01_config.stat().st_mode & 0o777, 0o644)
             self.assertEqual(e01_config.stat().st_ino, e01_config_inode)
+            self.assertEqual(file_state(installed_example), installed_example_state)
             self.assertEqual(
-                installed_example.read_text(),
-                "endpoint config\n",
+                installed_added_example.read_text(), "added endpoint config\n"
             )
-            self.assertEqual(installed_example.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(installed_added_example.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(
+                installed_added_example.parent.stat().st_mode & 0o777, 0o700
+            )
             self.assertEqual(
                 installed_other_example.read_text(), "other input\n"
             )
@@ -559,6 +571,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             deployment_targets_state = file_state(deployment_targets)
             e01_state = file_state(e01_config)
             example_state = file_state(installed_example)
+            added_example_state = file_state(installed_added_example)
             other_state = file_state(other_config)
             other_example_state = file_state(installed_other_example)
             third = initialize()
@@ -570,6 +583,7 @@ class ReviewedSourcePostureTests(unittest.TestCase):
             )
             self.assertEqual(file_state(e01_config), e01_state)
             self.assertEqual(file_state(installed_example), example_state)
+            self.assertEqual(file_state(installed_added_example), added_example_state)
             self.assertEqual(file_state(other_config), other_state)
             self.assertEqual(file_state(installed_other_example), other_example_state)
 
