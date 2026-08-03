@@ -34,6 +34,7 @@ from magnet_provider.canonical_json import (
     parse_canonical_json_bytes,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import IncompleteTerminalIntentDiscarded
 from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
@@ -230,10 +231,7 @@ class FileTerminalIntentStore:
                 # No valid command can be recovered from these bytes. Because
                 # they remain staging, retain() never authorized delivery.
                 self._discard_incomplete_pending()
-                provider_event = "terminal_intent_incomplete_pending_discarded"
-                event_logging.incomplete_terminal_intent_discarded(
-                    f"{provider_event=}"
-                )
+                event_logging.emit(IncompleteTerminalIntentDiscarded())
                 return None
             try:
                 os.replace(self._pending_path, self._path)
