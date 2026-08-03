@@ -21,6 +21,7 @@ import time
 
 import httpx
 
+import magnet_provider.provider_events as _events
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
@@ -69,7 +70,6 @@ from magnet_provider.provider_supervision import (
     run_process_operations,
     run_with_shutdown_drain,
 )
-from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.startup_documents import (
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderSigningCredential,
@@ -131,13 +131,10 @@ async def _publish_provider_hello(
         # without consulting policy separately for its outcome branches.
         event_logging = ProviderEventLogging.load()
         if type(outcome) is ProviderHelloUnavailable:
-            provider_event = "provider_hello_unavailable"
-            event_logging.provider_hello_unavailable(f"{provider_event=}")
+            event_logging.emit(_events.ProviderHelloUnavailable())
         else:
-            provider_event = "provider_hello_published"
-            accepted_at = render_api_utc_timestamp(outcome)
-            event_logging.provider_hello_published(
-                f"{provider_event=}; {accepted_at=}"
+            event_logging.emit(
+                _events.ProviderHelloPublished(accepted_at=outcome)
             )
         if await pace(
             stop_event,
@@ -316,11 +313,13 @@ async def _validate_startup(
     # A successful validation command is one completed observation. Load here,
     # after all checks, so failed preflight does not choose unused event policy.
     event_logging = ProviderEventLogging.load()
-    provider_event = "startup_validated"
     product_id = configured.product_id
     config_schema_id = configured.config_schema_id
-    event_logging.startup_validated(
-        f"{provider_event=}; {product_id=}; {config_schema_id=}"
+    event_logging.emit(
+        _events.StartupValidated(
+            product_id=product_id,
+            config_schema_id=config_schema_id,
+        )
     )
     return 0
 
@@ -514,6 +513,29 @@ def _configure_process_logging() -> None:
     provider_logger.propagate = False
 
 
+def _command_failure_event(
+    command: str,
+    *,
+    stage: str | None = None,
+    implementation_ref: str | None = None,
+    analysis_kind_ref: str | None = None,
+    preparation_stage: str | None = None,
+    detail: str | None = None,
+) -> _events.ProviderEvent:
+    event_type = (
+        _events.ProcessFailed
+        if command == "run"
+        else _events.StartupValidationFailed
+    )
+    return event_type(
+        stage=stage,
+        implementation_ref=implementation_ref,
+        analysis_kind_ref=analysis_kind_ref,
+        preparation_stage=preparation_stage,
+        detail=detail,
+    )
+
+
 def main(
     product: ProviderProduct,
     argv: list[str] | None = None,
@@ -564,34 +586,35 @@ def main(
                     )
                 )
             except AnalysisImplementationPreparationStartupError as error:
-                failure_facts = (
-                    f"{error.stage=}; {error.identity.implementation_ref=}; "
-                    f"{error.identity.analysis_kind_ref=}; "
-                    f"{error.preparation_stage=}; {error.detail=}"
+                failure_event = _command_failure_event(
+                    command,
+                    stage=error.stage,
+                    implementation_ref=error.identity.implementation_ref,
+                    analysis_kind_ref=error.identity.analysis_kind_ref,
+                    preparation_stage=error.preparation_stage,
+                    detail=error.detail,
                 )
             except InvalidAnalysisRuntimeStartupError as error:
-                failure_facts = (
-                    f"{error.stage=}; {error.identity.implementation_ref=}; "
-                    f"{error.identity.analysis_kind_ref=}; {error.detail=}"
+                failure_event = _command_failure_event(
+                    command,
+                    stage=error.stage,
+                    implementation_ref=error.identity.implementation_ref,
+                    analysis_kind_ref=error.identity.analysis_kind_ref,
+                    detail=error.detail,
                 )
             except _StartupValidationError as error:
-                failure_facts = f"{error.stage=}; {error.detail=}"
+                failure_event = _command_failure_event(
+                    command,
+                    stage=error.stage,
+                    detail=error.detail,
+                )
             except Exception:
-                failure_facts = ""
+                failure_event = _command_failure_event(command)
             # Command failure is observed only after the operation has ended.
             # Load once here so subtype-specific evidence and the command's
             # destination cannot see different policy snapshots.
             event_logging = ProviderEventLogging.load()
-            if command == "run":
-                provider_event = "process_failed"
-                report_failure = event_logging.process_failed
-            else:
-                provider_event = "startup_validation_failed"
-                report_failure = event_logging.startup_validation_failed
-            message = f"{provider_event=}"
-            if failure_facts:
-                message += f"; {failure_facts}"
-            report_failure(message)
+            event_logging.emit(failure_event)
             return 2
         case _:
             return _usage(program_name)

@@ -18,6 +18,7 @@ from pathlib import Path
 import stat
 from typing import cast, Protocol, TypeAlias
 
+import magnet_provider.provider_events as _events
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
@@ -230,9 +231,8 @@ class FileTerminalIntentStore:
                 # No valid command can be recovered from these bytes. Because
                 # they remain staging, retain() never authorized delivery.
                 self._discard_incomplete_pending()
-                provider_event = "terminal_intent_incomplete_pending_discarded"
-                event_logging.incomplete_terminal_intent_discarded(
-                    f"{provider_event=}"
+                event_logging.emit(
+                    _events.TerminalIntentIncompletePendingDiscarded()
                 )
                 return None
             try:

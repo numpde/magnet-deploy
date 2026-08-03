@@ -21,6 +21,7 @@ import unittest
 from typing import cast
 from unittest.mock import AsyncMock, call, Mock, patch, sentinel
 
+import magnet_provider.provider_events as _events
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
@@ -1370,17 +1371,20 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
                 detail="analysis failure policy is not valid TOML",
             )
 
-        event_logging = replace(
-            ProviderEventLogging.load(),
-            terminal_intent_store_unavailable=(
-                lambda _message: events.append("terminal_store_unavailable")
-            ),
-            terminal_intent_recovered=(
-                lambda _message: events.append("terminal_intent_recovered")
-            ),
-            terminal_intent_retired=(
-                lambda _message: events.append("terminal_intent_retired")
-            ),
+        loaded = ProviderEventLogging.load()
+        event_logging = ProviderEventLogging(
+            _destinations={
+                **loaded._destinations,
+                _events.TerminalIntentStoreUnavailable: (
+                    lambda _message: events.append("terminal_store_unavailable")
+                ),
+                _events.TerminalIntentRecovered: (
+                    lambda _message: events.append("terminal_intent_recovered")
+                ),
+                _events.TerminalIntentRetired: (
+                    lambda _message: events.append("terminal_intent_retired")
+                ),
+            }
         )
         pace = AsyncMock(return_value=False)
         with patch(

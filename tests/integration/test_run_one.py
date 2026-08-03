@@ -1608,7 +1608,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(result.reason, AnalysisReconciliationReason.INDETERMINATE)
         self.assertEqual(availability, [False])
         self.assertEqual(calls.count("attempt.start"), 1)
-        self.assertIn("provider_event='analysis_retry_stopped'", logs.output[-1])
+        self.assertIn(
+            "provider_event='analysis_retry_stopped_by_control'",
+            logs.output[-1],
+        )
         self.assertIn("control_stage='retry_wait'", logs.output[-1])
         self.assertIn("retry_count=1", logs.output[-1])
         _assert_retry_attribution(self, logs.records)
@@ -2001,7 +2004,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("control_stage='task_cancelled'", joined_logs)
         assert client.start_command is not None
-        stopped = _structured_events(logs.records, "analysis_retry_stopped")
+        stopped = _structured_events(logs.records, "analysis_retry_cancelled")
         self.assertEqual(len(stopped), 1)
         self.assertEqual(
             stopped[0]["request.provider_attempt_key"],

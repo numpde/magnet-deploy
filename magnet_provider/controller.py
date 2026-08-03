@@ -16,6 +16,7 @@ from typing import TypeAlias
 
 import magnet_provider.analysis_contract as _analysis
 import magnet_provider.job_feed as _job_feed
+import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
@@ -60,7 +61,6 @@ from magnet_provider.attempt_start import (
     prepare_attempt_start,
 )
 from magnet_provider.job_input import JobInputError, parse_job_input_read_response
-from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.run_generation import (
     run_generation_admits,
@@ -177,12 +177,14 @@ class _BoundAttemptProgressReporter:
             except ProgressResponseDrift as exc:
                 reason = f"response_drift:{exc.reason}"
             else:
-                provider_event = "progress_confirmed"
-                updated_at = render_api_utc_timestamp(confirmed_at)
-                self.event_logging.progress_confirmed(
-                    f"{provider_event=}; {self.provider_attempt_key=}; "
-                    f"{self.execution_attempt_ref=}; {command.phase.value=}; "
-                    f"{command.condition_code=}; {updated_at=}"
+                self.event_logging.emit(
+                    _events.ProgressConfirmed(
+                        provider_attempt_key=self.provider_attempt_key,
+                        execution_attempt_ref=self.execution_attempt_ref,
+                        phase=command.phase,
+                        condition_code=command.condition_code,
+                        updated_at=confirmed_at,
+                    )
                 )
                 return
         elif type(delivery) is _provider_protocol.ExecutionAttemptUnavailable:
@@ -201,11 +203,14 @@ class _BoundAttemptProgressReporter:
         # Keep an unconfirmed observation visible without converting completed
         # analysis work into an invented scientific failure or reconciliation
         # requirement. The reason retains commit uncertainty for operators.
-        provider_event = "progress_unconfirmed"
-        self.event_logging.progress_unconfirmed(
-            f"{provider_event=}; {self.provider_attempt_key=}; "
-            f"{self.execution_attempt_ref=}; {command.phase.value=}; "
-            f"{command.condition_code=}; {reason=}"
+        self.event_logging.emit(
+            _events.ProgressUnconfirmed(
+                bound_provider_attempt_key=self.provider_attempt_key,
+                bound_execution_attempt_ref=self.execution_attempt_ref,
+                phase=command.phase,
+                delivery_condition_code=command.condition_code,
+                reason=reason,
+            )
         )
 
 
@@ -402,13 +407,14 @@ async def _deliver_terminal_intent(
                     terminal_command_sha256=command_sha256,
                 ),
             ) from None
-        provider_event = "attempt_completed"
-        committed_at = render_api_utc_timestamp(receipt.committed_at)
-        event_logging.attempt_completed(
-            f"{provider_event=}; {provider_attempt_key=}; "
-            f"{receipt.execution_attempt_ref=}; "
-            f"{receipt.analysis_result_ref=}; {committed_at=}; "
-            f"{receipt.replayed=}"
+        event_logging.emit(
+            _events.AttemptCompleted(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=receipt.execution_attempt_ref,
+                analysis_result_ref=receipt.analysis_result_ref,
+                committed_at=receipt.committed_at,
+                replayed=receipt.replayed,
+            )
         )
         return receipt
 
@@ -483,12 +489,14 @@ async def _deliver_terminal_intent(
                 terminal_command_sha256=command_sha256,
             ),
         ) from None
-    provider_event = "attempt_failed"
-    committed_at = render_api_utc_timestamp(receipt.committed_at)
-    event_logging.attempt_failed(
-        f"{provider_event=}; {provider_attempt_key=}; "
-        f"{receipt.execution_attempt_ref=}; {command.failure_code=}; "
-        f"{committed_at=}; {receipt.replayed=}"
+    event_logging.emit(
+        _events.AttemptFailed(
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=receipt.execution_attempt_ref,
+            failure_code=command.failure_code,
+            committed_at=receipt.committed_at,
+            replayed=receipt.replayed,
+        )
     )
     return receipt
 
@@ -603,9 +611,11 @@ def _report_terminal_store_failure(
     *,
     event_logging: ProviderEventLogging,
 ) -> None:
-    provider_event = "terminal_intent_store_failed"
-    event_logging.terminal_intent_store_failed(
-        f"{provider_event=}; {error.operation=}; {error.reason=}"
+    event_logging.emit(
+        _events.TerminalIntentStoreFailed(
+            operation=error.operation,
+            reason=error.reason,
+        )
     )
 
 
@@ -856,12 +866,14 @@ async def _run_one_lifecycle(
     if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return _run_outcome.ExistingTerminal(start_receipt)
 
-    provider_event = "attempt_started"
     execution_attempt_ref = start_receipt.execution_attempt_ref
-    started_at = render_api_utc_timestamp(start_receipt.started_at)
-    event_logging.attempt_started(
-        f"{provider_event=}; {feed.job_ref=}; {provider_attempt_key=}; "
-        f"{execution_attempt_ref=}; {started_at=}"
+    event_logging.emit(
+        _events.AttemptStarted(
+            job_ref=feed.job_ref,
+            provider_attempt_key=provider_attempt_key,
+            execution_attempt_ref=execution_attempt_ref,
+            started_at=start_receipt.started_at,
+        )
     )
 
     request = _analysis.AnalysisRequest(
@@ -917,10 +929,12 @@ async def _run_one_lifecycle(
         # Keep cause and effect distinct: this event gives operators the safe,
         # closed observation cause; the process root separately publishes the
         # resulting reconciliation hold.
-        provider_event = "attempt_observation_failed"
-        event_logging.attempt_observation_failed(
-            f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {exc.reason=}"
+        event_logging.emit(
+            _events.AttemptObservationFailed(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                reason=exc.reason,
+            )
         )
         raise _run_outcome.FatalRunError(
             f"{reason.value}:{exc.reason}",
@@ -949,11 +963,14 @@ async def _run_one_lifecycle(
             _run_outcome.AnalysisReconciliationReason
             .UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
         )
-        provider_event = "analysis_retry_boundary_violation"
-        event_logging.analysis_retry_boundary_violation(
-            f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {outcome.kind=}; "
-            f"{implementation_ref=}; {analysis_kind_ref=}"
+        event_logging.emit(
+            _events.AnalysisRetryBoundaryViolation(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                kind=outcome.kind,
+                implementation_ref=implementation_ref,
+                analysis_kind_ref=analysis_kind_ref,
+            )
         )
         raise _run_outcome.FatalRunError(
             reason.value,
@@ -1009,10 +1026,13 @@ async def _run_one_lifecycle(
     try:
         resolved_failure = failure_policy.resolve(outcome)
     except _analysis.AnalysisContractError as error:
-        provider_event = "analysis_failure_policy_drift"
-        event_logging.analysis_failure_policy_drift(
-            f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {failure_kind=}; {error.reason=}"
+        event_logging.emit(
+            _events.AnalysisFailurePolicyDrift(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                failure_kind=failure_kind,
+                reason=error.reason,
+            )
         )
         del outcome
         reason = _run_outcome.AnalysisReconciliationReason.FAILURE_POLICY_DRIFT
@@ -1022,10 +1042,12 @@ async def _run_one_lifecycle(
         ) from None
     if resolved_failure is None:
         del outcome
-        provider_event = "analysis_failure_held"
-        event_logging.analysis_failure_held(
-            f"{provider_event=}; {provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {failure_kind=}"
+        event_logging.emit(
+            _events.AnalysisFailureHeld(
+                provider_attempt_key=provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                failure_kind=failure_kind,
+            )
         )
         return analysis_reconciliation(
             _run_outcome.AnalysisReconciliationReason.FAILURE_HELD
@@ -1235,12 +1257,16 @@ async def _process_until_available(
         except _ProgressAdapterRaised:
             # Retry policy owns this observation separately from ordinary phase
             # reporting: losing it must not change the scientific outcome.
-            provider_event = "progress_unconfirmed"
             reason = "condition_delivery_exception"
-            event_logging.progress_unconfirmed(
-                f"{provider_event=}; {request.provider_attempt_key=}; "
-                f"{execution_attempt_ref=}; {condition_code=}; {reason=}; "
-                f"{implementation_ref=}; {analysis_kind_ref=}"
+            event_logging.emit(
+                _events.ProgressUnconfirmed(
+                    request_provider_attempt_key=request.provider_attempt_key,
+                    execution_attempt_ref=execution_attempt_ref,
+                    retry_condition_code=condition_code,
+                    reason=reason,
+                    implementation_ref=implementation_ref,
+                    analysis_kind_ref=analysis_kind_ref,
+                )
             )
 
     async def return_after_recovery(
@@ -1249,21 +1275,29 @@ async def _process_until_available(
         if unavailability_kind is None:
             return outcome
         if not await report_availability(True):
-            provider_event = "analysis_retry_stopped"
             control_stage = "recovery_publication"
-            event_logging.analysis_retry_stopped_by_control(
-                f"{provider_event=}; {request.provider_attempt_key=}; "
-                f"{execution_attempt_ref=}; {unavailability_kind=}; "
-                f"{retry_count=}; {control_stage=}; "
-                f"{implementation_ref=}; {analysis_kind_ref=}"
+            event_logging.emit(
+                _events.AnalysisRetryStoppedByControl(
+                    provider_attempt_key=request.provider_attempt_key,
+                    execution_attempt_ref=execution_attempt_ref,
+                    unavailability_kind=unavailability_kind,
+                    retry_count=retry_count,
+                    control_stage=control_stage,
+                    implementation_ref=implementation_ref,
+                    analysis_kind_ref=analysis_kind_ref,
+                )
             )
             return _analysis.AnalysisIndeterminate()
         await report_condition_best_effort(None)
-        provider_event = "analysis_retry_recovered"
-        event_logging.analysis_retry_recovered(
-            f"{provider_event=}; {request.provider_attempt_key=}; "
-            f"{execution_attempt_ref=}; {unavailability_kind=}; "
-            f"{retry_count=}; {implementation_ref=}; {analysis_kind_ref=}"
+        event_logging.emit(
+            _events.AnalysisRetryRecovered(
+                provider_attempt_key=request.provider_attempt_key,
+                execution_attempt_ref=execution_attempt_ref,
+                unavailability_kind=unavailability_kind,
+                retry_count=retry_count,
+                implementation_ref=implementation_ref,
+                analysis_kind_ref=analysis_kind_ref,
+            )
         )
         return outcome
 
@@ -1279,11 +1313,13 @@ async def _process_until_available(
                 _analysis.AnalysisIndeterminate,
                 _analysis.AnalysisUnavailable,
             ):
-                provider_event = "analysis_outcome_invalid"
-                event_logging.analysis_outcome_invalid(
-                    f"{provider_event=}; {request.provider_attempt_key=}; "
-                    f"{execution_attempt_ref=}; {implementation_ref=}; "
-                    f"{analysis_kind_ref=}"
+                event_logging.emit(
+                    _events.AnalysisOutcomeInvalid(
+                        provider_attempt_key=request.provider_attempt_key,
+                        execution_attempt_ref=execution_attempt_ref,
+                        implementation_ref=implementation_ref,
+                        analysis_kind_ref=analysis_kind_ref,
+                    )
                 )
                 raise _InvalidProcessorAnalysisOutcome
             if type(outcome) is _analysis.AnalysisSucceeded:
@@ -1295,54 +1331,75 @@ async def _process_until_available(
             if unavailability_kind is None:
                 unavailability_kind = outcome.kind
                 if not await report_availability(False):
-                    provider_event = "analysis_retry_stopped"
                     control_stage = "unavailable_publication"
-                    event_logging.analysis_retry_stopped_by_control(
-                        f"{provider_event=}; {request.provider_attempt_key=}; "
-                        f"{execution_attempt_ref=}; {unavailability_kind=}; "
-                        f"{retry_count=}; {control_stage=}; "
-                        f"{implementation_ref=}; {analysis_kind_ref=}"
+                    event_logging.emit(
+                        _events.AnalysisRetryStoppedByControl(
+                            provider_attempt_key=request.provider_attempt_key,
+                            execution_attempt_ref=execution_attempt_ref,
+                            unavailability_kind=unavailability_kind,
+                            retry_count=retry_count,
+                            control_stage=control_stage,
+                            implementation_ref=implementation_ref,
+                            analysis_kind_ref=analysis_kind_ref,
+                        )
                     )
                     return _analysis.AnalysisIndeterminate()
                 await report_condition_best_effort(unavailability_kind)
-                provider_event = "analysis_retry_started"
-                event_logging.analysis_retry_started(
-                    f"{provider_event=}; {request.provider_attempt_key=}; "
-                    f"{execution_attempt_ref=}; {unavailability_kind=}; "
-                    f"{implementation_ref=}; {analysis_kind_ref=}"
+                event_logging.emit(
+                    _events.AnalysisRetryStarted(
+                        provider_attempt_key=request.provider_attempt_key,
+                        execution_attempt_ref=execution_attempt_ref,
+                        unavailability_kind=unavailability_kind,
+                        implementation_ref=implementation_ref,
+                        analysis_kind_ref=analysis_kind_ref,
+                    )
                 )
                 retry_started = True
             elif unavailability_kind != outcome.kind:
                 previous_unavailability_kind = unavailability_kind
                 unavailability_kind = outcome.kind
                 await report_condition_best_effort(unavailability_kind)
-                provider_event = "analysis_retry_kind_changed"
-                event_logging.analysis_retry_kind_changed(
-                    f"{provider_event=}; {request.provider_attempt_key=}; "
-                    f"{execution_attempt_ref=}; {previous_unavailability_kind=}; "
-                    f"{unavailability_kind=}; {retry_count=}; "
-                    f"{implementation_ref=}; {analysis_kind_ref=}"
+                event_logging.emit(
+                    _events.AnalysisRetryKindChanged(
+                        provider_attempt_key=request.provider_attempt_key,
+                        execution_attempt_ref=execution_attempt_ref,
+                        previous_unavailability_kind=(
+                            previous_unavailability_kind
+                        ),
+                        unavailability_kind=unavailability_kind,
+                        retry_count=retry_count,
+                        implementation_ref=implementation_ref,
+                        analysis_kind_ref=analysis_kind_ref,
+                    )
                 )
             retry_count += 1
             if not await wait_before_retry():
-                provider_event = "analysis_retry_stopped"
                 control_stage = "retry_wait"
-                event_logging.analysis_retry_stopped_by_control(
-                    f"{provider_event=}; {request.provider_attempt_key=}; "
-                    f"{execution_attempt_ref=}; {unavailability_kind=}; "
-                    f"{retry_count=}; {control_stage=}; "
-                    f"{implementation_ref=}; {analysis_kind_ref=}"
+                event_logging.emit(
+                    _events.AnalysisRetryStoppedByControl(
+                        provider_attempt_key=request.provider_attempt_key,
+                        execution_attempt_ref=execution_attempt_ref,
+                        unavailability_kind=unavailability_kind,
+                        retry_count=retry_count,
+                        control_stage=control_stage,
+                        implementation_ref=implementation_ref,
+                        analysis_kind_ref=analysis_kind_ref,
+                    )
                 )
                 return _analysis.AnalysisIndeterminate()
     except asyncio.CancelledError:
         if retry_started:
-            provider_event = "analysis_retry_stopped"
             control_stage = "task_cancelled"
-            event_logging.analysis_retry_cancelled(
-                f"{provider_event=}; {request.provider_attempt_key=}; "
-                f"{execution_attempt_ref=}; {unavailability_kind=}; "
-                f"{retry_count=}; {control_stage=}; "
-                f"{implementation_ref=}; {analysis_kind_ref=}"
+            event_logging.emit(
+                _events.AnalysisRetryCancelled(
+                    provider_attempt_key=request.provider_attempt_key,
+                    execution_attempt_ref=execution_attempt_ref,
+                    unavailability_kind=unavailability_kind,
+                    retry_count=retry_count,
+                    control_stage=control_stage,
+                    implementation_ref=implementation_ref,
+                    analysis_kind_ref=analysis_kind_ref,
+                )
             )
         raise
 

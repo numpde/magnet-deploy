@@ -302,7 +302,7 @@ async def _observe(
             endpoints=(observed_endpoint,),
             interpretation_timeout_seconds=_INTERPRETATION_TIMEOUT_SECONDS,
             report_endpoint_failure=(
-                event_logging.interpreter_endpoint_failure
+                event_logging.emit
             ),
         )
         action = "submit_interpretation"

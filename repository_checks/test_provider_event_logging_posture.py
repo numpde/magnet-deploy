@@ -344,9 +344,9 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
 
                 local_logger = logger(__name__)
                 logger_alias = local_logger
-                Policy.load().attempt_started("event")
-                policy_module.ProviderEventLogging.load().attempt_started("event")
-                magnet_provider.provider_event_logging.ProviderEventLogging.load().attempt_started("event")
+                Policy.load().emit(event)
+                policy_module.ProviderEventLogging.load().emit(event)
+                magnet_provider.provider_event_logging.ProviderEventLogging.load().emit(event)
 
                 def bad_operation():
                     first = ProviderEventLogging.load()
@@ -378,19 +378,19 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
                     """
                     def observe_response():
                         event_logging = ProviderEventLogging.load()
-                        event_logging.attempt_started("event")
+                        event_logging.emit(event)
 
                     async def observe_each_response(responses):
                         async for response in responses:
                             event_logging = ProviderEventLogging.load()
-                            event_logging.response_seen(response)
+                            event_logging.emit(event)
 
                     def report_failure():
                         try:
                             run_operation()
                         except OperationFailed:
                             event_logging = ProviderEventLogging.load()
-                            event_logging.operation_failed("event")
+                            event_logging.emit(event)
                     """
                 ),
             ),

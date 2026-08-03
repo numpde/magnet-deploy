@@ -63,6 +63,8 @@ from unittest.mock import ANY, AsyncMock, call, Mock, patch, sentinel
 
 import httpx
 
+import magnet_provider.provider_events as _events
+
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -2064,15 +2066,21 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         first_invalid = Mock()
         second_outage = Mock()
         second_invalid = Mock()
-        first_policy = replace(
-            ProviderEventLogging.load(),
-            job_feed_unavailable=first_outage,
-            job_feed_invalid=first_invalid,
+        loaded = ProviderEventLogging.load()
+        first_policy = ProviderEventLogging(
+            _destinations={
+                **loaded._destinations,
+                _events.JobFeedUnavailable: first_outage,
+                _events.JobFeedInvalid: first_invalid,
+            }
         )
-        second_policy = replace(
-            ProviderEventLogging.load(),
-            job_feed_unavailable=second_outage,
-            job_feed_invalid=second_invalid,
+        loaded = ProviderEventLogging.load()
+        second_policy = ProviderEventLogging(
+            _destinations={
+                **loaded._destinations,
+                _events.JobFeedUnavailable: second_outage,
+                _events.JobFeedInvalid: second_invalid,
+            }
         )
         provider = _FeedClient((JobFeedUnavailable(), object()))
 
@@ -3104,9 +3112,12 @@ class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
         forced = asyncio.Event()
         forced.set()
         reconciliation_required = Mock()
-        event_logging = replace(
-            ProviderEventLogging.load(),
-            reconciliation_required=reconciliation_required,
+        loaded = ProviderEventLogging.load()
+        event_logging = ProviderEventLogging(
+            _destinations={
+                **loaded._destinations,
+                _events.ReconciliationRequired: reconciliation_required,
+            }
         )
         with patch(
             "magnet_provider.controller.run_one",

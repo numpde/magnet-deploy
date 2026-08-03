@@ -21,6 +21,8 @@ from urllib.parse import quote, urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
+
+import magnet_provider.provider_events as _events
 from http_sf import ser as serialize_structured_field
 
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
@@ -903,24 +905,31 @@ def _report_non_success_response(
     # Keep both records from this response on one policy snapshot. Reloading for
     # the diagnostic could split one observation across a concurrent policy change.
     event_logging = ProviderEventLogging.load()
-    response_facts = f"{http_status=}"
+    server_a_request_instance = None
     request_id = _single_header(headers, "x-request-id")
     if request_id is not None and _is_header_safe_request_id(request_id):
         server_a_request_instance = _api_request_instance(request_id)
-        response_facts += f"; {server_a_request_instance=}"
+    edge_request_id_percent_encoded = None
     edge_request_id = _single_header(headers, "nmr-edge-request-id")
     if edge_request_id is not None and _is_header_safe_request_id(edge_request_id):
         edge_request_id_percent_encoded = quote(edge_request_id, safe="")
-        response_facts += f"; {edge_request_id_percent_encoded=}"
-    provider_event = "provider_endpoint_non_success_response"
-    event_logging.server_a_non_success_response(f"{provider_event=}; {response_facts}")
+    event_logging.emit(
+        _events.ProviderEndpointNonSuccessResponse(
+            http_status=http_status,
+            server_a_request_instance=server_a_request_instance,
+            edge_request_id_percent_encoded=edge_request_id_percent_encoded,
+        )
+    )
     if problem is not None and problem.diagnostic is not None:
         api_problem_diagnostic = problem.diagnostic
-        provider_event = "provider_endpoint_problem_diagnostic"
-        event_logging.server_a_problem_diagnostic(
-            f"{provider_event=}; {response_facts}; {api_problem_diagnostic.code=}; "
-            # repr preserves freeform diagnostic text on one log line.
-            f"{api_problem_diagnostic.detail=!r}"
+        event_logging.emit(
+            _events.ProviderEndpointProblemDiagnostic(
+                http_status=http_status,
+                server_a_request_instance=server_a_request_instance,
+                edge_request_id_percent_encoded=edge_request_id_percent_encoded,
+                problem_code=str(api_problem_diagnostic.code),
+                problem_detail=str(api_problem_diagnostic.detail),
+            )
         )
 
 

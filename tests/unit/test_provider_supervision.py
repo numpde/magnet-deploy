@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+import magnet_provider.provider_events as _events
 from magnet_provider.provider_status import (
     ProviderStatusBoard,
     StatusPublishError,
@@ -274,8 +275,8 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
                 force_close=AsyncMock(),
             )
 
-        event_logging.status_publish_failed.assert_called_once_with(
-            "provider_event='status_publish_failed'"
+        event_logging.emit.assert_called_once_with(
+            _events.StatusPublishFailed()
         )
 
     async def test_operation_timeout_is_not_reported_as_drain_expiry(self) -> None:
@@ -299,10 +300,9 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
                 force_close=AsyncMock(),
             )
 
-        event_logging.provider_operations_failed.assert_called_once_with(
-            "provider_event='provider_operations_failed'"
+        event_logging.emit.assert_called_once_with(
+            _events.ProviderOperationsFailed()
         )
-        event_logging.shutdown_forced.assert_not_called()
 
     async def test_raw_failure_is_preserved_after_fatal_publication(self) -> None:
         stop = asyncio.Event()
@@ -330,8 +330,8 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(raised.exception, failure)
         status.publish_stopping.assert_called_once_with()
         status.publish_fatal.assert_called_once_with()
-        event_logging.provider_operations_failed.assert_called_once_with(
-            "provider_event='provider_operations_failed'"
+        event_logging.emit.assert_called_once_with(
+            _events.ProviderOperationsFailed()
         )
 
     async def test_fatal_status_failure_does_not_replace_operation_failure(self) -> None:
@@ -359,8 +359,12 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIs(raised.exception, failure)
-        event_logging.status_publish_failed.assert_called_once_with(
-            "provider_event='status_publish_failed'"
+        self.assertEqual(
+            [item.args[0] for item in event_logging.emit.call_args_list],
+            [
+                _events.ProviderOperationsFailed(),
+                _events.StatusPublishFailed(),
+            ],
         )
 
     async def test_stopped_operation_cancellation_is_classified(self) -> None:
@@ -384,8 +388,8 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
                 force_close=AsyncMock(),
             )
 
-        event_logging.provider_operations_failed.assert_called_once_with(
-            "provider_event='provider_operations_failed'"
+        event_logging.emit.assert_called_once_with(
+            _events.ProviderOperationsFailed()
         )
 
     async def test_stop_during_waiter_join_still_publishes_stopping(self) -> None:
@@ -462,8 +466,8 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             events, ["forced_close", "cutoff_observed", "operation_joined"]
         )
-        event_logging.shutdown_forced.assert_called_once_with(
-            "provider_event='shutdown_forced'"
+        event_logging.emit.assert_called_once_with(
+            _events.ShutdownForced()
         )
 
     async def test_owner_cancellation_forces_close_and_joins_operation(self) -> None:
@@ -623,8 +627,4 @@ def _status_board(stop_event: asyncio.Event) -> Mock:
 
 
 def _event_logging() -> Mock:
-    return Mock(
-        status_publish_failed=Mock(),
-        shutdown_forced=Mock(),
-        provider_operations_failed=Mock(),
-    )
+    return Mock(emit=Mock())

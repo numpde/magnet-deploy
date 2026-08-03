@@ -4,33 +4,42 @@ Provider event logging policy
 Fundamental separation
 ----------------------
 
-Operational code owns facts. Logging policy owns disposition.
+Operational code extracts reviewed scalar facts. The event catalogue owns
+stable identity, approved fact labels and order, and exact rendering. Logging
+policy owns disposition.
 
-An event producer knows what happened and which bounded evidence belongs to
-that event. It must not decide locally whether the event is DEBUG, INFO,
-WARNING, or deliberately suppressed. Those choices change for operational
-reasons independently of the behavior that produces the facts.
+An event producer knows what happened and extracts the bounded scalar evidence
+that belongs to that event. It must not decide locally how those facts are
+named or rendered, or whether the event is DEBUG, INFO, WARNING, or ERROR.
+Those contracts change for different reasons and have distinct owners.
 
 The separation is:
 
     event producer
-        constructs one stable event from facts it owns
+        constructs one typed occurrence from scalar facts it owns
+
+    provider_events.py
+        owns event identity, fact schema, labels, order, and rendering
 
     ProviderEventLogging.load()
-        selects the current callable for each event category
+        snapshots the current destination for every occurrence type
 
-    selected callable
-        emits the event at its reviewed severity or consumes it as a no-op
+    ProviderEventLogging.emit()
+        renders the occurrence and invokes its snapshotted destination
 
 Call sites therefore say:
 
-    event_logging.server_a_non_success_response(message)
-    event_logging.server_a_problem_diagnostic(message)
+    event_logging.emit(
+        ProviderEndpointNonSuccessResponse(
+            http_status=response.status_code,
+            server_a_request_instance=request_instance,
+        )
+    )
 
 They do not say:
 
     logger.info(message)
-    logger.debug(message)
+    event_logging.provider_endpoint_non_success_response(message)
 
 This is a separation of concerns, not syntax preference. Scattered logger
 method calls make every producer a second logging-policy authority. Storing a
@@ -44,7 +53,7 @@ One conceptual event produces one atomic log record. Facts that require
 independent severity or suppression are separate event categories, even when
 they originate from the same response.
 
-The provider HTTP boundary currently distinguishes:
+The provider HTTP boundary distinguishes:
 
     provider_endpoint_non_success_response
         status and safe request correlation
@@ -56,9 +65,16 @@ The diagnostic is observational. Missing or unusable diagnostic text cannot
 erase an authoritative lifecycle outcome. Presentation fields do not control
 lifecycle classification.
 
-Each record remains one physical line. Splitting one event across several log
-calls would allow concurrent responses to interleave and would sever the
-association among its facts.
+Each record remains one physical line. The central scalar renderer escapes
+free-form strings and has no fallback for arbitrary objects. Splitting one
+event across several log calls would allow concurrent responses to interleave
+and would sever the association among its facts.
+
+The provider and interpreter namespaces are explicit parts of event identity.
+Only interpreter route selection and endpoint failure use
+``interpreter_event``; every other occurrence uses ``provider_event``. Event
+codes are explicit operator contracts, not values derived from Python class
+names.
 
 Freshness boundary
 ------------------
@@ -85,24 +101,24 @@ Logging policy does not validate, sanitize, or promote evidence. The event
 producer still owns:
 
 - semantic classification;
-- bounded and single-line rendering;
+- extraction of already-reviewed scalar facts;
 - provenance and audience restrictions;
 - safe correlation;
 - exclusion of secrets and private scientific input.
 
-Selecting INFO instead of DEBUG cannot make unsafe text suitable for logging.
-Selecting the no-op callable cannot make unnecessary parsing or projection
-useful.
+The event catalogue rejects non-scalar carriers and owns single-line
+rendering. This does not make arbitrary text safe: selecting INFO instead of
+DEBUG cannot make unsafe evidence suitable for an occurrence.
 
 Good practice
 -------------
 
-- Add an event category with its first real producer and operator use.
-- Keep the event name and fact projection stable across policy changes.
+- Add a concrete occurrence with its first real producer and operator use.
+- Keep event identity and the scalar fact schema stable across policy changes.
 - Load one coherent policy snapshot at a named observation or work boundary.
 - Use separate event categories when facts need independent disposition.
-- Keep callable signatures narrow: one already-rendered event string.
-- Keep severity and suppression choices in ProviderEventLogging.load().
+- Keep occurrence constructors narrow: reviewed scalar facts only.
+- Keep severity choices in ProviderEventLogging.
 - Explain a non-obvious freshness boundary and its replacement condition.
 
 Bad practice
@@ -110,6 +126,9 @@ Bad practice
 
 - Calling logger.debug(), logger.info(), or logger.warning() ad hoc in event
   producers.
+- Spelling event codes, operator labels, or rendered fragments in producers.
+- Passing requests, responses, commands, receipts, exceptions, or mappings to
+  event occurrences.
 - Copying levels into constants beside each call site.
 - Storing levels only to translate them immediately through a generic emitter.
 - Combining independently configurable facts into one record.
@@ -117,16 +136,19 @@ Bad practice
 - Reloading policy independently for related records from one observation.
 - Loading expensive policy synchronously from the log-emission path.
 - Treating optional diagnostic shape as authority for lifecycle behavior.
-- Adding a general logging framework, registry, or schema without a first real
-  consumer.
+- Adding a general event bus, dynamic registry, generated constructor, or
+  source-object projection language.
 
 Current authority
 -----------------
 
 The implemented authority and first consumer are in:
 
+    magnet_provider/provider_events.py
+        ProviderEvent and the complete typed occurrence catalogue
+
     magnet_provider/provider_event_logging.py
-        ProviderEventLogging
+        default disposition and ProviderEventLogging snapshots
 
     magnet_provider/provider_http.py
         _report_non_success_response

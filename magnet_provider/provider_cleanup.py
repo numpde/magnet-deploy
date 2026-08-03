@@ -8,6 +8,7 @@ import signal
 
 import httpx
 
+import magnet_provider.provider_events as _events
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.analysis_lane_service import AnalysisLaneService
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
@@ -35,16 +36,23 @@ def report_cleanup_failure(
     if failure_key in failures:
         return
     failures.add(failure_key)
-    provider_event = "cleanup_failed"
-    message = f"{provider_event=}; {operation=}"
-    if reason is not None:
-        message += f"; {reason=}"
-    if identity is not None and resource_name is not None:
-        message += (
-            f"; {identity.implementation_ref=}; "
-            f"{identity.analysis_kind_ref=}; {resource_name=}"
+    event_logging.emit(
+        _events.CleanupFailed(
+            operation=operation,
+            reason=reason,
+            implementation_ref=(
+                None
+                if identity is None or resource_name is None
+                else identity.implementation_ref
+            ),
+            analysis_kind_ref=(
+                None
+                if identity is None or resource_name is None
+                else identity.analysis_kind_ref
+            ),
+            resource_name=(None if identity is None else resource_name),
         )
-    event_logging.cleanup_failed(message)
+    )
 
 
 async def join_cleanup_task(task: asyncio.Task[None]) -> None:

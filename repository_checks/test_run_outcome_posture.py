@@ -60,6 +60,17 @@ class RunOutcomePostureTests(unittest.TestCase):
         declarations = {name: [] for name in _OUTCOME_NAMES}
         for source in _production_sources():
             for node in _parse(source).body:
+                # A typed occurrence may deliberately share the carrier's
+                # concise name without redeclaring the run-outcome contract.
+                if (
+                    source.name == "provider_events.py"
+                    and isinstance(node, ast.ClassDef)
+                    and any(
+                        isinstance(base, ast.Name) and base.id == "ProviderEvent"
+                        for base in node.bases
+                    )
+                ):
+                    continue
                 name = _declaration_name(node)
                 if name in declarations:
                     declarations[name].append(source.name)

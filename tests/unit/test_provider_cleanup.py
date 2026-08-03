@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 
+from magnet_provider.provider_events import CleanupFailed, render_provider_event
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.provider_cleanup import (
@@ -72,12 +73,12 @@ class ProviderCleanupEvidenceTests(unittest.TestCase):
                 ("second", "runtime", "generation_backend_close"),
             },
         )
-        self.assertEqual(event_logging.cleanup_failed.call_count, 4)
+        self.assertEqual(event_logging.emit.call_count, 4)
         self.assertNotIn(
             "ignored_reason",
             " ".join(
-                call.args[0]
-                for call in event_logging.cleanup_failed.call_args_list
+                render_provider_event(call.args[0])
+                for call in event_logging.emit.call_args_list
             ),
         )
 
@@ -136,7 +137,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertCountEqual(events[1:], ["first_interrupt", "second_interrupt"])
         self.assertCountEqual(
-            [call.args[0] for call in event_logging.cleanup_failed.call_args_list],
+            _event_messages(event_logging),
             [
                 "provider_event='cleanup_failed'; operation='server_http_close'",
                 (
@@ -189,7 +190,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             failures=set(),
         )
 
-        messages = [call.args[0] for call in event_logging.cleanup_failed.call_args_list]
+        messages = _event_messages(event_logging)
         self.assertCountEqual(
             messages,
             [
@@ -256,7 +257,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(events.index("second_store"), events.index("first_store"))
         self.assertLess(max(store_indices), events.index("signal:SIGTERM"))
         self.assertEqual(events[-2:], ["signal:SIGTERM", "signal:SIGINT"])
-        message = event_logging.cleanup_failed.call_args.args[0]
+        message = _event_messages(event_logging)[-1]
         self.assertIn("operation='terminal_intent_store_close'", message)
         self.assertIn("reason='filesystem_unavailable'", message)
 
@@ -294,7 +295,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("second_close", events)
         self.assertIn("first_store", events)
         loop.remove_signal_handler.assert_called_once_with(signal.SIGINT)
-        messages = [call.args[0] for call in event_logging.cleanup_failed.call_args_list]
+        messages = _event_messages(event_logging)
         self.assertIn(
             "provider_event='cleanup_failed'; operation='server_http_close'",
             messages,
@@ -328,7 +329,7 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(events[-2:], ["second_store", "first_store"])
-        message = event_logging.cleanup_failed.call_args.args[0]
+        message = _event_messages(event_logging)[-1]
         self.assertEqual(
             message,
             (
@@ -366,8 +367,8 @@ class ProviderCleanupCampaignTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(events, [signal.SIGTERM, signal.SIGINT])
-        event_logging.cleanup_failed.assert_called_once_with(
-            "provider_event='cleanup_failed'; operation='signal_handler_remove'"
+        event_logging.emit.assert_called_once_with(
+            CleanupFailed(operation="signal_handler_remove")
         )
 
     async def test_httpx_close_failure_still_blocks_later_sends(self) -> None:
@@ -513,7 +514,14 @@ class _Service:
 
 
 def _event_logging() -> Mock:
-    return Mock(cleanup_failed=Mock())
+    return Mock(emit=Mock())
+
+
+def _event_messages(event_logging: Mock) -> list[str]:
+    return [
+        render_provider_event(call.args[0])
+        for call in event_logging.emit.call_args_list
+    ]
 
 
 class _CloseFailingTransport(httpx.AsyncBaseTransport):

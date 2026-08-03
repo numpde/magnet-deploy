@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 from typing import Generic, Protocol, TypeVar
 
+import magnet_provider.provider_events as _events
 from magnet_provider.attempt_outcome import (
     AttemptOutcomeError,
     require_failure_message,
@@ -230,7 +231,7 @@ async def interpret(
     capability: InterpretationCapability[T],
     endpoints: tuple[InterpreterEndpoint, ...],
     interpretation_timeout_seconds: float,
-    report_endpoint_failure: Callable[[str], None],
+    report_endpoint_failure: Callable[[_events.InterpreterEndpointFailed], None],
 ) -> InterpretationResult[T]:
     """Return one typed interpretation using bounded repair and fallback.
 
@@ -371,23 +372,23 @@ async def interpret(
 
 
 def _report_endpoint_failure(
-    report: Callable[[str], None],
+    report: Callable[[_events.InterpreterEndpointFailed], None],
     configuration_id: str,
     *,
     failure_kind: str,
     failure_reason: str,
     failure_state: str | None = None,
 ) -> None:
-    """Render validated endpoint identity and closed facts for its destination."""
+    """Project validated endpoint identity and closed facts for its destination."""
 
-    interpreter_event = "endpoint_failed"
-    message = (
-        f"{interpreter_event=}; {configuration_id=}; {failure_kind=}; "
-        f"{failure_reason=}"
+    report(
+        _events.InterpreterEndpointFailed(
+            configuration_id=configuration_id,
+            failure_kind=failure_kind,
+            failure_reason=failure_reason,
+            failure_state=failure_state,
+        )
     )
-    if failure_state is not None:
-        message += f"; {failure_state=}"
-    report(message)
 
 
 def _require_failure_reason(reason: object, /) -> str:

@@ -55,6 +55,17 @@ class AnalysisContractPostureTests(unittest.TestCase):
         for source in _production_sources():
             tree = _parse(source)
             for node in tree.body:
+                # A typed occurrence may deliberately share the carrier's
+                # concise name without redeclaring the analysis contract.
+                if (
+                    source.name == "provider_events.py"
+                    and isinstance(node, ast.ClassDef)
+                    and any(
+                        isinstance(base, ast.Name) and base.id == "ProviderEvent"
+                        for base in node.bases
+                    )
+                ):
+                    continue
                 name = _declaration_name(node)
                 if name in declarations:
                     declarations[name].append(
