@@ -1,4 +1,4 @@
-"""Reject repeated field labels in structured provider event text."""
+"""Keep provider event projection explicit, typed, and catalogue-owned."""
 
 from __future__ import annotations
 
@@ -6,127 +6,93 @@ import ast
 from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
-import re
 import textwrap
 import unittest
 
 
-_FIELD_NAME = r"[a-z][a-z0-9_]*"
-_INTERPOLATED_FIELD = re.compile(rf"(?P<name>{_FIELD_NAME})=$")
-_LITERAL_FIELD = re.compile(
-    rf"(?:^|[ ;])(?P<name>{_FIELD_NAME})="
-    r"(?P<value>[a-zA-Z0-9][a-zA-Z0-9_.:-]*)"
-    r"(?=$|[ ;])"
-)
-_PERCENT_FIELD = re.compile(
-    rf"(?:^|[ ;])(?P<name>{_FIELD_NAME})="
-    r"(?P<placeholder>%[-+0 #]*\d*(?:\.\d+)?[diouxXeEfFgGcrsa])"
-)
+_CATALOGUE_PATH = Path("magnet_provider/provider_events.py")
+_GENERIC_SERIALIZERS = frozenset({"asdict", "astuple", "vars"})
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _Finding:
     path: Path
     line: int
-    field: str
-    shape: str
+    reason: str
 
     def diagnostic(self) -> str:
-        return (
-            f"{self.path}:{self.line}: structured event field {self.field!r} "
-            f"repeats its label in {self.shape}; render the owning expression "
-            "with debug f-string syntax"
-        )
+        return f"{self.path}:{self.line}: {self.reason}"
 
 
-def _is_debug_expression(
-    source: str,
-    formatted: ast.FormattedValue,
-) -> bool:
-    """Recognize ``{expression=}`` without relying on version-specific AST spans."""
+def _call_name(node: ast.Call) -> str | None:
+    function = node.func
+    if isinstance(function, ast.Name):
+        return function.id
+    if isinstance(function, ast.Attribute):
+        return function.attr
+    return None
 
-    value = formatted.value
-    if value.lineno != value.end_lineno or formatted.conversion != ord("r"):
-        return False
-    line = source.splitlines()[value.lineno - 1].encode("utf-8")
+
+def _is_descriptor_selector(node: ast.expr) -> bool:
+    if isinstance(node, ast.Attribute):
+        return True
     return (
-        line[value.col_offset - 1 : value.col_offset] == b"{"
-        and line[value.end_col_offset : value.end_col_offset + 1] == b"="
+        isinstance(node, ast.Call)
+        and _call_name(node) == "path"
+        and not node.keywords
+        and bool(node.args)
+        and all(_is_descriptor_selector(argument) for argument in node.args)
     )
-
-
-def _interpolation_findings(
-    path: Path,
-    source: str,
-    joined: ast.JoinedStr,
-) -> list[_Finding]:
-    findings: list[_Finding] = []
-    for literal, formatted in zip(joined.values, joined.values[1:], strict=False):
-        if not (
-            isinstance(literal, ast.Constant)
-            and isinstance(literal.value, str)
-            and isinstance(formatted, ast.FormattedValue)
-        ):
-            continue
-        match = _INTERPOLATED_FIELD.search(literal.value)
-        if match is None:
-            continue
-        field = match.group("name")
-        if _is_debug_expression(source, formatted):
-            continue
-        expression = ast.unparse(formatted.value)
-        shape = (
-            "same-name interpolation"
-            if expression == field
-            else f"interpolation of {expression!r}"
-        )
-        findings.append(
-            _Finding(
-                path=path,
-                line=formatted.lineno,
-                field=field,
-                shape=shape,
-            )
-        )
-    return findings
-
-
-def _constant_findings(path: Path, literal: ast.Constant) -> list[_Finding]:
-    if not isinstance(literal.value, str):
-        return []
-    findings = [
-        _Finding(
-            path=path,
-            line=literal.lineno + literal.value[: match.start()].count("\n"),
-            field=match.group("name"),
-            shape=f"literal assignment to {match.group('value')!r}",
-        )
-        for match in _LITERAL_FIELD.finditer(literal.value)
-    ]
-    findings.extend(
-        _Finding(
-            path=path,
-            line=literal.lineno + literal.value[: match.start()].count("\n"),
-            field=match.group("name"),
-            shape=f"percent placeholder {match.group('placeholder')!r}",
-        )
-        for match in _PERCENT_FIELD.finditer(literal.value)
-    )
-    return findings
 
 
 def _findings(path: Path, source: str) -> list[_Finding]:
     tree = ast.parse(source, filename=str(path))
     findings: list[_Finding] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.JoinedStr):
-            findings.extend(_interpolation_findings(path, source, node))
-        elif isinstance(node, ast.Constant):
-            findings.extend(_constant_findings(path, node))
-    return sorted(
-        findings,
-        key=lambda finding: (finding.line, finding.field, finding.shape),
-    )
+        if isinstance(node, ast.Call):
+            name = _call_name(node)
+            if name in _GENERIC_SERIALIZERS:
+                findings.append(
+                    _Finding(
+                        path=path,
+                        line=node.lineno,
+                        reason="provider events must not generically serialize objects",
+                    )
+                )
+            if name in {"source", "path"} and path == _CATALOGUE_PATH:
+                if node.keywords or not node.args or not all(
+                    _is_descriptor_selector(argument) for argument in node.args
+                ):
+                    findings.append(
+                        _Finding(
+                            path=path,
+                            line=node.lineno,
+                            reason=(
+                                "event selectors must use actual member descriptors"
+                            ),
+                        )
+                    )
+            if name == "_from_facts" and path != _CATALOGUE_PATH:
+                findings.append(
+                    _Finding(
+                        path=path,
+                        line=node.lineno,
+                        reason="custom event projection belongs in provider_events.py",
+                    )
+                )
+        elif (
+            isinstance(node, ast.Attribute)
+            and node.attr == "__dict__"
+            and path == _CATALOGUE_PATH
+        ):
+            findings.append(
+                _Finding(
+                    path=path,
+                    line=node.lineno,
+                    reason="provider event projection must not inspect __dict__",
+                )
+            )
+    return sorted(findings, key=lambda finding: (finding.line, finding.reason))
 
 
 def _package_source_paths(
@@ -166,88 +132,76 @@ def _provider_source_paths() -> tuple[tuple[Path, Path], ...]:
 
 
 class StructuredEventFactPostureTests(unittest.TestCase):
-    def test_detector_flags_same_name_interpolation(self) -> None:
+    def test_detector_rejects_strings_and_generic_serialization(self) -> None:
         findings = _findings(
-            Path("example.py"),
-            'message = f"configuration_id={configuration_id} "',
-        )
+            _CATALOGUE_PATH,
+            textwrap.dedent(
+                """
+                class UnsafeEvent(InformationalEvent):
+                    input = source("job_ref")
 
+                    @classmethod
+                    def observe(cls, value):
+                        return cls._from_facts(asdict(value))
+                """
+            ),
+        )
         self.assertEqual(
-            [(1, "configuration_id", "same-name interpolation")],
-            [(finding.line, finding.field, finding.shape) for finding in findings],
+            {finding.reason for finding in findings},
+            {
+                "event selectors must use actual member descriptors",
+                "provider events must not generically serialize objects",
+            },
         )
 
-    def test_detector_flags_differently_named_interpolation(self) -> None:
-        findings = _findings(
-            Path("example.py"),
-            'message = f"reason={error.stage!r}"',
-        )
-
+    def test_detector_accepts_descriptor_paths_and_explicit_facts(self) -> None:
         self.assertEqual(
-            [(1, "reason", "interpolation of 'error.stage'")],
-            [(finding.line, finding.field, finding.shape) for finding in findings],
-        )
+            _findings(
+                _CATALOGUE_PATH,
+                textwrap.dedent(
+                    """
+                    class SafeEvent(InformationalEvent):
+                        selection = source(
+                            path(SelectedJob.input_facts, InputFacts.job_ref)
+                        )
 
-    def test_detector_flags_literal_assignment(self) -> None:
-        findings = _findings(
-            Path("example.py"),
-            'message = "interpreter_event=endpoint_failed; ready=true"',
-        )
-
-        self.assertEqual(
-            [
-                (1, "interpreter_event", "literal assignment to 'endpoint_failed'"),
-                (1, "ready", "literal assignment to 'true'"),
-            ],
-            [(finding.line, finding.field, finding.shape) for finding in findings],
-        )
-
-    def test_detector_flags_percent_placeholder(self) -> None:
-        findings = _findings(
-            Path("example.py"),
-            'message = "provider_attempt_key=%s; retry_count=%d"',
-        )
-
-        self.assertEqual(
-            [
-                (1, "provider_attempt_key", "percent placeholder '%s'"),
-                (1, "retry_count", "percent placeholder '%d'"),
-            ],
-            [(finding.line, finding.field, finding.shape) for finding in findings],
-        )
-
-    def test_detector_accepts_debug_f_string_fields(self) -> None:
-        source = textwrap.dedent(
-            """
-            message = (
-                f"{interpreter_event=}; "
-                f"{configuration_id=}; "
-            )
-            """
-        )
-
-        self.assertEqual([], _findings(Path("example.py"), source))
-
-    def test_detector_accepts_debug_attribute_expressions(self) -> None:
-        self.assertEqual(
+                        @classmethod
+                        def observe(cls, value):
+                            return cls._from_facts((EventFact("reason", value),))
+                    """
+                ),
+            ),
             [],
-            _findings(Path("example.py"), 'note = "µ"; message = f"{error.stage=}"'),
         )
 
-    def test_provider_events_do_not_repeat_structured_field_labels(self) -> None:
+    def test_detector_rejects_custom_projection_outside_catalogue(self) -> None:
+        findings = _findings(
+            Path("magnet_provider/controller.py"),
+            "event = AttemptStarted._from_facts(facts)",
+        )
+        self.assertEqual(
+            [finding.reason for finding in findings],
+            ["custom event projection belongs in provider_events.py"],
+        )
+
+    def test_provider_event_projection_is_structurally_explicit(self) -> None:
         findings = sorted(
-            [
+            (
                 finding
                 for display_path, path in _provider_source_paths()
                 for finding in _findings(
                     display_path,
                     path.read_text(encoding="utf-8"),
                 )
-            ],
-            key=lambda finding: (finding.path, finding.line, finding.field),
+            ),
+            key=lambda finding: (finding.path, finding.line, finding.reason),
         )
         if findings:
             self.fail(
-                "structured provider event fields with repeated labels:\n"
+                "provider event projection posture violations:\n"
                 + "\n".join(finding.diagnostic() for finding in findings)
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
