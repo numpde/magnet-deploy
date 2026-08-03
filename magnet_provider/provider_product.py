@@ -49,18 +49,23 @@ class DecodedProviderPolicy:
                     "implementation policy must be an AnalysisLanePolicy"
                 )
             refs.append(implementation_ref)
-        _require_unique(tuple(refs), "decoded implementation refs")
+        _require_unique(
+            tuple(refs),
+            "provider product decoded implementation refs",
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class ConfiguredProvider:
-    """Carry configured shared policy and product-ordered lanes."""
+    """Carry the complete runtime product in configured lane order."""
 
+    product_id: str
     config_schema_id: str
     shared: ProviderSharedPolicy
     lanes: tuple[ConfiguredAnalysisLane, ...]
 
     def __post_init__(self) -> None:
+        _require_product_id(self.product_id)
         _require_config_schema_id(self.config_schema_id)
         if type(self.shared) is not ProviderSharedPolicy:
             raise TypeError("shared must be a ProviderSharedPolicy")
@@ -68,12 +73,9 @@ class ConfiguredProvider:
             raise TypeError("lanes must be a nonempty tuple")
         if any(type(lane) is not ConfiguredAnalysisLane for lane in self.lanes):
             raise TypeError("lanes must contain ConfiguredAnalysisLane values")
-        _require_unique(
-            tuple(
-                lane.implementation.identity.implementation_ref
-                for lane in self.lanes
-            ),
-            "configured implementation refs",
+        _require_unique_implementation_facts(
+            tuple(lane.implementation for lane in self.lanes),
+            owner="configured provider",
         )
 
 
@@ -96,12 +98,7 @@ class ProviderProduct:
     decode_policy: ProviderPolicyDecoder
 
     def __post_init__(self) -> None:
-        if (
-            type(self.product_id) is not str
-            or len(self.product_id) > _MAX_PRODUCT_ID_CHARACTERS
-            or _PRODUCT_ID.fullmatch(self.product_id) is None
-        ):
-            raise ValueError("product_id must be a bounded lower-snake identifier")
+        _require_product_id(self.product_id)
         if type(self.implementations) is not tuple or not self.implementations:
             raise TypeError("implementations must be a nonempty tuple")
         if any(
@@ -113,7 +110,10 @@ class ProviderProduct:
             )
         if not callable(self.decode_policy):
             raise TypeError("decode_policy must be callable")
-        _require_unique_product_facts(self)
+        _require_unique_implementation_facts(
+            self.implementations,
+            owner="provider product",
+        )
 
     def configure(self, raw: bytes, /) -> ConfiguredProvider:
         """Join decoded policy to this product's static implementations."""
@@ -139,6 +139,7 @@ class ProviderProduct:
             )
         policies_by_ref = dict(decoded.implementation_policies)
         return ConfiguredProvider(
+            product_id=self.product_id,
             config_schema_id=decoded.config_schema_id,
             shared=decoded.shared,
             lanes=tuple(
@@ -175,24 +176,37 @@ def provider_contract_inventory(product: ProviderProduct) -> bytes:
     )
 
 
-def _require_unique_product_facts(product: ProviderProduct) -> None:
+def _require_product_id(value: object) -> None:
+    if (
+        type(value) is not str
+        or len(value) > _MAX_PRODUCT_ID_CHARACTERS
+        or _PRODUCT_ID.fullmatch(value) is None
+    ):
+        raise ValueError("product_id must be a bounded lower-snake identifier")
+
+
+def _require_unique_implementation_facts(
+    implementations: tuple[AnalysisImplementation, ...],
+    *,
+    owner: str,
+) -> None:
     keys = tuple(
-        item.identity.implementation_ref for item in product.implementations
+        item.identity.implementation_ref for item in implementations
     )
     analysis_kinds = tuple(
-        item.identity.analysis_kind_ref for item in product.implementations
+        item.identity.analysis_kind_ref for item in implementations
     )
     state_slots = tuple(
-        item.terminal_state_slot for item in product.implementations
+        item.terminal_state_slot for item in implementations
     )
-    _require_unique(keys, "implementation refs")
-    _require_unique(analysis_kinds, "analysis kinds")
-    _require_unique(state_slots, "terminal state slots")
+    _require_unique(keys, f"{owner} implementation refs")
+    _require_unique(analysis_kinds, f"{owner} analysis kinds")
+    _require_unique(state_slots, f"{owner} terminal state slots")
 
 
 def _require_unique(values: tuple[str, ...], fact_name: str) -> None:
     if len(set(values)) != len(values):
-        raise ValueError(f"provider product {fact_name} must be unique")
+        raise ValueError(f"{fact_name} must be unique")
 
 
 def _require_config_schema_id(value: object) -> None:

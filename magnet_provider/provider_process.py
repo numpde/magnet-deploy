@@ -115,8 +115,7 @@ class _StartupValidationError(RuntimeError):
 async def _publish_provider_hello(
     pace: ProviderPace,
     *,
-    product: ProviderProduct,
-    policy: ProviderSharedPolicy,
+    configured: ConfiguredProvider,
     provider_ref: str,
     provider_client: ProviderHttpClient,
     stop_event: asyncio.Event,
@@ -125,7 +124,7 @@ async def _publish_provider_hello(
 
     while not stop_event.is_set():
         outcome = await provider_client.publish_hello(
-            _prepare_product_hello(product, policy, provider_ref)
+            _prepare_configured_provider_hello(configured, provider_ref)
         )
         # Each periodic response is a new observation. Load after the request so
         # a policy change is visible at the next completed publication
@@ -140,7 +139,10 @@ async def _publish_provider_hello(
             event_logging.provider_hello_published(
                 f"{provider_event=}; {accepted_at=}"
             )
-        if await pace(stop_event, policy.hello_publication_interval_seconds):
+        if await pace(
+            stop_event,
+            configured.shared.hello_publication_interval_seconds,
+        ):
             return 0
     return 0
 
@@ -170,7 +172,10 @@ async def _run_provider(
     stop_event = asyncio.Event()
     status_board = ProviderStatusBoard(
         STATUS_PATH,
-        tuple(item.identity.implementation_ref for item in product.implementations),
+        tuple(
+            lane.implementation.identity.implementation_ref
+            for lane in configured.lanes
+        ),
         stop_event,
     )
     loop = asyncio.get_running_loop()
@@ -219,8 +224,7 @@ async def _run_provider(
                 "hello",
                 partial(
                     _publish_provider_hello,
-                    product=product,
-                    policy=configured.shared,
+                    configured=configured,
                     provider_ref=credential.provider_ref,
                     provider_client=provider_client,
                     stop_event=stop_event,
@@ -294,56 +298,57 @@ async def _validate_startup(
 
     # This local name owns the established structured diagnostic field rendered
     # below; debug interpolation keeps its label mechanically checked.
-    plan, credential = _load_startup_inputs(
+    configured, credential = _load_startup_inputs(
         product,
         config_path,
         maximum_shutdown_drain_seconds=maximum_shutdown_drain_seconds,
     )
     # Preflight proves the same local trust and signing facts as runtime, but
     # deliberately leaves connection-pool ownership to runtime activation.
-    _load_server_tls_trust(plan.shared)
-    _prepare_provider_http_profile(plan.shared, credential)
-    _prepare_product_hello(product, plan.shared, credential.provider_ref)
+    _load_server_tls_trust(configured.shared)
+    _prepare_provider_http_profile(configured.shared, credential)
+    _prepare_configured_provider_hello(configured, credential.provider_ref)
     # Shared prerequisites precede implementation-owned reads in runtime too. This
     # keeps competing-invalid-input precedence identical without moving model
     # preparation ahead of retained-terminal recovery in the live path.
-    for spec in plan.lanes:
+    for spec in configured.lanes:
         validate_analysis_lane_startup(spec, credential)
     # A successful validation command is one completed observation. Load here,
     # after all checks, so failed preflight does not choose unused event policy.
     event_logging = ProviderEventLogging.load()
     provider_event = "startup_validated"
+    product_id = configured.product_id
+    config_schema_id = configured.config_schema_id
     event_logging.startup_validated(
-        f"{provider_event=}; {product.product_id=}; {plan.config_schema_id=}"
+        f"{provider_event=}; {product_id=}; {config_schema_id=}"
     )
     return 0
 
 
-def _prepare_product_hello(
-    product: ProviderProduct,
-    policy: ProviderSharedPolicy,
+def _prepare_configured_provider_hello(
+    configured: ConfiguredProvider,
     provider_ref: str,
 ) -> PreparedProviderHello:
-    """Read the product's current human-facing presentation in product order."""
+    """Read the current presentation in configured lane order."""
 
     offerings = tuple(
         ProviderHelloAnalysisOffering(
             analysis_kind_ref=(
-                implementation.identity.analysis_kind_ref
+                lane.implementation.identity.analysis_kind_ref
             ),
             description=_read_regular_file(
-                implementation.hello_description_path,
+                lane.implementation.hello_description_path,
                 maximum_bytes=(
                     4 * MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS
                 ),
             ).decode("utf-8"),
         )
-        for implementation in product.implementations
+        for lane in configured.lanes
     )
     return prepare_provider_hello(
         provider_ref=provider_ref,
-        display_name=policy.hello_display_name,
-        description=policy.hello_description,
+        display_name=configured.shared.hello_display_name,
+        description=configured.shared.hello_description,
         analysis_offerings=offerings,
     )
 

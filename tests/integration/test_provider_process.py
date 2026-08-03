@@ -72,7 +72,7 @@ from magnet_provider.provider_process import (
     _load_startup_inputs,
     _load_server_tls_trust,
     _load_signing_credential,
-    _prepare_product_hello,
+    _prepare_configured_provider_hello,
     _prepare_provider_http_profile,
     main,
     _publish_provider_hello,
@@ -91,6 +91,7 @@ from magnet_provider.provider_product import (
     DecodedProviderPolicy,
     ProviderProduct,
 )
+from magnet_provider.provider_status import ProviderStatusBoard
 from magnet_provider_products.default import PRODUCT
 from magnet_provider.startup_documents import (
     ProviderSigningCredential,
@@ -446,8 +447,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                     "INFO",
                     {
                         "provider_event": "startup_validated",
-                        "product.product_id": "default",
-                        "plan.config_schema_id": (
+                        "product_id": "default",
+                        "config_schema_id": (
                             "magnet.provider.process.config.v1-2"
                         ),
                     },
@@ -473,7 +474,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.provider_process._prepare_provider_http_profile",
             side_effect=record("profile", object()),
         ), patch(
-            "magnet_provider.provider_process._prepare_product_hello",
+            "magnet_provider.provider_process._prepare_configured_provider_hello",
             side_effect=record("hello", object()),
         ), patch(
             "magnet_provider.provider_process.validate_analysis_lane_startup",
@@ -814,23 +815,23 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
-    def test_hello_preparation_reloads_descriptions_in_product_order(self) -> None:
+    def test_hello_preparation_reloads_descriptions_in_configured_order(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             paths = (root / "first.md", root / "second.md")
             for path, text in zip(paths, ("first old", "second old"), strict=True):
                 path.write_text(text, encoding="utf-8")
-            product = _product_with_hello_descriptions(paths)
-            first = _prepare_product_hello(
-                product,
-                _shared_policy(drain_timeout=330),
+            configured = _multi_implementation_plan(
+                _product_with_hello_descriptions(paths)
+            )
+            first = _prepare_configured_provider_hello(
+                configured,
                 _signing_credential().provider_ref,
             )
             for path, text in zip(paths, ("first new", "second new"), strict=True):
                 path.write_text(text, encoding="utf-8")
-            second = _prepare_product_hello(
-                product,
-                _shared_policy(drain_timeout=330),
+            second = _prepare_configured_provider_hello(
+                configured,
                 _signing_credential().provider_ref,
             )
 
@@ -848,14 +849,13 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         pace = AsyncMock(side_effect=(False, True))
         stop = asyncio.Event()
         with patch(
-            "magnet_provider.provider_process._prepare_product_hello",
+            "magnet_provider.provider_process._prepare_configured_provider_hello",
             return_value=sentinel.command,
         ):
             with self.assertLogs("magnet_provider", logging.INFO) as logs:
                 result = await _publish_provider_hello(
                     pace,
-                    product=_product(),
-                    policy=_shared_policy(drain_timeout=330),
+                    configured=_process_plan(drain_timeout=330),
                     provider_ref=_signing_credential().provider_ref,
                     provider_client=client,
                     stop_event=stop,
@@ -879,13 +879,18 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
-    async def test_runtime_opens_every_store_before_starting_lanes(self) -> None:
-        product = _multi_implementation_product()
-        probe = _MultiLaneAssemblyProbe(product)
+    async def test_runtime_membership_and_order_come_from_configured_lanes(self) -> None:
+        configured_product = _multi_implementation_product()
+        probe = _MultiLaneAssemblyProbe(configured_product)
+        static_product = replace(
+            configured_product,
+            implementations=tuple(reversed(configured_product.implementations)),
+        )
         result = await _run_multi_lane_provider(
-            product,
+            static_product,
             probe.plan,
             probe.open_store,
+            probe.open_status_board,
             probe.run_operations,
         )
         self.assertEqual(result, 0)
@@ -916,6 +921,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             for item in product.implementations
         )
         plan = ConfiguredProvider(
+            "multi_fixture",
             "fixture.config.v1",
             _shared_policy(drain_timeout=330),
             lanes,
@@ -931,7 +937,7 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
         ), patch(
             "magnet_provider.provider_process._prepare_provider_http_profile"
         ), patch(
-            "magnet_provider.provider_process._prepare_product_hello"
+            "magnet_provider.provider_process._prepare_configured_provider_hello"
         ), patch(
             "magnet_provider.provider_process.validate_analysis_lane_startup",
             prepare,
@@ -1667,7 +1673,9 @@ def _startup_patches(
             return_value=_TrackedCloseOwner("server", events=events)
         ),
         ProviderHttpClient=Mock(return_value=_TrackedProviderClient(events)),
-        _prepare_product_hello=Mock(return_value=sentinel.hello_command),
+        _prepare_configured_provider_hello=Mock(
+            return_value=sentinel.hello_command
+        ),
         FileTerminalIntentStore=Mock(side_effect=construct_terminal_store),
         _recover_terminal_intent=AsyncMock(
             side_effect=lambda **_arguments: events.append("terminal_recovery")
@@ -1678,6 +1686,7 @@ def _startup_patches(
 def _multi_lane_runtime_patches(
     plan: ConfiguredProvider,
     open_store: object,
+    open_status_board: object,
     run_operations: object,
 ):
     return _process_patches_with_status(
@@ -1688,6 +1697,7 @@ def _multi_lane_runtime_patches(
         ProviderHttpClient=Mock(
             return_value=_TrackedProviderClient([])
         ),
+        ProviderStatusBoard=Mock(side_effect=open_status_board),
         FileTerminalIntentStore=open_store,
         run_process_operations=run_operations,
     )
@@ -1704,6 +1714,17 @@ class _MultiLaneAssemblyProbe:
         self._remaining_stores = iter(self.stores)
         self.opened_paths: list[str] = []
         self.lane_start_open_counts: list[int] = []
+        self.status_memberships: list[tuple[str, ...]] = []
+        self.operation_names: list[tuple[str, ...]] = []
+
+    def open_status_board(
+        self,
+        path: Path,
+        implementation_refs: tuple[str, ...],
+        stop_event: asyncio.Event,
+    ) -> ProviderStatusBoard:
+        self.status_memberships.append(implementation_refs)
+        return ProviderStatusBoard(path, implementation_refs, stop_event)
 
     def open_store(self, path: Path, **_arguments: object) -> object:
         self.opened_paths.append(path.name)
@@ -1713,11 +1734,22 @@ class _MultiLaneAssemblyProbe:
         self, _pace: object, *, operations: object, **_arguments: object
     ) -> int:
         self.lane_start_open_counts.append(len(self.opened_paths))
+        self.operation_names.append(
+            tuple(name for name, _operation in cast(tuple, operations))
+        )
         return 0
 
     def assert_evidence(self, test: unittest.TestCase) -> None:
         test.assertEqual(self.opened_paths, self._expected_paths())
         test.assertEqual(self.lane_start_open_counts, [2])
+        test.assertEqual(
+            self.status_memberships,
+            [("fixture", "fixture_two")],
+        )
+        test.assertEqual(
+            self.operation_names,
+            [("fixture", "fixture_two", "hello")],
+        )
         test.assertEqual(self.close_events, ["second_close", "first_close"])
 
     @staticmethod
@@ -2027,7 +2059,9 @@ class _MultiLaneCutoffProbe:
                     hello_published=self.hello_published,
                 )
             ),
-            "_prepare_product_hello": Mock(return_value=sentinel.hello_command),
+            "_prepare_configured_provider_hello": Mock(
+                return_value=sentinel.hello_command
+            ),
             "FileTerminalIntentStore": Mock(side_effect=tuple(self.stores.values())),
             "_prepare_lane_activation": Mock(side_effect=self.prepare_activation),
         }
@@ -2068,11 +2102,17 @@ async def _run_multi_lane_provider(
     product: ProviderProduct,
     plan: ConfiguredProvider,
     open_store: object,
+    open_status_board: object,
     run_operations: object,
 ) -> int:
     loop = asyncio.get_running_loop()
     with (
-        _multi_lane_runtime_patches(plan, open_store, run_operations),
+        _multi_lane_runtime_patches(
+            plan,
+            open_store,
+            open_status_board,
+            run_operations,
+        ),
         patch.object(loop, "add_signal_handler"),
         patch.object(loop, "remove_signal_handler"),
     ):
@@ -2095,6 +2135,7 @@ async def _second_store_failure_evidence(
             product,
             _multi_implementation_plan(product),
             open_store,
+            ProviderStatusBoard,
             run_operations,
         )
     except RuntimeError as error:
@@ -2244,6 +2285,7 @@ def _multi_implementation_plan(
     product: ProviderProduct,
 ) -> ConfiguredProvider:
     return ConfiguredProvider(
+        product.product_id,
         "fixture.config.v1",
         _shared_policy(drain_timeout=330),
         tuple(
@@ -2432,6 +2474,7 @@ def _process_plan(
     if spec is None:
         spec = _lane_spec(E01_IMPLEMENTATION, _lane_policy(), Mock())
     return ConfiguredProvider(
+        product_id="fixture",
         config_schema_id="fixture.config.v1",
         shared=_shared_policy(drain_timeout=drain_timeout),
         lanes=(spec,),

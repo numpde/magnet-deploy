@@ -267,6 +267,7 @@ class HeterogeneousBindingCompositionTests(unittest.IsolatedAsyncioTestCase):
     def test_product_configure_restores_static_product_order(self) -> None:
         configured = _configured_provider()
 
+        self.assertEqual(configured.product_id, PRODUCT.product_id)
         for lane, implementation in zip(
             configured.lanes, PRODUCT.implementations, strict=True
         ):

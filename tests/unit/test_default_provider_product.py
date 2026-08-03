@@ -35,6 +35,7 @@ class DefaultProviderProductTests(unittest.TestCase):
         self.assertEqual(
             configured.config_schema_id, "magnet.provider.process.config.v1-2"
         )
+        self.assertEqual(configured.product_id, "default")
         self.assertIs(configured.lanes[0].implementation, E01_IMPLEMENTATION)
 
     def test_importing_the_product_acquires_no_resources(self) -> None:

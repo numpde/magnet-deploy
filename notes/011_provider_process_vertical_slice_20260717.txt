@@ -79,7 +79,8 @@ Current, implemented boundaries:
   process-status projection.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
   implementation tuple selected for one provider product and joins decoded
-  policy by implementation ref into product-ordered configured lanes.
+  policy by implementation ref into `ConfiguredProvider`, the sole runtime
+  authority for product identity, shared policy, and product-ordered lanes.
 - `~/repos/magnet-deploy/products/default/provider/magnet_provider_products/default/__init__.py`
   is the production composition root and selects the E01 implementation.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
@@ -679,14 +680,15 @@ that lane prepares after retained-terminal recovery; preflight prepares every
 implementation immediately.
 
 Each implementation names its `about/hello.md` presentation file.
-The publisher rereads those files in product order for every complete hello;
+The publisher rereads those files in configured lane order for every complete hello;
 hello delivery is best-effort presence evidence and does not gate lane
 readiness.
 
 The process policy identifies the selected product and keys every generic lane
 policy by implementation ref. Its decoder receives only the expected product
 id and implementation refs and returns policy only; `ProviderProduct` performs
-the sole join to static implementation objects. Required values have no ambient
+the sole join to static implementation objects, after which `ConfiguredProvider`
+owns every runtime product-shaped decision. Required values have no ambient
 fallback or guessed default. E01 kind, prompts, result policy, UDS path,
 artifacts, device, and protocol limits remain code or deployment facts at their
 existing owners.

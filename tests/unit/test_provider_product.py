@@ -106,6 +106,34 @@ def _configured_lane(
     )
 
 
+def _duplicate_implementation_cases(
+) -> tuple[tuple[tuple[AnalysisImplementation, AnalysisImplementation], str], ...]:
+    first = _implementation()
+    return (
+        (
+            (first, _implementation(analysis_kind_ref="other_analysis")),
+            "implementation refs",
+        ),
+        (
+            (first, _implementation(implementation_ref="other")),
+            "analysis kinds",
+        ),
+        (
+            (
+                first,
+                replace(
+                    _implementation(
+                        implementation_ref="other",
+                        analysis_kind_ref="other_analysis",
+                    ),
+                    terminal_state_slot=first.terminal_state_slot,
+                ),
+            ),
+            "terminal state slots",
+        ),
+    )
+
+
 class DecodedProviderPolicyTests(unittest.TestCase):
     def test_retains_one_exact_valid_policy_inventory(self) -> None:
         shared = _shared_policy()
@@ -160,29 +188,47 @@ class ConfiguredProviderTests(unittest.TestCase):
     def test_retains_exact_valid_configured_inventory(self) -> None:
         shared = _shared_policy()
         lane = _configured_lane()
-        configured = ConfiguredProvider("fixture.config.v1", shared, (lane,))
+        configured = ConfiguredProvider(
+            "fixture", "fixture.config.v1", shared, (lane,)
+        )
 
+        self.assertEqual(configured.product_id, "fixture")
         self.assertIs(configured.shared, shared)
         self.assertIs(configured.lanes[0], lane)
 
-    def test_rejects_invalid_fields_and_duplicate_implementation_refs(self) -> None:
+    def test_rejects_invalid_fields(self) -> None:
         lane = _configured_lane()
         valid = {
+            "product_id": "fixture",
             "config_schema_id": "fixture.config.v1",
             "shared": _shared_policy(),
             "lanes": (lane,),
         }
         cases = (
+            ("product_id", "", ValueError),
+            ("product_id", "Upper", ValueError),
             ("config_schema_id", "", ValueError),
             ("shared", object(), TypeError),
             ("lanes", [], TypeError),
             ("lanes", (), TypeError),
             ("lanes", (object(),), TypeError),
-            ("lanes", (lane, lane), ValueError),
         )
         for field, value, error_type in cases:
             with self.subTest(field=field, value=value), self.assertRaises(error_type):
                 ConfiguredProvider(**{**valid, field: value})
+
+    def test_rejects_every_duplicate_static_implementation_fact(self) -> None:
+        for implementations, reason in _duplicate_implementation_cases():
+            lanes = tuple(_configured_lane(item) for item in implementations)
+            with self.subTest(reason=reason), self.assertRaisesRegex(
+                ValueError, reason
+            ):
+                ConfiguredProvider(
+                    "fixture",
+                    "fixture.config.v1",
+                    _shared_policy(),
+                    lanes,
+                )
 
 
 class ProviderProductTests(unittest.TestCase):
@@ -307,6 +353,8 @@ class ProviderProductTests(unittest.TestCase):
             expected_implementation_refs=("fixture", "other"),
         )
         self.assertEqual(configured.config_schema_id, "fixture.config.v1")
+        self.assertEqual(configured.product_id, product.product_id)
+        self.assertIs(configured.shared, decoder.return_value.shared)
         self.assertIs(configured.lanes[0].implementation, product.implementations[0])
         self.assertIs(configured.lanes[1].implementation, product.implementations[1])
         self.assertIs(configured.lanes[0].policy, first_policy)
@@ -365,37 +413,16 @@ class ProviderProductTests(unittest.TestCase):
                     b"policy"
                 )
 
-    def test_rejects_duplicate_implementation_refs_and_analysis_kinds(self) -> None:
-        first = _implementation()
-        for second, reason in (
-            (_implementation(analysis_kind_ref="other_analysis"), "implementation refs"),
-            (_implementation(implementation_ref="other"), "analysis kinds"),
-        ):
+    def test_rejects_every_duplicate_static_implementation_fact(self) -> None:
+        for implementations, reason in _duplicate_implementation_cases():
             with self.subTest(reason=reason), self.assertRaisesRegex(
                 ValueError, reason
             ):
                 ProviderProduct(
                     product_id="fixture",
-                    implementations=(first, second),
+                    implementations=implementations,
                     decode_policy=_DECODER,
                 )
-
-    def test_rejects_duplicate_terminal_state_slots(self) -> None:
-        first = _implementation()
-        second = replace(
-            _implementation(
-                implementation_ref="other",
-                analysis_kind_ref="other_analysis",
-            ),
-            terminal_state_slot=first.terminal_state_slot,
-        )
-
-        with self.assertRaisesRegex(ValueError, "terminal state slots"):
-            ProviderProduct(
-                product_id="fixture",
-                implementations=(first, second),
-                decode_policy=_DECODER,
-            )
 
 
 if __name__ == "__main__":

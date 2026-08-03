@@ -39,8 +39,8 @@ independently authorized container or mount mechanism will therefore be
 observed without restarting the process; this design does not grant that
 mutation authority. The file is presentation text; Markdown rendering is not
 part of the provider contract.
-`ProviderProduct.implementations` is the sole source of the aggregate offering
-list and its stable order.
+After the static product joins decoded policy, `ConfiguredProvider.lanes` is
+the sole source of the aggregate offering list and its stable runtime order.
 
 The runner, deployment target, GPU choice, interpreter endpoints, Compose
 service names, and implementation ref are not hello content.
@@ -73,7 +73,7 @@ Minimal implementation sequence
    the existing request validator owns the description bound.
 5. [done] Run one aggregate publisher beside the product lanes under
    parent-owned cancellation and cleanup.
-6. [done] Prove product order, repeated file reads and publication,
+6. [done] Prove configured lane order, repeated file reads and publication,
    transient-failure independence, task joining, and real Compose route
    observation. Existing transport and projection tests own the exact wire and
    response-binding proofs.
