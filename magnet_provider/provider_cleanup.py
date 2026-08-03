@@ -12,6 +12,7 @@ from magnet_provider.analysis_implementation import AnalysisImplementationIdenti
 from magnet_provider.analysis_lane_service import AnalysisLaneService
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import CleanupFailed
 from magnet_provider.provider_http import ProviderHttpClient
 from magnet_provider.terminal_intent import TerminalIntentError
 
@@ -35,16 +36,14 @@ def report_cleanup_failure(
     if failure_key in failures:
         return
     failures.add(failure_key)
-    provider_event = "cleanup_failed"
-    message = f"{provider_event=}; {operation=}"
-    if reason is not None:
-        message += f"; {reason=}"
-    if identity is not None and resource_name is not None:
-        message += (
-            f"; {identity.implementation_ref=}; "
-            f"{identity.analysis_kind_ref=}; {resource_name=}"
+    event_logging.emit(
+        CleanupFailed.observe(
+            operation=operation,
+            reason=reason,
+            identity=identity,
+            resource_name=resource_name,
         )
-    event_logging.cleanup_failed(message)
+    )
 
 
 async def join_cleanup_task(task: asyncio.Task[None]) -> None:
