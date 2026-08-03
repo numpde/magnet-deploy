@@ -9,6 +9,11 @@ import random
 from typing import NoReturn, TypeAlias, TypeVar
 
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import (
+    ProviderOperationsFailed,
+    ShutdownForced,
+    StatusPublishFailed,
+)
 from magnet_provider.provider_status import ProviderStatusBoard, StatusPublishError
 
 
@@ -153,8 +158,7 @@ async def run_with_shutdown_drain(
             try:
                 status_board.publish_stopping()
             except StatusPublishError:
-                provider_event = "status_publish_failed"
-                event_logging.status_publish_failed(f"{provider_event=}")
+                event_logging.emit(StatusPublishFailed())
                 raise ProcessOperationFailed from None
             drain = asyncio.timeout(shutdown_drain_timeout)
             try:
@@ -163,8 +167,7 @@ async def run_with_shutdown_drain(
                     # result below through the same process-failure boundary.
                     await asyncio.wait((operation_task,))
             except TimeoutError:
-                provider_event = "shutdown_forced"
-                event_logging.shutdown_forced(f"{provider_event=}")
+                event_logging.emit(ShutdownForced())
                 cutoff_event.set()
                 try:
                     await force_close()
@@ -175,13 +178,11 @@ async def run_with_shutdown_drain(
             None if operation_task.cancelled() else operation_task.exception()
         )
         if operation_task.cancelled() or operation_error is not None:
-            provider_event = "provider_operations_failed"
-            event_logging.provider_operations_failed(f"{provider_event=}")
+            event_logging.emit(ProviderOperationsFailed())
             try:
                 status_board.publish_fatal()
             except StatusPublishError:
-                provider_event = "status_publish_failed"
-                event_logging.status_publish_failed(f"{provider_event=}")
+                event_logging.emit(StatusPublishFailed())
             if operation_error is not None:
                 raise operation_error
             raise ProcessOperationFailed from None
