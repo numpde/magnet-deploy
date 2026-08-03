@@ -121,11 +121,13 @@ from magnet_provider.analysis_lane_service import (
     _recover_terminal_intent,
     _retains_exact_replayable_terminal_reconciliation,
     _run_selected_job,
+    require_analysis_lane_provider_client,
+    require_analysis_lane_terminal_intent_store,
     validate_analysis_lane_startup,
 )
 
 
-from magnet_provider.controller import (
+from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
@@ -452,6 +454,71 @@ class AnalysisLaneStartupTests(unittest.TestCase):
 
 
 class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    def test_provider_client_validator_returns_exact_complete_client(self) -> None:
+        client = _CompleteLaneProviderClient()
+
+        self.assertIs(require_analysis_lane_provider_client(client), client)
+
+    def test_provider_client_validator_rejects_every_invalid_port(self) -> None:
+        ports = (
+            "read_job_feed_page",
+            "read_job_input",
+            "start_attempt",
+            "read_execution_attempt",
+            "report_attempt_progress",
+            "complete_attempt",
+            "fail_attempt",
+        )
+        for port in ports:
+            for value in (None, object()):
+                with self.subTest(port=port, value=value):
+                    client = _CompleteLaneProviderClient()
+                    setattr(client, port, value)
+                    with self.assertRaises(TypeError):
+                        require_analysis_lane_provider_client(client)
+
+    def test_terminal_store_validator_returns_exact_complete_store(self) -> None:
+        store = _NoTerminalIntents()
+
+        service = AnalysisLaneService(_v1_2_spec(), store)
+
+        self.assertIs(require_analysis_lane_terminal_intent_store(store), store)
+        self.assertIs(service.terminal_intents, store)
+
+    def test_service_rejects_every_invalid_terminal_store_port(self) -> None:
+        ports = (
+            "acquire_runtime_ownership",
+            "load",
+            "retain",
+            "clear",
+            "close",
+        )
+        for port in ports:
+            for value in (None, object()):
+                with self.subTest(port=port, value=value):
+                    store = _NoTerminalIntents()
+                    setattr(store, port, value)
+                    with self.assertRaises(TypeError):
+                        AnalysisLaneService(_v1_2_spec(), store)
+
+    async def test_invalid_provider_client_precedes_store_or_runtime_work(self) -> None:
+        events: list[str] = []
+        service = AnalysisLaneService(_v1_2_spec(), _NoTerminalIntents(events))
+
+        with patch.object(
+            AnalysisLaneService, "activate"
+        ) as activate, self.assertRaises(TypeError):
+            await service.run(
+                AsyncMock(),
+                credential=_signing_credential(),
+                provider_client=object(),
+                status_board=object(),
+                forced_shutdown=asyncio.Event(),
+            )
+
+        self.assertEqual(events, [])
+        activate.assert_not_called()
+
     async def test_unactivated_cleanup_is_a_noop_and_store_close_delegates(self) -> None:
         store = Mock()
         service = AnalysisLaneService(_v1_2_spec(), store)
@@ -469,7 +536,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             construct_owner=Mock(return_value=object()),
             activate_owner=activate_owner,
         )
-        service = AnalysisLaneService(configured, Mock())
+        service = AnalysisLaneService(configured, _NoTerminalIntents())
 
         with patch(
             "magnet_provider.analysis_lane_service._prepare_lane_activation",
@@ -487,7 +554,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             construct_owner=Mock(return_value=owner),
             activate_owner=Mock(return_value=object()),
         )
-        service = AnalysisLaneService(configured, Mock())
+        service = AnalysisLaneService(configured, _NoTerminalIntents())
 
         with patch(
             "magnet_provider.analysis_lane_service._prepare_lane_activation",
@@ -511,7 +578,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             lambda: validate_analysis_lane_startup(
                 configured, _signing_credential()
             ),
-            lambda: AnalysisLaneService(configured, Mock()).activate(
+            lambda: AnalysisLaneService(configured, _NoTerminalIntents()).activate(
                 _signing_credential()
             ),
         ):
@@ -533,7 +600,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             construct_owner=construct_owner,
             activate_owner=Mock(),
         )
-        service = AnalysisLaneService(configured, Mock())
+        service = AnalysisLaneService(configured, _NoTerminalIntents())
 
         with patch(
             "magnet_provider.analysis_lane_service._prepare_lane_activation",
@@ -597,7 +664,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 side_effect=recovering_run,
             ) as run,
             patch(
@@ -703,7 +770,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 side_effect=recovering_run,
             ),
             patch(
@@ -748,7 +815,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 side_effect=cancelled_run,
             ),
             patch(
@@ -889,7 +956,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
             with patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 scripted_run,
             ):
                 exit_code = await _admit_serially(
@@ -940,7 +1007,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
             with (
                 patch(
-                    "magnet_provider.analysis_lane_service.run_one",
+                    "magnet_provider.controller.run_one",
                     AsyncMock(
                         side_effect=(
                             AnalysisProcessorUnavailable(),
@@ -1007,7 +1074,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         statuses: list[str] = []
         with (
             patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 new=AsyncMock(
                     return_value=AnalysisProcessorUnavailable()
                 ),
@@ -1097,7 +1164,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             with (
                 patch(
-                    "magnet_provider.analysis_lane_service.run_one",
+                    "magnet_provider.controller.run_one",
                     scripted_run,
                 ),
                 patch(
@@ -1217,7 +1284,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 level="INFO",
             ) as logs,
             patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 AsyncMock(
                     return_value=SelectionNotAdmitted()
                 ),
@@ -1278,7 +1345,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 level="INFO",
             ) as logs,
             patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 AsyncMock(
                     return_value=SelectionNotAdmitted()
                 ),
@@ -1588,7 +1655,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                         level="INFO",
                     ) as logs,
                     patch(
-                        "magnet_provider.analysis_lane_service.run_one",
+                        "magnet_provider.controller.run_one",
                         run_one,
                     ),
                     patch(
@@ -1645,7 +1712,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 level="INFO",
             ) as logs,
             patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 AsyncMock(return_value=outcome),
             ),
         ):
@@ -1692,7 +1759,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             return True
 
         with patch(
-            "magnet_provider.analysis_lane_service.run_one",
+            "magnet_provider.controller.run_one",
             new=AsyncMock(return_value=InputReadUnavailable()),
         ), patch(
             "magnet_provider.provider_status._replace_status",
@@ -1758,7 +1825,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         with patch(
-            "magnet_provider.analysis_lane_service.run_one",
+            "magnet_provider.controller.run_one",
             side_effect=run_one_with_redelivery,
         ), patch(
             "magnet_provider.provider_status._replace_status",
@@ -1827,7 +1894,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         with patch(
-            "magnet_provider.analysis_lane_service.run_one",
+            "magnet_provider.controller.run_one",
             side_effect=run_one_during_stop,
         ), patch("magnet_provider.provider_status._replace_status"):
             result = await _run_selected_job(
@@ -1866,7 +1933,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         with patch(
-            "magnet_provider.analysis_lane_service.run_one",
+            "magnet_provider.controller.run_one",
             side_effect=run_one_after_failed_status,
         ), patch(
             "magnet_provider.provider_status._replace_status",
@@ -2289,7 +2356,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
             with patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 side_effect=complete_selected_job,
             ) as run_one_call:
                 result = await _run_collection_until(
@@ -2375,7 +2442,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
             with patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 side_effect=run_selected_job,
             ) as run_one_call:
                 result = await _run_collection_until(
@@ -2551,7 +2618,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
             pace = AsyncMock(side_effect=AssertionError("pace was not expected"))
             with patch(
-                "magnet_provider.analysis_lane_service.run_one",
+                "magnet_provider.controller.run_one",
                 side_effect=reconcile,
             ) as run_one_call, patch(
                 "magnet_provider.provider_status._replace_status",
@@ -2581,7 +2648,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         first_recovering = asyncio.Event()
         second_serving = asyncio.Event()
 
-        first_store, second_store = object(), object()
+        first_store, second_store = _NoTerminalIntents(), _NoTerminalIntents()
         first_resources = AnalysisLaneService(
             _lane_spec(first, _lane_policy(), Mock()), first_store
         )
@@ -2592,7 +2659,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
             second,
             _TrackingProcessor(second.identity.analysis_kind_ref, ready=True),
         )
-        provider_client = object()
+        provider_client = _CompleteLaneProviderClient()
 
         async def recover(**arguments: object) -> int | None:
             self.assertIs(arguments["provider_client"], provider_client)
@@ -2808,7 +2875,7 @@ class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
         hold = AsyncMock(return_value=1)
         arguments = _retained_recovery_arguments(intent, status_path, stop)
         with patch(
-            "magnet_provider.analysis_lane_service.deliver_retained_terminal_intent",
+            "magnet_provider.controller.deliver_retained_terminal_intent",
             new=AsyncMock(return_value=reconciliation),
         ), patch("magnet_provider.analysis_lane_service._hold", new=hold), patch(
             "magnet_provider.provider_status._replace_status"
@@ -2876,7 +2943,7 @@ class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         statuses: list[str] = []
         with patch(
-            "magnet_provider.analysis_lane_service.run_one",
+            "magnet_provider.controller.run_one",
             side_effect=retention_cutoff,
         ), patch(
             "magnet_provider.provider_status._replace_status",
@@ -2966,7 +3033,7 @@ class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         statuses: list[str] = []
         with patch(
-            "magnet_provider.analysis_lane_service.run_one",
+            "magnet_provider.controller.run_one",
             side_effect=retirement_cutoff,
         ), patch(
             "magnet_provider.provider_status._replace_status",
@@ -3035,7 +3102,7 @@ class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
             reconciliation_required=reconciliation_required,
         )
         with patch(
-            "magnet_provider.analysis_lane_service.run_one",
+            "magnet_provider.controller.run_one",
             new_callable=AsyncMock,
             side_effect=FatalRunError(
                 "provider_fail_delivery_exception",
@@ -3093,7 +3160,7 @@ class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 stop.set()
 
         with patch(
-            "magnet_provider.analysis_lane_service.run_one",
+            "magnet_provider.controller.run_one",
             new_callable=AsyncMock,
             side_effect=FatalRunError(
                 "provider_fail_delivery_exception",
@@ -3570,6 +3637,33 @@ class _NoTerminalIntents:
             self._events.append("terminal_close")
 
 
+class _CompleteLaneProviderClient:
+    async def read_job_feed_page(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider client port was not expected")
+
+    async def read_job_input(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider client port was not expected")
+
+    async def start_attempt(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider client port was not expected")
+
+    async def read_execution_attempt(
+        self, *_args: object, **_kwargs: object
+    ) -> object:
+        raise AssertionError("provider client port was not expected")
+
+    async def report_attempt_progress(
+        self, *_args: object, **_kwargs: object
+    ) -> object:
+        raise AssertionError("provider client port was not expected")
+
+    async def complete_attempt(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider client port was not expected")
+
+    async def fail_attempt(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider client port was not expected")
+
+
 class _LoadedTerminalIntentStore(_NoTerminalIntents):
     def __init__(self, intent: TerminalIntent) -> None:
         super().__init__()
@@ -3611,7 +3705,7 @@ def _retained_recovery_arguments(
     return {
         "identity": _ADMISSION_IDENTITY,
         "terminal_intents": _LoadedTerminalIntentStore(intent),
-        "provider_client": object(),
+        "provider_client": _CompleteLaneProviderClient(),
         "status_board": _status_board(status_path, stop),
         "forced_shutdown": asyncio.Event(),
         "poll_interval": 1,
@@ -3630,7 +3724,7 @@ def _lane_executor_arguments(
     return {
         "resources": resources,
         "credential": _signing_credential(),
-        "provider_client": object(),
+        "provider_client": _CompleteLaneProviderClient(),
         "status_board": _status_board(Path("/unused"), stop),
         "pace": AsyncMock(),
         "forced_shutdown": asyncio.Event(),
@@ -3647,7 +3741,7 @@ async def _run_lane_service(**arguments: object) -> int:
 def _lane_executor_resources() -> AnalysisLaneService:
     return AnalysisLaneService(
         _lane_spec(E01_IMPLEMENTATION, _lane_policy(), Mock()),
-        Mock(),
+        _NoTerminalIntents(),
     )
 
 

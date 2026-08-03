@@ -11,18 +11,16 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from enum import Enum
 from hashlib import sha256
 import math
-import re
 from typing import TypeAlias
 
 import magnet_provider.analysis_contract as _analysis
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_protocol as _provider_protocol
+import magnet_provider.run_outcome as _run_outcome
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_identity import (
-    is_bounded_provider_attempt_key,
     provider_attempt_key as derive_provider_attempt_key,
 )
 from magnet_provider.attempt_outcome import (
@@ -55,20 +53,15 @@ from magnet_provider.attempt_progress import (
     prepare_attempt_progress,
 )
 from magnet_provider.attempt_start import (
-    AttemptStartReceipt,
     InvalidStartResponse,
     PreparedAttemptStart,
     StartDisposition,
     StartResponseDrift,
-    is_execution_attempt_ref,
     parse_attempt_start_response,
     prepare_attempt_start,
 )
 from magnet_provider.job_input import JobInputError, parse_job_input_read_response
-from magnet_provider.protocol_values import (
-    is_sha256_fingerprint,
-    render_api_utc_timestamp,
-)
+from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.run_generation import (
     run_generation_admits,
@@ -80,16 +73,6 @@ from magnet_provider.terminal_intent import (
     TerminalIntentStore,
     TerminalIntentUnavailable,
 )
-_SAFE_RESPONSE_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
-_SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
-
-
-class ControllerValueError(ValueError):
-    """A caller-constructed controller value violates its local contract."""
-
-    def __init__(self, reason: str) -> None:
-        self.reason = reason
-        super().__init__(f"controller value rejected: {reason}")
 
 
 _AnalysisRetryLoopExit: TypeAlias = (
@@ -97,321 +80,6 @@ _AnalysisRetryLoopExit: TypeAlias = (
     | _analysis.ClassifiedAnalysisFailure
     | _analysis.AnalysisIndeterminate
 )
-
-
-@dataclass(frozen=True, slots=True)
-class ExistingInProgress:
-    """A replayed active Attempt represented by its bound API receipt.
-
-    The replayed state, not timestamp freshness, requires the provider to hold
-    this lane; ``started_at`` remains operator evidence on the receipt.
-    """
-
-    start_receipt: AttemptStartReceipt
-
-    def __post_init__(self) -> None:
-        if type(self.start_receipt) is not AttemptStartReceipt:
-            raise ControllerValueError("start_receipt_type")
-        if (
-            self.start_receipt.disposition
-            is not StartDisposition.REPLAYED_IN_PROGRESS
-        ):
-            raise ControllerValueError("existing_in_progress_receipt")
-
-
-@dataclass(frozen=True, slots=True)
-class ExistingTerminal:
-    start_receipt: AttemptStartReceipt
-
-    def __post_init__(self) -> None:
-        if type(self.start_receipt) is not AttemptStartReceipt:
-            raise ControllerValueError("start_receipt_type")
-        if self.start_receipt.disposition not in {
-            StartDisposition.REPLAYED_SUCCEEDED,
-            StartDisposition.REPLAYED_FAILED,
-        }:
-            raise ControllerValueError("existing_terminal_receipt")
-
-
-@dataclass(frozen=True, slots=True)
-class SelectionNotAdmitted:
-    """The selected Job falls outside this implementation's authority."""
-
-
-@dataclass(frozen=True, slots=True)
-class StaleSelection:
-    """The selected Job disappeared before its Attempt could be admitted."""
-
-
-@dataclass(frozen=True, slots=True)
-class InputReadUnavailable:
-    """Server A could not provide the selected Job input."""
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisProcessorUnavailable:
-    """The processor could not become ready before attempt admission."""
-
-
-@dataclass(frozen=True, slots=True)
-class JobCancelled:
-    """Server A cancelled the Job and local analysis has reached a stop."""
-
-    provider_attempt_key: str
-    execution_attempt_ref: str
-
-    def __post_init__(self) -> None:
-        _require_attempt_key(self.provider_attempt_key)
-        _require_execution_attempt_ref(self.execution_attempt_ref)
-
-
-def _validate_protocol_failure_reason(
-    reason: _provider_protocol.ProviderProtocolFailureReason | None,
-) -> None:
-    if (
-        reason is not None
-        and type(reason) is not _provider_protocol.ProviderProtocolFailureReason
-    ):
-        raise ControllerValueError("provider_protocol_failure_reason")
-
-
-@dataclass(frozen=True, slots=True)
-class StartConflict:
-    provider_attempt_key: str
-
-    def __post_init__(self) -> None:
-        _require_attempt_key(self.provider_attempt_key)
-
-
-@dataclass(frozen=True, slots=True)
-class StartNotDelivered:
-    """Attempt start was proven not committed and may be retried."""
-
-
-@dataclass(frozen=True, slots=True)
-class StartReconciliationNeeded:
-    provider_attempt_key: str
-    protocol_failure_reason: (
-        _provider_protocol.ProviderProtocolFailureReason | None
-    ) = None
-
-    def __post_init__(self) -> None:
-        _require_attempt_key(self.provider_attempt_key)
-        _validate_protocol_failure_reason(self.protocol_failure_reason)
-
-
-class TerminalReconciliationReason(Enum):
-    EXECUTION_ATTEMPT_NOT_FOUND = "execution_attempt_not_found"
-    EXECUTION_ATTEMPT_CONFLICT = "execution_attempt_conflict"
-    DELIVERY_PROVEN_NOT_COMMITTED = "delivery_proven_not_committed"
-    DELIVERY_COMMIT_POSSIBLE = "delivery_commit_possible"
-
-
-def _validate_terminal_protocol_failure_reason(
-    reason: TerminalReconciliationReason,
-    protocol_failure_reason: _provider_protocol.ProviderProtocolFailureReason | None,
-) -> None:
-    _validate_protocol_failure_reason(protocol_failure_reason)
-    if (
-        protocol_failure_reason is not None
-        and reason
-        not in {
-            TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-        }
-    ):
-        raise ControllerValueError("terminal_protocol_failure_reason")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class CompleteReconciliationNeeded:
-    reason: TerminalReconciliationReason
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-    protocol_failure_reason: (
-        _provider_protocol.ProviderProtocolFailureReason | None
-    ) = None
-
-    def __post_init__(self) -> None:
-        if type(self.reason) is not TerminalReconciliationReason:
-            raise ControllerValueError("terminal_reconciliation_reason")
-        _validate_terminal_protocol_failure_reason(
-            self.reason,
-            self.protocol_failure_reason,
-        )
-        _validate_terminal_evidence_fields(self)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class FailReconciliationNeeded:
-    reason: TerminalReconciliationReason
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-    protocol_failure_reason: (
-        _provider_protocol.ProviderProtocolFailureReason | None
-    ) = None
-
-    def __post_init__(self) -> None:
-        if type(self.reason) is not TerminalReconciliationReason:
-            raise ControllerValueError("terminal_reconciliation_reason")
-        _validate_terminal_protocol_failure_reason(
-            self.reason,
-            self.protocol_failure_reason,
-        )
-        _validate_terminal_evidence_fields(self)
-
-
-class AnalysisReconciliationReason(Enum):
-    """Why a started attempt lacks an authoritative analysis decision."""
-
-    INDETERMINATE = "analysis_indeterminate"
-    PROGRESS_REPORTING_FAILURE = "progress_reporting_failure"
-    PROCESSOR_EXCEPTION = "analysis_processor_exception"
-    RESULT_SCHEMA_NOT_ALLOWED = "analysis_result_schema_not_allowed"
-    RESULT_TOO_LARGE = "analysis_result_too_large"
-    INVALID_OUTCOME_TYPE = "analysis_outcome_type"
-    UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY = (
-        "analysis_unavailability_escaped_retry_boundary"
-    )
-    FAILURE_HELD = "analysis_failure_held"
-    FAILURE_POLICY_DRIFT = "analysis_failure_policy_drift"
-    ATTEMPT_OBSERVATION_FAILED = "attempt_observation_failed"
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class AnalysisReconciliationNeeded:
-    reason: AnalysisReconciliationReason
-    provider_attempt_key: str
-    execution_attempt_ref: str
-
-    def __post_init__(self) -> None:
-        if type(self.reason) is not AnalysisReconciliationReason:
-            raise ControllerValueError("analysis_reconciliation_reason")
-        _require_attempt_key(self.provider_attempt_key)
-        _require_execution_attempt_ref(self.execution_attempt_ref)
-
-
-def _validate_response_reason(reason: object) -> None:
-    """Bound parser diagnostics before retaining them as reconciliation evidence."""
-
-    if type(reason) is not str or _SAFE_RESPONSE_REASON.fullmatch(reason) is None:
-        raise ControllerValueError("response_reconciliation_reason")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class InvalidStartResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _require_attempt_key(self.provider_attempt_key)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class DriftingStartResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _require_attempt_key(self.provider_attempt_key)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class InvalidFailResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _validate_terminal_evidence_fields(self)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class InvalidCompleteResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _validate_terminal_evidence_fields(self)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class DriftingCompleteResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _validate_terminal_evidence_fields(self)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class DriftingFailResponseEvidence:
-    reason: str
-    provider_attempt_key: str
-    execution_attempt_ref: str
-    terminal_command_sha256: str
-
-    def __post_init__(self) -> None:
-        _validate_response_reason(self.reason)
-        _validate_terminal_evidence_fields(self)
-
-
-ReconciliationEvidence: TypeAlias = (
-    StartReconciliationNeeded
-    | AnalysisReconciliationNeeded
-    | CompleteReconciliationNeeded
-    | FailReconciliationNeeded
-    | InvalidStartResponseEvidence
-    | DriftingStartResponseEvidence
-    | InvalidCompleteResponseEvidence
-    | DriftingCompleteResponseEvidence
-    | InvalidFailResponseEvidence
-    | DriftingFailResponseEvidence
-)
-
-
-class FatalRunError(RuntimeError):
-    """The run cannot safely continue; reconciliation may still be required."""
-
-    def __init__(
-        self,
-        reason: str,
-        *,
-        reconciliation: ReconciliationEvidence | None = None,
-    ) -> None:
-        if (
-            type(reason) is not str
-            or _SAFE_FAILURE_REASON.fullmatch(reason) is None
-        ):
-            raise ControllerValueError("fatal_reason")
-        if reconciliation is not None and type(reconciliation) not in (
-            StartReconciliationNeeded,
-            AnalysisReconciliationNeeded,
-            CompleteReconciliationNeeded,
-            FailReconciliationNeeded,
-            InvalidStartResponseEvidence,
-            DriftingStartResponseEvidence,
-            InvalidCompleteResponseEvidence,
-            DriftingCompleteResponseEvidence,
-            InvalidFailResponseEvidence,
-            DriftingFailResponseEvidence,
-        ):
-            raise ControllerValueError("fatal_reconciliation_type")
-        self.reason = reason
-        self.reconciliation = reconciliation
-        super().__init__(f"run one stopped: {reason}")
 
 
 @dataclass(slots=True)
@@ -558,7 +226,7 @@ def _terminal_delivery_reconciliation_reason(
     ),
     *,
     cumulative_commit_possible: bool,
-) -> TerminalReconciliationReason:
+) -> _run_outcome.TerminalReconciliationReason:
     """Classify terminal evidence without downgrading earlier ambiguity."""
 
     if type(outcome) in (
@@ -566,18 +234,18 @@ def _terminal_delivery_reconciliation_reason(
         _provider_protocol.ProviderProtocolFailure,
     ):
         return (
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+            _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
             if cumulative_commit_possible
             or outcome.commit_certainty
             is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-            else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+            else _run_outcome.TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
         )
     if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
         # Exact prior commitment would replay. These authoritative stored-state
         # answers therefore resolve, rather than downgrade, transport ambiguity.
-        return TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
+        return _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
     if type(outcome) is _provider_protocol.ExecutionAttemptConflict:
-        return TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
+        return _run_outcome.TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
     raise AssertionError("terminal delivery fact type was not closed")
 
 
@@ -635,15 +303,6 @@ async def _deliver_terminal(
             return outcome, commit_possible
 
 
-_TerminalIntentOutcome: TypeAlias = (
-    AttemptCompleteReceipt
-    | AttemptFailReceipt
-    | JobCancelled
-    | CompleteReconciliationNeeded
-    | FailReconciliationNeeded
-)
-
-
 async def _deliver_terminal_intent(
     intent: TerminalIntent,
     *,
@@ -651,11 +310,11 @@ async def _deliver_terminal_intent(
     provider_client: _provider_protocol.ProviderProtocolClient,
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
-) -> _TerminalIntentOutcome:
+) -> _run_outcome.TerminalIntentOutcome:
     """Deliver one retained command and classify only command-bound evidence."""
 
     if type(intent) is not TerminalIntent:
-        raise FatalRunError("terminal_intent_type")
+        raise _run_outcome.FatalRunError("terminal_intent_type")
     command = intent.command
     provider_attempt_key = intent.provider_attempt_key
     execution_attempt_ref = command.execution_attempt_ref
@@ -668,17 +327,20 @@ async def _deliver_terminal_intent(
                 wait_before_redelivery=wait_before_redelivery,
             )
         except _TerminalAdapterRaised:
-            raise FatalRunError(
+            raise _run_outcome.FatalRunError(
                 "provider_complete_delivery_exception",
-                reconciliation=CompleteReconciliationNeeded(
-                    reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                reconciliation=_run_outcome.CompleteReconciliationNeeded(
+                    reason=(
+                        _run_outcome.TerminalReconciliationReason
+                        .DELIVERY_COMMIT_POSSIBLE
+                    ),
                     provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                     terminal_command_sha256=command_sha256,
                 ),
             ) from None
         if type(outcome) is _provider_protocol.ProviderProtocolFailure:
-            reconciliation = CompleteReconciliationNeeded(
+            reconciliation = _run_outcome.CompleteReconciliationNeeded(
                 reason=_terminal_delivery_reconciliation_reason(
                     outcome,
                     cumulative_commit_possible=commit_possible,
@@ -688,7 +350,7 @@ async def _deliver_terminal_intent(
                 terminal_command_sha256=command_sha256,
                 protocol_failure_reason=outcome.reason,
             )
-            raise FatalRunError(
+            raise _run_outcome.FatalRunError(
                 f"provider_complete_delivery:{outcome.reason.value}",
                 reconciliation=reconciliation,
             ) from None
@@ -705,11 +367,11 @@ async def _deliver_terminal_intent(
                     job_ref=intent.job_ref,
                 )
             ):
-                return JobCancelled(
+                return _run_outcome.JobCancelled(
                     provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
                 )
-            return CompleteReconciliationNeeded(
+            return _run_outcome.CompleteReconciliationNeeded(
                 reason=_terminal_delivery_reconciliation_reason(
                     outcome,
                     cumulative_commit_possible=commit_possible,
@@ -721,9 +383,9 @@ async def _deliver_terminal_intent(
         try:
             receipt = parse_attempt_complete_response(outcome, command=command)
         except InvalidCompleteResponse as exc:
-            raise FatalRunError(
+            raise _run_outcome.FatalRunError(
                 f"invalid_complete_response:{exc.reason}",
-                reconciliation=InvalidCompleteResponseEvidence(
+                reconciliation=_run_outcome.InvalidCompleteResponseEvidence(
                     reason=exc.reason,
                     provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
@@ -731,9 +393,9 @@ async def _deliver_terminal_intent(
                 ),
             ) from None
         except CompleteResponseDrift as exc:
-            raise FatalRunError(
+            raise _run_outcome.FatalRunError(
                 f"drifting_complete_response:{exc.reason}",
-                reconciliation=DriftingCompleteResponseEvidence(
+                reconciliation=_run_outcome.DriftingCompleteResponseEvidence(
                     reason=exc.reason,
                     provider_attempt_key=provider_attempt_key,
                     execution_attempt_ref=execution_attempt_ref,
@@ -751,7 +413,7 @@ async def _deliver_terminal_intent(
         return receipt
 
     if type(command) is not PreparedAttemptFail:
-        raise FatalRunError("terminal_intent_command_type")
+        raise _run_outcome.FatalRunError("terminal_intent_command_type")
     try:
         outcome, commit_possible = await _deliver_terminal(
             lambda: provider_client.fail_attempt(command),
@@ -759,17 +421,19 @@ async def _deliver_terminal_intent(
             wait_before_redelivery=wait_before_redelivery,
         )
     except _TerminalAdapterRaised:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             "provider_fail_delivery_exception",
-            reconciliation=FailReconciliationNeeded(
-                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            reconciliation=_run_outcome.FailReconciliationNeeded(
+                reason=(
+                    _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                ),
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 terminal_command_sha256=command_sha256,
             ),
         ) from None
     if type(outcome) is _provider_protocol.ProviderProtocolFailure:
-        reconciliation = FailReconciliationNeeded(
+        reconciliation = _run_outcome.FailReconciliationNeeded(
             reason=_terminal_delivery_reconciliation_reason(
                 outcome,
                 cumulative_commit_possible=commit_possible,
@@ -779,7 +443,7 @@ async def _deliver_terminal_intent(
             terminal_command_sha256=command_sha256,
             protocol_failure_reason=outcome.reason,
         )
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"provider_fail_delivery:{outcome.reason.value}",
             reconciliation=reconciliation,
         ) from None
@@ -788,7 +452,7 @@ async def _deliver_terminal_intent(
         _provider_protocol.ExecutionAttemptNotFound,
         _provider_protocol.ExecutionAttemptConflict,
     ):
-        return FailReconciliationNeeded(
+        return _run_outcome.FailReconciliationNeeded(
             reason=_terminal_delivery_reconciliation_reason(
                 outcome,
                 cumulative_commit_possible=commit_possible,
@@ -800,9 +464,9 @@ async def _deliver_terminal_intent(
     try:
         receipt = parse_attempt_fail_response(outcome, command=command)
     except InvalidFailResponse as exc:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"invalid_fail_response:{exc.reason}",
-            reconciliation=InvalidFailResponseEvidence(
+            reconciliation=_run_outcome.InvalidFailResponseEvidence(
                 reason=exc.reason,
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
@@ -810,9 +474,9 @@ async def _deliver_terminal_intent(
             ),
         ) from None
     except FailResponseDrift as exc:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"drifting_fail_response:{exc.reason}",
-            reconciliation=DriftingFailResponseEvidence(
+            reconciliation=_run_outcome.DriftingFailResponseEvidence(
                 reason=exc.reason,
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
@@ -838,7 +502,7 @@ async def deliver_retained_terminal_intent(
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
     wait_before_retirement_retry: _TerminalStoreRetryWait,
-) -> _TerminalIntentOutcome:
+) -> _run_outcome.TerminalIntentOutcome:
     """Deliver an existing obligation without downgrading earlier uncertainty.
 
     The caller supplies the policy snapshot because this operation is used by
@@ -856,7 +520,7 @@ async def deliver_retained_terminal_intent(
     if type(outcome) not in (
         AttemptCompleteReceipt,
         AttemptFailReceipt,
-        JobCancelled,
+        _run_outcome.JobCancelled,
     ):
         return outcome
     while True:
@@ -866,12 +530,12 @@ async def deliver_retained_terminal_intent(
         except TerminalIntentUnavailable as error:
             if await wait_before_retirement_retry(error):
                 continue
-            raise FatalRunError(
+            raise _run_outcome.FatalRunError(
                 f"terminal_intent_retirement_{error.reason}"
             ) from None
         except TerminalIntentError as error:
             _report_terminal_store_failure(error, event_logging=event_logging)
-            raise FatalRunError(
+            raise _run_outcome.FatalRunError(
                 f"terminal_intent_retirement_{error.reason}"
             ) from None
 
@@ -887,7 +551,7 @@ async def _retain_and_deliver_terminal_intent(
     wait_before_retention_retry: _TerminalStoreRetryWait,
     wait_before_redelivery: _TerminalRedeliveryWait,
     wait_before_retirement_retry: _TerminalStoreRetryWait,
-) -> _TerminalIntentOutcome:
+) -> _run_outcome.TerminalIntentOutcome:
     while True:
         try:
             intent = terminal_intents.retain(
@@ -899,25 +563,27 @@ async def _retain_and_deliver_terminal_intent(
         except TerminalIntentUnavailable as error:
             if await wait_before_retention_retry(error):
                 continue
-            raise FatalRunError(
+            raise _run_outcome.FatalRunError(
                 f"terminal_intent_retention_{error.reason}",
                 reconciliation=_terminal_reconciliation_for_command(
                     command,
                     provider_attempt_key=provider_attempt_key,
                     reason=(
-                        TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                        _run_outcome.TerminalReconciliationReason
+                        .DELIVERY_PROVEN_NOT_COMMITTED
                     ),
                 ),
             ) from None
         except TerminalIntentError as error:
             _report_terminal_store_failure(error, event_logging=event_logging)
-            raise FatalRunError(
+            raise _run_outcome.FatalRunError(
                 f"terminal_intent_retention_{error.reason}",
                 reconciliation=_terminal_reconciliation_for_command(
                     command,
                     provider_attempt_key=provider_attempt_key,
                     reason=(
-                        TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                        _run_outcome.TerminalReconciliationReason
+                        .DELIVERY_PROVEN_NOT_COMMITTED
                     ),
                 ),
             ) from None
@@ -947,8 +613,8 @@ def _terminal_reconciliation_for_command(
     command: PreparedAttemptComplete | PreparedAttemptFail,
     *,
     provider_attempt_key: str,
-    reason: TerminalReconciliationReason,
-) -> CompleteReconciliationNeeded | FailReconciliationNeeded:
+    reason: _run_outcome.TerminalReconciliationReason,
+) -> _run_outcome.CompleteReconciliationNeeded | _run_outcome.FailReconciliationNeeded:
     facts = {
         "reason": reason,
         "provider_attempt_key": provider_attempt_key,
@@ -959,28 +625,9 @@ def _terminal_reconciliation_for_command(
     }
     match command:
         case PreparedAttemptComplete():
-            return CompleteReconciliationNeeded(**facts)
+            return _run_outcome.CompleteReconciliationNeeded(**facts)
         case PreparedAttemptFail():
-            return FailReconciliationNeeded(**facts)
-
-
-_RunOneOutcome: TypeAlias = (
-    AttemptCompleteReceipt
-    | AttemptFailReceipt
-    | ExistingInProgress
-    | ExistingTerminal
-    | SelectionNotAdmitted
-    | StaleSelection
-    | InputReadUnavailable
-    | AnalysisProcessorUnavailable
-    | JobCancelled
-    | StartConflict
-    | StartNotDelivered
-    | StartReconciliationNeeded
-    | CompleteReconciliationNeeded
-    | FailReconciliationNeeded
-    | AnalysisReconciliationNeeded
-)
+            return _run_outcome.FailReconciliationNeeded(**facts)
 
 
 async def run_one(
@@ -1000,7 +647,7 @@ async def run_one(
     wait_before_terminal_retention_retry: _TerminalStoreRetryWait,
     wait_before_terminal_redelivery: _TerminalRedeliveryWait,
     wait_before_terminal_retirement_retry: _TerminalStoreRetryWait,
-) -> _RunOneOutcome:
+) -> _run_outcome.RunOneOutcome:
     """Run one Job while durably retaining any exact terminal obligation.
 
     Complete/fail unavailability admits paced redelivery while this process is
@@ -1045,7 +692,7 @@ async def run_one(
     del wait_before_terminal_redelivery, wait_before_terminal_retirement_retry
     try:
         return await operation
-    except FatalRunError as error:
+    except _run_outcome.FatalRunError as error:
         fatal_error = error
     finally:
         del operation
@@ -1076,13 +723,13 @@ async def _run_one_lifecycle(
     wait_before_terminal_retention_retry: _TerminalStoreRetryWait,
     wait_before_terminal_redelivery: _TerminalRedeliveryWait,
     wait_before_terminal_retirement_retry: _TerminalStoreRetryWait,
-) -> _RunOneOutcome:
+) -> _run_outcome.RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
 
     if type(selection) is not _job_feed.SelectedJob:
-        raise FatalRunError("selection_type")
+        raise _run_outcome.FatalRunError("selection_type")
     if type(authority) is not _analysis.RunAuthority:
-        raise FatalRunError("authority_type")
+        raise _run_outcome.FatalRunError("authority_type")
     feed = selection.input_facts
     selected_analysis_kind = selection.analysis_kind_ref
     generation = authority.generation
@@ -1096,15 +743,15 @@ async def _run_one_lifecycle(
     maximum_result_bytes = authority.maximum_result_bytes
     failure_policy = authority.failure_policy
     if not run_generation_admits(generation, created_at=selection.created_at):
-        return SelectionNotAdmitted()
+        return _run_outcome.SelectionNotAdmitted()
     if selected_analysis_kind != analysis_kind_ref:
-        return SelectionNotAdmitted()
+        return _run_outcome.SelectionNotAdmitted()
 
     processor_analysis_kind_ref = analysis_processor.analysis_kind_ref
     if not is_analysis_kind_ref(processor_analysis_kind_ref):
-        raise FatalRunError("processor_analysis_kind_ref")
+        raise _run_outcome.FatalRunError("processor_analysis_kind_ref")
     if processor_analysis_kind_ref != analysis_kind_ref:
-        raise FatalRunError("processor_analysis_kind_mismatch")
+        raise _run_outcome.FatalRunError("processor_analysis_kind_mismatch")
     provider_attempt_key = derive_provider_attempt_key(
         provider_ref=provider_ref,
         run_generation_fingerprint=generation_fingerprint,
@@ -1117,35 +764,35 @@ async def _run_one_lifecycle(
             analysis_kind_ref=analysis_kind_ref,
         )
     except Exception:
-        raise FatalRunError("provider_input_delivery_exception") from None
+        raise _run_outcome.FatalRunError("provider_input_delivery_exception") from None
     if type(input_read_outcome) is _provider_protocol.ProviderProtocolFailure:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"provider_input_delivery:{input_read_outcome.reason.value}"
         ) from None
     if type(input_read_outcome) is _provider_protocol.JobInputReadUnavailable:
-        return InputReadUnavailable()
+        return _run_outcome.InputReadUnavailable()
     if type(input_read_outcome) is _provider_protocol.ProviderJobNotFound:
-        return StaleSelection()
+        return _run_outcome.StaleSelection()
     try:
         job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
     except JobInputError as exc:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"invalid_job_input_response:{exc.reason}"
         ) from None
 
     try:
         processor_ready = await analysis_processor.ensure_ready()
     except Exception:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             "analysis_processor_readiness_exception"
         ) from None
     # Readiness is the last reversible gate before the start mutation. Keep it
     # inside the lifecycle owner so no caller can attach too early or begin an
     # attempt before its analysis implementation is available.
     if type(processor_ready) is not bool:
-        raise FatalRunError("analysis_processor_readiness_result")
+        raise _run_outcome.FatalRunError("analysis_processor_readiness_result")
     if not processor_ready:
-        return AnalysisProcessorUnavailable()
+        return _run_outcome.AnalysisProcessorUnavailable()
 
     start_command = prepare_attempt_start(
         job_ref=feed.job_ref,
@@ -1155,9 +802,9 @@ async def _run_one_lifecycle(
     try:
         start_outcome = await provider_client.start_attempt(start_command)
     except Exception:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             "provider_start_delivery_exception",
-            reconciliation=StartReconciliationNeeded(provider_attempt_key),
+            reconciliation=_run_outcome.StartReconciliationNeeded(provider_attempt_key),
         ) from None
     if type(start_outcome) is _provider_protocol.ProviderProtocolFailure:
         start_reconciliation = None
@@ -1165,11 +812,11 @@ async def _run_one_lifecycle(
             start_outcome.commit_certainty
             is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
-            start_reconciliation = StartReconciliationNeeded(
+            start_reconciliation = _run_outcome.StartReconciliationNeeded(
                 provider_attempt_key,
                 protocol_failure_reason=start_outcome.reason,
             )
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"provider_start_delivery:{start_outcome.reason.value}",
             reconciliation=start_reconciliation,
         ) from None
@@ -1178,12 +825,12 @@ async def _run_one_lifecycle(
             start_outcome.commit_certainty
             is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
-            return StartReconciliationNeeded(provider_attempt_key)
-        return StartNotDelivered()
+            return _run_outcome.StartReconciliationNeeded(provider_attempt_key)
+        return _run_outcome.StartNotDelivered()
     if type(start_outcome) is _provider_protocol.ProviderJobNotFound:
-        return StaleSelection()
+        return _run_outcome.StaleSelection()
     if type(start_outcome) is _provider_protocol.ExecutionAttemptConflict:
-        return StartConflict(provider_attempt_key)
+        return _run_outcome.StartConflict(provider_attempt_key)
     try:
         start_receipt = parse_attempt_start_response(
             start_outcome,
@@ -1191,25 +838,25 @@ async def _run_one_lifecycle(
             expected_analysis_kind_ref=analysis_kind_ref,
         )
     except InvalidStartResponse as exc:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"invalid_start_response:{exc.reason}",
-            reconciliation=InvalidStartResponseEvidence(
+            reconciliation=_run_outcome.InvalidStartResponseEvidence(
                 reason=exc.reason,
                 provider_attempt_key=provider_attempt_key,
             ),
         ) from None
     except StartResponseDrift as exc:
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"drifting_start_response:{exc.reason}",
-            reconciliation=DriftingStartResponseEvidence(
+            reconciliation=_run_outcome.DriftingStartResponseEvidence(
                 reason=exc.reason,
                 provider_attempt_key=provider_attempt_key,
             ),
         ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
-        return ExistingInProgress(start_receipt)
+        return _run_outcome.ExistingInProgress(start_receipt)
     if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
-        return ExistingTerminal(start_receipt)
+        return _run_outcome.ExistingTerminal(start_receipt)
 
     provider_event = "attempt_started"
     execution_attempt_ref = start_receipt.execution_attempt_ref
@@ -1225,9 +872,9 @@ async def _run_one_lifecycle(
     )
 
     def analysis_reconciliation(
-        reason: AnalysisReconciliationReason,
-    ) -> AnalysisReconciliationNeeded:
-        return AnalysisReconciliationNeeded(
+        reason: _run_outcome.AnalysisReconciliationReason,
+    ) -> _run_outcome.AnalysisReconciliationNeeded:
+        return _run_outcome.AnalysisReconciliationNeeded(
             reason=reason,
             provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
@@ -1263,12 +910,12 @@ async def _run_one_lifecycle(
             ),
         )
     except _JobCancellationObserved:
-        return JobCancelled(
+        return _run_outcome.JobCancelled(
             provider_attempt_key=provider_attempt_key,
             execution_attempt_ref=execution_attempt_ref,
         )
     except _AttemptObservationError as exc:
-        reason = AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED
+        reason = _run_outcome.AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED
         # Keep cause and effect distinct: this event gives operators the safe,
         # closed observation cause; the process root separately publishes the
         # resulting reconciliation hold.
@@ -1277,54 +924,57 @@ async def _run_one_lifecycle(
             f"{provider_event=}; {provider_attempt_key=}; "
             f"{execution_attempt_ref=}; {exc.reason=}"
         )
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             f"{reason.value}:{exc.reason}",
             reconciliation=analysis_reconciliation(reason),
         ) from None
     except _ProgressReportingError:
-        reason = AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE
-        raise FatalRunError(
+        reason = _run_outcome.AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE
+        raise _run_outcome.FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         ) from None
     except _InvalidProcessorAnalysisOutcome:
-        reason = AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
-        raise FatalRunError(
+        reason = _run_outcome.AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
+        raise _run_outcome.FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         ) from None
     except Exception:
-        reason = AnalysisReconciliationReason.PROCESSOR_EXCEPTION
-        raise FatalRunError(
+        reason = _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION
+        raise _run_outcome.FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         ) from None
     if type(outcome) is _analysis.AnalysisUnavailable:
-        reason = AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
+        reason = (
+            _run_outcome.AnalysisReconciliationReason
+            .UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
+        )
         provider_event = "analysis_retry_boundary_violation"
         event_logging.analysis_retry_boundary_violation(
             f"{provider_event=}; {provider_attempt_key=}; "
             f"{execution_attempt_ref=}; {outcome.kind=}; "
             f"{implementation_ref=}; {analysis_kind_ref=}"
         )
-        raise FatalRunError(
+        raise _run_outcome.FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         )
     if type(outcome) is _analysis.AnalysisIndeterminate:
         return analysis_reconciliation(
-            AnalysisReconciliationReason.INDETERMINATE
+            _run_outcome.AnalysisReconciliationReason.INDETERMINATE
         )
     if type(outcome) is _analysis.AnalysisSucceeded:
         if outcome.result_schema_id != result_schema_id:
-            reason = AnalysisReconciliationReason.RESULT_SCHEMA_NOT_ALLOWED
-            raise FatalRunError(
+            reason = _run_outcome.AnalysisReconciliationReason.RESULT_SCHEMA_NOT_ALLOWED
+            raise _run_outcome.FatalRunError(
                 reason.value,
                 reconciliation=analysis_reconciliation(reason),
             )
         if len(outcome.canonical_result) > maximum_result_bytes:
-            reason = AnalysisReconciliationReason.RESULT_TOO_LARGE
-            raise FatalRunError(
+            reason = _run_outcome.AnalysisReconciliationReason.RESULT_TOO_LARGE
+            raise _run_outcome.FatalRunError(
                 reason.value,
                 reconciliation=analysis_reconciliation(reason),
             )
@@ -1352,8 +1002,8 @@ async def _run_one_lifecycle(
         )
 
     if type(outcome) is not _analysis.ClassifiedAnalysisFailure:
-        reason = AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
-        raise FatalRunError(
+        reason = _run_outcome.AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
+        raise _run_outcome.FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         )
@@ -1367,8 +1017,8 @@ async def _run_one_lifecycle(
             f"{execution_attempt_ref=}; {failure_kind=}; {error.reason=}"
         )
         del outcome
-        reason = AnalysisReconciliationReason.FAILURE_POLICY_DRIFT
-        raise FatalRunError(
+        reason = _run_outcome.AnalysisReconciliationReason.FAILURE_POLICY_DRIFT
+        raise _run_outcome.FatalRunError(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         ) from None
@@ -1379,7 +1029,9 @@ async def _run_one_lifecycle(
             f"{provider_event=}; {provider_attempt_key=}; "
             f"{execution_attempt_ref=}; {failure_kind=}"
         )
-        return analysis_reconciliation(AnalysisReconciliationReason.FAILURE_HELD)
+        return analysis_reconciliation(
+            _run_outcome.AnalysisReconciliationReason.FAILURE_HELD
+        )
 
     fail_command = prepare_attempt_fail(
         execution_attempt_ref=execution_attempt_ref,
@@ -1853,25 +1505,3 @@ async def _join_after_cancel(
         failed = False
     owner_cancelled = owner is not None and owner.cancelling() > 0
     return failed, owner_cancelled
-
-
-def _validate_terminal_evidence_fields(value: object) -> None:
-    _require_attempt_key(value.provider_attempt_key)
-    _require_execution_attempt_ref(value.execution_attempt_ref)
-    if not is_sha256_fingerprint(value.terminal_command_sha256):
-        raise ControllerValueError("terminal_command_sha256")
-
-
-def _require_attempt_key(value: object) -> None:
-    if not is_bounded_provider_attempt_key(value):
-        raise ControllerValueError("provider_attempt_key")
-
-
-def _require_execution_attempt_ref(value: object) -> None:
-    if not is_execution_attempt_ref(value):
-        raise ControllerValueError("execution_attempt_ref")
-
-
-def _require_analysis_kind_ref(value: object) -> None:
-    if not is_analysis_kind_ref(value):
-        raise ControllerValueError("analysis_kind_ref")

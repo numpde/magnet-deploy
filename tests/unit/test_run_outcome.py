@@ -1,0 +1,320 @@
+"""Prove the selected-Job run-result contract independently of execution."""
+
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError, fields
+from datetime import UTC, datetime
+from typing import get_args
+import unittest
+
+from magnet_provider.attempt_outcome import AttemptCompleteReceipt, AttemptFailReceipt
+from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
+from magnet_provider.provider_protocol import ProviderProtocolFailureReason
+from magnet_provider.run_outcome import (
+    AnalysisProcessorUnavailable,
+    AnalysisReconciliationNeeded,
+    AnalysisReconciliationReason,
+    CompleteReconciliationNeeded,
+    DriftingCompleteResponseEvidence,
+    DriftingFailResponseEvidence,
+    DriftingStartResponseEvidence,
+    ExistingInProgress,
+    ExistingTerminal,
+    FailReconciliationNeeded,
+    FatalRunError,
+    InputReadUnavailable,
+    InvalidCompleteResponseEvidence,
+    InvalidFailResponseEvidence,
+    InvalidStartResponseEvidence,
+    JobCancelled,
+    ReconciliationEvidence,
+    RunOneOutcome,
+    RunOutcomeError,
+    SelectionNotAdmitted,
+    StaleSelection,
+    StartConflict,
+    StartNotDelivered,
+    StartReconciliationNeeded,
+    TerminalIntentOutcome,
+    TerminalReconciliationReason,
+)
+
+
+_ATTEMPT_KEY = "magnet-provider.v1:" + "1" * 64
+_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
+_COMMAND_SHA256 = "sha256:" + "3" * 64
+
+
+class RunOutcomeTests(unittest.TestCase):
+    def test_enum_vocabularies_are_closed(self) -> None:
+        self.assertEqual(
+            [(item.name, item.value) for item in TerminalReconciliationReason],
+            [
+                ("EXECUTION_ATTEMPT_NOT_FOUND", "execution_attempt_not_found"),
+                ("EXECUTION_ATTEMPT_CONFLICT", "execution_attempt_conflict"),
+                ("DELIVERY_PROVEN_NOT_COMMITTED", "delivery_proven_not_committed"),
+                ("DELIVERY_COMMIT_POSSIBLE", "delivery_commit_possible"),
+            ],
+        )
+        self.assertEqual(
+            [item.value for item in AnalysisReconciliationReason],
+            [
+                "analysis_indeterminate",
+                "progress_reporting_failure",
+                "analysis_processor_exception",
+                "analysis_result_schema_not_allowed",
+                "analysis_result_too_large",
+                "analysis_outcome_type",
+                "analysis_unavailability_escaped_retry_boundary",
+                "analysis_failure_held",
+                "analysis_failure_policy_drift",
+                "attempt_observation_failed",
+            ],
+        )
+
+    def test_carrier_fields_and_union_membership_are_exact(self) -> None:
+        expected_fields = {
+            ExistingInProgress: ("start_receipt",),
+            ExistingTerminal: ("start_receipt",),
+            SelectionNotAdmitted: (),
+            StaleSelection: (),
+            InputReadUnavailable: (),
+            AnalysisProcessorUnavailable: (),
+            JobCancelled: ("provider_attempt_key", "execution_attempt_ref"),
+            StartConflict: ("provider_attempt_key",),
+            StartNotDelivered: (),
+            StartReconciliationNeeded: (
+                "provider_attempt_key",
+                "protocol_failure_reason",
+            ),
+            CompleteReconciliationNeeded: (
+                "reason",
+                "provider_attempt_key",
+                "execution_attempt_ref",
+                "terminal_command_sha256",
+                "protocol_failure_reason",
+            ),
+            FailReconciliationNeeded: (
+                "reason",
+                "provider_attempt_key",
+                "execution_attempt_ref",
+                "terminal_command_sha256",
+                "protocol_failure_reason",
+            ),
+            AnalysisReconciliationNeeded: (
+                "reason",
+                "provider_attempt_key",
+                "execution_attempt_ref",
+            ),
+            InvalidStartResponseEvidence: ("reason", "provider_attempt_key"),
+            DriftingStartResponseEvidence: ("reason", "provider_attempt_key"),
+            InvalidCompleteResponseEvidence: (
+                "reason",
+                "provider_attempt_key",
+                "execution_attempt_ref",
+                "terminal_command_sha256",
+            ),
+            DriftingCompleteResponseEvidence: (
+                "reason",
+                "provider_attempt_key",
+                "execution_attempt_ref",
+                "terminal_command_sha256",
+            ),
+            InvalidFailResponseEvidence: (
+                "reason",
+                "provider_attempt_key",
+                "execution_attempt_ref",
+                "terminal_command_sha256",
+            ),
+            DriftingFailResponseEvidence: (
+                "reason",
+                "provider_attempt_key",
+                "execution_attempt_ref",
+                "terminal_command_sha256",
+            ),
+        }
+        for carrier, names in expected_fields.items():
+            with self.subTest(carrier=carrier.__name__):
+                self.assertEqual(tuple(field.name for field in fields(carrier)), names)
+                self.assertTrue(carrier.__dataclass_params__.frozen)
+                self.assertEqual(carrier.__slots__, names)
+
+        self.assertEqual(
+            get_args(TerminalIntentOutcome),
+            (
+                AttemptCompleteReceipt,
+                AttemptFailReceipt,
+                JobCancelled,
+                CompleteReconciliationNeeded,
+                FailReconciliationNeeded,
+            ),
+        )
+        self.assertEqual(
+            get_args(RunOneOutcome),
+            (
+                AttemptCompleteReceipt,
+                AttemptFailReceipt,
+                ExistingInProgress,
+                ExistingTerminal,
+                SelectionNotAdmitted,
+                StaleSelection,
+                InputReadUnavailable,
+                AnalysisProcessorUnavailable,
+                JobCancelled,
+                StartConflict,
+                StartNotDelivered,
+                StartReconciliationNeeded,
+                CompleteReconciliationNeeded,
+                FailReconciliationNeeded,
+                AnalysisReconciliationNeeded,
+            ),
+        )
+        self.assertEqual(
+            get_args(ReconciliationEvidence),
+            (
+                StartReconciliationNeeded,
+                AnalysisReconciliationNeeded,
+                CompleteReconciliationNeeded,
+                FailReconciliationNeeded,
+                InvalidStartResponseEvidence,
+                DriftingStartResponseEvidence,
+                InvalidCompleteResponseEvidence,
+                DriftingCompleteResponseEvidence,
+                InvalidFailResponseEvidence,
+                DriftingFailResponseEvidence,
+            ),
+        )
+
+    def test_replayed_start_dispositions_are_exact(self) -> None:
+        receipt = self._receipt(StartDisposition.REPLAYED_IN_PROGRESS)
+        outcome = ExistingInProgress(receipt)
+        self.assertIs(outcome.start_receipt, receipt)
+        with self.assertRaises(FrozenInstanceError):
+            outcome.start_receipt = receipt
+
+        ExistingTerminal(self._receipt(StartDisposition.REPLAYED_SUCCEEDED))
+        ExistingTerminal(self._receipt(StartDisposition.REPLAYED_FAILED))
+        for carrier, disposition, reason in (
+            (
+                ExistingInProgress,
+                StartDisposition.FRESH_IN_PROGRESS,
+                "existing_in_progress_receipt",
+            ),
+            (
+                ExistingTerminal,
+                StartDisposition.REPLAYED_IN_PROGRESS,
+                "existing_terminal_receipt",
+            ),
+        ):
+            with self.subTest(carrier=carrier.__name__):
+                with self.assertRaises(RunOutcomeError) as caught:
+                    carrier(self._receipt(disposition))
+                self.assertEqual(caught.exception.reason, reason)
+
+    def test_reconciliation_rejects_drift_with_closed_reasons(self) -> None:
+        for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
+            with self.subTest(result_type=result_type.__name__):
+                with self.assertRaises(RunOutcomeError) as caught:
+                    result_type(
+                        reason="execution_attempt_not_found",
+                        provider_attempt_key=_ATTEMPT_KEY,
+                        execution_attempt_ref=_ATTEMPT_REF,
+                        terminal_command_sha256=_COMMAND_SHA256,
+                    )
+                self.assertEqual(
+                    caught.exception.reason,
+                    "terminal_reconciliation_reason",
+                )
+
+                with self.assertRaises(RunOutcomeError) as caught:
+                    result_type(
+                        reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
+                        provider_attempt_key=_ATTEMPT_KEY,
+                        execution_attempt_ref=_ATTEMPT_REF,
+                        terminal_command_sha256=_COMMAND_SHA256,
+                        protocol_failure_reason=(
+                            ProviderProtocolFailureReason.AUTHENTICATION_FAILED
+                        ),
+                    )
+                self.assertEqual(
+                    caught.exception.reason,
+                    "terminal_protocol_failure_reason",
+                )
+
+        with self.assertRaises(RunOutcomeError) as caught:
+            AnalysisReconciliationNeeded(
+                reason="analysis_indeterminate",
+                provider_attempt_key=_ATTEMPT_KEY,
+                execution_attempt_ref=_ATTEMPT_REF,
+            )
+        self.assertEqual(caught.exception.reason, "analysis_reconciliation_reason")
+
+    def test_evidence_and_identity_fields_fail_closed(self) -> None:
+        cases = (
+            (lambda: JobCancelled("", _ATTEMPT_REF), "provider_attempt_key"),
+            (lambda: StartConflict(""), "provider_attempt_key"),
+            (
+                lambda: JobCancelled(_ATTEMPT_KEY, "bad"),
+                "execution_attempt_ref",
+            ),
+            (
+                lambda: InvalidStartResponseEvidence(
+                    reason="Not Bounded",
+                    provider_attempt_key=_ATTEMPT_KEY,
+                ),
+                "response_reconciliation_reason",
+            ),
+            (
+                lambda: InvalidCompleteResponseEvidence(
+                    reason="invalid_json",
+                    provider_attempt_key=_ATTEMPT_KEY,
+                    execution_attempt_ref=_ATTEMPT_REF,
+                    terminal_command_sha256="bad",
+                ),
+                "terminal_command_sha256",
+            ),
+        )
+        for construct, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(RunOutcomeError) as caught:
+                    construct()
+                self.assertEqual(caught.exception.reason, reason)
+
+    def test_fatal_error_retains_only_valid_reconciliation(self) -> None:
+        evidence = AnalysisReconciliationNeeded(
+            reason=AnalysisReconciliationReason.INDETERMINATE,
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+        )
+        error = FatalRunError("analysis_indeterminate", reconciliation=evidence)
+        self.assertEqual(error.reason, "analysis_indeterminate")
+        self.assertIs(error.reconciliation, evidence)
+        self.assertEqual(str(error), "run one stopped: analysis_indeterminate")
+
+        for construct, reason in (
+            (lambda: FatalRunError("Invalid reason"), "fatal_reason"),
+            (
+                lambda: FatalRunError(
+                    "analysis_indeterminate",
+                    reconciliation=object(),
+                ),
+                "fatal_reconciliation_type",
+            ),
+        ):
+            with self.subTest(reason=reason):
+                with self.assertRaises(RunOutcomeError) as caught:
+                    construct()
+                self.assertEqual(caught.exception.reason, reason)
+
+    @staticmethod
+    def _receipt(disposition: StartDisposition) -> AttemptStartReceipt:
+        return AttemptStartReceipt(
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+            started_at=datetime(2026, 1, 1, tzinfo=UTC),
+            disposition=disposition,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

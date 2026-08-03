@@ -8,6 +8,10 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import cast, Protocol, TypeAlias
 
+import magnet_provider.controller as _controller
+import magnet_provider.job_feed as _job_feed
+import magnet_provider.provider_protocol as _provider_protocol
+import magnet_provider.run_outcome as _run_outcome
 from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy,
     RunAuthority,
@@ -32,57 +36,17 @@ from magnet_provider.analysis_runtime import (
     require_analysis_runtime_owner,
     require_prepared_runtime_activation,
 )
-from magnet_provider.controller import (
-    AnalysisProcessorUnavailable,
-    AnalysisReconciliationNeeded,
-    CompleteReconciliationNeeded,
-    DriftingCompleteResponseEvidence,
-    DriftingFailResponseEvidence,
-    DriftingStartResponseEvidence,
-    ExistingInProgress,
-    ExistingTerminal,
-    FailReconciliationNeeded,
-    FatalRunError,
-    InputReadUnavailable,
-    InvalidCompleteResponseEvidence,
-    InvalidFailResponseEvidence,
-    InvalidStartResponseEvidence,
-    JobCancelled,
-    ReconciliationEvidence,
-    SelectionNotAdmitted,
-    StaleSelection,
-    StartConflict,
-    StartNotDelivered,
-    StartReconciliationNeeded,
-    TerminalReconciliationReason,
-    deliver_retained_terminal_intent,
-    run_one,
-)
-from magnet_provider.job_feed import (
-    JobFeedError,
-    JobFeedExhausted,
-    JobFeedPageBudgetReached,
-    JobFeedUnavailable,
-    SelectedJob,
-    traverse_job_feed,
-)
 from magnet_provider.local_input import (
     LocalInputSnapshotError,
     read_bounded_regular_file,
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_event_logging import ProviderEventLogging
-from magnet_provider.provider_http import ProviderHttpClient
-from magnet_provider.provider_protocol import (
-    ProviderProtocolFailure,
-    ProviderProtocolFailureReason,
-)
 from magnet_provider.provider_status import StatusPublishError
 from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.startup_documents import ProviderSigningCredential
 from magnet_provider.terminal_intent import (
-    FileTerminalIntentStore,
     TerminalIntent,
     TerminalIntentError,
     TerminalIntentRecoveryStore,
@@ -94,12 +58,60 @@ AnalysisLanePace: TypeAlias = Callable[
     [asyncio.Event | None, float], Awaitable[bool]
 ]
 _HoldOutcome: TypeAlias = (
-    JobFeedPageBudgetReached
-    | ExistingInProgress
-    | StartConflict
-    | ReconciliationEvidence
+    _job_feed.JobFeedPageBudgetReached
+    | _run_outcome.ExistingInProgress
+    | _run_outcome.StartConflict
+    | _run_outcome.ReconciliationEvidence
 )
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
+
+
+class AnalysisLaneProviderClient(
+    _provider_protocol.ProviderProtocolClient,
+    _job_feed.ProviderJobFeedClient,
+    Protocol,
+):
+    """Complete Server A port required by one analysis lane."""
+
+
+def require_analysis_lane_provider_client(
+    value: object,
+    /,
+) -> AnalysisLaneProviderClient:
+    for port in (
+        "read_job_feed_page",
+        "read_job_input",
+        "start_attempt",
+        "read_execution_attempt",
+        "report_attempt_progress",
+        "complete_attempt",
+        "fail_attempt",
+    ):
+        if not callable(getattr(value, port, None)):
+            raise TypeError("analysis lane provider client ports are invalid")
+    return cast(AnalysisLaneProviderClient, value)
+
+
+class AnalysisLaneTerminalIntentStore(TerminalIntentRecoveryStore, Protocol):
+    """Complete terminal-intent store port owned by one analysis lane."""
+
+    def close(self) -> None: ...
+
+
+def require_analysis_lane_terminal_intent_store(
+    value: object,
+    /,
+) -> AnalysisLaneTerminalIntentStore:
+    for port in (
+        "acquire_runtime_ownership",
+        "load",
+        "retain",
+        "clear",
+        "close",
+    ):
+        if not callable(getattr(value, port, None)):
+            raise TypeError("analysis lane terminal intent store ports are invalid")
+    return cast(AnalysisLaneTerminalIntentStore, value)
 
 
 class _TerminalRetryCutoff(RuntimeError):
@@ -183,13 +195,20 @@ class AnalysisLaneService:
     """Own one configured lane's activation and partially acquired resources."""
 
     configured: ConfiguredAnalysisLane
-    terminal_intents: FileTerminalIntentStore
+    terminal_intents: AnalysisLaneTerminalIntentStore
     _runtime_owner: AnalysisRuntimeOwner | None = field(
         init=False,
         default=None,
         repr=False,
     )
     _activation_started: bool = field(init=False, default=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if type(self.configured) is not ConfiguredAnalysisLane:
+            raise TypeError("configured analysis lane is invalid")
+        self.terminal_intents = require_analysis_lane_terminal_intent_store(
+            self.terminal_intents
+        )
 
     @property
     def identity(self) -> AnalysisImplementationIdentity:
@@ -248,12 +267,13 @@ class AnalysisLaneService:
         pace: AnalysisLanePace,
         *,
         credential: ProviderSigningCredential,
-        provider_client: ProviderHttpClient,
+        provider_client: AnalysisLaneProviderClient,
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
     ) -> int:
         """Recover retained work before activating and serving this lane."""
 
+        provider_client = require_analysis_lane_provider_client(provider_client)
         stop_event = status_board.stop_event
         recovery_exit = await _recover_terminal_intent(
             identity=self.identity,
@@ -406,7 +426,7 @@ def _report_implementation_activation_failure(
 async def _admit_serially(
     *,
     lane: RunningAnalysisLane,
-    provider_client: ProviderHttpClient,
+    provider_client: AnalysisLaneProviderClient,
     terminal_intents: TerminalIntentRecoveryStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
@@ -440,7 +460,7 @@ async def _admit_serially(
                     pace=pace,
                 ):
                     return 0
-            traversal = traverse_job_feed(
+            traversal = _job_feed.traverse_job_feed(
                 lane.authority.generation,
                 has_provider_execution_attempt=has_provider_execution_attempt,
                 page_limit=policy.feed_page_size,
@@ -454,7 +474,8 @@ async def _admit_serially(
                 if (
                     is_first_feed_outcome
                     and awaiting_feed_recovery
-                    and type(feed_outcome) in {JobFeedExhausted, SelectedJob}
+                    and type(feed_outcome)
+                    in {_job_feed.JobFeedExhausted, _job_feed.SelectedJob}
                 ):
                     # A fresh feed result is the process root's single readiness
                     # recovery fact. Controller calls may recover sooner, but
@@ -465,7 +486,7 @@ async def _admit_serially(
                     awaiting_feed_recovery = False
                 is_first_feed_outcome = False
                 match feed_outcome:
-                    case JobFeedExhausted():
+                    case _job_feed.JobFeedExhausted():
                         if awaiting_feed_recovery:
                             # The selected-Job path already paced this outage.
                             # Start a fresh traversal now so only a new provider API
@@ -477,14 +498,14 @@ async def _admit_serially(
                         if await pace(stop_event, poll_interval):
                             return 0
                         break
-                    case JobFeedPageBudgetReached():
+                    case _job_feed.JobFeedPageBudgetReached():
                         return await _hold(
                             status_board,
                             feed_outcome,
                             identity=lane.identity,
                             event_logging=traversal_event_logging,
                         )
-                    case JobFeedUnavailable():
+                    case _job_feed.JobFeedUnavailable():
                         if not awaiting_feed_recovery:
                             status_board.set_feed_available(
                                 lane.identity.implementation_ref, False
@@ -497,11 +518,11 @@ async def _admit_serially(
                         if await pace(stop_event, poll_interval):
                             return 0
                         break
-                    case ProviderProtocolFailure(reason=reason):
-                        raise FatalRunError(
+                    case _provider_protocol.ProviderProtocolFailure(reason=reason):
+                        raise _run_outcome.FatalRunError(
                             f"provider_feed_protocol_failure:{reason.value}"
                         )
-                    case SelectedJob():
+                    case _job_feed.SelectedJob():
                         action = await _run_selected_job(
                             feed_outcome,
                             lane=lane,
@@ -512,28 +533,28 @@ async def _admit_serially(
                             pace=pace,
                         )
                         if type(action) in {
-                            InputReadUnavailable,
-                            StartNotDelivered,
+                            _run_outcome.InputReadUnavailable,
+                            _run_outcome.StartNotDelivered,
                         }:
                             awaiting_feed_recovery = True
                         elif action is not None:
                             return action
                     case _:
-                        raise FatalRunError("unexpected_job_feed_outcome")
+                        raise _run_outcome.FatalRunError("unexpected_job_feed_outcome")
             else:
-                raise FatalRunError("job_feed_missing_terminal_fact")
+                raise _run_outcome.FatalRunError("job_feed_missing_terminal_fact")
         except StatusPublishError:
             # A second write would not repair the failed transition and could
             # overwrite the last truthful record with a state never reached.
             provider_event = "status_publish_failed"
             traversal_event_logging.status_publish_failed(f"{provider_event=}")
             return 1
-        except FatalRunError as error:
+        except _run_outcome.FatalRunError as error:
             provider_event = "fatal_run"
             traversal_event_logging.fatal_run(
                 f"{provider_event=}; {error.reason=}"
             )
-        except JobFeedError as error:
+        except _job_feed.JobFeedError as error:
             provider_event = "job_feed_invalid"
             traversal_event_logging.job_feed_invalid(
                 f"{provider_event=}; {error.reason=}"
@@ -558,7 +579,7 @@ async def _recover_terminal_intent(
     *,
     identity: AnalysisImplementationIdentity,
     terminal_intents: TerminalIntentRecoveryStore,
-    provider_client: ProviderHttpClient,
+    provider_client: AnalysisLaneProviderClient,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     poll_interval: float,
@@ -655,7 +676,7 @@ async def _recover_terminal_intent(
         return await wait_after_durable_terminal_retry()
 
     try:
-        outcome = await deliver_retained_terminal_intent(
+        outcome = await _controller.deliver_retained_terminal_intent(
             intent,
             event_logging=event_logging,
             terminal_intents=terminal_intents,
@@ -669,7 +690,7 @@ async def _recover_terminal_intent(
         )
     except _TerminalRetryCutoff:
         return 1
-    except FatalRunError as error:
+    except _run_outcome.FatalRunError as error:
         if (
             forced_shutdown.is_set()
             and _terminal_intent_matches_replayable_reconciliation(
@@ -692,8 +713,8 @@ async def _recover_terminal_intent(
             event_logging=event_logging,
         )
     if type(outcome) in (
-        CompleteReconciliationNeeded,
-        FailReconciliationNeeded,
+        _run_outcome.CompleteReconciliationNeeded,
+        _run_outcome.FailReconciliationNeeded,
     ):
         return await _hold(
             status_board,
@@ -701,8 +722,12 @@ async def _recover_terminal_intent(
             identity=identity,
             event_logging=event_logging,
         )
-    if type(outcome) not in (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled):
-        raise FatalRunError("terminal_intent_recovery_outcome")
+    if type(outcome) not in (
+        AttemptCompleteReceipt,
+        AttemptFailReceipt,
+        _run_outcome.JobCancelled,
+    ):
+        raise _run_outcome.FatalRunError("terminal_intent_recovery_outcome")
     provider_event = "terminal_intent_retired"
     event_logging.terminal_intent_retired(
         f"{provider_event=}; {intent.provider_attempt_key=}; "
@@ -929,15 +954,15 @@ class _SelectedJobControl:
 
 
 async def _run_selected_job(
-    selection: SelectedJob,
+    selection: _job_feed.SelectedJob,
     *,
     lane: RunningAnalysisLane,
-    provider_client: ProviderHttpClient,
+    provider_client: AnalysisLaneProviderClient,
     terminal_intents: TerminalIntentRecoveryStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: AnalysisLanePace,
-) -> int | None | InputReadUnavailable | StartNotDelivered:
+) -> int | None | _run_outcome.InputReadUnavailable | _run_outcome.StartNotDelivered:
     """Own process status and pacing around one controller lifecycle.
 
     ``run_one`` retains mutation ordering and reconciliation authority. These
@@ -965,7 +990,7 @@ async def _run_selected_job(
 
     while not stop_event.is_set():
         try:
-            outcome = await run_one(
+            outcome = await _controller.run_one(
                 selection,
                 event_logging=event_logging,
                 implementation_ref=identity.implementation_ref,
@@ -998,7 +1023,7 @@ async def _run_selected_job(
             )
         except _TerminalRetryCutoff:
             return 1
-        except FatalRunError as error:
+        except _run_outcome.FatalRunError as error:
             if (
                 forced_shutdown.is_set()
                 and _retains_exact_replayable_terminal_reconciliation(
@@ -1037,10 +1062,10 @@ async def _run_selected_job(
             )
         if control.terminal_retry_error is not None:
             if type(outcome) not in {
-                CompleteReconciliationNeeded,
-                FailReconciliationNeeded,
+                _run_outcome.CompleteReconciliationNeeded,
+                _run_outcome.FailReconciliationNeeded,
             }:
-                raise FatalRunError("terminal_retry_outcome")
+                raise _run_outcome.FatalRunError("terminal_retry_outcome")
             _report_hold(
                 outcome,
                 identity=identity,
@@ -1049,9 +1074,9 @@ async def _run_selected_job(
             raise control.terminal_retry_error
         if control.operation_control_error is not None:
             if type(outcome) in {
-                AnalysisReconciliationNeeded,
-                CompleteReconciliationNeeded,
-                FailReconciliationNeeded,
+                _run_outcome.AnalysisReconciliationNeeded,
+                _run_outcome.CompleteReconciliationNeeded,
+                _run_outcome.FailReconciliationNeeded,
             }:
                 _report_hold(
                     outcome,
@@ -1060,8 +1085,12 @@ async def _run_selected_job(
                 )
             raise control.operation_control_error
         match outcome:
-            case AttemptCompleteReceipt() | AttemptFailReceipt() | JobCancelled():
-                if type(outcome) is JobCancelled:
+            case (
+                AttemptCompleteReceipt()
+                | AttemptFailReceipt()
+                | _run_outcome.JobCancelled()
+            ):
+                if type(outcome) is _run_outcome.JobCancelled:
                     provider_event = "job_cancelled"
                     event_logging.job_cancelled(
                         f"{provider_event=}; {outcome.provider_attempt_key=}; "
@@ -1083,9 +1112,9 @@ async def _run_selected_job(
                 ):
                     return 0
                 return None
-            case StaleSelection():
+            case _run_outcome.StaleSelection():
                 return None
-            case ExistingTerminal(start_receipt=receipt):
+            case _run_outcome.ExistingTerminal(start_receipt=receipt):
                 started_at = render_api_utc_timestamp(receipt.started_at)
                 provider_event = "attempt_terminal_replayed"
                 event_logging.attempt_terminal_replayed(
@@ -1095,9 +1124,9 @@ async def _run_selected_job(
                     f"{receipt.disposition.value=}; {started_at=}"
                 )
                 return None
-            case SelectionNotAdmitted():
+            case _run_outcome.SelectionNotAdmitted():
                 return None
-            case AnalysisProcessorUnavailable():
+            case _run_outcome.AnalysisProcessorUnavailable():
                 if not await _wait_for_processor_ready(
                     lane,
                     event_logging=event_logging,
@@ -1107,7 +1136,7 @@ async def _run_selected_job(
                     pace=pace,
                 ):
                     return 0
-            case InputReadUnavailable() | StartNotDelivered():
+            case _run_outcome.InputReadUnavailable() | _run_outcome.StartNotDelivered():
                 status_board.set_feed_available(
                     identity.implementation_ref,
                     False,
@@ -1117,7 +1146,7 @@ async def _run_selected_job(
                 if await pace(stop_event, poll_interval):
                     return 0
                 return outcome
-            case ExistingInProgress() | StartConflict():
+            case _run_outcome.ExistingInProgress() | _run_outcome.StartConflict():
                 return await _hold(
                     status_board,
                     outcome,
@@ -1125,10 +1154,10 @@ async def _run_selected_job(
                     event_logging=event_logging,
                 )
             case (
-                StartReconciliationNeeded()
-                | CompleteReconciliationNeeded()
-                | FailReconciliationNeeded()
-                | AnalysisReconciliationNeeded()
+                _run_outcome.StartReconciliationNeeded()
+                | _run_outcome.CompleteReconciliationNeeded()
+                | _run_outcome.FailReconciliationNeeded()
+                | _run_outcome.AnalysisReconciliationNeeded()
             ):
                 return await _hold(
                     status_board,
@@ -1137,7 +1166,7 @@ async def _run_selected_job(
                     event_logging=event_logging,
                 )
             case _:
-                raise FatalRunError("unexpected_run_outcome")
+                raise _run_outcome.FatalRunError("unexpected_run_outcome")
     return 0
 
 
@@ -1192,9 +1221,11 @@ async def _wait_for_processor_ready(
         try:
             processor_ready = await lane.processor.ensure_ready()
         except Exception:
-            raise FatalRunError("analysis_processor_readiness_exception") from None
+            raise _run_outcome.FatalRunError(
+                "analysis_processor_readiness_exception"
+            ) from None
         if type(processor_ready) is not bool:
-            raise FatalRunError("analysis_processor_readiness_result")
+            raise _run_outcome.FatalRunError("analysis_processor_readiness_result")
         if stop_event.is_set():
             return False
         if processor_ready:
@@ -1209,7 +1240,7 @@ async def _wait_for_processor_ready(
 
 
 def _render_reconciliation_operator_evidence(
-    outcome: ReconciliationEvidence,
+    outcome: _run_outcome.ReconciliationEvidence,
 ) -> str:
     """Render only the bounded facts owned by the operator event surface.
 
@@ -1218,10 +1249,12 @@ def _render_reconciliation_operator_evidence(
     here before the process can report it.
     """
 
-    protocol_failure_reason: ProviderProtocolFailureReason | None = None
+    protocol_failure_reason: (
+        _provider_protocol.ProviderProtocolFailureReason | None
+    ) = None
     match outcome:
-        case StartReconciliationNeeded() if (
-            type(outcome) is StartReconciliationNeeded
+        case _run_outcome.StartReconciliationNeeded() if (
+            type(outcome) is _run_outcome.StartReconciliationNeeded
         ):
             reconciliation_stage = "start"
             reconciliation_evidence = "required"
@@ -1230,8 +1263,8 @@ def _render_reconciliation_operator_evidence(
                 f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
                 f"{reconciliation_evidence=}"
             )
-        case AnalysisReconciliationNeeded() if (
-            type(outcome) is AnalysisReconciliationNeeded
+        case _run_outcome.AnalysisReconciliationNeeded() if (
+            type(outcome) is _run_outcome.AnalysisReconciliationNeeded
         ):
             reconciliation_stage = "analysis"
             reconciliation_evidence = "required"
@@ -1241,8 +1274,8 @@ def _render_reconciliation_operator_evidence(
                 f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
                 f"{reconciliation_reason=}"
             )
-        case CompleteReconciliationNeeded() if (
-            type(outcome) is CompleteReconciliationNeeded
+        case _run_outcome.CompleteReconciliationNeeded() if (
+            type(outcome) is _run_outcome.CompleteReconciliationNeeded
         ):
             reconciliation_stage = "complete"
             reconciliation_evidence = "required"
@@ -1253,8 +1286,8 @@ def _render_reconciliation_operator_evidence(
                 f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
                 f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
             )
-        case FailReconciliationNeeded() if (
-            type(outcome) is FailReconciliationNeeded
+        case _run_outcome.FailReconciliationNeeded() if (
+            type(outcome) is _run_outcome.FailReconciliationNeeded
         ):
             reconciliation_stage = "fail"
             reconciliation_evidence = "required"
@@ -1265,8 +1298,8 @@ def _render_reconciliation_operator_evidence(
                 f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
                 f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
             )
-        case InvalidStartResponseEvidence() if (
-            type(outcome) is InvalidStartResponseEvidence
+        case _run_outcome.InvalidStartResponseEvidence() if (
+            type(outcome) is _run_outcome.InvalidStartResponseEvidence
         ):
             reconciliation_stage = "start"
             reconciliation_evidence = "invalid_response"
@@ -1275,8 +1308,8 @@ def _render_reconciliation_operator_evidence(
                 f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
                 f"{reconciliation_evidence=}; {reconciliation_reason=}"
             )
-        case DriftingStartResponseEvidence() if (
-            type(outcome) is DriftingStartResponseEvidence
+        case _run_outcome.DriftingStartResponseEvidence() if (
+            type(outcome) is _run_outcome.DriftingStartResponseEvidence
         ):
             reconciliation_stage = "start"
             reconciliation_evidence = "drifting_response"
@@ -1285,8 +1318,8 @@ def _render_reconciliation_operator_evidence(
                 f"{outcome.provider_attempt_key=}; {reconciliation_stage=}; "
                 f"{reconciliation_evidence=}; {reconciliation_reason=}"
             )
-        case InvalidCompleteResponseEvidence() if (
-            type(outcome) is InvalidCompleteResponseEvidence
+        case _run_outcome.InvalidCompleteResponseEvidence() if (
+            type(outcome) is _run_outcome.InvalidCompleteResponseEvidence
         ):
             reconciliation_stage = "complete"
             reconciliation_evidence = "invalid_response"
@@ -1296,8 +1329,8 @@ def _render_reconciliation_operator_evidence(
                 f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
                 f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
             )
-        case DriftingCompleteResponseEvidence() if (
-            type(outcome) is DriftingCompleteResponseEvidence
+        case _run_outcome.DriftingCompleteResponseEvidence() if (
+            type(outcome) is _run_outcome.DriftingCompleteResponseEvidence
         ):
             reconciliation_stage = "complete"
             reconciliation_evidence = "drifting_response"
@@ -1307,8 +1340,8 @@ def _render_reconciliation_operator_evidence(
                 f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
                 f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
             )
-        case InvalidFailResponseEvidence() if (
-            type(outcome) is InvalidFailResponseEvidence
+        case _run_outcome.InvalidFailResponseEvidence() if (
+            type(outcome) is _run_outcome.InvalidFailResponseEvidence
         ):
             reconciliation_stage = "fail"
             reconciliation_evidence = "invalid_response"
@@ -1318,8 +1351,8 @@ def _render_reconciliation_operator_evidence(
                 f"{reconciliation_evidence=}; {outcome.execution_attempt_ref=}; "
                 f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
             )
-        case DriftingFailResponseEvidence() if (
-            type(outcome) is DriftingFailResponseEvidence
+        case _run_outcome.DriftingFailResponseEvidence() if (
+            type(outcome) is _run_outcome.DriftingFailResponseEvidence
         ):
             reconciliation_stage = "fail"
             reconciliation_evidence = "drifting_response"
@@ -1330,7 +1363,7 @@ def _render_reconciliation_operator_evidence(
                 f"{outcome.terminal_command_sha256=}; {reconciliation_reason=}"
             )
         case _:
-            raise FatalRunError("unexpected_reconciliation_evidence")
+            raise _run_outcome.FatalRunError("unexpected_reconciliation_evidence")
     if protocol_failure_reason is not None:
         # Only this closed enum crosses the operator boundary; arbitrary remote
         # response or exception text remains private.
@@ -1347,7 +1380,7 @@ def _report_hold(
     """Report one closed hold fact and return its health-facing status."""
 
     match outcome:
-        case JobFeedPageBudgetReached(
+        case _job_feed.JobFeedPageBudgetReached(
             has_provider_execution_attempt=has_provider_execution_attempt
         ):
             provider_event = "feed_capacity_reached"
@@ -1355,7 +1388,7 @@ def _report_hold(
                 f"{provider_event=}; {has_provider_execution_attempt=}"
             )
             return "unready:feed_capacity"
-        case ExistingInProgress(start_receipt=receipt):
+        case _run_outcome.ExistingInProgress(start_receipt=receipt):
             provider_event = "attempt_in_progress"
             started_at = render_api_utc_timestamp(receipt.started_at)
             event_logging.attempt_in_progress(
@@ -1363,7 +1396,7 @@ def _report_hold(
                 f"{receipt.execution_attempt_ref=}; {started_at=}"
             )
             return f"held:{provider_event}"
-        case StartConflict(provider_attempt_key=provider_attempt_key):
+        case _run_outcome.StartConflict(provider_attempt_key=provider_attempt_key):
             provider_event = "attempt_conflict"
             event_logging.attempt_conflict(
                 f"{provider_event=}; {provider_attempt_key=}"
@@ -1372,7 +1405,7 @@ def _report_hold(
         case _:
             provider_event = "reconciliation_required"
             rendered_evidence = _render_reconciliation_operator_evidence(
-                cast(ReconciliationEvidence, outcome)
+                cast(_run_outcome.ReconciliationEvidence, outcome)
             )
             event_logging.reconciliation_required(
                 f"{provider_event=}; {rendered_evidence}; "
@@ -1404,7 +1437,7 @@ async def _hold(
 
 def _retains_exact_replayable_terminal_reconciliation(
     terminal_intents: TerminalIntentRecoveryStore,
-    evidence: ReconciliationEvidence | None,
+    evidence: _run_outcome.ReconciliationEvidence | None,
     *,
     event_logging: ProviderEventLogging,
     job_ref: str,
@@ -1430,16 +1463,16 @@ def _retains_exact_replayable_terminal_reconciliation(
 
 def _terminal_intent_matches_replayable_reconciliation(
     intent: TerminalIntent | None,
-    evidence: ReconciliationEvidence | None,
+    evidence: _run_outcome.ReconciliationEvidence | None,
     *,
     job_ref: str,
 ) -> bool:
     """Bind replayable delivery uncertainty to one retained canonical command."""
 
     match evidence:
-        case CompleteReconciliationNeeded():
+        case _run_outcome.CompleteReconciliationNeeded():
             command_type = PreparedAttemptComplete
-        case FailReconciliationNeeded():
+        case _run_outcome.FailReconciliationNeeded():
             command_type = PreparedAttemptFail
         case _:
             return False
@@ -1447,8 +1480,8 @@ def _terminal_intent_matches_replayable_reconciliation(
         intent is not None
         and evidence.reason
         in {
-            TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            _run_outcome.TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+            _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
         }
         and evidence.protocol_failure_reason is None
         and intent.job_ref == job_ref

@@ -1549,6 +1549,31 @@ class _TrackedProviderClient:
         if self._fail:
             raise RuntimeError("private provider cleanup failure")
 
+    async def read_job_feed_page(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider lane operation was not expected")
+
+    async def read_job_input(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider lane operation was not expected")
+
+    async def start_attempt(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider lane operation was not expected")
+
+    async def read_execution_attempt(
+        self, *_args: object, **_kwargs: object
+    ) -> object:
+        raise AssertionError("provider lane operation was not expected")
+
+    async def report_attempt_progress(
+        self, *_args: object, **_kwargs: object
+    ) -> object:
+        raise AssertionError("provider lane operation was not expected")
+
+    async def complete_attempt(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider lane operation was not expected")
+
+    async def fail_attempt(self, *_args: object, **_kwargs: object) -> object:
+        raise AssertionError("provider lane operation was not expected")
+
 
 class _ExecutionForbiddenProcessor:
     async def process(

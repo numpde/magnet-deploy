@@ -6,7 +6,6 @@ import ast
 import asyncio
 from base64 import b64encode
 from collections.abc import Awaitable, Callable
-from dataclasses import fields
 from datetime import UTC, datetime
 from hashlib import sha256
 import logging
@@ -54,11 +53,11 @@ from magnet_provider.attempt_start import (
     StartDisposition,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.controller import (
+from magnet_provider.controller import deliver_retained_terminal_intent, run_one
+from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
-    ControllerValueError,
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
@@ -78,8 +77,6 @@ from magnet_provider.controller import (
     StartReconciliationNeeded,
     StaleSelection,
     TerminalReconciliationReason,
-    deliver_retained_terminal_intent,
-    run_one,
 )
 from magnet_provider.job_feed import SelectedJob
 from magnet_provider.job_input import (
@@ -1171,13 +1168,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     analysis_processor=processor,
                 )
 
-                self.assertEqual(fields(start_outcome), ())
                 if type(start_outcome) is ExecutionAttemptConflict:
                     self.assertIs(type(result), StartConflict)
-                    self.assertEqual(
-                        tuple(field.name for field in fields(result)),
-                        ("provider_attempt_key",),
-                    )
                     self.assertEqual(
                         result.provider_attempt_key,
                         client.start_command.provider_attempt_key,
@@ -1202,7 +1194,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             analysis_processor=processor,
         )
 
-        self.assertEqual(fields(client_outcome), ())
         self.assertEqual(result, StaleSelection())
         self.assertEqual(calls, ["input.read"])
         self.assertEqual(processor.requests, [])
@@ -2199,7 +2190,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             analysis_processor=processor,
         )
 
-        self.assertEqual(tuple(fields(outcome)), ())
         self.assertIs(type(result), AnalysisReconciliationNeeded)
         self.assertIs(
             result.reason,
@@ -2802,46 +2792,26 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             (
                 ExecutionAttemptNotFound(),
                 TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
-                (),
             ),
             (
                 ExecutionAttemptConflict(),
                 TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-                (),
             ),
             (
                 ExecutionAttemptUnavailable(
                     ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
                 ),
                 TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-                ("commit_certainty",),
             ),
             (
                 ExecutionAttemptUnavailable(
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
                 ),
                 TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                ("commit_certainty",),
             ),
         )
-        for terminal_outcome, _reason, expected_fields in facts:
-            self.assertEqual(
-                tuple(field.name for field in fields(terminal_outcome)),
-                expected_fields,
-            )
-        for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
-            self.assertEqual(
-                tuple(field.name for field in fields(result_type)),
-                (
-                    "reason",
-                    "provider_attempt_key",
-                    "execution_attempt_ref",
-                    "terminal_command_sha256",
-                    "protocol_failure_reason",
-                ),
-            )
         for analysis_outcome, result_type, terminal_call in cases:
-            for terminal_outcome, reason, _expected_fields in facts:
+            for terminal_outcome, reason in facts:
                 with self.subTest(
                     intent=result_type.__name__,
                     reason=reason.value,
@@ -3316,51 +3286,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         evidence.protocol_failure_reason,
                         failure_reason,
                     )
-
-    def test_terminal_reconciliation_reason_is_closed(self) -> None:
-        for result_type in (CompleteReconciliationNeeded, FailReconciliationNeeded):
-            with self.subTest(result_type=result_type.__name__):
-                with self.assertRaises(ControllerValueError) as caught:
-                    result_type(
-                        reason="execution_attempt_not_found",
-                        provider_attempt_key="magnet-provider.v1:" + "1" * 64,
-                        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                        terminal_command_sha256="sha256:" + "2" * 64,
-                    )
-
-                self.assertEqual(
-                    caught.exception.reason,
-                    "terminal_reconciliation_reason",
-                )
-                with self.assertRaises(ControllerValueError) as caught:
-                    result_type(
-                        reason=(
-                            TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
-                        ),
-                        provider_attempt_key="magnet-provider.v1:" + "1" * 64,
-                        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                        terminal_command_sha256="sha256:" + "2" * 64,
-                        protocol_failure_reason=(
-                            ProviderProtocolFailureReason.AUTHENTICATION_FAILED
-                        ),
-                    )
-                self.assertEqual(
-                    caught.exception.reason,
-                    "terminal_protocol_failure_reason",
-                )
-
-    def test_analysis_reconciliation_reason_is_closed(self) -> None:
-        with self.assertRaises(ControllerValueError) as caught:
-            AnalysisReconciliationNeeded(
-                reason="analysis_indeterminate",
-                provider_attempt_key="magnet-provider.v1:" + "1" * 64,
-                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            )
-
-        self.assertEqual(
-            caught.exception.reason,
-            "analysis_reconciliation_reason",
-        )
 
     async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:
         cases = (
@@ -4289,30 +4214,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     evidence.terminal_command_sha256,
                     "sha256:" + sha256(expected_body).hexdigest(),
                 )
-                if type(evidence) is InvalidFailResponseEvidence:
-                    self.assertEqual(
-                        tuple(field.name for field in fields(evidence)),
-                        (
-                            "reason",
-                            "provider_attempt_key",
-                            "execution_attempt_ref",
-                            "terminal_command_sha256",
-                        ),
-                    )
-                else:
-                    self.assertIs(type(evidence), DriftingFailResponseEvidence)
+                if type(evidence) is DriftingFailResponseEvidence:
                     self.assertEqual(
                         evidence.reason,
                         "failure_message_mismatch",
-                    )
-                    self.assertEqual(
-                        tuple(field.name for field in fields(evidence)),
-                        (
-                            "reason",
-                            "provider_attempt_key",
-                            "execution_attempt_ref",
-                            "terminal_command_sha256",
-                        ),
                     )
                     for forbidden in ("response", "failure_code", "failure_message"):
                         self.assertFalse(hasattr(evidence, forbidden))

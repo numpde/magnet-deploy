@@ -53,6 +53,9 @@ Current, implemented boundaries:
   authoritative input read through attempt start and one exact terminal intent
   through authoritative receipt or reconciliation, including retry and
   reconciliation decisions.
+- `~/repos/magnet-deploy/magnet_provider/run_outcome.py` owns the closed result
+  and reconciliation vocabulary returned by selected-Job execution. The
+  controller constructs these values; the lane service consumes them.
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   resource-free activation plan, runtime-owner cleanup ports, and bounded
   cleanup evidence.
@@ -66,8 +69,10 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/analysis_lane_service.py` owns one
   configured lane's startup preflight, partial activation resources, terminal
   recovery, serial admission, one-Job control, readiness, retry, hold, and
-  lane-local status decisions. Its process-owned service retains a partial
-  runtime owner before activation but never stores a running lane.
+  lane-local status decisions. It consumes structural Server A and terminal-
+  store ports rather than the concrete HTTPS and filesystem adapters. Its
+  process-owned service retains a partial runtime owner before activation but
+  never stores a running lane.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
   implementation tuple selected for one provider product and joins decoded
   policy by implementation ref into product-ordered configured lanes.
@@ -850,6 +855,7 @@ First implementation shape
 Add files only with these consumers:
 
     magnet_provider/analysis_lane_service.py  one configured lane lifecycle
+    magnet_provider/run_outcome.py            selected-Job result vocabulary
     magnet_provider/provider_supervision.py   operations, drain, forced cutoff
     magnet_provider/provider_cleanup.py       ordered teardown and evidence
     magnet_provider/provider_status.py        status projection and file contract

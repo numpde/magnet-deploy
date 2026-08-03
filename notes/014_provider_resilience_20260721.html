@@ -736,7 +736,7 @@
             <tr>
               <td><strong><a href="../magnet_provider/analysis_lane_service.py">Analysis lane service</a></strong></td>
               <td>Feed/read operations, processor readiness checks, and analysis retry pacing.</td>
-              <td>Closed <code>unready:*</code> status withdraws health. All lane-local pacing is jittered; analysis retry alone doubles its nominal interval to the configured cap before jitter is applied, while Attempt read loss has a separate maximum-gap deadline.</td>
+              <td>Closed <code>unready:*</code> status withdraws health. The service consumes structural provider and terminal-store ports, while the process root selects HTTPS and filesystem implementations. All lane-local pacing is jittered; analysis retry alone doubles its nominal interval to the configured cap before jitter is applied, while Attempt read loss has a separate maximum-gap deadline.</td>
               <td>Concurrent Job admission while the serial started Attempt is recovering.</td>
             </tr>
             <tr>
