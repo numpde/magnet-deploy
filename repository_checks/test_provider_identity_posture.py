@@ -15,6 +15,7 @@ _GENERIC_MODULES = (
     "analysis_lane.py",
     "analysis_lane_service.py",
     "analysis_runtime.py",
+    "attempt_observation.py",
     "controller.py",
     "provider_cleanup.py",
     "provider_protocol.py",
