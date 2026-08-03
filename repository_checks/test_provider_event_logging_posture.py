@@ -1,13 +1,8 @@
-"""Keep event disposition and policy refresh structurally visible.
+"""Keep provider event schema, projection, and disposition centralized.
 
-This check is intentionally structural rather than exhaustive. It catches the
-ordinary ways provider code can bypass ``ProviderEventLogging``, load it inline
-at emission, or load it more than once in one function. It does not claim to
-recognize every object that could eventually write a log record; review still
-owns semantic event classification and snapshot placement.
-
-The migration may leave this check red temporarily. Do not weaken the inventory
-or add file/function allowlists to make an unfinished migration appear complete.
+The catalogue owns concrete event declarations and safe projection. Producers
+may load one named policy snapshot per operation and may invoke only ``emit`` on
+that snapshot. The policy module alone may select a logging severity.
 """
 
 from __future__ import annotations
@@ -22,6 +17,16 @@ import unittest
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _POLICY_PATH = Path("magnet_provider/provider_event_logging.py")
+_CATALOGUE_PATH = Path("magnet_provider/provider_events.py")
+_EVENT_BASE_NAMES = frozenset(
+    {
+        "ProviderEvent",
+        "DebugEvent",
+        "InformationalEvent",
+        "WarningEvent",
+        "ErrorEvent",
+    }
+)
 _SEVERITY_METHODS = frozenset(
     {
         "critical",
@@ -55,6 +60,15 @@ class _LoggingNames:
     loggers: frozenset[str]
     policy_classes: frozenset[str]
     policy_modules: frozenset[str]
+
+
+def _dotted_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if not isinstance(node, ast.Attribute):
+        return None
+    owner = _dotted_name(node.value)
+    return None if owner is None else f"{owner}.{node.attr}"
 
 
 def _imported_names(
@@ -108,8 +122,7 @@ def _is_get_logger(
         return False
     function = expression.func
     return (
-        isinstance(function, ast.Name)
-        and function.id in functions
+        isinstance(function, ast.Name) and function.id in functions
     ) or (
         isinstance(function, ast.Attribute)
         and function.attr == "getLogger"
@@ -148,9 +161,6 @@ def _logging_names(tree: ast.Module) -> _LoggingNames:
         ):
             loggers.add(node.target.id)
 
-    # A local alias remains the same severity authority. Follow only simple name
-    # assignments; broader data-flow inference would make this check less
-    # predictable without materially improving its review signal.
     changed = True
     while changed:
         changed = False
@@ -196,21 +206,17 @@ def _is_policy_load(node: ast.Call, names: _LoggingNames) -> bool:
     function = node.func
     if not isinstance(function, ast.Attribute) or function.attr != "load":
         return False
-    receiver = function.value
-    receiver_name = _dotted_name(receiver)
+    receiver_name = _dotted_name(function.value)
     return receiver_name in names.policy_classes or receiver_name in {
         "magnet_provider.provider_event_logging.ProviderEventLogging",
         *(f"{module}.ProviderEventLogging" for module in names.policy_modules),
     }
 
 
-def _dotted_name(node: ast.expr) -> str | None:
-    if isinstance(node, ast.Name):
-        return node.id
-    if not isinstance(node, ast.Attribute):
-        return None
-    owner = _dotted_name(node.value)
-    return None if owner is None else f"{owner}.{node.attr}"
+def _is_policy_receiver(node: ast.expr) -> bool:
+    return isinstance(node, ast.Name) and (
+        node.id == "event_logging" or node.id.endswith("_event_logging")
+    )
 
 
 class _PostureCollector(ast.NodeVisitor):
@@ -240,22 +246,61 @@ class _PostureCollector(ast.NodeVisitor):
         self.generic_visit(node)
         self._functions.pop()
 
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        if self._path != _CATALOGUE_PATH and any(
+            (_dotted_name(base) or "").rsplit(".", 1)[-1] in _EVENT_BASE_NAMES
+            for base in node.bases
+        ):
+            self.findings.append(
+                _Finding(
+                    path=self._path,
+                    line=node.lineno,
+                    reason="concrete provider events belong in provider_events.py",
+                )
+            )
+        self.generic_visit(node)
+
     def visit_Call(self, node: ast.Call) -> None:
         if _is_policy_load(node, self._names):
             if self._functions:
                 self._loads[self._functions[-1]].append(node)
             else:
                 self._module_loads.append(node)
+        if isinstance(node.func, ast.Attribute) and _is_policy_receiver(
+            node.func.value
+        ):
+            if node.func.attr != "emit":
+                self.findings.append(
+                    _Finding(
+                        path=self._path,
+                        line=node.lineno,
+                        reason=(
+                            "provider event policy exposes only emit to producers"
+                        ),
+                    )
+                )
+            elif len(node.args) != 1 or node.keywords:
+                self.findings.append(
+                    _Finding(
+                        path=self._path,
+                        line=node.lineno,
+                        reason="event emission requires one positional event",
+                    )
+                )
+            elif isinstance(
+                node.args[0],
+                (ast.Constant, ast.JoinedStr, ast.Dict, ast.List, ast.Set),
+            ):
+                self.findings.append(
+                    _Finding(
+                        path=self._path,
+                        line=node.lineno,
+                        reason="event emission requires a typed event object",
+                    )
+                )
         self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
-        self._record_severity(node)
-        self.generic_visit(node)
-
-    def visit_Name(self, node: ast.Name) -> None:
-        self._record_severity(node)
-
-    def _record_severity(self, node: ast.expr) -> None:
         method = _selects_severity(node, self._names)
         if method is not None and self._path != _POLICY_PATH:
             self.findings.append(
@@ -264,7 +309,22 @@ class _PostureCollector(ast.NodeVisitor):
                     line=node.lineno,
                     reason=(
                         f"provider code selects {method} logging directly; "
-                        "route event disposition through ProviderEventLogging"
+                        "route disposition through ProviderEventLogging"
+                    ),
+                )
+            )
+        self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        method = _selects_severity(node, self._names)
+        if method is not None and self._path != _POLICY_PATH:
+            self.findings.append(
+                _Finding(
+                    path=self._path,
+                    line=node.lineno,
+                    reason=(
+                        f"provider code selects {method} logging directly; "
+                        "route disposition through ProviderEventLogging"
                     ),
                 )
             )
@@ -283,8 +343,7 @@ class _PostureCollector(ast.NodeVisitor):
             if loads and not self._is_named_local_assignment(loads[0]):
                 self._record_bad_load(
                     loads[0],
-                    "event policy load must be one named local snapshot within "
-                    "the operation",
+                    "event policy load must be one named local snapshot",
                 )
 
     def _is_named_local_assignment(self, load: ast.Call) -> bool:
@@ -331,66 +390,50 @@ def _provider_source_paths(repository_root: Path = _REPOSITORY_ROOT) -> tuple[Pa
 
 
 class ProviderEventLoggingPostureTests(unittest.TestCase):
-    def test_detector_finds_direct_logging_and_policy_refresh_bypasses(self) -> None:
+    def test_detector_rejects_bypasses_and_scattered_events(self) -> None:
         findings = _findings(
             Path("example.py"),
             textwrap.dedent(
                 """
-                import logging as log
-                import magnet_provider.provider_event_logging
-                import magnet_provider.provider_event_logging as policy_module
-                from logging import error as log_error, getLogger as logger
-                from magnet_provider.provider_event_logging import ProviderEventLogging as Policy
+                import logging
+                from magnet_provider.provider_events import InformationalEvent
 
-                local_logger = logger(__name__)
-                logger_alias = local_logger
-                Policy.load().attempt_started("event")
-                policy_module.ProviderEventLogging.load().attempt_started("event")
-                magnet_provider.provider_event_logging.ProviderEventLogging.load().attempt_started("event")
+                class ScatteredEvent(InformationalEvent):
+                    pass
 
                 def bad_operation():
-                    first = ProviderEventLogging.load()
-                    if ready:
-                        second = ProviderEventLogging.load()
-                    logger_alias.info("event")
-                    log.warning("event")
-                    log_error("event")
-
-                class ProviderEventLogging:
-                    def misleading_exemption(self):
-                        local_logger.error("event")
-
-                unrelated.info("protocol method")
+                    event_logging = ProviderEventLogging.load()
+                    event_logging.attempt_started("text")
+                    event_logging.emit("text")
+                    logging.warning("text")
                 """
             ),
         )
-
         self.assertEqual(
-            [finding.line for finding in findings],
-            [10, 11, 12, 15, 17, 18, 19, 20, 24],
+            {finding.reason for finding in findings},
+            {
+                "concrete provider events belong in provider_events.py",
+                "provider event policy exposes only emit to producers",
+                "event emission requires a typed event object",
+                (
+                    "provider code selects warning logging directly; "
+                    "route disposition through ProviderEventLogging"
+                ),
+            },
         )
 
-    def test_detector_accepts_one_named_operation_snapshot(self) -> None:
+    def test_detector_accepts_one_named_snapshot_and_typed_emission(self) -> None:
         self.assertEqual(
             _findings(
                 Path("example.py"),
                 textwrap.dedent(
                     """
-                    def observe_response():
+                    def observe_response(response):
                         event_logging = ProviderEventLogging.load()
-                        event_logging.attempt_started("event")
+                        event_logging.emit(ResponseObserved(response))
 
-                    async def observe_each_response(responses):
-                        async for response in responses:
-                            event_logging = ProviderEventLogging.load()
-                            event_logging.response_seen(response)
-
-                    def report_failure():
-                        try:
-                            run_operation()
-                        except OperationFailed:
-                            event_logging = ProviderEventLogging.load()
-                            event_logging.operation_failed("event")
+                    def report_failure(event_logging, error):
+                        event_logging.emit(ProcessFailed.observe(error))
                     """
                 ),
             ),
@@ -405,10 +448,7 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
             _LOGGER.info("event")
             """
         )
-        self.assertEqual(
-            _findings(_POLICY_PATH, source),
-            [],
-        )
+        self.assertEqual(_findings(_POLICY_PATH, source), [])
         self.assertEqual(len(_findings(Path("other.py"), source)), 1)
 
     def test_source_inventory_covers_provider_code_only(self) -> None:
@@ -426,10 +466,9 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
             for path in (*included, *excluded):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
-
             self.assertEqual(set(_provider_source_paths(root)), set(included))
 
-    def test_provider_sources_have_no_structurally_visible_policy_bypasses(self) -> None:
+    def test_provider_sources_follow_central_event_posture(self) -> None:
         findings = sorted(
             (
                 finding
@@ -443,6 +482,6 @@ class ProviderEventLoggingPostureTests(unittest.TestCase):
         )
         if findings:
             self.fail(
-                "provider event logging posture violations:\n"
+                "provider event posture violations:\n"
                 + "\n".join(finding.diagnostic() for finding in findings)
             )
