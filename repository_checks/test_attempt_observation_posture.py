@@ -82,6 +82,33 @@ class AttemptObservationPostureTests(unittest.TestCase):
             1,
         )
 
+    def test_analysis_lane_service_owns_only_process_callbacks(self) -> None:
+        tree = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
+        self.assertNotIn(
+            "magnet_provider.attempt_read",
+            _imported_modules(tree),
+        )
+        self.assertFalse(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "read_execution_attempt"
+                for node in ast.walk(tree)
+            )
+        )
+        methods = {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.AsyncFunctionDef)
+        }
+        self.assertTrue(
+            {
+                "report_attempt_observation_availability",
+                "wait_before_attempt_observation",
+            }
+            <= methods
+        )
+
     def test_attempt_snapshot_has_one_production_reader(self) -> None:
         readers = []
         for source in _production_sources():
