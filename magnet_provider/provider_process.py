@@ -32,8 +32,13 @@ from magnet_provider.local_input import (
     LocalInputSnapshotError,
     read_bounded_regular_file,
 )
-from magnet_provider.provider_event_logging import (
-    ProviderEventLogging,
+from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import (
+    ProcessFailed as ProcessFailedEvent,
+    ProviderHelloPublished,
+    ProviderHelloUnavailable,
+    StartupValidated,
+    StartupValidationFailed,
 )
 from magnet_provider.provider_cleanup import (
     CleanupFailureKey,
@@ -46,7 +51,7 @@ from magnet_provider.provider_hello import (
     MAX_PROVIDER_HELLO_DESCRIPTION_CHARACTERS,
     PreparedProviderHello,
     ProviderHelloAnalysisOffering,
-    ProviderHelloUnavailable,
+    ProviderHelloUnavailable as ProviderHelloUnavailableOutcome,
     prepare_provider_hello,
 )
 from magnet_provider.provider_policy import (
@@ -69,7 +74,6 @@ from magnet_provider.provider_supervision import (
     run_process_operations,
     run_with_shutdown_drain,
 )
-from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.startup_documents import (
     PROVIDER_SIGNING_CREDENTIAL_MAX_BYTES,
     ProviderSigningCredential,
@@ -130,15 +134,10 @@ async def _publish_provider_hello(
         # a policy change is visible at the next completed publication
         # without consulting policy separately for its outcome branches.
         event_logging = ProviderEventLogging.load()
-        if type(outcome) is ProviderHelloUnavailable:
-            provider_event = "provider_hello_unavailable"
-            event_logging.provider_hello_unavailable(f"{provider_event=}")
+        if type(outcome) is ProviderHelloUnavailableOutcome:
+            event_logging.emit(ProviderHelloUnavailable())
         else:
-            provider_event = "provider_hello_published"
-            accepted_at = render_api_utc_timestamp(outcome)
-            event_logging.provider_hello_published(
-                f"{provider_event=}; {accepted_at=}"
-            )
+            event_logging.emit(ProviderHelloPublished.observe(outcome))
         if await pace(
             stop_event,
             configured.shared.hello_publication_interval_seconds,
@@ -296,8 +295,6 @@ async def _validate_startup(
 ) -> int:
     """Validate mounted inputs without implementation activation or network requests."""
 
-    # This local name owns the established structured diagnostic field rendered
-    # below; debug interpolation keeps its label mechanically checked.
     configured, credential = _load_startup_inputs(
         product,
         config_path,
@@ -316,12 +313,7 @@ async def _validate_startup(
     # A successful validation command is one completed observation. Load here,
     # after all checks, so failed preflight does not choose unused event policy.
     event_logging = ProviderEventLogging.load()
-    provider_event = "startup_validated"
-    product_id = configured.product_id
-    config_schema_id = configured.config_schema_id
-    event_logging.startup_validated(
-        f"{provider_event=}; {product_id=}; {config_schema_id=}"
-    )
+    event_logging.emit(StartupValidated(configured))
     return 0
 
 
@@ -563,35 +555,24 @@ def main(
                         maximum_shutdown_drain_seconds=maximum_drain,
                     )
                 )
-            except AnalysisImplementationPreparationStartupError as error:
-                failure_facts = (
-                    f"{error.stage=}; {error.identity.implementation_ref=}; "
-                    f"{error.identity.analysis_kind_ref=}; "
-                    f"{error.preparation_stage=}; {error.detail=}"
-                )
-            except InvalidAnalysisRuntimeStartupError as error:
-                failure_facts = (
-                    f"{error.stage=}; {error.identity.implementation_ref=}; "
-                    f"{error.identity.analysis_kind_ref=}; {error.detail=}"
-                )
-            except _StartupValidationError as error:
-                failure_facts = f"{error.stage=}; {error.detail=}"
+            except (
+                AnalysisImplementationPreparationStartupError
+                | InvalidAnalysisRuntimeStartupError
+                | _StartupValidationError
+            ) as error:
+                failure: BaseException | None = error
             except Exception:
-                failure_facts = ""
+                failure = None
             # Command failure is observed only after the operation has ended.
             # Load once here so subtype-specific evidence and the command's
             # destination cannot see different policy snapshots.
             event_logging = ProviderEventLogging.load()
-            if command == "run":
-                provider_event = "process_failed"
-                report_failure = event_logging.process_failed
-            else:
-                provider_event = "startup_validation_failed"
-                report_failure = event_logging.startup_validation_failed
-            message = f"{provider_event=}"
-            if failure_facts:
-                message += f"; {failure_facts}"
-            report_failure(message)
+            event = (
+                ProcessFailedEvent.observe(failure)
+                if command == "run"
+                else StartupValidationFailed.observe(failure)
+            )
+            event_logging.emit(event)
             return 2
         case _:
             return _usage(program_name)
