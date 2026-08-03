@@ -30,6 +30,7 @@ from magnet_provider.attempt_progress import (
 )
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import InterpreterRoute
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
 )
@@ -197,9 +198,7 @@ class E01AnalysisProcessor:
                 interpretation_timeout_seconds=(
                     self._interpretation_timeout_seconds
                 ),
-                report_endpoint_failure=(
-                    event_logging.interpreter_endpoint_failure
-                ),
+                report_endpoint_failure=event_logging.emit,
             )
         except ReportedInputProblem as problem:
             _report_interpreter_route(
@@ -308,10 +307,13 @@ def _report_interpreter_route(
     configuration_id: str | None,
     attempted_configuration_ids: tuple[str, ...],
 ) -> None:
-    """Render bounded route IDs in Docker logs; model content stays private."""
+    """Project bounded route IDs; model content stays private."""
 
-    interpreter_event = "route"
-    event_logging.interpreter_route(
-        f"{interpreter_event=}; {provider_attempt_key=}; {disposition=}; "
-        f"{configuration_id=}; {attempted_configuration_ids=}"
+    event_logging.emit(
+        InterpreterRoute.observe(
+            provider_attempt_key=provider_attempt_key,
+            disposition=disposition,
+            configuration_id=configuration_id,
+            attempted_configuration_ids=attempted_configuration_ids,
+        )
     )
