@@ -9,8 +9,10 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementationPreparationError,
     AnalysisImplementationIdentity,
     RunnerContractRequirement,
+    is_implementation_ref,
     prepare_document_analysis_implementation,
 )
+from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
 from magnet_provider.local_input import (
     LocalDocumentSpec,
     LocalInputFailureReason,
@@ -46,6 +48,12 @@ class AnalysisImplementationIdentityTests(unittest.TestCase):
             tuple(AnalysisImplementationIdentity.__dataclass_fields__),
             ("implementation_ref", "analysis_kind_ref"),
         )
+
+    def test_implementation_ref_predicate_uses_the_identity_contract(self) -> None:
+        self.assertTrue(is_implementation_ref("fixture_1"))
+        for value in (True, "", "Upper", "two__parts", "a" * 129):
+            with self.subTest(value=value):
+                self.assertFalse(is_implementation_ref(value))
 
 
 class RunnerContractRequirementTests(unittest.TestCase):
@@ -96,6 +104,49 @@ class AnalysisImplementationTests(unittest.TestCase):
                 (TypeError, ValueError)
             ):
                 _implementation(terminal_state_slot=value)
+
+    def test_rejects_every_malformed_static_field(self) -> None:
+        cases = (
+            ("identity", object(), TypeError),
+            ("runner_requirement", object(), TypeError),
+            ("result_schema_id", "", ValueError),
+            ("maximum_result_bytes", True, ValueError),
+            ("maximum_result_bytes", 0, ValueError),
+            (
+                "maximum_result_bytes",
+                MAX_CANONICAL_RESULT_BYTES + 1,
+                ValueError,
+            ),
+            ("failure_policy_path", "/policy.toml", TypeError),
+            ("failure_policy_path", Path("policy.toml"), ValueError),
+            ("parse_failure_policy", None, TypeError),
+            ("terminal_state_slot", "invalid", ValueError),
+            ("hello_description_path", "/hello.md", TypeError),
+            ("hello_description_path", Path("hello.md"), ValueError),
+            ("prepare", None, TypeError),
+        )
+        for field, value, error_type in cases:
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(
+                error_type, field
+            ):
+                _implementation(**{field: value})
+
+    def test_valid_construction_performs_no_reads_or_callback_calls(self) -> None:
+        parser = Mock()
+        prepare = Mock()
+        with patch(
+            "magnet_provider.analysis_implementation.read_bounded_regular_file"
+        ) as read:
+            implementation = _implementation(
+                parse_failure_policy=parser,
+                prepare=prepare,
+            )
+
+        self.assertIs(implementation.parse_failure_policy, parser)
+        self.assertIs(implementation.prepare, prepare)
+        read.assert_not_called()
+        parser.assert_not_called()
+        prepare.assert_not_called()
 
 
 class AnalysisImplementationPreparationErrorTests(unittest.TestCase):

@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Protocol
 
 from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from magnet_provider.analysis_implementation import AnalysisImplementation
+from magnet_provider.analysis_implementation import (
+    AnalysisImplementation,
+    is_implementation_ref,
+)
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+
+
+_PRODUCT_ID = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", re.ASCII)
+_MAX_PRODUCT_ID_CHARACTERS = 128
+_MAX_CONFIG_SCHEMA_ID_CHARACTERS = 1_024
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +28,29 @@ class DecodedProviderPolicy:
     shared: ProviderSharedPolicy
     implementation_policies: tuple[tuple[str, AnalysisLanePolicy], ...]
 
+    def __post_init__(self) -> None:
+        _require_config_schema_id(self.config_schema_id)
+        if type(self.shared) is not ProviderSharedPolicy:
+            raise TypeError("shared must be a ProviderSharedPolicy")
+        if (
+            type(self.implementation_policies) is not tuple
+            or not self.implementation_policies
+        ):
+            raise TypeError("implementation_policies must be a nonempty tuple")
+        refs: list[str] = []
+        for pair in self.implementation_policies:
+            if type(pair) is not tuple or len(pair) != 2:
+                raise TypeError("implementation policy must be an exact pair")
+            implementation_ref, policy = pair
+            if not is_implementation_ref(implementation_ref):
+                raise ValueError("implementation policy ref is invalid")
+            if type(policy) is not AnalysisLanePolicy:
+                raise TypeError(
+                    "implementation policy must be an AnalysisLanePolicy"
+                )
+            refs.append(implementation_ref)
+        _require_unique(tuple(refs), "decoded implementation refs")
+
 
 @dataclass(frozen=True, slots=True)
 class ConfiguredProvider:
@@ -27,6 +59,22 @@ class ConfiguredProvider:
     config_schema_id: str
     shared: ProviderSharedPolicy
     lanes: tuple[ConfiguredAnalysisLane, ...]
+
+    def __post_init__(self) -> None:
+        _require_config_schema_id(self.config_schema_id)
+        if type(self.shared) is not ProviderSharedPolicy:
+            raise TypeError("shared must be a ProviderSharedPolicy")
+        if type(self.lanes) is not tuple or not self.lanes:
+            raise TypeError("lanes must be a nonempty tuple")
+        if any(type(lane) is not ConfiguredAnalysisLane for lane in self.lanes):
+            raise TypeError("lanes must contain ConfiguredAnalysisLane values")
+        _require_unique(
+            tuple(
+                lane.implementation.identity.implementation_ref
+                for lane in self.lanes
+            ),
+            "configured implementation refs",
+        )
 
 
 class ProviderPolicyDecoder(Protocol):
@@ -48,6 +96,23 @@ class ProviderProduct:
     decode_policy: ProviderPolicyDecoder
 
     def __post_init__(self) -> None:
+        if (
+            type(self.product_id) is not str
+            or len(self.product_id) > _MAX_PRODUCT_ID_CHARACTERS
+            or _PRODUCT_ID.fullmatch(self.product_id) is None
+        ):
+            raise ValueError("product_id must be a bounded lower-snake identifier")
+        if type(self.implementations) is not tuple or not self.implementations:
+            raise TypeError("implementations must be a nonempty tuple")
+        if any(
+            type(implementation) is not AnalysisImplementation
+            for implementation in self.implementations
+        ):
+            raise TypeError(
+                "implementations must contain AnalysisImplementation values"
+            )
+        if not callable(self.decode_policy):
+            raise TypeError("decode_policy must be callable")
         _require_unique_product_facts(self)
 
     def configure(self, raw: bytes, /) -> ConfiguredProvider:
@@ -62,14 +127,12 @@ class ProviderProduct:
             expected_product_id=self.product_id,
             expected_implementation_refs=implementation_refs,
         )
+        if type(decoded) is not DecodedProviderPolicy:
+            raise TypeError("policy decoder must return a DecodedProviderPolicy")
         decoded_refs = tuple(
             implementation_ref
             for implementation_ref, _policy in decoded.implementation_policies
         )
-        if len(set(decoded_refs)) != len(decoded_refs):
-            raise ValueError(
-                "decoded provider policy implementation refs must be unique"
-            )
         if set(decoded_refs) != set(implementation_refs):
             raise ValueError(
                 "decoded provider policy implementation refs do not match product"
@@ -93,6 +156,8 @@ class ProviderProduct:
 def provider_contract_inventory(product: ProviderProduct) -> bytes:
     """Render explicit runner requirements selected by this exact product."""
 
+    if type(product) is not ProviderProduct:
+        raise TypeError("product must be a ProviderProduct")
     implementations: list[JsonValue] = []
     for implementation in product.implementations:
         inventory: dict[str, JsonValue] = {
@@ -128,3 +193,19 @@ def _require_unique_product_facts(product: ProviderProduct) -> None:
 def _require_unique(values: tuple[str, ...], fact_name: str) -> None:
     if len(set(values)) != len(values):
         raise ValueError(f"provider product {fact_name} must be unique")
+
+
+def _require_config_schema_id(value: object) -> None:
+    if (
+        type(value) is not str
+        or not value
+        or len(value) > _MAX_CONFIG_SCHEMA_ID_CHARACTERS
+        or "\0" in value
+    ):
+        raise ValueError("config_schema_id must be bounded nonempty UTF-8 text")
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raise ValueError(
+            "config_schema_id must be bounded nonempty UTF-8 text"
+        ) from None

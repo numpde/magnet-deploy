@@ -11,6 +11,9 @@ from magnet_provider.analysis_implementation import (
 )
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane, RunningAnalysisLane
 from magnet_provider.controller import (
+    AnalysisOutcome,
+    AnalysisRequest,
+    AttemptProgressReporter,
     AnalysisFailurePolicy,
     AnalysisFailureRule,
     RunAuthority,
@@ -34,8 +37,32 @@ class _Processor:
     def __init__(self, analysis_kind_ref: object = _ANALYSIS_KIND) -> None:
         self.analysis_kind_ref = analysis_kind_ref
 
+    async def ensure_ready(self) -> bool:
+        return True
+
+    async def process(
+        self,
+        _request: AnalysisRequest,
+        /,
+        *,
+        progress: AttemptProgressReporter,
+    ) -> AnalysisOutcome:
+        del progress
+        raise AssertionError("processor execution was not expected")
+
 
 class RunningAnalysisLaneTests(unittest.TestCase):
+    def test_configured_lane_rejects_malformed_inputs(self) -> None:
+        configured = _configured()
+        for implementation, policy, reason in (
+            (object(), configured.policy, "implementation"),
+            (configured.implementation, object(), "policy"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(
+                TypeError, reason
+            ):
+                ConfiguredAnalysisLane(implementation, policy)  # type: ignore[arg-type]
+
     def test_retains_exact_configured_authority_owner_and_processor(self) -> None:
         configured = _configured()
         authority = _authority()
@@ -71,14 +98,28 @@ class RunningAnalysisLaneTests(unittest.TestCase):
                     processor=processor,
                 )
 
-    def test_rejects_missing_processor_kind_and_invalid_owner(self) -> None:
+    def test_rejects_missing_processor_ports_and_kind(self) -> None:
+        for port in ("ensure_ready", "process"):
+            processor = _Processor()
+            setattr(processor, port, None)
+            with self.subTest(port=port), self.assertRaisesRegex(TypeError, port):
+                RunningAnalysisLane(
+                    configured=_configured(),
+                    authority=_authority(),
+                    runtime_owner=_Owner(),
+                    processor=processor,
+                )
+        processor = _Processor()
+        del processor.analysis_kind_ref
         with self.assertRaisesRegex(TypeError, "processor.analysis_kind_ref"):
             RunningAnalysisLane(
                 configured=_configured(),
                 authority=_authority(),
                 runtime_owner=_Owner(),
-                processor=object(),
+                processor=processor,
             )
+
+    def test_rejects_invalid_owner_and_wrong_top_level_carriers(self) -> None:
         owner = _Owner()
         owner.aclose = None
         with self.assertRaisesRegex(TypeError, "runtime.aclose"):
@@ -86,6 +127,20 @@ class RunningAnalysisLaneTests(unittest.TestCase):
                 configured=_configured(),
                 authority=_authority(),
                 runtime_owner=owner,
+                processor=_Processor(),
+            )
+        with self.assertRaisesRegex(TypeError, "configured"):
+            RunningAnalysisLane(
+                configured=object(),  # type: ignore[arg-type]
+                authority=_authority(),
+                runtime_owner=_Owner(),
+                processor=_Processor(),
+            )
+        with self.assertRaisesRegex(TypeError, "authority"):
+            RunningAnalysisLane(
+                configured=_configured(),
+                authority=object(),  # type: ignore[arg-type]
+                runtime_owner=_Owner(),
                 processor=_Processor(),
             )
 

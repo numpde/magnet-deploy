@@ -12,7 +12,11 @@ from magnet_provider.analysis_runtime import (
     AnalysisRuntimeOwner,
     require_analysis_runtime_owner,
 )
-from magnet_provider.controller import ProviderAnalysisProcessor, RunAuthority
+from magnet_provider.controller import (
+    ProviderAnalysisProcessor,
+    RunAuthority,
+    require_provider_analysis_processor,
+)
 from magnet_provider.provider_policy import AnalysisLanePolicy
 
 
@@ -22,6 +26,12 @@ class ConfiguredAnalysisLane:
 
     implementation: AnalysisImplementation
     policy: AnalysisLanePolicy
+
+    def __post_init__(self) -> None:
+        if type(self.implementation) is not AnalysisImplementation:
+            raise TypeError("implementation must be an AnalysisImplementation")
+        if type(self.policy) is not AnalysisLanePolicy:
+            raise TypeError("policy must be an AnalysisLanePolicy")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -34,7 +44,12 @@ class RunningAnalysisLane:
     processor: ProviderAnalysisProcessor
 
     def __post_init__(self) -> None:
+        if type(self.configured) is not ConfiguredAnalysisLane:
+            raise TypeError("configured must be a ConfiguredAnalysisLane")
+        if type(self.authority) is not RunAuthority:
+            raise TypeError("authority must be a RunAuthority")
         require_analysis_runtime_owner(self.runtime_owner)
+        require_provider_analysis_processor(self.processor)
         analysis_kind_ref = self.identity.analysis_kind_ref
         if self.authority.generation.analysis_kind_ref != analysis_kind_ref:
             raise ValueError(

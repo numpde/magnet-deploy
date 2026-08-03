@@ -6,6 +6,7 @@ from unittest.mock import Mock
 from magnet_provider.analysis_runtime import (
     PreparedRuntimeActivation,
     require_analysis_runtime_owner,
+    require_prepared_runtime_activation,
 )
 
 
@@ -48,6 +49,29 @@ class PreparedRuntimeActivationTests(unittest.TestCase):
         self.assertIs(prepared.activate_owner, activate)
         construct.assert_not_called()
         activate.assert_not_called()
+
+    def test_validator_returns_exact_plan_without_invoking_phases(self) -> None:
+        construct = Mock()
+        activate = Mock()
+        prepared = PreparedRuntimeActivation(
+            construct_owner=construct,
+            activate_owner=activate,
+        )
+
+        self.assertIs(require_prepared_runtime_activation(prepared), prepared)
+        construct.assert_not_called()
+        activate.assert_not_called()
+
+    def test_validator_rejects_wrong_carrier_and_noncallable_ports(self) -> None:
+        with self.assertRaisesRegex(TypeError, "PreparedRuntimeActivation"):
+            require_prepared_runtime_activation(object())
+        for port in ("construct_owner", "activate_owner"):
+            with self.subTest(port=port), self.assertRaisesRegex(TypeError, port):
+                values = {"construct_owner": Mock(), "activate_owner": Mock()}
+                values[port] = None
+                require_prepared_runtime_activation(
+                    PreparedRuntimeActivation(**values)  # type: ignore[arg-type]
+                )
 
 
 if __name__ == "__main__":

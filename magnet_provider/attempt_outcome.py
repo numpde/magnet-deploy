@@ -286,6 +286,18 @@ def require_result_schema_id(value: object) -> str:
     return value
 
 
+def require_maximum_result_bytes(value: object, /) -> int:
+    """Return one result ceiling within the canonical transport bound."""
+
+    if (
+        type(value) is not int
+        or value < 1
+        or value > MAX_CANONICAL_RESULT_BYTES
+    ):
+        raise AttemptOutcomeError("invalid_maximum_result_bytes")
+    return value
+
+
 def parse_attempt_complete_response(
     response_bytes: bytes,
     *,

@@ -24,7 +24,7 @@ import httpx
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
-    InvalidAnalysisRuntimeOwnerStartupError,
+    InvalidAnalysisRuntimeStartupError,
     validate_analysis_lane_startup,
 )
 from magnet_provider.local_input import (
@@ -564,7 +564,7 @@ def main(
                     f"{error.identity.analysis_kind_ref=}; "
                     f"{error.preparation_stage=}; {error.detail=}"
                 )
-            except InvalidAnalysisRuntimeOwnerStartupError as error:
+            except InvalidAnalysisRuntimeStartupError as error:
                 failure_facts = (
                     f"{error.stage=}; {error.identity.implementation_ref=}; "
                     f"{error.identity.analysis_kind_ref=}; {error.detail=}"

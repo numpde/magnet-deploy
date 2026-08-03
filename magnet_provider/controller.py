@@ -16,7 +16,7 @@ from enum import Enum
 from hashlib import sha256
 import math
 import re
-from typing import Protocol, TypeAlias
+from typing import cast, Protocol, TypeAlias
 
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_identity import (
@@ -33,7 +33,7 @@ from magnet_provider.attempt_outcome import (
     InvalidFailResponse,
     PreparedAttemptComplete,
     PreparedAttemptFail,
-    MAX_CANONICAL_RESULT_BYTES,
+    require_maximum_result_bytes,
     require_result_schema_id,
     parse_attempt_complete_response,
     parse_attempt_fail_response,
@@ -736,6 +736,19 @@ class ProviderAnalysisProcessor(Protocol):
         """Analyze one admitted request while reporting implementation-neutral phases."""
 
         ...
+
+
+def require_provider_analysis_processor(
+    value: object,
+    /,
+) -> ProviderAnalysisProcessor:
+    """Return one processor only when both execution ports are callable."""
+
+    if not callable(getattr(value, "ensure_ready", None)):
+        raise TypeError("processor.ensure_ready must be callable")
+    if not callable(getattr(value, "process", None)):
+        raise TypeError("processor.process must be callable")
+    return cast(ProviderAnalysisProcessor, value)
 
 
 @dataclass(slots=True)
@@ -2186,13 +2199,14 @@ def _validate_selection(value: SelectedJob) -> None:
 def _validate_authority(value: RunAuthority) -> None:
     if type(value.generation) is not RunGenerationIdentity:
         raise ControllerValueError("run_generation_type")
-    transport_maximum = _maximum_result_bytes_for_schema(value.result_schema_id)
-    if (
-        type(value.maximum_result_bytes) is not int
-        or value.maximum_result_bytes <= 0
-        or value.maximum_result_bytes > transport_maximum
-    ):
-        raise ControllerValueError("maximum_result_bytes")
+    try:
+        require_result_schema_id(value.result_schema_id)
+    except AttemptOutcomeError:
+        raise ControllerValueError("result_schema_id") from None
+    try:
+        require_maximum_result_bytes(value.maximum_result_bytes)
+    except AttemptOutcomeError:
+        raise ControllerValueError("maximum_result_bytes") from None
     if type(value.failure_policy) is not AnalysisFailurePolicy:
         raise ControllerValueError("analysis_failure_policy_type")
 
@@ -2250,7 +2264,10 @@ def _validate_failure_policy(value: AnalysisFailurePolicy) -> None:
 
 
 def _validate_success(value: AnalysisSucceeded) -> None:
-    _maximum_result_bytes_for_schema(value.result_schema_id)
+    try:
+        require_result_schema_id(value.result_schema_id)
+    except AttemptOutcomeError:
+        raise ControllerValueError("result_schema_id") from None
     if type(value.canonical_result) is not bytes or not value.canonical_result:
         raise ControllerValueError("invalid_analysis_result")
 
@@ -2258,16 +2275,6 @@ def _validate_success(value: AnalysisSucceeded) -> None:
 def _validate_analysis_unavailability(value: AnalysisUnavailable) -> None:
     if not is_attempt_progress_condition_code(value.kind):
         raise ControllerValueError("invalid_analysis_unavailability")
-
-
-def _maximum_result_bytes_for_schema(value: object) -> int:
-    """Validate the schema identity before exposing transport capacity."""
-
-    try:
-        require_result_schema_id(value)
-    except AttemptOutcomeError:
-        raise ControllerValueError("result_schema_id") from None
-    return MAX_CANONICAL_RESULT_BYTES
 
 
 def _validate_terminal_evidence_fields(value: object) -> None:

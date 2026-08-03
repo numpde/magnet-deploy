@@ -11,8 +11,10 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementationIdentity,
     RunnerContractRequirement,
 )
+from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import (
+    ConfiguredProvider,
     DecodedProviderPolicy,
     ProviderPolicyDecoder,
     ProviderProduct,
@@ -95,7 +97,157 @@ def _two_implementation_product(
     )
 
 
+def _configured_lane(
+    implementation: AnalysisImplementation | None = None,
+) -> ConfiguredAnalysisLane:
+    return ConfiguredAnalysisLane(
+        implementation or _implementation(),
+        _policy("fixture-generation"),
+    )
+
+
+class DecodedProviderPolicyTests(unittest.TestCase):
+    def test_retains_one_exact_valid_policy_inventory(self) -> None:
+        shared = _shared_policy()
+        policy = _policy("fixture-generation")
+        decoded = DecodedProviderPolicy(
+            "fixture.config.v1", shared, (("fixture", policy),)
+        )
+
+        self.assertIs(decoded.shared, shared)
+        self.assertIs(decoded.implementation_policies[0][1], policy)
+
+    def test_rejects_invalid_carrier_fields_and_duplicate_refs(self) -> None:
+        valid = {
+            "config_schema_id": "fixture.config.v1",
+            "shared": _shared_policy(),
+            "implementation_policies": (("fixture", _policy("fixture")),),
+        }
+        cases = (
+            ("config_schema_id", "", ValueError),
+            ("config_schema_id", "bad\0schema", ValueError),
+            ("config_schema_id", "\ud800", ValueError),
+            ("shared", object(), TypeError),
+            ("implementation_policies", [], TypeError),
+            ("implementation_policies", (), TypeError),
+            (
+                "implementation_policies",
+                (["fixture", _policy("fixture")],),
+                TypeError,
+            ),
+            ("implementation_policies", (("fixture",),), TypeError),
+            (
+                "implementation_policies",
+                (("Upper", _policy("fixture")),),
+                ValueError,
+            ),
+            ("implementation_policies", (("fixture", object()),), TypeError),
+            (
+                "implementation_policies",
+                (
+                    ("fixture", _policy("first")),
+                    ("fixture", _policy("second")),
+                ),
+                ValueError,
+            ),
+        )
+        for field, value, error_type in cases:
+            with self.subTest(field=field, value=value), self.assertRaises(error_type):
+                DecodedProviderPolicy(**{**valid, field: value})
+
+
+class ConfiguredProviderTests(unittest.TestCase):
+    def test_retains_exact_valid_configured_inventory(self) -> None:
+        shared = _shared_policy()
+        lane = _configured_lane()
+        configured = ConfiguredProvider("fixture.config.v1", shared, (lane,))
+
+        self.assertIs(configured.shared, shared)
+        self.assertIs(configured.lanes[0], lane)
+
+    def test_rejects_invalid_fields_and_duplicate_implementation_refs(self) -> None:
+        lane = _configured_lane()
+        valid = {
+            "config_schema_id": "fixture.config.v1",
+            "shared": _shared_policy(),
+            "lanes": (lane,),
+        }
+        cases = (
+            ("config_schema_id", "", ValueError),
+            ("shared", object(), TypeError),
+            ("lanes", [], TypeError),
+            ("lanes", (), TypeError),
+            ("lanes", (object(),), TypeError),
+            ("lanes", (lane, lane), ValueError),
+        )
+        for field, value, error_type in cases:
+            with self.subTest(field=field, value=value), self.assertRaises(error_type):
+                ConfiguredProvider(**{**valid, field: value})
+
+
 class ProviderProductTests(unittest.TestCase):
+    def test_rejects_invalid_product_shape_before_inventory_use(self) -> None:
+        valid = {
+            "product_id": "fixture",
+            "implementations": (_implementation(),),
+            "decode_policy": _DECODER,
+        }
+        cases = (
+            ("product_id", "", ValueError),
+            ("product_id", "Upper", ValueError),
+            ("product_id", "two__parts", ValueError),
+            ("product_id", "a" * 129, ValueError),
+            ("implementations", [], TypeError),
+            ("implementations", (), TypeError),
+            ("implementations", (object(),), TypeError),
+            ("decode_policy", None, TypeError),
+        )
+        for field, value, error_type in cases:
+            with self.subTest(field=field, value=value), self.assertRaises(error_type):
+                ProviderProduct(**{**valid, field: value})
+
+    def test_inventory_requires_exact_product(self) -> None:
+        class ProductLookalike:
+            implementations = (_implementation(),)
+            product_id = "fixture"
+
+        with self.assertRaisesRegex(TypeError, "ProviderProduct"):
+            provider_contract_inventory(ProductLookalike())  # type: ignore[arg-type]
+
+    def test_configure_rejects_decoder_lookalikes_and_subclasses(self) -> None:
+        product = ProviderProduct(
+            product_id="fixture",
+            implementations=(_implementation(),),
+            decode_policy=_DECODER,
+        )
+        valid = DecodedProviderPolicy(
+            "fixture.config.v1",
+            _shared_policy(),
+            (("fixture", _policy("fixture")),),
+        )
+
+        class DecodedLookalike:
+            config_schema_id = valid.config_schema_id
+            shared = valid.shared
+            implementation_policies = valid.implementation_policies
+
+        class DecodedSubclass(DecodedProviderPolicy):
+            pass
+
+        for decoded in (
+            DecodedLookalike(),
+            DecodedSubclass(
+                valid.config_schema_id,
+                valid.shared,
+                valid.implementation_policies,
+            ),
+        ):
+            with self.subTest(decoded=decoded), self.assertRaisesRegex(
+                TypeError, "DecodedProviderPolicy"
+            ):
+                replace(
+                    product, decode_policy=Mock(return_value=decoded)
+                ).configure(b"policy")
     def test_contract_inventory_preserves_product_order(self) -> None:
         product = _two_implementation_product()
 

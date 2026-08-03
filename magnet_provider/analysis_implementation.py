@@ -10,6 +10,11 @@ from typing import Protocol
 
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.analysis_runtime import PreparedRuntimeActivation
+from magnet_provider.attempt_outcome import (
+    AttemptOutcomeError,
+    require_maximum_result_bytes,
+    require_result_schema_id,
+)
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
 )
@@ -74,10 +79,8 @@ class AnalysisImplementationPreparationError(RuntimeError):
     """
 
     def __init__(self, *, stage: str, reason: str) -> None:
-        _validate_preparation_evidence(stage, "stage")
-        _validate_preparation_evidence(reason, "reason")
-        self.stage = stage
-        self.reason = reason
+        self.stage = require_analysis_implementation_preparation_evidence(stage)
+        self.reason = require_analysis_implementation_preparation_evidence(reason)
         super().__init__(f"{stage}: {reason}")
 
 
@@ -117,6 +120,25 @@ class AnalysisImplementation:
     prepare: AnalysisImplementationPreparer
 
     def __post_init__(self) -> None:
+        if type(self.identity) is not AnalysisImplementationIdentity:
+            raise TypeError("identity must be an AnalysisImplementationIdentity")
+        if self.runner_requirement is not None and type(
+            self.runner_requirement
+        ) is not RunnerContractRequirement:
+            raise TypeError(
+                "runner_requirement must be a RunnerContractRequirement or None"
+            )
+        try:
+            require_result_schema_id(self.result_schema_id)
+        except AttemptOutcomeError:
+            raise ValueError("result_schema_id is invalid") from None
+        try:
+            require_maximum_result_bytes(self.maximum_result_bytes)
+        except AttemptOutcomeError:
+            raise ValueError("maximum_result_bytes is invalid") from None
+        _require_absolute_path("failure_policy_path", self.failure_policy_path)
+        if not callable(self.parse_failure_policy):
+            raise TypeError("parse_failure_policy must be callable")
         if (
             type(self.terminal_state_slot) is not str
             or len(self.terminal_state_slot) > _MAX_STATE_SLOT_CHARACTERS
@@ -125,20 +147,37 @@ class AnalysisImplementation:
             raise ValueError(
                 "terminal_state_slot must be a bounded .json filename"
             )
+        _require_absolute_path(
+            "hello_description_path", self.hello_description_path
+        )
+        if not callable(self.prepare):
+            raise TypeError("prepare must be callable")
+
+
+def is_implementation_ref(value: object, /) -> bool:
+    """Return whether a value is one bounded implementation reference."""
+
+    return (
+        type(value) is str
+        and len(value) <= _MAX_IDENTITY_FIELD_CHARACTERS
+        and _IMPLEMENTATION_REF.fullmatch(value) is not None
+    )
 
 
 def _validate_identity(identity: AnalysisImplementationIdentity) -> None:
-    implementation_ref = identity.implementation_ref
-    if (
-        type(implementation_ref) is not str
-        or len(implementation_ref) > _MAX_IDENTITY_FIELD_CHARACTERS
-        or _IMPLEMENTATION_REF.fullmatch(implementation_ref) is None
-    ):
+    if not is_implementation_ref(identity.implementation_ref):
         raise ValueError(
             "implementation_ref must be a bounded lower-snake identifier"
         )
     if not is_analysis_kind_ref(identity.analysis_kind_ref):
         raise ValueError("analysis_kind_ref must be a bounded lower-snake key")
+
+
+def _require_absolute_path(name: str, value: object) -> None:
+    if not isinstance(value, Path):
+        raise TypeError(f"{name} must be a Path")
+    if not value.is_absolute():
+        raise ValueError(f"{name} must be absolute")
 
 
 def _require_key(name: str, value: object, contract: re.Pattern[str]) -> None:
@@ -151,10 +190,16 @@ def _require_key(name: str, value: object, contract: re.Pattern[str]) -> None:
         raise ValueError(f"{name} must be a bounded reviewed identifier")
 
 
-def _validate_preparation_evidence(value: object, name: str) -> None:
+def require_analysis_implementation_preparation_evidence(
+    value: object,
+    /,
+) -> str:
+    """Return one bounded safe code for generic startup diagnostics."""
+
     if (
         type(value) is not str
         or len(value) > _MAX_PREPARATION_EVIDENCE_CHARACTERS
         or _PREPARATION_EVIDENCE.fullmatch(value) is None
     ):
-        raise ValueError(f"preparation {name} must be a bounded lower-snake code")
+        raise ValueError("preparation evidence must be a bounded lower-snake code")
+    return value

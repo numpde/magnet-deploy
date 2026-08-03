@@ -52,6 +52,21 @@ class PreparedRuntimeActivation:
     activate_owner: Callable[[AnalysisRuntimeOwner], ProviderAnalysisProcessor]
 
 
+def require_prepared_runtime_activation(
+    value: object,
+    /,
+) -> PreparedRuntimeActivation:
+    """Return one exact activation plan without invoking either phase."""
+
+    if type(value) is not PreparedRuntimeActivation:
+        raise TypeError("runtime activation must be a PreparedRuntimeActivation")
+    if not callable(value.construct_owner):
+        raise TypeError("runtime activation construct_owner must be callable")
+    if not callable(value.activate_owner):
+        raise TypeError("runtime activation activate_owner must be callable")
+    return value
+
+
 def require_analysis_runtime_owner(value: object) -> AnalysisRuntimeOwner:
     """Return one owner only when both cleanup ports are callable."""
 

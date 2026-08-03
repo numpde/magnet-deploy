@@ -36,7 +36,6 @@ from magnet_provider.attempt_outcome import (
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
-    AnalysisImplementationPreparationError,
     AnalysisImplementationPreparer,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
@@ -44,9 +43,12 @@ from magnet_provider.analysis_lane import ConfiguredAnalysisLane
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
-    InvalidAnalysisRuntimeOwnerStartupError,
+    InvalidAnalysisRuntimeStartupError,
 )
 from magnet_provider.controller import (
+    AnalysisOutcome,
+    AnalysisRequest,
+    AttemptProgressReporter,
     AnalysisFailurePolicy,
     AnalysisFailureRule,
     RunAuthority,
@@ -306,10 +308,8 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
             new_callable=AsyncMock,
             side_effect=AnalysisImplementationPreparationStartupError(
                 _FIXTURE_IDENTITY,
-                AnalysisImplementationPreparationError(
-                    stage="endpoint_specs",
-                    reason="invalid_configuration",
-                ),
+                preparation_stage="endpoint_specs",
+                detail="invalid_configuration",
             ),
         ), patch(
             "magnet_provider.provider_process._configure_process_logging"
@@ -1210,14 +1210,14 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
             events,
             processor=_TrackingProcessor("other_analysis", ready=True),
         )
-        with self.assertRaises(InvalidAnalysisRuntimeOwnerStartupError) as raised:
+        with self.assertRaises(InvalidAnalysisRuntimeStartupError) as raised:
             await _run_with_implementation(spec, admit, events)
 
         self.assertIs(
             raised.exception.identity,
             spec.implementation.identity,
         )
-        self.assertEqual(raised.exception.detail, "invalid_runtime_owner")
+        self.assertEqual(raised.exception.detail, "invalid_running_lane")
         runtime.aclose.assert_awaited_once_with()
         admit.assert_not_awaited()
         self.assertIn(
@@ -1551,7 +1551,19 @@ class _TrackedProviderClient:
             raise RuntimeError("private provider cleanup failure")
 
 
-class _ReadyProcessor:
+class _ExecutionForbiddenProcessor:
+    async def process(
+        self,
+        _request: AnalysisRequest,
+        /,
+        *,
+        progress: AttemptProgressReporter,
+    ) -> AnalysisOutcome:
+        del progress
+        raise AssertionError("processor execution was not expected")
+
+
+class _ReadyProcessor(_ExecutionForbiddenProcessor):
     analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
 
     def __init__(self, readiness: tuple[bool, ...] = (True,)) -> None:
@@ -1567,7 +1579,7 @@ class _FixtureReadyProcessor(_ReadyProcessor):
     analysis_kind_ref = "fixture_analysis"
 
 
-class _TrackingProcessor:
+class _TrackingProcessor(_ExecutionForbiddenProcessor):
     def __init__(self, analysis_kind_ref: str, *, ready: bool) -> None:
         self.analysis_kind_ref = analysis_kind_ref
         self.ready = ready

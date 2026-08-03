@@ -19,12 +19,14 @@ from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
     AnalysisImplementationPreparationError,
+    require_analysis_implementation_preparation_evidence,
 )
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane, RunningAnalysisLane
 from magnet_provider.analysis_runtime import (
     AnalysisRuntimeOwner,
     PreparedRuntimeActivation,
     require_analysis_runtime_owner,
+    require_prepared_runtime_activation,
 )
 from magnet_provider.controller import (
     AnalysisFailurePolicy,
@@ -138,22 +140,37 @@ class AnalysisImplementationPreparationStartupError(RuntimeError):
     def __init__(
         self,
         identity: AnalysisImplementationIdentity,
-        error: AnalysisImplementationPreparationError,
+        *,
+        preparation_stage: str,
+        detail: str,
     ) -> None:
         self.stage = "analysis_implementation_preparation"
         self.identity = identity
-        self.preparation_stage = error.stage
-        self.detail = error.reason
+        self.preparation_stage = (
+            require_analysis_implementation_preparation_evidence(
+                preparation_stage
+            )
+        )
+        self.detail = require_analysis_implementation_preparation_evidence(
+            detail
+        )
         super().__init__(f"{self.stage}: {self.detail}")
 
 
-class InvalidAnalysisRuntimeOwnerStartupError(RuntimeError):
-    """Attribute an invalid live runtime to its static implementation."""
+class InvalidAnalysisRuntimeStartupError(RuntimeError):
+    """Attribute one bounded live-runtime defect to its implementation."""
 
-    def __init__(self, identity: AnalysisImplementationIdentity) -> None:
+    def __init__(
+        self,
+        identity: AnalysisImplementationIdentity,
+        *,
+        detail: str,
+    ) -> None:
+        if detail not in {"invalid_runtime_owner", "invalid_running_lane"}:
+            raise ValueError("invalid runtime detail must be a closed code")
         self.stage = "analysis_implementation"
         self.identity = identity
-        self.detail = "invalid_runtime_owner"
+        self.detail = detail
         super().__init__(f"{self.stage}: {self.detail}")
 
 
@@ -195,7 +212,10 @@ class AnalysisLaneService:
         try:
             owner = require_analysis_runtime_owner(candidate)
         except TypeError:
-            raise InvalidAnalysisRuntimeOwnerStartupError(self.identity) from None
+            raise InvalidAnalysisRuntimeStartupError(
+                self.identity,
+                detail="invalid_runtime_owner",
+            ) from None
         self._runtime_owner = owner
         try:
             processor = prepared.activate_owner(owner)
@@ -214,7 +234,10 @@ class AnalysisLaneService:
                 processor=processor,
             )
         except (TypeError, ValueError):
-            raise InvalidAnalysisRuntimeOwnerStartupError(self.identity) from None
+            raise InvalidAnalysisRuntimeStartupError(
+                self.identity,
+                detail="invalid_running_lane",
+            ) from None
 
     async def run(
         self,
@@ -300,32 +323,46 @@ def _load_failure_policy(
             maximum_bytes=_ANALYSIS_FAILURE_POLICY_MAX_BYTES,
         )
     except LocalInputSnapshotError:
-        error = AnalysisImplementationPreparationError(
-            stage="failure_policy",
-            reason="input_unavailable",
-        )
         raise AnalysisImplementationPreparationStartupError(
             implementation.identity,
-            error,
+            preparation_stage="failure_policy",
+            detail="input_unavailable",
         ) from None
     try:
-        return implementation.parse_failure_policy(raw)
+        policy = implementation.parse_failure_policy(raw)
     except AnalysisImplementationPreparationError as error:
         raise AnalysisImplementationPreparationStartupError(
             implementation.identity,
-            error,
+            preparation_stage=error.stage,
+            detail=error.reason,
         ) from None
+    if type(policy) is not AnalysisFailurePolicy:
+        raise AnalysisImplementationPreparationStartupError(
+            implementation.identity,
+            preparation_stage="failure_policy",
+            detail="invalid_parser_result",
+        ) from None
+    return policy
 
 
 def _prepare_analysis_implementation(
     configured: ConfiguredAnalysisLane,
 ) -> PreparedRuntimeActivation:
     try:
-        return configured.implementation.prepare()
+        candidate = configured.implementation.prepare()
     except AnalysisImplementationPreparationError as error:
         raise AnalysisImplementationPreparationStartupError(
             configured.implementation.identity,
-            error,
+            preparation_stage=error.stage,
+            detail=error.reason,
+        ) from None
+    try:
+        return require_prepared_runtime_activation(candidate)
+    except TypeError:
+        raise AnalysisImplementationPreparationStartupError(
+            configured.implementation.identity,
+            preparation_stage="runtime_activation",
+            detail="invalid_preparer_result",
         ) from None
 
 

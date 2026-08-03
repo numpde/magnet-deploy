@@ -25,6 +25,7 @@ from magnet_provider.attempt_outcome import (
     InvalidFailResponse,
     PreparedAttemptComplete,
     PreparedAttemptFail,
+    require_maximum_result_bytes,
     parse_attempt_complete_response,
     parse_attempt_fail_response,
     prepare_attempt_complete,
@@ -39,6 +40,20 @@ RESULT_SCHEMA_ID = "provider.result.v1"
 RESULT = b"opaque result bytes"
 FAILURE_CODE = "model_output_invalid"
 FAILURE_MESSAGE = "Model output did not satisfy the release contract."
+
+
+class MaximumResultBytesTests(unittest.TestCase):
+    def test_returns_exact_integer_within_transport_bounds(self) -> None:
+        for value in (1, MAX_CANONICAL_RESULT_BYTES):
+            with self.subTest(value=value):
+                self.assertIs(require_maximum_result_bytes(value), value)
+
+    def test_rejects_wrong_type_and_out_of_bounds_values(self) -> None:
+        for value in (True, 1.0, 0, -1, MAX_CANONICAL_RESULT_BYTES + 1):
+            with self.subTest(value=value), self.assertRaisesRegex(
+                AttemptOutcomeError, "invalid_maximum_result_bytes"
+            ):
+                require_maximum_result_bytes(value)
 
 
 def _fingerprint(value: bytes) -> str:

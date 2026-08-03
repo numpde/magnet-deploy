@@ -106,7 +106,7 @@ from magnet_provider.analysis_lane import ConfiguredAnalysisLane, RunningAnalysi
 from magnet_provider.analysis_lane_service import (
     AnalysisImplementationPreparationStartupError,
     AnalysisLaneService,
-    InvalidAnalysisRuntimeOwnerStartupError,
+    InvalidAnalysisRuntimeStartupError,
     _admit_serially,
     _construct_run_authority,
     _load_failure_policy,
@@ -115,15 +115,19 @@ from magnet_provider.analysis_lane_service import (
     _recover_terminal_intent,
     _retains_exact_replayable_terminal_reconciliation,
     _run_selected_job,
+    validate_analysis_lane_startup,
 )
 
 
 from magnet_provider.controller import (
+    AnalysisOutcome,
+    AnalysisRequest,
     AnalysisFailurePolicy,
     AnalysisFailureRule,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
+    AttemptProgressReporter,
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
@@ -268,6 +272,26 @@ class AnalysisLaneStartupTests(unittest.TestCase):
         self.assertEqual(raised.exception.preparation_stage, "failure_policy")
         self.assertEqual(raised.exception.detail, "invalid_configuration")
 
+    def test_startup_error_rejects_unbounded_preparation_evidence(self) -> None:
+        invalid = ("", "Upper", "two words", "line\nbreak", "a" * 65)
+        for value in invalid:
+            with self.subTest(
+                field="preparation_stage", value=value
+            ), self.assertRaises(ValueError):
+                AnalysisImplementationPreparationStartupError(
+                    _FIXTURE_IDENTITY,
+                    preparation_stage=value,
+                    detail="invalid_configuration",
+                )
+            with self.subTest(field="detail", value=value), self.assertRaises(
+                ValueError
+            ):
+                AnalysisImplementationPreparationStartupError(
+                    _FIXTURE_IDENTITY,
+                    preparation_stage="failure_policy",
+                    detail=value,
+                )
+
     def test_invalid_e01_binding_document_has_implementation_evidence(self) -> None:
         failure = _v1_2_preparation_failure(
             Mock(return_value=b'private_path = "/secret/config.toml"')
@@ -305,6 +329,29 @@ class AnalysisLaneStartupTests(unittest.TestCase):
             _load_failure_policy(implementation)
 
         self.assertIs(raised.exception, failure)
+
+    def test_invalid_policy_result_stops_before_binding_preparation(self) -> None:
+        preparer = Mock()
+        implementation = replace(
+            _fixture_implementation(),
+            parse_failure_policy=Mock(return_value=object()),
+            prepare=preparer,
+        )
+
+        with patch(
+            "magnet_provider.analysis_lane_service.read_bounded_regular_file",
+            return_value=b"fixture",
+        ), self.assertRaises(
+            AnalysisImplementationPreparationStartupError
+        ) as raised:
+            _prepare_lane_activation(
+                ConfiguredAnalysisLane(implementation, _lane_policy()),
+                _signing_credential(),
+            )
+
+        self.assertEqual(raised.exception.preparation_stage, "failure_policy")
+        self.assertEqual(raised.exception.detail, "invalid_parser_result")
+        preparer.assert_not_called()
 
     def test_unreadable_failure_policy_has_implementation_evidence(self) -> None:
         implementation = _fixture_implementation()
@@ -380,6 +427,23 @@ class AnalysisLaneStartupTests(unittest.TestCase):
 
         self.assertIs(raised.exception, failure)
 
+    def test_invalid_preparer_result_stops_before_owner_construction(self) -> None:
+        preparer = Mock(return_value=object())
+        configured = _lane_spec(
+            _fixture_implementation(),
+            _lane_policy(),
+            preparer,
+        )
+
+        with self.assertRaises(
+            AnalysisImplementationPreparationStartupError
+        ) as raised:
+            _prepare_analysis_implementation(configured)
+
+        self.assertEqual(raised.exception.preparation_stage, "runtime_activation")
+        self.assertEqual(raised.exception.detail, "invalid_preparer_result")
+        preparer.assert_called_once_with()
+
 
 class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def test_unactivated_cleanup_is_a_noop_and_store_close_delegates(self) -> None:
@@ -404,10 +468,56 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "magnet_provider.analysis_lane_service._prepare_lane_activation",
             return_value=(prepared, _fixture_authority(configured.implementation)),
-        ), self.assertRaises(InvalidAnalysisRuntimeOwnerStartupError):
+        ), self.assertRaises(InvalidAnalysisRuntimeStartupError) as raised:
             service.activate(_signing_credential())
 
+        self.assertEqual(raised.exception.detail, "invalid_runtime_owner")
         activate_owner.assert_not_called()
+
+    async def test_invalid_activated_processor_retains_owner_for_cleanup(self) -> None:
+        configured = _v1_2_spec()
+        owner = _CloseOwner()
+        prepared = PreparedRuntimeActivation(
+            construct_owner=Mock(return_value=owner),
+            activate_owner=Mock(return_value=object()),
+        )
+        service = AnalysisLaneService(configured, Mock())
+
+        with patch(
+            "magnet_provider.analysis_lane_service._prepare_lane_activation",
+            return_value=(prepared, _fixture_authority(configured.implementation)),
+        ), self.assertRaises(InvalidAnalysisRuntimeStartupError) as raised:
+            service.activate(_signing_credential())
+
+        self.assertEqual(raised.exception.detail, "invalid_running_lane")
+        self.assertFalse(owner.closed)
+        await service.aclose()
+        self.assertTrue(owner.closed)
+
+    def test_startup_and_activation_share_invalid_preparer_rejection(self) -> None:
+        prepare = Mock(return_value=object())
+        configured = _lane_spec(
+            _fixture_implementation(),
+            _lane_policy(),
+            prepare,
+        )
+        for operation in (
+            lambda: validate_analysis_lane_startup(
+                configured, _signing_credential()
+            ),
+            lambda: AnalysisLaneService(configured, Mock()).activate(
+                _signing_credential()
+            ),
+        ):
+            with self.subTest(operation=operation), patch(
+                "magnet_provider.analysis_lane_service.read_bounded_regular_file",
+                return_value=b"fixture",
+            ), self.assertRaises(
+                AnalysisImplementationPreparationStartupError
+            ) as raised:
+                operation()
+            self.assertEqual(raised.exception.preparation_stage, "runtime_activation")
+            self.assertEqual(raised.exception.detail, "invalid_preparer_result")
 
     def test_activation_is_one_shot_after_construction_failure(self) -> None:
         configured = _v1_2_spec()
@@ -877,12 +987,13 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         stop = asyncio.Event()
 
-        class StopDuringReadiness:
+        class StopDuringReadiness(_ExecutionForbiddenProcessor):
             analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
 
             async def ensure_ready(self) -> bool:
                 stop.set()
                 return True
+
 
         async def pace(_stop: asyncio.Event | None, _interval: float) -> bool:
             return False
@@ -941,7 +1052,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         statuses: list[str] = []
         test_case = self
 
-        class TerminalRecoveryProcessor:
+        class TerminalRecoveryProcessor(_ExecutionForbiddenProcessor):
             analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
 
             def __init__(self) -> None:
@@ -953,6 +1064,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     test_case.assertEqual(statuses[-1], "unready:processor")
                     return False
                 return True
+
 
         processor = TerminalRecoveryProcessor()
 
@@ -3097,6 +3209,18 @@ class _FeedClient:
             raise AssertionError("fake feed page does not match requested view")
 
 
+class _ExecutionForbiddenProcessor:
+    async def process(
+        self,
+        _request: AnalysisRequest,
+        /,
+        *,
+        progress: AttemptProgressReporter,
+    ) -> AnalysisOutcome:
+        del progress
+        raise AssertionError("processor execution was not expected")
+
+
 class _CloseOwner:
     def __init__(
         self,
@@ -3114,7 +3238,7 @@ class _CloseOwner:
         await self.aclose()
 
 
-class _ReadyProcessor:
+class _ReadyProcessor(_ExecutionForbiddenProcessor):
     analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
 
     def __init__(self, readiness: tuple[bool, ...] = (True,)) -> None:
@@ -3126,7 +3250,7 @@ class _ReadyProcessor:
         return next(self._readiness)
 
 
-class _TrackingProcessor:
+class _TrackingProcessor(_ExecutionForbiddenProcessor):
     def __init__(self, analysis_kind_ref: str, *, ready: bool) -> None:
         self.analysis_kind_ref = analysis_kind_ref
         self.ready = ready
