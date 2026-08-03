@@ -48,11 +48,8 @@ from magnet_provider.controller import (
     InvalidFailResponseEvidence,
     InvalidStartResponseEvidence,
     JobCancelled,
-    ProviderProtocolFailure,
-    ProviderProtocolFailureReason,
     ReconciliationEvidence,
     SelectionNotAdmitted,
-    SelectedJob,
     StaleSelection,
     StartConflict,
     StartNotDelivered,
@@ -66,6 +63,7 @@ from magnet_provider.job_feed import (
     JobFeedExhausted,
     JobFeedPageBudgetReached,
     JobFeedUnavailable,
+    SelectedJob,
     traverse_job_feed,
 )
 from magnet_provider.local_input import (
@@ -75,6 +73,10 @@ from magnet_provider.local_input import (
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_http import ProviderHttpClient
+from magnet_provider.provider_protocol import (
+    ProviderProtocolFailure,
+    ProviderProtocolFailureReason,
+)
 from magnet_provider.provider_status import StatusPublishError
 from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.run_generation import RunGenerationIdentity

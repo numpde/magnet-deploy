@@ -44,17 +44,7 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
-from magnet_provider.controller import (
-    ExecutionAttemptCommitCertainty,
-    ExecutionAttemptConflict,
-    ExecutionAttemptNotFound,
-    ExecutionAttemptReadUnavailable,
-    ExecutionAttemptUnavailable,
-    JobInputReadUnavailable,
-    ProviderJobNotFound,
-    ProviderProtocolFailure,
-    ProviderProtocolFailureReason,
-)
+import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.http_response import best_effort_release_response
 from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
 from magnet_provider.provider_hello import (
@@ -105,7 +95,7 @@ _REQUEST_BODY_TIMEOUT_STATUS = 408
 @dataclass(frozen=True, slots=True)
 class _ProblemProfile:
     problem_type: str
-    failure_reason: ProviderProtocolFailureReason | None
+    failure_reason: _provider_protocol.ProviderProtocolFailureReason | None
 
 
 # TODO: Project the semantic status-to-problem-type mapping from the pinned
@@ -114,15 +104,15 @@ class _ProblemProfile:
 _PROBLEM_PROFILES = {
     400: _ProblemProfile(
         "urn:nmr-api:problem:bad-request",
-        ProviderProtocolFailureReason.BAD_REQUEST,
+        _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
     ),
     401: _ProblemProfile(
         "urn:nmr-api:problem:authentication-failed",
-        ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+        _provider_protocol.ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
     ),
     403: _ProblemProfile(
         "urn:nmr-api:problem:authorization-denied",
-        ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
+        _provider_protocol.ProviderProtocolFailureReason.AUTHORIZATION_DENIED,
     ),
     404: _ProblemProfile(
         "urn:nmr-api:problem:not-found",
@@ -138,15 +128,15 @@ _PROBLEM_PROFILES = {
     ),
     413: _ProblemProfile(
         "urn:nmr-api:problem:request-content-too-large",
-        ProviderProtocolFailureReason.BAD_REQUEST,
+        _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
     ),
     414: _ProblemProfile(
         "urn:nmr-api:problem:uri-too-long",
-        ProviderProtocolFailureReason.BAD_REQUEST,
+        _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
     ),
     431: _ProblemProfile(
         "urn:nmr-api:problem:request-header-fields-too-large",
-        ProviderProtocolFailureReason.BAD_REQUEST,
+        _provider_protocol.ProviderProtocolFailureReason.BAD_REQUEST,
     ),
 }
 
@@ -276,7 +266,7 @@ class ProviderHttpClient:
         has_provider_execution_attempt: bool,
         limit: int,
         cursor: str | None,
-    ) -> JobFeedPage | JobFeedUnavailable | ProviderProtocolFailure:
+    ) -> JobFeedPage | JobFeedUnavailable | _provider_protocol.ProviderProtocolFailure:
         query = render_job_feed_query(
             analysis_kind_ref=analysis_kind_ref,
             has_provider_execution_attempt=has_provider_execution_attempt,
@@ -298,9 +288,15 @@ class ProviderHttpClient:
 
         if status == 200:
             if not _has_valid_success_envelope(headers):
-                return ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                return _provider_protocol.ProviderProtocolFailure(
+                    (
+                        _provider_protocol.ProviderProtocolFailureReason
+                        .INVALID_SUCCESS_ENVELOPE
+                    ),
+                    (
+                        _provider_protocol.ExecutionAttemptCommitCertainty
+                        .PROVEN_NOT_COMMITTED
+                    ),
                 )
             return parse_job_feed_page(
                 body,
@@ -314,7 +310,7 @@ class ProviderHttpClient:
         return _protocol_failure(
             problem,
             unexpected_certainty=(
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
             ),
         )
 
@@ -325,9 +321,9 @@ class ProviderHttpClient:
         analysis_kind_ref: str,
     ) -> (
         bytes
-        | ProviderJobNotFound
-        | JobInputReadUnavailable
-        | ProviderProtocolFailure
+        | _provider_protocol.ProviderJobNotFound
+        | _provider_protocol.JobInputReadUnavailable
+        | _provider_protocol.ProviderProtocolFailure
     ):
         if not is_job_ref(job_ref):
             raise ValueError("job_ref must be a bounded job reference")
@@ -337,8 +333,8 @@ class ProviderHttpClient:
             path=path,
             query=query,
             success_limit=MAX_JOB_INPUT_READ_RESPONSE_BYTES,
-            unavailable=JobInputReadUnavailable(),
-            not_found=ProviderJobNotFound(),
+            unavailable=_provider_protocol.JobInputReadUnavailable(),
+            not_found=_provider_protocol.ProviderJobNotFound(),
         )
 
     async def start_attempt(
@@ -347,10 +343,10 @@ class ProviderHttpClient:
         /,
     ) -> (
         bytes
-        | ProviderJobNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
+        | _provider_protocol.ProviderJobNotFound
+        | _provider_protocol.ExecutionAttemptUnavailable
+        | _provider_protocol.ExecutionAttemptConflict
+        | _provider_protocol.ProviderProtocolFailure
     ):
         if type(command) is not PreparedAttemptStart:
             raise TypeError("command must be an exact PreparedAttemptStart")
@@ -359,7 +355,7 @@ class ProviderHttpClient:
             path=_ATTEMPT_START_PATH,
             body=command.canonical_body,
             success_limit=MAX_ATTEMPT_START_RESPONSE_BYTES,
-            not_found=ProviderJobNotFound(),
+            not_found=_provider_protocol.ProviderJobNotFound(),
         )
 
     async def read_execution_attempt(
@@ -368,9 +364,9 @@ class ProviderHttpClient:
         /,
     ) -> (
         bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptReadUnavailable
-        | ProviderProtocolFailure
+        | _provider_protocol.ExecutionAttemptNotFound
+        | _provider_protocol.ExecutionAttemptReadUnavailable
+        | _provider_protocol.ProviderProtocolFailure
     ):
         """Read one owned lifecycle snapshot without mutation ambiguity."""
 
@@ -385,8 +381,8 @@ class ProviderHttpClient:
             path=path,
             query=b"",
             success_limit=MAX_ATTEMPT_READ_RESPONSE_BYTES,
-            unavailable=ExecutionAttemptReadUnavailable(),
-            not_found=ExecutionAttemptNotFound(),
+            unavailable=_provider_protocol.ExecutionAttemptReadUnavailable(),
+            not_found=_provider_protocol.ExecutionAttemptNotFound(),
         )
 
     async def _body_read(
@@ -395,15 +391,21 @@ class ProviderHttpClient:
         path: str,
         query: bytes,
         success_limit: int,
-        unavailable: JobInputReadUnavailable | ExecutionAttemptReadUnavailable,
-        not_found: ProviderJobNotFound | ExecutionAttemptNotFound,
+        unavailable: (
+            _provider_protocol.JobInputReadUnavailable
+            | _provider_protocol.ExecutionAttemptReadUnavailable
+        ),
+        not_found: (
+            _provider_protocol.ProviderJobNotFound
+            | _provider_protocol.ExecutionAttemptNotFound
+        ),
     ) -> (
         bytes
-        | JobInputReadUnavailable
-        | ExecutionAttemptReadUnavailable
-        | ProviderJobNotFound
-        | ExecutionAttemptNotFound
-        | ProviderProtocolFailure
+        | _provider_protocol.JobInputReadUnavailable
+        | _provider_protocol.ExecutionAttemptReadUnavailable
+        | _provider_protocol.ProviderJobNotFound
+        | _provider_protocol.ExecutionAttemptNotFound
+        | _provider_protocol.ProviderProtocolFailure
     ):
         """Project the shared signed-read transport without domain parsing."""
 
@@ -418,9 +420,15 @@ class ProviderHttpClient:
 
         if status == 200:
             if not _has_valid_success_envelope(headers):
-                return ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+                return _provider_protocol.ProviderProtocolFailure(
+                    (
+                        _provider_protocol.ProviderProtocolFailureReason
+                        .INVALID_SUCCESS_ENVELOPE
+                    ),
+                    (
+                        _provider_protocol.ExecutionAttemptCommitCertainty
+                        .PROVEN_NOT_COMMITTED
+                    ),
                 )
             return body
         problem = _observe_problem_response(status, headers, body)
@@ -431,7 +439,7 @@ class ProviderHttpClient:
         return _protocol_failure(
             problem,
             unexpected_certainty=(
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
             ),
         )
 
@@ -441,10 +449,10 @@ class ProviderHttpClient:
         /,
     ) -> (
         bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
+        | _provider_protocol.ExecutionAttemptNotFound
+        | _provider_protocol.ExecutionAttemptUnavailable
+        | _provider_protocol.ExecutionAttemptConflict
+        | _provider_protocol.ProviderProtocolFailure
     ):
         if type(command) is not PreparedAttemptComplete:
             raise TypeError("command must be an exact PreparedAttemptComplete")
@@ -453,7 +461,7 @@ class ProviderHttpClient:
             path=_ATTEMPT_COMPLETE_PATH,
             body=command.canonical_body,
             success_limit=MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
-            not_found=ExecutionAttemptNotFound(),
+            not_found=_provider_protocol.ExecutionAttemptNotFound(),
         )
 
     async def fail_attempt(
@@ -462,10 +470,10 @@ class ProviderHttpClient:
         /,
     ) -> (
         bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
+        | _provider_protocol.ExecutionAttemptNotFound
+        | _provider_protocol.ExecutionAttemptUnavailable
+        | _provider_protocol.ExecutionAttemptConflict
+        | _provider_protocol.ProviderProtocolFailure
     ):
         if type(command) is not PreparedAttemptFail:
             raise TypeError("command must be an exact PreparedAttemptFail")
@@ -474,7 +482,7 @@ class ProviderHttpClient:
             path=_ATTEMPT_FAIL_PATH,
             body=command.canonical_body,
             success_limit=MAX_ATTEMPT_FAIL_RESPONSE_BYTES,
-            not_found=ExecutionAttemptNotFound(),
+            not_found=_provider_protocol.ExecutionAttemptNotFound(),
         )
 
     async def report_attempt_progress(
@@ -483,10 +491,10 @@ class ProviderHttpClient:
         /,
     ) -> (
         bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
+        | _provider_protocol.ExecutionAttemptNotFound
+        | _provider_protocol.ExecutionAttemptUnavailable
+        | _provider_protocol.ExecutionAttemptConflict
+        | _provider_protocol.ProviderProtocolFailure
     ):
         """Send one signed progress PUT; report transport commit uncertainty."""
 
@@ -501,7 +509,7 @@ class ProviderHttpClient:
             ),
             body=command.canonical_body,
             success_limit=MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
-            not_found=ExecutionAttemptNotFound(),
+            not_found=_provider_protocol.ExecutionAttemptNotFound(),
         )
 
     async def _attempt_mutation(
@@ -511,14 +519,17 @@ class ProviderHttpClient:
         path: str,
         body: bytes,
         success_limit: int,
-        not_found: ProviderJobNotFound | ExecutionAttemptNotFound,
+        not_found: (
+            _provider_protocol.ProviderJobNotFound
+            | _provider_protocol.ExecutionAttemptNotFound
+        ),
     ) -> (
         bytes
-        | ProviderJobNotFound
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
+        | _provider_protocol.ProviderJobNotFound
+        | _provider_protocol.ExecutionAttemptNotFound
+        | _provider_protocol.ExecutionAttemptUnavailable
+        | _provider_protocol.ExecutionAttemptConflict
+        | _provider_protocol.ProviderProtocolFailure
     ):
         """Send one signed mutation and retain whether it may have committed."""
 
@@ -534,38 +545,43 @@ class ProviderHttpClient:
                 success_limit=success_limit,
             )
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
-            return ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+            return _provider_protocol.ExecutionAttemptUnavailable(
+                _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
             )
         except (httpx.TransportError, TimeoutError):
-            return ExecutionAttemptUnavailable(
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            return _provider_protocol.ExecutionAttemptUnavailable(
+                _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             )
 
         if status == 200:
             if not _has_valid_success_envelope(headers):
-                return ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+                return _provider_protocol.ProviderProtocolFailure(
+                    (
+                        _provider_protocol.ProviderProtocolFailureReason
+                        .INVALID_SUCCESS_ENVELOPE
+                    ),
+                    _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
                 )
             return response_body
         problem = _observe_problem_response(status, headers, response_body)
         if _is_unavailable_response(status, problem):
             certainty = (
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
                 if status == _REQUEST_BODY_TIMEOUT_STATUS
-                else ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                else _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             )
-            return ExecutionAttemptUnavailable(
+            return _provider_protocol.ExecutionAttemptUnavailable(
                 certainty
             )
         if status == 404 and problem is not None:
             return not_found
         if status == 409 and problem is not None:
-            return ExecutionAttemptConflict()
+            return _provider_protocol.ExecutionAttemptConflict()
         return _protocol_failure(
             problem,
-            unexpected_certainty=ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
+            unexpected_certainty=(
+                _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ),
         )
 
     def _signed_request(
@@ -831,15 +847,15 @@ def _observe_problem_response(
 def _protocol_failure(
     problem: _ValidatedProblem | None,
     *,
-    unexpected_certainty: ExecutionAttemptCommitCertainty,
-) -> ProviderProtocolFailure:
+    unexpected_certainty: _provider_protocol.ExecutionAttemptCommitCertainty,
+) -> _provider_protocol.ProviderProtocolFailure:
     if problem is not None and problem.profile.failure_reason is not None:
-        return ProviderProtocolFailure(
+        return _provider_protocol.ProviderProtocolFailure(
             problem.profile.failure_reason,
-            ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
+            _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
         )
-    return ProviderProtocolFailure(
-        ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
+    return _provider_protocol.ProviderProtocolFailure(
+        _provider_protocol.ProviderProtocolFailureReason.UNEXPECTED_RESPONSE,
         unexpected_certainty,
     )
 

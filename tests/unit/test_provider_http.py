@@ -21,7 +21,7 @@ from magnet_provider.attempt_progress import (
     prepare_attempt_progress,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.controller import (
+from magnet_provider.provider_protocol import (
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
     ExecutionAttemptNotFound,

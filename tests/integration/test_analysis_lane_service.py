@@ -133,8 +133,6 @@ from magnet_provider.controller import (
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
-    ExecutionAttemptCommitCertainty,
-    ExecutionAttemptUnavailable,
     ExistingInProgress,
     ExistingTerminal,
     FailReconciliationNeeded,
@@ -144,9 +142,6 @@ from magnet_provider.controller import (
     InvalidFailResponseEvidence,
     InvalidStartResponseEvidence,
     JobCancelled,
-    ProviderProtocolFailure,
-    ProviderProtocolFailureReason,
-    SelectedJob,
     SelectionNotAdmitted,
     StartConflict,
     StartReconciliationNeeded,
@@ -171,7 +166,17 @@ from magnet_provider.analysis_runtime import (
 )
 
 
-from magnet_provider.job_feed import JobFeedPage, JobFeedUnavailable
+from magnet_provider.job_feed import (
+    JobFeedPage,
+    JobFeedUnavailable,
+    SelectedJob,
+)
+from magnet_provider.provider_protocol import (
+    ExecutionAttemptCommitCertainty,
+    ExecutionAttemptUnavailable,
+    ProviderProtocolFailure,
+    ProviderProtocolFailureReason,
+)
 
 
 from magnet_provider.job_input import AdmittedFeedInputFacts

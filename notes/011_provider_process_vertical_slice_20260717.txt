@@ -31,11 +31,16 @@ Current facts and target facts
 
 Current, implemented boundaries:
 
-- `~/repos/magnet-deploy/magnet_provider/provider_http.py` owns signed Server A
-  HTTP and projects its transport outcomes into the provider ports.
+- `~/repos/magnet-deploy/magnet_provider/provider_protocol.py` owns the closed
+  Server A outcome vocabulary, mutation commit certainty, terminal-delivery
+  result, and lifecycle client port shared by control and transport.
+- `~/repos/magnet-deploy/magnet_provider/provider_http.py` implements that port
+  over signed Server A HTTP and projects transport outcomes into its semantic
+  results. It does not depend on controller implementation.
 - `~/repos/magnet-deploy/magnet_provider/job_feed.py` owns query rendering,
-  page validation, cursor progression, cross-page ordering, generation-window
-  filtering, provider-attempt-view binding, and bounded traversal.
+  `SelectedJob`, page validation, cursor progression, cross-page ordering,
+  generation-window filtering, provider-attempt-view binding, and bounded
+  traversal. It does not depend on controller implementation.
 - `~/repos/magnet-deploy/magnet_provider/job_input.py` binds feed identity to
   the input-read response and exact UTF-8 specification text. It does not
   apply E01 meaning or normalize the text.
@@ -43,10 +48,11 @@ Current, implemented boundaries:
   immutable request and outcome vocabulary, failure-publication policy, run
   authority, and processor port shared by implementations and lifecycle
   control. Implementation packages depend on this contract, not the controller.
-- `~/repos/magnet-deploy/magnet_provider/controller.py` owns one selected Job
-  from authoritative input read through attempt start and one exact terminal
-  intent through authoritative receipt or reconciliation. It consumes the
-  analysis contract while owning Server A effects, retry, and reconciliation.
+- `~/repos/magnet-deploy/magnet_provider/controller.py` consumes the analysis
+  and provider-protocol contracts while owning one selected Job from
+  authoritative input read through attempt start and one exact terminal intent
+  through authoritative receipt or reconciliation, including retry and
+  reconciliation decisions.
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   resource-free activation plan, runtime-owner cleanup ports, and bounded
   cleanup evidence.

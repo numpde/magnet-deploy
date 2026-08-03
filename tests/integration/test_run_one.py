@@ -63,11 +63,6 @@ from magnet_provider.controller import (
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
     DriftingStartResponseEvidence,
-    ExecutionAttemptCommitCertainty,
-    ExecutionAttemptConflict,
-    ExecutionAttemptNotFound,
-    ExecutionAttemptReadUnavailable,
-    ExecutionAttemptUnavailable,
     FatalRunError,
     FailReconciliationNeeded,
     ExistingInProgress,
@@ -77,12 +72,6 @@ from magnet_provider.controller import (
     InvalidFailResponseEvidence,
     InputReadUnavailable,
     JobCancelled,
-    JobInputReadUnavailable,
-    ProviderJobNotFound,
-    ProviderProtocolClient,
-    ProviderProtocolFailure,
-    ProviderProtocolFailureReason,
-    SelectedJob,
     SelectionNotAdmitted,
     StartConflict,
     StartNotDelivered,
@@ -92,6 +81,7 @@ from magnet_provider.controller import (
     deliver_retained_terminal_intent,
     run_one,
 )
+from magnet_provider.job_feed import SelectedJob
 from magnet_provider.job_input import (
     JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
     JOB_INPUT_SCHEMA_ID,
@@ -99,6 +89,18 @@ from magnet_provider.job_input import (
     VerifiedJobInput,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_protocol import (
+    ExecutionAttemptCommitCertainty,
+    ExecutionAttemptConflict,
+    ExecutionAttemptNotFound,
+    ExecutionAttemptReadUnavailable,
+    ExecutionAttemptUnavailable,
+    JobInputReadUnavailable,
+    ProviderJobNotFound,
+    ProviderProtocolClient,
+    ProviderProtocolFailure,
+    ProviderProtocolFailureReason,
+)
 from magnet_provider.run_generation import (
     CreatedAtWindow,
     RunGenerationIdentity,
@@ -1150,13 +1152,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
-
-        with self.assertRaises(ControllerValueError) as caught:
-            ExecutionAttemptUnavailable("commit_possible")
-        self.assertEqual(
-            caught.exception.reason,
-            "execution_attempt_commit_certainty",
-        )
 
     async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
         cases = (

@@ -15,14 +15,76 @@ from magnet_provider.job_feed import (
     JobFeedPageBudgetReached,
     JobFeedTraversalOutcome,
     JobFeedUnavailable,
+    SelectedJob,
     parse_job_feed_page,
     render_job_feed_query,
     traverse_job_feed,
 )
+from magnet_provider.job_input import AdmittedFeedInputFacts
 from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentity
 
 
 ANALYSIS_KIND_REF = "mol_from_1h_peaks"
+
+
+class SelectedJobTests(unittest.TestCase):
+    def test_retains_exact_validated_selection(self) -> None:
+        input_facts = AdmittedFeedInputFacts(
+            job_ref="job:selected",
+            input_schema_id="nmr.job.specification.text.v1",
+            input_fingerprint="sha256:" + "a" * 64,
+            input_byte_length=123,
+        )
+        created_at = datetime(2026, 7, 15, 12, tzinfo=UTC)
+
+        selected = SelectedJob(
+            input_facts=input_facts,
+            analysis_kind_ref=ANALYSIS_KIND_REF,
+            created_at=created_at,
+        )
+
+        self.assertIs(selected.input_facts, input_facts)
+        self.assertEqual(selected.analysis_kind_ref, ANALYSIS_KIND_REF)
+        self.assertIs(selected.created_at, created_at)
+
+    def test_rejects_each_invalid_selection_field_with_closed_reason(self) -> None:
+        input_facts = AdmittedFeedInputFacts(
+            job_ref="job:selected",
+            input_schema_id="nmr.job.specification.text.v1",
+            input_fingerprint="sha256:" + "a" * 64,
+            input_byte_length=123,
+        )
+        cases = (
+            (
+                {
+                    "input_facts": object(),
+                    "analysis_kind_ref": ANALYSIS_KIND_REF,
+                    "created_at": datetime(2026, 7, 15, 12, tzinfo=UTC),
+                },
+                "input_facts_type",
+            ),
+            (
+                {
+                    "input_facts": input_facts,
+                    "analysis_kind_ref": "INVALID",
+                    "created_at": datetime(2026, 7, 15, 12, tzinfo=UTC),
+                },
+                "analysis_kind_ref",
+            ),
+            (
+                {
+                    "input_facts": input_facts,
+                    "analysis_kind_ref": ANALYSIS_KIND_REF,
+                    "created_at": datetime(2026, 7, 15, 12),
+                },
+                "created_at",
+            ),
+        )
+        for arguments, reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(JobFeedError) as caught:
+                    SelectedJob(**arguments)
+                self.assertEqual(caught.exception.reason, reason)
 
 
 def _job(

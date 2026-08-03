@@ -17,6 +17,7 @@ _GENERIC_MODULES = (
     "analysis_runtime.py",
     "controller.py",
     "provider_cleanup.py",
+    "provider_protocol.py",
     "provider_process.py",
     "provider_status.py",
     "provider_supervision.py",

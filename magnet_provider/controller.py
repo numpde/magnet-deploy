@@ -11,14 +11,15 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from enum import Enum
 from hashlib import sha256
 import math
 import re
-from typing import Protocol, TypeAlias
+from typing import TypeAlias
 
 import magnet_provider.analysis_contract as _analysis
+import magnet_provider.job_feed as _job_feed
+import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_identity import (
     is_bounded_provider_attempt_key,
@@ -63,11 +64,7 @@ from magnet_provider.attempt_start import (
     parse_attempt_start_response,
     prepare_attempt_start,
 )
-from magnet_provider.job_input import (
-    AdmittedFeedInputFacts,
-    JobInputError,
-    parse_job_input_read_response,
-)
+from magnet_provider.job_input import JobInputError, parse_job_input_read_response
 from magnet_provider.protocol_values import (
     is_sha256_fingerprint,
     render_api_utc_timestamp,
@@ -93,16 +90,6 @@ class ControllerValueError(ValueError):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(f"controller value rejected: {reason}")
-
-
-@dataclass(frozen=True, slots=True)
-class SelectedJob:
-    input_facts: AdmittedFeedInputFacts
-    analysis_kind_ref: str
-    created_at: datetime
-
-    def __post_init__(self) -> None:
-        _validate_selection(self)
 
 
 _AnalysisRetryLoopExit: TypeAlias = (
@@ -178,18 +165,13 @@ class JobCancelled:
         _require_execution_attempt_ref(self.execution_attempt_ref)
 
 
-class ProviderProtocolFailureReason(Enum):
-    INVALID_SUCCESS_ENVELOPE = "invalid_success_envelope"
-    UNEXPECTED_RESPONSE = "unexpected_response"
-    BAD_REQUEST = "bad_request"
-    AUTHENTICATION_FAILED = "authentication_failed"
-    AUTHORIZATION_DENIED = "authorization_denied"
-
-
 def _validate_protocol_failure_reason(
-    reason: ProviderProtocolFailureReason | None,
+    reason: _provider_protocol.ProviderProtocolFailureReason | None,
 ) -> None:
-    if reason is not None and type(reason) is not ProviderProtocolFailureReason:
+    if (
+        reason is not None
+        and type(reason) is not _provider_protocol.ProviderProtocolFailureReason
+    ):
         raise ControllerValueError("provider_protocol_failure_reason")
 
 
@@ -209,7 +191,9 @@ class StartNotDelivered:
 @dataclass(frozen=True, slots=True)
 class StartReconciliationNeeded:
     provider_attempt_key: str
-    protocol_failure_reason: ProviderProtocolFailureReason | None = None
+    protocol_failure_reason: (
+        _provider_protocol.ProviderProtocolFailureReason | None
+    ) = None
 
     def __post_init__(self) -> None:
         _require_attempt_key(self.provider_attempt_key)
@@ -225,7 +209,7 @@ class TerminalReconciliationReason(Enum):
 
 def _validate_terminal_protocol_failure_reason(
     reason: TerminalReconciliationReason,
-    protocol_failure_reason: ProviderProtocolFailureReason | None,
+    protocol_failure_reason: _provider_protocol.ProviderProtocolFailureReason | None,
 ) -> None:
     _validate_protocol_failure_reason(protocol_failure_reason)
     if (
@@ -245,7 +229,9 @@ class CompleteReconciliationNeeded:
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
-    protocol_failure_reason: ProviderProtocolFailureReason | None = None
+    protocol_failure_reason: (
+        _provider_protocol.ProviderProtocolFailureReason | None
+    ) = None
 
     def __post_init__(self) -> None:
         if type(self.reason) is not TerminalReconciliationReason:
@@ -263,7 +249,9 @@ class FailReconciliationNeeded:
     provider_attempt_key: str
     execution_attempt_ref: str
     terminal_command_sha256: str
-    protocol_failure_reason: ProviderProtocolFailureReason | None = None
+    protocol_failure_reason: (
+        _provider_protocol.ProviderProtocolFailureReason | None
+    ) = None
 
     def __post_init__(self) -> None:
         if type(self.reason) is not TerminalReconciliationReason:
@@ -424,139 +412,6 @@ class FatalRunError(RuntimeError):
         self.reason = reason
         self.reconciliation = reconciliation
         super().__init__(f"run one stopped: {reason}")
-@dataclass(frozen=True, slots=True)
-class ProviderJobNotFound:
-    """Server A authoritatively reports no provider-visible matching Job."""
-
-
-@dataclass(frozen=True, slots=True)
-class JobInputReadUnavailable:
-    """No authoritative Job input-read outcome was available."""
-
-
-class ExecutionAttemptCommitCertainty(Enum):
-    PROVEN_NOT_COMMITTED = "proven_not_committed"
-    COMMIT_POSSIBLE = "commit_possible"
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderProtocolFailure:
-    """A closed remote-response fact that makes this run unsafe to continue."""
-
-    reason: ProviderProtocolFailureReason
-    commit_certainty: ExecutionAttemptCommitCertainty
-
-    def __post_init__(self) -> None:
-        if type(self.reason) is not ProviderProtocolFailureReason:
-            raise TypeError("reason must be a ProviderProtocolFailureReason")
-        if type(self.commit_certainty) is not ExecutionAttemptCommitCertainty:
-            raise TypeError(
-                "commit_certainty must be an ExecutionAttemptCommitCertainty"
-            )
-
-
-@dataclass(frozen=True, slots=True)
-class ExecutionAttemptUnavailable:
-    commit_certainty: ExecutionAttemptCommitCertainty
-
-    def __post_init__(self) -> None:
-        if type(self.commit_certainty) is not ExecutionAttemptCommitCertainty:
-            raise ControllerValueError("execution_attempt_commit_certainty")
-
-
-@dataclass(frozen=True, slots=True)
-class ExecutionAttemptNotFound:
-    """Server A exposes no matching provider-visible execution attempt."""
-
-
-@dataclass(frozen=True, slots=True)
-class ExecutionAttemptReadUnavailable:
-    """Server A supplied no authoritative lifecycle snapshot."""
-
-
-@dataclass(frozen=True, slots=True)
-class ExecutionAttemptConflict:
-    """The requested attempt mutation conflicts with Server A's committed facts."""
-
-
-_TerminalDeliveryOutcome: TypeAlias = (
-    bytes
-    | ExecutionAttemptUnavailable
-    | ExecutionAttemptNotFound
-    | ExecutionAttemptConflict
-    | ProviderProtocolFailure
-)
-
-
-class ProviderProtocolClient(Protocol):
-    """Expose typed provider-API effects without transport-specific policy.
-
-    Mutation methods preserve whether failed delivery was proven not committed
-    or may have committed; the controller cannot recover that fact from an
-    undifferentiated exception.
-    """
-
-    async def read_job_input(
-        self,
-        *,
-        job_ref: str,
-        analysis_kind_ref: str,
-    ) -> (
-        bytes
-        | ProviderJobNotFound
-        | JobInputReadUnavailable
-        | ProviderProtocolFailure
-    ): ...
-
-    async def start_attempt(
-        self,
-        command: PreparedAttemptStart,
-        /,
-    ) -> (
-        bytes
-        | ProviderJobNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
-    ): ...
-
-    async def read_execution_attempt(
-        self,
-        execution_attempt_ref: str,
-        /,
-    ) -> (
-        bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptReadUnavailable
-        | ProviderProtocolFailure
-    ): ...
-
-    async def report_attempt_progress(
-        self,
-        command: PreparedAttemptProgress,
-        /,
-    ) -> (
-        bytes
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptUnavailable
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
-    ):
-        """Deliver one immutable observational command once."""
-
-        ...
-
-    async def complete_attempt(
-        self,
-        command: PreparedAttemptComplete,
-        /,
-    ) -> _TerminalDeliveryOutcome: ...
-
-    async def fail_attempt(
-        self,
-        command: PreparedAttemptFail,
-        /,
-    ) -> _TerminalDeliveryOutcome: ...
 
 
 @dataclass(slots=True)
@@ -575,7 +430,7 @@ class _BoundAttemptProgressReporter:
     for reconciliation.
     """
 
-    provider_client: ProviderProtocolClient
+    provider_client: _provider_protocol.ProviderProtocolClient
     event_logging: ProviderEventLogging
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -662,13 +517,13 @@ class _BoundAttemptProgressReporter:
                     f"{command.condition_code=}; {updated_at=}"
                 )
                 return
-        elif type(delivery) is ExecutionAttemptUnavailable:
+        elif type(delivery) is _provider_protocol.ExecutionAttemptUnavailable:
             reason = f"delivery_unavailable:{delivery.commit_certainty.value}"
-        elif type(delivery) is ExecutionAttemptNotFound:
+        elif type(delivery) is _provider_protocol.ExecutionAttemptNotFound:
             reason = "attempt_not_found"
-        elif type(delivery) is ExecutionAttemptConflict:
+        elif type(delivery) is _provider_protocol.ExecutionAttemptConflict:
             reason = "attempt_conflict"
-        elif type(delivery) is ProviderProtocolFailure:
+        elif type(delivery) is _provider_protocol.ProviderProtocolFailure:
             reason = (
                 f"protocol:{delivery.reason.value}:"
                 f"{delivery.commit_certainty.value}"
@@ -696,10 +551,10 @@ class _ProgressAdapterRaised(_ProgressReportingError):
 
 def _terminal_delivery_reconciliation_reason(
     outcome: (
-        ExecutionAttemptUnavailable
-        | ExecutionAttemptNotFound
-        | ExecutionAttemptConflict
-        | ProviderProtocolFailure
+        _provider_protocol.ExecutionAttemptUnavailable
+        | _provider_protocol.ExecutionAttemptNotFound
+        | _provider_protocol.ExecutionAttemptConflict
+        | _provider_protocol.ProviderProtocolFailure
     ),
     *,
     cumulative_commit_possible: bool,
@@ -707,27 +562,27 @@ def _terminal_delivery_reconciliation_reason(
     """Classify terminal evidence without downgrading earlier ambiguity."""
 
     if type(outcome) in (
-        ExecutionAttemptUnavailable,
-        ProviderProtocolFailure,
+        _provider_protocol.ExecutionAttemptUnavailable,
+        _provider_protocol.ProviderProtocolFailure,
     ):
         return (
             TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
             if cumulative_commit_possible
             or outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
             else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
         )
-    if type(outcome) is ExecutionAttemptNotFound:
+    if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
         # Exact prior commitment would replay. These authoritative stored-state
         # answers therefore resolve, rather than downgrade, transport ambiguity.
         return TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND
-    if type(outcome) is ExecutionAttemptConflict:
+    if type(outcome) is _provider_protocol.ExecutionAttemptConflict:
         return TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT
     raise AssertionError("terminal delivery fact type was not closed")
 
 
 _TerminalDeliveryCall: TypeAlias = Callable[
-    [], Awaitable[_TerminalDeliveryOutcome]
+    [], Awaitable[_provider_protocol.TerminalDeliveryOutcome]
 ]
 
 
@@ -753,7 +608,7 @@ async def _deliver_terminal(
     *,
     prior_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
-) -> tuple[_TerminalDeliveryOutcome, bool]:
+) -> tuple[_provider_protocol.TerminalDeliveryOutcome, bool]:
     """Pace exact redelivery while retaining cumulative commit uncertainty."""
 
     commit_possible = prior_commit_possible
@@ -765,12 +620,16 @@ async def _deliver_terminal(
             # pacing or status publication; only the former is delivery-ambiguous.
             raise _TerminalAdapterRaised from None
         if (
-            type(outcome) in {ExecutionAttemptUnavailable, ProviderProtocolFailure}
+            type(outcome)
+            in {
+                _provider_protocol.ExecutionAttemptUnavailable,
+                _provider_protocol.ProviderProtocolFailure,
+            }
             and outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
             commit_possible = True
-        if type(outcome) is not ExecutionAttemptUnavailable:
+        if type(outcome) is not _provider_protocol.ExecutionAttemptUnavailable:
             return outcome, commit_possible
         if not await wait_before_redelivery():
             return outcome, commit_possible
@@ -789,7 +648,7 @@ async def _deliver_terminal_intent(
     intent: TerminalIntent,
     *,
     event_logging: ProviderEventLogging,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
 ) -> _TerminalIntentOutcome:
@@ -818,7 +677,7 @@ async def _deliver_terminal_intent(
                     terminal_command_sha256=command_sha256,
                 ),
             ) from None
-        if type(outcome) is ProviderProtocolFailure:
+        if type(outcome) is _provider_protocol.ProviderProtocolFailure:
             reconciliation = CompleteReconciliationNeeded(
                 reason=_terminal_delivery_reconciliation_reason(
                     outcome,
@@ -834,12 +693,12 @@ async def _deliver_terminal_intent(
                 reconciliation=reconciliation,
             ) from None
         if type(outcome) in (
-            ExecutionAttemptUnavailable,
-            ExecutionAttemptNotFound,
-            ExecutionAttemptConflict,
+            _provider_protocol.ExecutionAttemptUnavailable,
+            _provider_protocol.ExecutionAttemptNotFound,
+            _provider_protocol.ExecutionAttemptConflict,
         ):
             if (
-                type(outcome) is ExecutionAttemptConflict
+                type(outcome) is _provider_protocol.ExecutionAttemptConflict
                 and await _completion_conflict_is_job_cancellation(
                     provider_client=provider_client,
                     execution_attempt_ref=execution_attempt_ref,
@@ -909,7 +768,7 @@ async def _deliver_terminal_intent(
                 terminal_command_sha256=command_sha256,
             ),
         ) from None
-    if type(outcome) is ProviderProtocolFailure:
+    if type(outcome) is _provider_protocol.ProviderProtocolFailure:
         reconciliation = FailReconciliationNeeded(
             reason=_terminal_delivery_reconciliation_reason(
                 outcome,
@@ -925,9 +784,9 @@ async def _deliver_terminal_intent(
             reconciliation=reconciliation,
         ) from None
     if type(outcome) in (
-        ExecutionAttemptUnavailable,
-        ExecutionAttemptNotFound,
-        ExecutionAttemptConflict,
+        _provider_protocol.ExecutionAttemptUnavailable,
+        _provider_protocol.ExecutionAttemptNotFound,
+        _provider_protocol.ExecutionAttemptConflict,
     ):
         return FailReconciliationNeeded(
             reason=_terminal_delivery_reconciliation_reason(
@@ -975,7 +834,7 @@ async def deliver_retained_terminal_intent(
     *,
     event_logging: ProviderEventLogging,
     terminal_intents: TerminalIntentStore,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: _TerminalRedeliveryWait,
     wait_before_retirement_retry: _TerminalStoreRetryWait,
@@ -1024,7 +883,7 @@ async def _retain_and_deliver_terminal_intent(
     provider_attempt_key: str,
     job_ref: str,
     command: PreparedAttemptComplete | PreparedAttemptFail,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     wait_before_retention_retry: _TerminalStoreRetryWait,
     wait_before_redelivery: _TerminalRedeliveryWait,
     wait_before_retirement_retry: _TerminalStoreRetryWait,
@@ -1125,12 +984,12 @@ _RunOneOutcome: TypeAlias = (
 
 
 async def run_one(
-    selection: SelectedJob,
+    selection: _job_feed.SelectedJob,
     *,
     event_logging: ProviderEventLogging,
     implementation_ref: str,
     authority: _analysis.RunAuthority,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: _AttemptObservationAvailability,
@@ -1201,12 +1060,12 @@ async def run_one(
 
 
 async def _run_one_lifecycle(
-    selection: SelectedJob,
+    selection: _job_feed.SelectedJob,
     *,
     event_logging: ProviderEventLogging,
     implementation_ref: str,
     authority: _analysis.RunAuthority,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: _AttemptObservationAvailability,
@@ -1220,7 +1079,7 @@ async def _run_one_lifecycle(
 ) -> _RunOneOutcome:
     """Own the explicit sequential lifecycle inside one detachable frame."""
 
-    if type(selection) is not SelectedJob:
+    if type(selection) is not _job_feed.SelectedJob:
         raise FatalRunError("selection_type")
     if type(authority) is not _analysis.RunAuthority:
         raise FatalRunError("authority_type")
@@ -1259,13 +1118,13 @@ async def _run_one_lifecycle(
         )
     except Exception:
         raise FatalRunError("provider_input_delivery_exception") from None
-    if type(input_read_outcome) is ProviderProtocolFailure:
+    if type(input_read_outcome) is _provider_protocol.ProviderProtocolFailure:
         raise FatalRunError(
             f"provider_input_delivery:{input_read_outcome.reason.value}"
         ) from None
-    if type(input_read_outcome) is JobInputReadUnavailable:
+    if type(input_read_outcome) is _provider_protocol.JobInputReadUnavailable:
         return InputReadUnavailable()
-    if type(input_read_outcome) is ProviderJobNotFound:
+    if type(input_read_outcome) is _provider_protocol.ProviderJobNotFound:
         return StaleSelection()
     try:
         job_input = parse_job_input_read_response(input_read_outcome, feed=feed)
@@ -1300,11 +1159,11 @@ async def _run_one_lifecycle(
             "provider_start_delivery_exception",
             reconciliation=StartReconciliationNeeded(provider_attempt_key),
         ) from None
-    if type(start_outcome) is ProviderProtocolFailure:
+    if type(start_outcome) is _provider_protocol.ProviderProtocolFailure:
         start_reconciliation = None
         if (
             start_outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
             start_reconciliation = StartReconciliationNeeded(
                 provider_attempt_key,
@@ -1314,16 +1173,16 @@ async def _run_one_lifecycle(
             f"provider_start_delivery:{start_outcome.reason.value}",
             reconciliation=start_reconciliation,
         ) from None
-    if type(start_outcome) is ExecutionAttemptUnavailable:
+    if type(start_outcome) is _provider_protocol.ExecutionAttemptUnavailable:
         if (
             start_outcome.commit_certainty
-            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
         ):
             return StartReconciliationNeeded(provider_attempt_key)
         return StartNotDelivered()
-    if type(start_outcome) is ProviderJobNotFound:
+    if type(start_outcome) is _provider_protocol.ProviderJobNotFound:
         return StaleSelection()
-    if type(start_outcome) is ExecutionAttemptConflict:
+    if type(start_outcome) is _provider_protocol.ExecutionAttemptConflict:
         return StartConflict(provider_attempt_key)
     try:
         start_receipt = parse_attempt_start_response(
@@ -1566,7 +1425,7 @@ async def _process_while_job_is_active(
     analysis_kind_ref: str,
     job_ref: str,
     execution_attempt_ref: str,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_observation_availability: _AttemptObservationAvailability,
     wait_before_observation: _AttemptObservationWait,
@@ -1840,7 +1699,7 @@ async def _process_until_available(
 
 async def _observe_attempt(
     *,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     execution_attempt_ref: str,
     job_ref: str,
     report_observation_availability: _AttemptObservationAvailability,
@@ -1888,7 +1747,7 @@ async def _observe_attempt(
 
 async def _read_attempt_snapshot(
     *,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     execution_attempt_ref: str,
     job_ref: str,
 ) -> AttemptSnapshot | None:
@@ -1898,11 +1757,11 @@ async def _read_attempt_snapshot(
         )
     except Exception:
         raise _AttemptObservationError("delivery_exception") from None
-    if type(outcome) is ExecutionAttemptReadUnavailable:
+    if type(outcome) is _provider_protocol.ExecutionAttemptReadUnavailable:
         return None
-    if type(outcome) is ExecutionAttemptNotFound:
+    if type(outcome) is _provider_protocol.ExecutionAttemptNotFound:
         raise _AttemptObservationError("attempt_not_found")
-    if type(outcome) is ProviderProtocolFailure:
+    if type(outcome) is _provider_protocol.ProviderProtocolFailure:
         raise _AttemptObservationError(f"protocol_{outcome.reason.value}")
     if type(outcome) is not bytes:
         raise _AttemptObservationError("outcome_type")
@@ -1927,7 +1786,7 @@ def _is_active_snapshot(snapshot: AttemptSnapshot) -> bool:
 
 async def _completion_conflict_is_job_cancellation(
     *,
-    provider_client: ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     execution_attempt_ref: str,
     job_ref: str,
 ) -> bool:
@@ -1994,14 +1853,6 @@ async def _join_after_cancel(
         failed = False
     owner_cancelled = owner is not None and owner.cancelling() > 0
     return failed, owner_cancelled
-
-
-def _validate_selection(value: SelectedJob) -> None:
-    if type(value.input_facts) is not AdmittedFeedInputFacts:
-        raise ControllerValueError("input_facts_type")
-    _require_analysis_kind_ref(value.analysis_kind_ref)
-    if type(value.created_at) is not datetime or value.created_at.tzinfo is not UTC:
-        raise ControllerValueError("created_at")
 
 
 def _validate_terminal_evidence_fields(value: object) -> None:

@@ -8,10 +8,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import httpx
 
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.controller import SelectedJob
 from magnet_provider.job_feed import (
     JOBS_LIST_RESPONSE_SCHEMA_ID,
     JobFeedExhausted,
+    SelectedJob,
     traverse_job_feed,
 )
 from magnet_provider.job_input import AdmittedFeedInputFacts

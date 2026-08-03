@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 import re
 from typing import Protocol, TypeAlias
 
@@ -13,8 +13,8 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
-from magnet_provider.controller import ProviderProtocolFailure, SelectedJob
 from magnet_provider.job_input import AdmittedFeedInputFacts, JobInputError
+import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.protocol_values import (
     MAX_JOB_FEED_PAGE_ITEMS,
     parse_api_utc_timestamp,
@@ -65,6 +65,24 @@ class JobFeedError(ValueError):
             raise TypeError("reason must be a bounded safe identifier")
         self.reason = reason
         super().__init__(f"provider Job feed rejected: {reason}")
+
+
+@dataclass(frozen=True, slots=True)
+class SelectedJob:
+    input_facts: AdmittedFeedInputFacts
+    analysis_kind_ref: str
+    created_at: datetime
+
+    def __post_init__(self) -> None:
+        if type(self.input_facts) is not AdmittedFeedInputFacts:
+            raise JobFeedError("input_facts_type")
+        if not is_analysis_kind_ref(self.analysis_kind_ref):
+            raise JobFeedError("analysis_kind_ref")
+        if (
+            type(self.created_at) is not datetime
+            or self.created_at.tzinfo is not UTC
+        ):
+            raise JobFeedError("created_at")
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +140,11 @@ class ProviderJobFeedClient(Protocol):
         has_provider_execution_attempt: bool,
         limit: int,
         cursor: str | None,
-    ) -> JobFeedPage | JobFeedUnavailable | ProviderProtocolFailure: ...
+    ) -> (
+        JobFeedPage
+        | JobFeedUnavailable
+        | _provider_protocol.ProviderProtocolFailure
+    ): ...
 
 
 JobFeedTraversalOutcome: TypeAlias = (
@@ -130,7 +152,7 @@ JobFeedTraversalOutcome: TypeAlias = (
     | JobFeedExhausted
     | JobFeedPageBudgetReached
     | JobFeedUnavailable
-    | ProviderProtocolFailure
+    | _provider_protocol.ProviderProtocolFailure
 )
 
 
@@ -172,7 +194,10 @@ async def traverse_job_feed(
             limit=page_limit,
             cursor=cursor,
         )
-        if type(outcome) in {JobFeedUnavailable, ProviderProtocolFailure}:
+        if type(outcome) in {
+            JobFeedUnavailable,
+            _provider_protocol.ProviderProtocolFailure,
+        }:
             yield outcome
             return
         if type(outcome) is not JobFeedPage:
