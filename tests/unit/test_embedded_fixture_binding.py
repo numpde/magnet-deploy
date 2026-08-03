@@ -8,7 +8,6 @@ from unittest.mock import patch
 from magnet_provider.analysis_implementation import (
     AnalysisImplementationPreparationError,
 )
-from magnet_provider.controller import ClassifiedAnalysisFailure
 from magnet_provider_bindings.embedded_fixture.binding import (
     EMBEDDED_FIXTURE_IMPLEMENTATION,
     prepare_embedded_fixture_binding,
@@ -86,7 +85,7 @@ class EmbeddedFixtureBindingTests(unittest.TestCase):
         )
         self.assertIs(type(prepared.construct_owner()), EmbeddedFixtureRuntime)
 
-    def test_binding_and_failure_policy_errors_are_closed(self) -> None:
+    def test_binding_config_errors_are_closed(self) -> None:
         with patch(
             "magnet_provider.analysis_implementation.read_bounded_regular_file",
             return_value=b"invalid",
@@ -97,19 +96,15 @@ class EmbeddedFixtureBindingTests(unittest.TestCase):
             ("binding_config", "invalid_configuration"),
         )
 
-        policy = EMBEDDED_FIXTURE_IMPLEMENTATION.parse_failure_policy(
-            EMBEDDED_FIXTURE_IMPLEMENTATION.failure_policy_path.read_bytes()
-        )
-        failure = policy.resolve(ClassifiedAnalysisFailure("blank_input"))
-        self.assertEqual(
-            (failure.failure_code, failure.failure_message),
-            (
-                "input_rejected",
-                "The submitted analysis input must contain non-whitespace text.",
-            ),
-        )
-        with self.assertRaises(AnalysisImplementationPreparationError) as invalid:
-            EMBEDDED_FIXTURE_IMPLEMENTATION.parse_failure_policy(b"invalid")
+    def test_failure_policy_errors_are_adapted_to_safe_startup_evidence(
+        self,
+    ) -> None:
+        with patch(
+            "magnet_provider_bindings.embedded_fixture.binding."
+            "parse_embedded_fixture_analysis_failure_policy",
+            side_effect=ValueError("private parser detail"),
+        ), self.assertRaises(AnalysisImplementationPreparationError) as invalid:
+            EMBEDDED_FIXTURE_IMPLEMENTATION.parse_failure_policy(b"policy")
         self.assertEqual(
             (invalid.exception.stage, invalid.exception.reason),
             ("failure_policy", "invalid_configuration"),

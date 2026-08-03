@@ -10,6 +10,9 @@ from magnet_provider.controller import (
     ClassifiedAnalysisFailure,
 )
 from magnet_provider.job_input import VerifiedJobInput
+from magnet_provider_bindings.embedded_fixture.analysis_failure_policy import (
+    EmbeddedFixtureFailureKind,
+)
 from magnet_provider_bindings.embedded_fixture.binding_config_v1 import (
     EmbeddedFixtureBindingConfig,
 )
@@ -60,7 +63,12 @@ class EmbeddedFixtureProcessorTests(unittest.IsolatedAsyncioTestCase):
 
         outcome = await processor.process(_request("   "), progress=progress)
 
-        self.assertEqual(outcome, ClassifiedAnalysisFailure("blank_input"))
+        self.assertEqual(
+            outcome,
+            ClassifiedAnalysisFailure(
+                EmbeddedFixtureFailureKind.BLANK_INPUT.value
+            ),
+        )
         self.assertEqual(progress.phases, [AttemptProgressPhase.PREPARING])
 
     async def test_rejects_a_non_request_carrier(self) -> None:

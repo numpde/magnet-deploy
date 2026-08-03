@@ -675,9 +675,11 @@ printf '%s\n' \
     models/embedded_fixture/provider/deployment.toml \
     models/embedded_fixture/provider/embedded_fixture.toml.example \
     models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/about/hello.md \
+    models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/analysis_failure_policy.py \
     models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/analysis_failure_policy.toml \
     models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/binding.py \
     models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/binding_config_v1.py \
+    models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/identity.py \
     models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/processor.py \
     models/embedded_fixture/provider/magnet_provider_bindings/embedded_fixture/runtime_owner.py \
     models/embedded_fixture/provider/provider.compose.yml \

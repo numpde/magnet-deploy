@@ -13,15 +13,17 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
+from magnet_provider_bindings.embedded_fixture.analysis_failure_policy import (
+    EmbeddedFixtureFailureKind,
+)
 from magnet_provider_bindings.embedded_fixture.binding_config_v1 import (
     EmbeddedFixtureBindingConfig,
 )
+from magnet_provider_bindings.embedded_fixture.identity import ANALYSIS_KIND_REF
 
 
-ANALYSIS_KIND_REF = "embedded_fixture_analysis"
 RESULT_SCHEMA_ID = "magnet.embedded_fixture.result.v1"
 MAX_RESULT_BYTES = 1024
-BLANK_INPUT_FAILURE_KIND = "blank_input"
 
 
 class EmbeddedFixtureProcessor:
@@ -48,7 +50,9 @@ class EmbeddedFixtureProcessor:
             raise TypeError("request must be an AnalysisRequest")
         await progress.report(AttemptProgressPhase.PREPARING)
         if not request.job_input.specification_text.strip():
-            return ClassifiedAnalysisFailure(BLANK_INPUT_FAILURE_KIND)
+            return ClassifiedAnalysisFailure(
+                EmbeddedFixtureFailureKind.BLANK_INPUT.value
+            )
         await progress.report(AttemptProgressPhase.RUNNING)
         return AnalysisSucceeded(
             RESULT_SCHEMA_ID,
