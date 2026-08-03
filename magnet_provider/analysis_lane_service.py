@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from hashlib import sha256
 from typing import cast, Protocol, TypeAlias
 
 import magnet_provider.controller as _controller
@@ -42,7 +41,12 @@ from magnet_provider.local_input import (
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_event_logging import ProviderEventLogging
-from magnet_provider.provider_status import StatusPublishError
+from magnet_provider.provider_status import (
+    AnalysisLaneStatusBoard,
+    ProviderHoldStatus,
+    StatusPublishError,
+    require_analysis_lane_status_board,
+)
 from magnet_provider.protocol_values import render_api_utc_timestamp
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.startup_documents import ProviderSigningCredential
@@ -50,7 +54,10 @@ from magnet_provider.terminal_intent import (
     TerminalIntent,
     TerminalIntentError,
     TerminalIntentRecoveryStore,
+    TerminalIntentRuntimeStore,
     TerminalIntentUnavailable,
+    require_terminal_intent_runtime_store,
+    terminal_command_sha256,
 )
 
 
@@ -78,76 +85,13 @@ def require_analysis_lane_provider_client(
     value: object,
     /,
 ) -> AnalysisLaneProviderClient:
-    for port in (
-        "read_job_feed_page",
-        "read_job_input",
-        "start_attempt",
-        "read_execution_attempt",
-        "report_attempt_progress",
-        "complete_attempt",
-        "fail_attempt",
-    ):
-        if not callable(getattr(value, port, None)):
-            raise TypeError("analysis lane provider client ports are invalid")
+    _provider_protocol.require_provider_protocol_client(value)
+    _job_feed.require_provider_job_feed_client(value)
     return cast(AnalysisLaneProviderClient, value)
-
-
-class AnalysisLaneTerminalIntentStore(TerminalIntentRecoveryStore, Protocol):
-    """Complete terminal-intent store port owned by one analysis lane."""
-
-    def close(self) -> None: ...
-
-
-def require_analysis_lane_terminal_intent_store(
-    value: object,
-    /,
-) -> AnalysisLaneTerminalIntentStore:
-    for port in (
-        "acquire_runtime_ownership",
-        "load",
-        "retain",
-        "clear",
-        "close",
-    ):
-        if not callable(getattr(value, port, None)):
-            raise TypeError("analysis lane terminal intent store ports are invalid")
-    return cast(AnalysisLaneTerminalIntentStore, value)
 
 
 class _TerminalRetryCutoff(RuntimeError):
     """Forced shutdown cut off delivery or retirement after durable retention."""
-
-
-class AnalysisLaneStatusBoard(Protocol):
-    stop_event: asyncio.Event
-
-    def set_processor_ready(
-        self, implementation_ref: str, ready: bool, /
-    ) -> None: ...
-
-    def set_feed_available(
-        self, implementation_ref: str, available: bool, /
-    ) -> None: ...
-
-    def set_attempt_observation_available(
-        self, implementation_ref: str, available: bool, /
-    ) -> None: ...
-
-    def set_analysis_available(
-        self, implementation_ref: str, available: bool, /
-    ) -> None: ...
-
-    def set_terminal_redelivery(
-        self, implementation_ref: str, active: bool, /
-    ) -> None: ...
-
-    def revalidate_processor_after_terminal(
-        self, implementation_ref: str, /
-    ) -> None: ...
-
-    def set_hold(self, *, implementation_ref: str, status: str) -> None: ...
-
-    def publish_fatal(self) -> None: ...
 
 
 class AnalysisImplementationPreparationStartupError(RuntimeError):
@@ -195,7 +139,7 @@ class AnalysisLaneService:
     """Own one configured lane's activation and partially acquired resources."""
 
     configured: ConfiguredAnalysisLane
-    terminal_intents: AnalysisLaneTerminalIntentStore
+    terminal_intents: TerminalIntentRuntimeStore
     _runtime_owner: AnalysisRuntimeOwner | None = field(
         init=False,
         default=None,
@@ -206,7 +150,7 @@ class AnalysisLaneService:
     def __post_init__(self) -> None:
         if type(self.configured) is not ConfiguredAnalysisLane:
             raise TypeError("configured analysis lane is invalid")
-        self.terminal_intents = require_analysis_lane_terminal_intent_store(
+        self.terminal_intents = require_terminal_intent_runtime_store(
             self.terminal_intents
         )
 
@@ -274,6 +218,7 @@ class AnalysisLaneService:
         """Recover retained work before activating and serving this lane."""
 
         provider_client = require_analysis_lane_provider_client(provider_client)
+        status_board = require_analysis_lane_status_board(status_board)
         stop_event = status_board.stop_event
         recovery_exit = await _recover_terminal_intent(
             identity=self.identity,
@@ -579,7 +524,7 @@ async def _recover_terminal_intent(
     *,
     identity: AnalysisImplementationIdentity,
     terminal_intents: TerminalIntentRecoveryStore,
-    provider_client: AnalysisLaneProviderClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     poll_interval: float,
@@ -957,7 +902,7 @@ async def _run_selected_job(
     selection: _job_feed.SelectedJob,
     *,
     lane: RunningAnalysisLane,
-    provider_client: AnalysisLaneProviderClient,
+    provider_client: _provider_protocol.ProviderProtocolClient,
     terminal_intents: TerminalIntentRecoveryStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
@@ -1376,7 +1321,7 @@ def _report_hold(
     *,
     identity: AnalysisImplementationIdentity,
     event_logging: ProviderEventLogging,
-) -> str:
+) -> ProviderHoldStatus:
     """Report one closed hold fact and return its health-facing status."""
 
     match outcome:
@@ -1387,7 +1332,7 @@ def _report_hold(
             event_logging.feed_capacity_reached(
                 f"{provider_event=}; {has_provider_execution_attempt=}"
             )
-            return "unready:feed_capacity"
+            return ProviderHoldStatus.FEED_CAPACITY
         case _run_outcome.ExistingInProgress(start_receipt=receipt):
             provider_event = "attempt_in_progress"
             started_at = render_api_utc_timestamp(receipt.started_at)
@@ -1395,13 +1340,13 @@ def _report_hold(
                 f"{provider_event=}; {receipt.provider_attempt_key=}; "
                 f"{receipt.execution_attempt_ref=}; {started_at=}"
             )
-            return f"held:{provider_event}"
+            return ProviderHoldStatus.ATTEMPT_IN_PROGRESS
         case _run_outcome.StartConflict(provider_attempt_key=provider_attempt_key):
             provider_event = "attempt_conflict"
             event_logging.attempt_conflict(
                 f"{provider_event=}; {provider_attempt_key=}"
             )
-            return f"held:{provider_event}"
+            return ProviderHoldStatus.ATTEMPT_CONFLICT
         case _:
             provider_event = "reconciliation_required"
             rendered_evidence = _render_reconciliation_operator_evidence(
@@ -1411,7 +1356,7 @@ def _report_hold(
                 f"{provider_event=}; {rendered_evidence}; "
                 f"{identity.implementation_ref=}; {identity.analysis_kind_ref=}"
             )
-            return "held:reconciliation"
+            return ProviderHoldStatus.RECONCILIATION
 
 
 async def _hold(
@@ -1488,6 +1433,6 @@ def _terminal_intent_matches_replayable_reconciliation(
         and type(intent.command) is command_type
         and intent.provider_attempt_key == evidence.provider_attempt_key
         and intent.command.execution_attempt_ref == evidence.execution_attempt_ref
-        and "sha256:" + sha256(intent.command.canonical_body).hexdigest()
+        and terminal_command_sha256(intent.command)
         == evidence.terminal_command_sha256
     )

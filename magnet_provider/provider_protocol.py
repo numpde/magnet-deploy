@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol, TypeAlias
+from typing import cast, Protocol, TypeAlias
 
 from magnet_provider.attempt_outcome import (
     PreparedAttemptComplete,
@@ -163,3 +163,20 @@ class ProviderProtocolClient(Protocol):
         command: PreparedAttemptFail,
         /,
     ) -> TerminalDeliveryOutcome: ...
+
+
+def require_provider_protocol_client(
+    value: object,
+    /,
+) -> ProviderProtocolClient:
+    for port in (
+        "read_job_input",
+        "start_attempt",
+        "read_execution_attempt",
+        "report_attempt_progress",
+        "complete_attempt",
+        "fail_attempt",
+    ):
+        if not callable(getattr(value, port, None)):
+            raise TypeError("provider protocol client ports are invalid")
+    return cast(ProviderProtocolClient, value)

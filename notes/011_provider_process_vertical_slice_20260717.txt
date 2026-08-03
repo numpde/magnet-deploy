@@ -33,14 +33,15 @@ Current, implemented boundaries:
 
 - `~/repos/magnet-deploy/magnet_provider/provider_protocol.py` owns the closed
   Server A outcome vocabulary, mutation commit certainty, terminal-delivery
-  result, and lifecycle client port shared by control and transport.
+  result, lifecycle client port, and that port's structural validator.
 - `~/repos/magnet-deploy/magnet_provider/provider_http.py` implements that port
   over signed Server A HTTP and projects transport outcomes into its semantic
   results. It does not depend on controller implementation.
 - `~/repos/magnet-deploy/magnet_provider/job_feed.py` owns query rendering,
   `SelectedJob`, page validation, cursor progression, cross-page ordering,
   generation-window filtering, provider-attempt-view binding, and bounded
-  traversal. It does not depend on controller implementation.
+  traversal, including its narrow client port and validator. It does not
+  depend on controller implementation.
 - `~/repos/magnet-deploy/magnet_provider/job_input.py` binds feed identity to
   the input-read response and exact UTF-8 specification text. It does not
   apply E01 meaning or normalize the text.
@@ -73,14 +74,18 @@ Current, implemented boundaries:
   store ports rather than the concrete HTTPS and filesystem adapters. Its
   process-owned service retains a partial runtime owner before activation but
   never stores a running lane.
+- `~/repos/magnet-deploy/magnet_provider/provider_status.py` owns the lane
+  status port, the closed hold-status vocabulary and precedence, and atomic
+  process-status projection.
 - `~/repos/magnet-deploy/magnet_provider/provider_product.py` owns the closed
   implementation tuple selected for one provider product and joins decoded
   policy by implementation ref into product-ordered configured lanes.
 - `~/repos/magnet-deploy/products/default/provider/magnet_provider_products/default/__init__.py`
   is the production composition root and selects the E01 implementation.
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
-  single-slot record, crash-safe replacement, process-lifetime exclusion, and
-  reconstruction through the existing complete/fail command types.
+  store protocol hierarchy, single-slot record, crash-safe replacement,
+  process-lifetime exclusion, terminal-command fingerprint, and reconstruction
+  through the existing complete/fail command types.
 - `~/repos/magnet-deploy/magnet_provider/interpreter.py` owns the generic
   tool-call conversation and bounded protocol repair.
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the

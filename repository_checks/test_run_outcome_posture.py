@@ -131,27 +131,6 @@ class RunOutcomePostureTests(unittest.TestCase):
         }
         self.assertEqual(imported, _ALLOWED_OUTCOME_DEPENDENCIES)
 
-    def test_lane_ports_and_concrete_composition_have_one_owner_each(self) -> None:
-        lane_tree = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
-        lane_declarations = {
-            _declaration_name(node) for node in lane_tree.body
-        }
-        self.assertTrue(
-            {
-                "AnalysisLaneProviderClient",
-                "require_analysis_lane_provider_client",
-                "AnalysisLaneTerminalIntentStore",
-                "require_analysis_lane_terminal_intent_store",
-            }
-            <= lane_declarations
-        )
-        process_text = (_PROVIDER_ROOT / "provider_process.py").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("ProviderHttpClient(", process_text)
-        self.assertIn("FileTerminalIntentStore(", process_text)
-
-
 def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 

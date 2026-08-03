@@ -122,7 +122,6 @@ from magnet_provider.analysis_lane_service import (
     _retains_exact_replayable_terminal_reconciliation,
     _run_selected_job,
     require_analysis_lane_provider_client,
-    require_analysis_lane_terminal_intent_store,
     validate_analysis_lane_startup,
 )
 
@@ -454,54 +453,62 @@ class AnalysisLaneStartupTests(unittest.TestCase):
 
 
 class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
-    def test_provider_client_validator_returns_exact_complete_client(self) -> None:
+    def test_provider_client_validator_composes_the_owned_validators(self) -> None:
         client = _CompleteLaneProviderClient()
 
-        self.assertIs(require_analysis_lane_provider_client(client), client)
+        with patch(
+            "magnet_provider.analysis_lane_service._provider_protocol."
+            "require_provider_protocol_client",
+            return_value=client,
+        ) as require_protocol, patch(
+            "magnet_provider.analysis_lane_service._job_feed."
+            "require_provider_job_feed_client",
+            return_value=client,
+        ) as require_feed:
+            self.assertIs(require_analysis_lane_provider_client(client), client)
 
-    def test_provider_client_validator_rejects_every_invalid_port(self) -> None:
-        ports = (
-            "read_job_feed_page",
-            "read_job_input",
-            "start_attempt",
-            "read_execution_attempt",
-            "report_attempt_progress",
-            "complete_attempt",
-            "fail_attempt",
-        )
-        for port in ports:
-            for value in (None, object()):
-                with self.subTest(port=port, value=value):
-                    client = _CompleteLaneProviderClient()
-                    setattr(client, port, value)
-                    with self.assertRaises(TypeError):
-                        require_analysis_lane_provider_client(client)
+        require_protocol.assert_called_once_with(client)
+        require_feed.assert_called_once_with(client)
 
-    def test_terminal_store_validator_returns_exact_complete_store(self) -> None:
-        store = _NoTerminalIntents()
+    def test_service_retains_the_exact_validated_runtime_store(self) -> None:
+        supplied = object()
+        validated = _NoTerminalIntents()
 
-        service = AnalysisLaneService(_v1_2_spec(), store)
+        with patch(
+            "magnet_provider.analysis_lane_service."
+            "require_terminal_intent_runtime_store",
+            return_value=validated,
+        ) as require_store:
+            service = AnalysisLaneService(_v1_2_spec(), supplied)
 
-        self.assertIs(require_analysis_lane_terminal_intent_store(store), store)
-        self.assertIs(service.terminal_intents, store)
+        require_store.assert_called_once_with(supplied)
+        self.assertIs(service.terminal_intents, validated)
 
-    def test_service_rejects_every_invalid_terminal_store_port(self) -> None:
-        ports = (
-            "acquire_runtime_ownership",
-            "load",
-            "retain",
-            "clear",
-            "close",
-        )
-        for port in ports:
-            for value in (None, object()):
-                with self.subTest(port=port, value=value):
-                    store = _NoTerminalIntents()
-                    setattr(store, port, value)
-                    with self.assertRaises(TypeError):
-                        AnalysisLaneService(_v1_2_spec(), store)
+    async def test_invalid_provider_ports_precede_store_or_runtime_work(self) -> None:
+        invalid_feed_client = _CompleteLaneProviderClient()
+        invalid_feed_client.read_job_feed_page = object()
+        for provider_client in (object(), invalid_feed_client):
+            with self.subTest(provider_client=provider_client):
+                events: list[str] = []
+                service = AnalysisLaneService(
+                    _v1_2_spec(), _NoTerminalIntents(events)
+                )
 
-    async def test_invalid_provider_client_precedes_store_or_runtime_work(self) -> None:
+                with patch.object(
+                    AnalysisLaneService, "activate"
+                ) as activate, self.assertRaises(TypeError):
+                    await service.run(
+                        AsyncMock(),
+                        credential=_signing_credential(),
+                        provider_client=provider_client,
+                        status_board=object(),
+                        forced_shutdown=asyncio.Event(),
+                    )
+
+                self.assertEqual(events, [])
+                activate.assert_not_called()
+
+    async def test_invalid_status_board_precedes_store_or_runtime_work(self) -> None:
         events: list[str] = []
         service = AnalysisLaneService(_v1_2_spec(), _NoTerminalIntents(events))
 
@@ -511,7 +518,7 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
             await service.run(
                 AsyncMock(),
                 credential=_signing_credential(),
-                provider_client=object(),
+                provider_client=_CompleteLaneProviderClient(),
                 status_board=object(),
                 forced_shutdown=asyncio.Event(),
             )

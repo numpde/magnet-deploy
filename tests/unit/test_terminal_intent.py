@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from magnet_provider.attempt_outcome import (
     MAX_CANONICAL_RESULT_BYTES,
@@ -19,6 +21,10 @@ from magnet_provider.terminal_intent import (
     MAX_TERMINAL_INTENT_BYTES,
     TerminalIntentError,
     TerminalIntentUnavailable,
+    require_terminal_intent_recovery_store,
+    require_terminal_intent_runtime_store,
+    require_terminal_intent_store,
+    terminal_command_sha256,
 )
 from magnet_provider.resource_ref import MAX_JOB_REF_CHARS, MAX_PROVIDER_REF_CHARS
 
@@ -28,6 +34,92 @@ ORIGIN = "https://api.example.test"
 ATTEMPT_KEY = "magnet-provider.v1:" + "a" * 64
 EXECUTION_REF = "execution_attempt:sha256:" + "b" * 64
 JOB_REF = "job:one"
+_RUNTIME_STORE_PORTS = (
+    "retain",
+    "clear",
+    "acquire_runtime_ownership",
+    "load",
+    "close",
+)
+
+
+class TerminalIntentPortTests(unittest.TestCase):
+    def test_hierarchical_validators_return_exact_stores_without_calls(self) -> None:
+        ports = {name: Mock() for name in _RUNTIME_STORE_PORTS}
+        store = SimpleNamespace(**ports)
+
+        self.assertIs(require_terminal_intent_store(store), store)
+        self.assertIs(require_terminal_intent_recovery_store(store), store)
+        self.assertIs(require_terminal_intent_runtime_store(store), store)
+        for port in ports.values():
+            port.assert_not_called()
+
+    def test_each_protocol_level_enforces_its_added_ports(self) -> None:
+        levels = (
+            (require_terminal_intent_store, ("retain", "clear")),
+            (
+                require_terminal_intent_recovery_store,
+                ("acquire_runtime_ownership", "load"),
+            ),
+            (require_terminal_intent_runtime_store, ("close",)),
+        )
+        for validator, owned_ports in levels:
+            for port in owned_ports:
+                for invalid in (None, object()):
+                    with self.subTest(
+                        validator=validator.__name__, port=port, invalid=invalid
+                    ):
+                        values = {name: Mock() for name in _RUNTIME_STORE_PORTS}
+                        if invalid is None:
+                            del values[port]
+                        else:
+                            values[port] = invalid
+                        with self.assertRaises(TypeError):
+                            validator(SimpleNamespace(**values))
+
+    def test_lower_level_stores_do_not_satisfy_higher_lifetimes(self) -> None:
+        base = SimpleNamespace(retain=Mock(), clear=Mock())
+        recovery = SimpleNamespace(
+            retain=Mock(),
+            clear=Mock(),
+            acquire_runtime_ownership=Mock(),
+            load=Mock(),
+        )
+
+        with self.assertRaises(TypeError):
+            require_terminal_intent_recovery_store(base)
+        with self.assertRaises(TypeError):
+            require_terminal_intent_runtime_store(recovery)
+
+    def test_terminal_command_fingerprint_is_exact_and_nonmutating(self) -> None:
+        commands = (
+            prepare_attempt_complete(
+                execution_attempt_ref=EXECUTION_REF,
+                result_schema_id="provider.result.v1",
+                canonical_result=b'{"result":"opaque"}',
+            ),
+            prepare_attempt_fail(
+                execution_attempt_ref=EXECUTION_REF,
+                failure_code="model_output_invalid",
+                failure_message="The model output could not be used.",
+            ),
+        )
+        for command in commands:
+            with self.subTest(command=type(command).__name__):
+                before = command.canonical_body
+                self.assertEqual(
+                    terminal_command_sha256(command),
+                    "sha256:" + sha256(before).hexdigest(),
+                )
+                self.assertIs(command.canonical_body, before)
+
+    def test_terminal_command_fingerprint_rejects_foreign_carrier(self) -> None:
+        with self.assertRaises(TerminalIntentError) as caught:
+            terminal_command_sha256(object())
+        self.assertEqual(
+            (caught.exception.operation, caught.exception.reason),
+            ("fingerprint", "invalid_command_type"),
+        )
 
 
 class FileTerminalIntentStoreTests(unittest.TestCase):

@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from hashlib import sha256
 import math
 from typing import TypeAlias
 
@@ -72,6 +71,7 @@ from magnet_provider.terminal_intent import (
     TerminalIntentError,
     TerminalIntentStore,
     TerminalIntentUnavailable,
+    terminal_command_sha256,
 )
 
 
@@ -318,7 +318,7 @@ async def _deliver_terminal_intent(
     command = intent.command
     provider_attempt_key = intent.provider_attempt_key
     execution_attempt_ref = command.execution_attempt_ref
-    command_sha256 = "sha256:" + sha256(command.canonical_body).hexdigest()
+    command_sha256 = terminal_command_sha256(command)
     if type(command) is PreparedAttemptComplete:
         try:
             outcome, commit_possible = await _deliver_terminal(
@@ -619,9 +619,7 @@ def _terminal_reconciliation_for_command(
         "reason": reason,
         "provider_attempt_key": provider_attempt_key,
         "execution_attempt_ref": command.execution_attempt_ref,
-        "terminal_command_sha256": (
-            "sha256:" + sha256(command.canonical_body).hexdigest()
-        ),
+        "terminal_command_sha256": terminal_command_sha256(command),
     }
     match command:
         case PreparedAttemptComplete():

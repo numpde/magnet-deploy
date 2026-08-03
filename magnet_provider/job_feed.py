@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import re
-from typing import Protocol, TypeAlias
+from typing import cast, Protocol, TypeAlias
 
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.canonical_json import (
@@ -145,6 +145,15 @@ class ProviderJobFeedClient(Protocol):
         | JobFeedUnavailable
         | _provider_protocol.ProviderProtocolFailure
     ): ...
+
+
+def require_provider_job_feed_client(
+    value: object,
+    /,
+) -> ProviderJobFeedClient:
+    if not callable(getattr(value, "read_job_feed_page", None)):
+        raise TypeError("provider Job-feed client port is invalid")
+    return cast(ProviderJobFeedClient, value)
 
 
 JobFeedTraversalOutcome: TypeAlias = (

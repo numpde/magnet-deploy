@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.job_feed import (
@@ -18,6 +20,7 @@ from magnet_provider.job_feed import (
     SelectedJob,
     parse_job_feed_page,
     render_job_feed_query,
+    require_provider_job_feed_client,
     traverse_job_feed,
 )
 from magnet_provider.job_input import AdmittedFeedInputFacts
@@ -25,6 +28,20 @@ from magnet_provider.run_generation import CreatedAtWindow, RunGenerationIdentit
 
 
 ANALYSIS_KIND_REF = "mol_from_1h_peaks"
+
+
+class ProviderJobFeedClientTests(unittest.TestCase):
+    def test_validator_returns_exact_client_without_invoking_port(self) -> None:
+        port = Mock()
+        client = SimpleNamespace(read_job_feed_page=port)
+
+        self.assertIs(require_provider_job_feed_client(client), client)
+        port.assert_not_called()
+
+    def test_validator_rejects_missing_or_noncallable_port(self) -> None:
+        for client in (object(), SimpleNamespace(read_job_feed_page=object())):
+            with self.subTest(client=client), self.assertRaises(TypeError):
+                require_provider_job_feed_client(client)
 
 
 class SelectedJobTests(unittest.TestCase):

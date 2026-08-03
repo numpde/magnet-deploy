@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import fields
+from types import SimpleNamespace
 from typing import get_args
 import unittest
+from unittest.mock import Mock
 
 from magnet_provider.provider_protocol import (
     ExecutionAttemptCommitCertainty,
@@ -16,6 +18,7 @@ from magnet_provider.provider_protocol import (
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     TerminalDeliveryOutcome,
+    require_provider_protocol_client,
 )
 
 
@@ -98,3 +101,33 @@ class ProviderProtocolValueTests(unittest.TestCase):
                 ProviderProtocolFailure,
             ),
         )
+
+
+class ProviderProtocolClientTests(unittest.TestCase):
+    _PORTS = (
+        "read_job_input",
+        "start_attempt",
+        "read_execution_attempt",
+        "report_attempt_progress",
+        "complete_attempt",
+        "fail_attempt",
+    )
+
+    def test_validator_returns_exact_client_without_invoking_ports(self) -> None:
+        client = SimpleNamespace(**{port: Mock() for port in self._PORTS})
+
+        self.assertIs(require_provider_protocol_client(client), client)
+        for port in self._PORTS:
+            getattr(client, port).assert_not_called()
+
+    def test_validator_rejects_each_missing_or_noncallable_port(self) -> None:
+        for port in self._PORTS:
+            for invalid in (None, object()):
+                with self.subTest(port=port, invalid=invalid):
+                    ports = {name: Mock() for name in self._PORTS}
+                    if invalid is None:
+                        del ports[port]
+                    else:
+                        ports[port] = invalid
+                    with self.assertRaises(TypeError):
+                        require_provider_protocol_client(SimpleNamespace(**ports))

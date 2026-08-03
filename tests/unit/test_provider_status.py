@@ -1,21 +1,78 @@
 from __future__ import annotations
 
 import asyncio
+from enum import StrEnum
 from pathlib import Path
 import stat
+from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from magnet_provider.provider_status import (
+    ProviderHoldStatus,
     ProviderStatusBoard,
     StatusPublishError,
     _replace_status,
     read_provider_status,
+    require_analysis_lane_status_board,
+)
+
+
+_LANE_STATUS_PORTS = (
+    "set_processor_ready",
+    "set_feed_available",
+    "set_attempt_observation_available",
+    "set_analysis_available",
+    "set_terminal_redelivery",
+    "revalidate_processor_after_terminal",
+    "set_hold",
+    "publish_fatal",
 )
 
 
 class ProviderStatusTests(unittest.TestCase):
+    def test_hold_status_vocabulary_retains_projection_precedence(self) -> None:
+        self.assertEqual(
+            [(status.name, status.value) for status in ProviderHoldStatus],
+            [
+                ("RECONCILIATION", "held:reconciliation"),
+                ("ATTEMPT_CONFLICT", "held:attempt_conflict"),
+                ("ATTEMPT_IN_PROGRESS", "held:attempt_in_progress"),
+                ("FEED_CAPACITY", "unready:feed_capacity"),
+            ],
+        )
+
+    def test_lane_status_validator_returns_exact_board_without_effects(self) -> None:
+        ports = {name: Mock() for name in _LANE_STATUS_PORTS}
+        board = SimpleNamespace(stop_event=asyncio.Event(), **ports)
+
+        self.assertIs(require_analysis_lane_status_board(board), board)
+        for port in ports.values():
+            port.assert_not_called()
+
+    def test_lane_status_validator_rejects_each_invalid_port(self) -> None:
+        for port in _LANE_STATUS_PORTS:
+            for invalid in (None, object()):
+                with self.subTest(port=port, invalid=invalid):
+                    ports = {name: Mock() for name in _LANE_STATUS_PORTS}
+                    if invalid is None:
+                        del ports[port]
+                    else:
+                        ports[port] = invalid
+                    board = SimpleNamespace(stop_event=asyncio.Event(), **ports)
+                    with self.assertRaises(TypeError):
+                        require_analysis_lane_status_board(board)
+
+    def test_lane_status_validator_requires_an_asyncio_stop_event(self) -> None:
+        board = SimpleNamespace(
+            stop_event=object(),
+            **{name: Mock() for name in _LANE_STATUS_PORTS},
+        )
+
+        with self.assertRaises(TypeError):
+            require_analysis_lane_status_board(board)
+
     def test_status_replace_is_exact_private_and_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "provider.status"
@@ -84,7 +141,7 @@ class ProviderStatusTests(unittest.TestCase):
             board.set_terminal_redelivery("e01", True)
             board.set_hold(
                 implementation_ref="e01",
-                status="held:reconciliation",
+                status=ProviderHoldStatus.RECONCILIATION,
             )
             board.publish_fatal()
             board.publish_stopping()
@@ -98,6 +155,24 @@ class ProviderStatusTests(unittest.TestCase):
                 "stopping",
             ],
         )
+
+    def test_status_board_requires_the_owned_hold_enum(self) -> None:
+        class ForeignHoldStatus(StrEnum):
+            RECONCILIATION = "held:reconciliation"
+
+        board = _ready_status_board()
+        for status in ("held:reconciliation", ForeignHoldStatus.RECONCILIATION):
+            with self.subTest(status=status), self.assertRaises(TypeError):
+                board.set_hold(implementation_ref="e01", status=status)
+
+    def test_each_hold_status_projects_its_exact_bytes(self) -> None:
+        for status in ProviderHoldStatus:
+            board = _ready_status_board()
+            with self.subTest(status=status), patch(
+                "magnet_provider.provider_status._replace_status"
+            ) as publish:
+                board.set_hold(implementation_ref="e01", status=status)
+            publish.assert_called_once_with(Path("/unused"), status.value)
 
     def test_status_board_requires_every_lane_to_be_ready(self) -> None:
         board = ProviderStatusBoard(

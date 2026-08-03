@@ -12,10 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import errno
 import fcntl
+from hashlib import sha256
 import os
 from pathlib import Path
 import stat
-from typing import Protocol, TypeAlias
+from typing import cast, Protocol, TypeAlias
 
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
 from magnet_provider.attempt_outcome import (
@@ -94,6 +95,52 @@ class TerminalIntentRecoveryStore(TerminalIntentStore, Protocol):
     def load(self) -> TerminalIntent | None:
         """Recover one crash-safe command or stabilize a durably empty slot."""
         ...
+
+
+class TerminalIntentRuntimeStore(TerminalIntentRecoveryStore, Protocol):
+    """Process-lifetime store that can release its recovery ownership."""
+
+    def close(self) -> None: ...
+
+
+def require_terminal_intent_store(
+    value: object,
+    /,
+) -> TerminalIntentStore:
+    for port in ("retain", "clear"):
+        if not callable(getattr(value, port, None)):
+            raise TypeError("terminal intent store ports are invalid")
+    return cast(TerminalIntentStore, value)
+
+
+def require_terminal_intent_recovery_store(
+    value: object,
+    /,
+) -> TerminalIntentRecoveryStore:
+    require_terminal_intent_store(value)
+    for port in ("acquire_runtime_ownership", "load"):
+        if not callable(getattr(value, port, None)):
+            raise TypeError("terminal intent recovery store ports are invalid")
+    return cast(TerminalIntentRecoveryStore, value)
+
+
+def require_terminal_intent_runtime_store(
+    value: object,
+    /,
+) -> TerminalIntentRuntimeStore:
+    require_terminal_intent_recovery_store(value)
+    if not callable(getattr(value, "close", None)):
+        raise TypeError("terminal intent runtime store port is invalid")
+    return cast(TerminalIntentRuntimeStore, value)
+
+
+def terminal_command_sha256(command: TerminalCommand, /) -> str:
+    if type(command) not in (PreparedAttemptComplete, PreparedAttemptFail):
+        raise TerminalIntentError(
+            operation="fingerprint",
+            reason="invalid_command_type",
+        )
+    return "sha256:" + sha256(command.canonical_body).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)

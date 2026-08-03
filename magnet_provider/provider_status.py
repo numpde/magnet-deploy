@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from enum import StrEnum
 import os
 from pathlib import Path
 import tempfile
+from typing import cast, Protocol
 
 from magnet_provider.local_input import (
     LocalInputFailureReason,
@@ -17,12 +19,15 @@ from magnet_provider.local_input import (
 
 STATUS_PATH = Path("/run/magnet-provider/status")
 
-_HOLD_STATUS_PRECEDENCE = (
-    "held:reconciliation",
-    "held:attempt_conflict",
-    "held:attempt_in_progress",
-    "unready:feed_capacity",
-)
+
+class ProviderHoldStatus(StrEnum):
+    RECONCILIATION = "held:reconciliation"
+    ATTEMPT_CONFLICT = "held:attempt_conflict"
+    ATTEMPT_IN_PROGRESS = "held:attempt_in_progress"
+    FEED_CAPACITY = "unready:feed_capacity"
+
+
+_HOLD_STATUS_PRECEDENCE = tuple(status.value for status in ProviderHoldStatus)
 _LANE_STATUS_PRECEDENCE = _HOLD_STATUS_PRECEDENCE + (
     "unready:terminal_redelivery",
     "unready:processor",
@@ -39,6 +44,64 @@ class StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
 
 
+class AnalysisLaneStatusBoard(Protocol):
+    stop_event: asyncio.Event
+
+    def set_processor_ready(
+        self, implementation_ref: str, ready: bool, /
+    ) -> None: ...
+
+    def set_feed_available(
+        self, implementation_ref: str, available: bool, /
+    ) -> None: ...
+
+    def set_attempt_observation_available(
+        self, implementation_ref: str, available: bool, /
+    ) -> None: ...
+
+    def set_analysis_available(
+        self, implementation_ref: str, available: bool, /
+    ) -> None: ...
+
+    def set_terminal_redelivery(
+        self, implementation_ref: str, active: bool, /
+    ) -> None: ...
+
+    def revalidate_processor_after_terminal(
+        self, implementation_ref: str, /
+    ) -> None: ...
+
+    def set_hold(
+        self,
+        *,
+        implementation_ref: str,
+        status: ProviderHoldStatus,
+    ) -> None: ...
+
+    def publish_fatal(self) -> None: ...
+
+
+def require_analysis_lane_status_board(
+    value: object,
+    /,
+) -> AnalysisLaneStatusBoard:
+    if not isinstance(getattr(value, "stop_event", None), asyncio.Event):
+        raise TypeError("analysis lane status stop event is invalid")
+    for port in (
+        "set_processor_ready",
+        "set_feed_available",
+        "set_attempt_observation_available",
+        "set_analysis_available",
+        "set_terminal_redelivery",
+        "revalidate_processor_after_terminal",
+        "set_hold",
+        "publish_fatal",
+    ):
+        if not callable(getattr(value, port, None)):
+            raise TypeError("analysis lane status board ports are invalid")
+    return cast(AnalysisLaneStatusBoard, value)
+
+
 @dataclass(slots=True)
 class _AnalysisLaneStatusFacts:
     processor_ready: bool | None = None
@@ -46,7 +109,7 @@ class _AnalysisLaneStatusFacts:
     attempt_observation_available: bool = True
     analysis_available: bool = True
     terminal_redelivery: bool = False
-    hold_status: str | None = None
+    hold_status: ProviderHoldStatus | None = None
 
 
 @dataclass(slots=True)
@@ -108,9 +171,14 @@ class ProviderStatusBoard:
         facts.processor_ready = False
         self._publish_projection()
 
-    def set_hold(self, *, implementation_ref: str, status: str) -> None:
-        if status not in _HOLD_STATUS_PRECEDENCE:
-            raise ValueError("invalid provider hold status")
+    def set_hold(
+        self,
+        *,
+        implementation_ref: str,
+        status: ProviderHoldStatus,
+    ) -> None:
+        if type(status) is not ProviderHoldStatus:
+            raise TypeError("provider hold status type is invalid")
         self._lane(implementation_ref).hold_status = status
         self._publish_projection()
 
@@ -155,7 +223,7 @@ class ProviderStatusBoard:
     def _lane_status(self, implementation_ref: str) -> str | None:
         facts = self._lane(implementation_ref)
         if facts.hold_status is not None:
-            return facts.hold_status
+            return facts.hold_status.value
         if facts.terminal_redelivery:
             return "unready:terminal_redelivery"
         if facts.processor_ready is not True:
