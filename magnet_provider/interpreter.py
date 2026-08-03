@@ -22,6 +22,7 @@ from magnet_provider.attempt_outcome import (
     AttemptOutcomeError,
     require_failure_message,
 )
+from magnet_provider.provider_events import InterpreterEndpointFailure
 from magnet_provider.text_provenance import ModelGeneratedText, UserProvidedText
 
 
@@ -230,16 +231,16 @@ async def interpret(
     capability: InterpretationCapability[T],
     endpoints: tuple[InterpreterEndpoint, ...],
     interpretation_timeout_seconds: float,
-    report_endpoint_failure: Callable[[str], None],
+    report_endpoint_failure: Callable[[InterpreterEndpointFailure], None],
 ) -> InterpretationResult[T]:
     """Return one typed interpretation using bounded repair and fallback.
 
     Prompt files are reread for every operation. Endpoints are tried in order
     under one aggregate deadline, each with bounded protocol-repair turns.
     Assistant-reported input problems remain distinct from local or endpoint
-    unavailability. Injecting the endpoint-failure destination keeps policy
-    selection outside generic interpretation and lets the caller reuse one
-    logging-policy snapshot across related events.
+    unavailability. Injecting the typed endpoint-failure destination keeps
+    policy selection outside generic interpretation and lets the caller reuse
+    one logging-policy snapshot across related events.
     """
 
     if type(source_text) is not str or not source_text:
@@ -371,23 +372,23 @@ async def interpret(
 
 
 def _report_endpoint_failure(
-    report: Callable[[str], None],
+    report: Callable[[InterpreterEndpointFailure], None],
     configuration_id: str,
     *,
     failure_kind: str,
     failure_reason: str,
     failure_state: str | None = None,
 ) -> None:
-    """Render validated endpoint identity and closed facts for its destination."""
+    """Construct one reviewed endpoint event at the generic boundary."""
 
-    interpreter_event = "endpoint_failed"
-    message = (
-        f"{interpreter_event=}; {configuration_id=}; {failure_kind=}; "
-        f"{failure_reason=}"
+    report(
+        InterpreterEndpointFailure.observe(
+            configuration_id=configuration_id,
+            failure_kind=failure_kind,
+            failure_reason=failure_reason,
+            failure_state=failure_state,
+        )
     )
-    if failure_state is not None:
-        message += f"; {failure_state=}"
-    report(message)
 
 
 def _require_failure_reason(reason: object, /) -> str:
