@@ -19,7 +19,8 @@ The separation is:
         constructs one typed occurrence from scalar facts it owns
 
     provider_events.py
-        owns event identity, fact schema, labels, order, and rendering
+        compiles each fact annotation into one immutable validation and
+        rendering contract; owns event identity, labels, order, and rendering
 
     ProviderEventLogging.load()
         snapshots the current destination for every occurrence type
@@ -75,6 +76,19 @@ Only interpreter route selection and endpoint failure use
 ``interpreter_event``; every other occurrence uses ``provider_event``. Event
 codes are explicit operator contracts, not values derived from Python class
 names.
+
+Successful occurrence construction also proves the complete operator record
+is bounded. Individual text and string-enum facts admit at most 4,096 UTF-8
+bytes; integers fit signed 64-bit range; string tuples admit at most 64 items
+and 4,096 cumulative UTF-8 bytes; and the complete rendered event admits at
+most 16,384 UTF-8 bytes. Rendering later recomputes through the same compiled
+fact contracts. No rendered message or rendering state is retained on the
+occurrence.
+
+Conditional fact presence remains event-owned. ``ProgressUnconfirmed`` chooses
+which inactive condition-code field is omitted after validating its closed
+delivery or retry shape. The generic renderer knows only the resulting field
+names and the rule that an omitted field must hold ``None``.
 
 Freshness boundary
 ------------------

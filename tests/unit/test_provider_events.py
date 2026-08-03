@@ -27,6 +27,14 @@ class _DatetimeSubclass(datetime):
     pass
 
 
+class _StringSubclass(str):
+    pass
+
+
+class _TupleSubclass(tuple):
+    pass
+
+
 _EVENT_CASES = (
     (
         events.ProviderEndpointProblemDiagnostic(
@@ -494,6 +502,10 @@ class ProviderEventCatalogueTests(unittest.TestCase):
         for event, expected in _EVENT_CASES:
             with self.subTest(event=type(event).__name__):
                 self.assertEqual(events.render_provider_event(event), expected)
+                self.assertLessEqual(
+                    len(expected.encode("utf-8")),
+                    events.MAX_PROVIDER_EVENT_BYTES,
+                )
                 prefix = f"{event.EVENT_FIELD}={event.EVENT_CODE!r}"
                 self.assertTrue(expected.startswith(prefix))
 
@@ -528,12 +540,6 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 first = fields(event)[0]
                 with self.assertRaises(FrozenInstanceError):
                     setattr(event, first.name, getattr(event, first.name))
-            self.assertTrue(
-                all(
-                    events._is_event_fact_annotation(item.type)
-                    for item in fields(event)
-                )
-            )
 
     def test_event_admission_is_exact_and_the_hierarchy_is_sealed(self) -> None:
         event = events.StatusPublishFailed()
@@ -616,6 +622,192 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                     construct()
                 self.assertEqual(raised.exception.reason, "fact_value")
 
+    def test_text_facts_are_strict_utf8_and_bounded(self) -> None:
+        maximum = "é" * (events._MAX_EVENT_FACT_TEXT_BYTES // 2)
+        event = events.AttemptConflict(provider_attempt_key=maximum)
+        self.assertIn(repr(maximum), events.render_provider_event(event))
+
+        for value, reason in (
+            (maximum + "x", "fact_text_too_large"),
+            ("\ud800", "fact_value"),
+            (_StringSubclass("value"), "fact_value"),
+        ):
+            with self.subTest(reason=reason, value_type=type(value)):
+                with self.assertRaises(events.ProviderEventError) as raised:
+                    events.AttemptConflict(provider_attempt_key=value)
+                self.assertEqual(raised.exception.reason, reason)
+
+        newline = events.JobFeedInvalid(reason="first\nsecond")
+        rendered = events.render_provider_event(newline)
+        self.assertEqual(len(rendered.splitlines()), 1)
+        self.assertIn("error.reason='first\\nsecond'", rendered)
+
+    def test_integer_facts_use_the_signed_64_bit_boundary(self) -> None:
+        for value in (
+            events._MIN_EVENT_FACT_INTEGER,
+            events._MAX_EVENT_FACT_INTEGER,
+        ):
+            event = events.ProviderEndpointNonSuccessResponse(http_status=value)
+            self.assertIn(f"http_status={value}", events.render_provider_event(event))
+        for value in (
+            events._MIN_EVENT_FACT_INTEGER - 1,
+            events._MAX_EVENT_FACT_INTEGER + 1,
+        ):
+            with self.assertRaises(events.ProviderEventError) as raised:
+                events.ProviderEndpointNonSuccessResponse(http_status=value)
+            self.assertEqual(raised.exception.reason, "fact_integer_out_of_range")
+        with self.assertRaises(events.ProviderEventError) as raised:
+            events.ProviderEndpointNonSuccessResponse(http_status=True)
+        self.assertEqual(raised.exception.reason, "fact_value")
+
+    def test_enum_facts_share_the_bounded_text_contract(self) -> None:
+        event = events.ProgressConfirmed(
+            provider_attempt_key="attempt-key",
+            execution_attempt_ref="execution:one",
+            phase=_Phase.PREPARING,
+            condition_code=None,
+            updated_at=_AT,
+        )
+        self.assertIn("command.phase.value='preparing'", events.render_provider_event(event))
+
+        oversized_enum = Enum(
+            "OversizedEnum",
+            {"VALUE": "x" * (events._MAX_EVENT_FACT_TEXT_BYTES + 1)},
+        )
+        for phase, reason in (
+            (_NumericEnum.VALUE, "fact_value"),
+            (oversized_enum.VALUE, "fact_text_too_large"),
+        ):
+            with self.subTest(reason=reason):
+                with self.assertRaises(events.ProviderEventError) as raised:
+                    events.ProgressConfirmed(
+                        provider_attempt_key="attempt-key",
+                        execution_attempt_ref="execution:one",
+                        phase=phase,
+                        condition_code=None,
+                        updated_at=_AT,
+                    )
+                self.assertEqual(raised.exception.reason, reason)
+
+    def test_string_tuple_facts_are_exact_and_bounded(self) -> None:
+        maximum_items = tuple(
+            "é" * 32 for _ in range(events._MAX_EVENT_FACT_TUPLE_ITEMS)
+        )
+        event = events.InterpreterRoute(
+            provider_attempt_key="attempt-key",
+            disposition="unavailable",
+            configuration_id=None,
+            attempted_configuration_ids=maximum_items,
+        )
+        self.assertIn(repr(maximum_items), events.render_provider_event(event))
+
+        overflow_text = maximum_items[:-1] + (maximum_items[-1] + "x",)
+        cases = (
+            (maximum_items + ("extra",), "fact_tuple_too_large"),
+            (overflow_text, "fact_tuple_too_large"),
+            (["local"], "fact_value"),
+            (_TupleSubclass(("local",)), "fact_value"),
+            ((_StringSubclass("local"),), "fact_value"),
+        )
+        for attempted, reason in cases:
+            with self.subTest(reason=reason, value_type=type(attempted)):
+                with self.assertRaises(events.ProviderEventError) as raised:
+                    events.InterpreterRoute(
+                        provider_attempt_key="attempt-key",
+                        disposition="unavailable",
+                        configuration_id=None,
+                        attempted_configuration_ids=attempted,
+                    )
+                self.assertEqual(raised.exception.reason, reason)
+
+    def test_complete_event_budget_is_enforced_during_construction(self) -> None:
+        seed_values = ("x",) * 5
+        seed = events.ProcessFailed(
+            stage=seed_values[0],
+            implementation_ref=seed_values[1],
+            analysis_kind_ref=seed_values[2],
+            preparation_stage=seed_values[3],
+            detail=seed_values[4],
+        )
+        framing_bytes = (
+            len(events.render_provider_event(seed).encode("utf-8"))
+            - len(seed_values)
+        )
+        remaining = events.MAX_PROVIDER_EVENT_BYTES - framing_bytes
+        lengths = []
+        for _ in seed_values:
+            length = min(events._MAX_EVENT_FACT_TEXT_BYTES, remaining)
+            lengths.append(length)
+            remaining -= length
+        self.assertEqual(remaining, 0)
+        values = tuple("x" * length for length in lengths)
+        exact = events.ProcessFailed(
+            stage=values[0],
+            implementation_ref=values[1],
+            analysis_kind_ref=values[2],
+            preparation_stage=values[3],
+            detail=values[4],
+        )
+        self.assertEqual(
+            len(events.render_provider_event(exact).encode("utf-8")),
+            events.MAX_PROVIDER_EVENT_BYTES,
+        )
+
+        oversized_values = (*values[:-1], values[-1] + "x")
+        with self.assertRaises(events.ProviderEventError) as raised:
+            events.ProcessFailed(
+                stage=oversized_values[0],
+                implementation_ref=oversized_values[1],
+                analysis_kind_ref=oversized_values[2],
+                preparation_stage=oversized_values[3],
+                detail=oversized_values[4],
+            )
+        self.assertEqual(raised.exception.reason, "event_too_large")
+
+    def test_compiled_contract_is_the_only_scalar_authority(self) -> None:
+        required = events._compile_event_fact_contract(str)
+        optional = events._compile_event_fact_contract(str | None)
+        none_only = events._compile_event_fact_contract(type(None))
+        self.assertIs(optional.kind, required.kind)
+        self.assertFalse(required.optional)
+        self.assertTrue(optional.optional)
+        self.assertEqual(none_only.render(None), "None")
+        for annotation in (str | int, str | int | None):
+            with self.assertRaises(events.ProviderEventError) as raised:
+                events._compile_event_fact_contract(annotation)
+            self.assertEqual(raised.exception.reason, "fact_annotation")
+
+        event = events.AttemptConflict(provider_attempt_key="attempt-key")
+        self.assertEqual(
+            tuple(item.name for item in fields(event)),
+            ("provider_attempt_key",),
+        )
+        self.assertFalse(hasattr(event, "__dict__"))
+
+    def test_progress_unconfirmed_owns_conditional_fact_presence(self) -> None:
+        delivery = _EVENT_CASES[3][0]
+        self.assertIs(type(delivery), events.ProgressUnconfirmed)
+        retry = events.ProgressUnconfirmed(
+            request_provider_attempt_key="attempt-key",
+            execution_attempt_ref="execution:one",
+            retry_condition_code=None,
+            reason="condition_delivery_exception",
+            implementation_ref="e01",
+            analysis_kind_ref="kind",
+        )
+        self.assertEqual(
+            events.render_provider_event(delivery),
+            _EVENT_CASES[3][1],
+        )
+        self.assertEqual(
+            events.render_provider_event(retry),
+            "provider_event='progress_unconfirmed'; "
+            "request.provider_attempt_key='attempt-key'; "
+            "execution_attempt_ref='execution:one'; condition_code=None; "
+            "reason='condition_delivery_exception'; implementation_ref='e01'; "
+            "analysis_kind_ref='kind'",
+        )
+
     def test_complex_shapes_reject_partial_or_incoherent_facts(self) -> None:
         cases = (
             lambda: events.CleanupFailed(
@@ -687,25 +879,26 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             traceback = traceback.tb_next
         self.assertIsNotNone(traceback)
         assert traceback is not None
-        retained = traceback.tb_frame.f_locals
-
-        def is_scalar_evidence(value: object) -> bool:
-            if type(value) in {str, int, bool, type(None), datetime}:
-                return True
-            if isinstance(value, Enum):
-                return type(value.value) is str
-            if type(value) is tuple:
-                return all(is_scalar_evidence(item) for item in value)
-            if type(value) in events.PROVIDER_EVENT_TYPES:
-                return all(
-                    is_scalar_evidence(getattr(value, item.name))
-                    for item in fields(value)
-                )
-            return False
-
-        self.assertTrue(
-            all(is_scalar_evidence(value) for value in retained.values())
+        retained = tuple(traceback.tb_frame.f_locals.values())
+        occurrence = next(
+            value
+            for value in retained
+            if type(value) is events.CleanupFailed
         )
+        self.assertIs(type(occurrence), events.CleanupFailed)
+        for event_fact in fields(occurrence):
+            events._compile_event_fact_contract(event_fact.type).render(
+                getattr(occurrence, event_fact.name)
+            )
+        scalar_values = tuple(
+            getattr(occurrence, event_fact.name)
+            for event_fact in fields(occurrence)
+        )
+        for value in retained:
+            if value is occurrence:
+                continue
+            observed = value if type(value) is tuple else (value,)
+            self.assertTrue(all(item in scalar_values for item in observed))
 
     def test_representative_occurrences_retain_only_approved_scalars(self) -> None:
         representatives = (
@@ -742,15 +935,8 @@ class ProviderEventCatalogueTests(unittest.TestCase):
                 analysis_kind_ref="kind",
             ),
         )
-        permitted = (str, int, bool, type(None), _Phase, datetime, tuple)
         for event in representatives:
             with self.subTest(event=type(event).__name__):
-                self.assertTrue(
-                    all(
-                        type(getattr(event, item.name)) in permitted
-                        for item in fields(event)
-                    )
-                )
                 self.assertNotIn("canonical_body", repr(event))
                 self.assertNotIn("specification_text", repr(event))
 

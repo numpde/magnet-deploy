@@ -30,6 +30,7 @@ _ALLOWED_EVENT_IMPORTS = {
     "dataclasses",
     "datetime",
     "enum",
+    "functools",
     "magnet_provider.protocol_values",
     "re",
     "types",
@@ -93,6 +94,7 @@ class ProviderEventPostureTests(unittest.TestCase):
             set(_DEFAULT_EVENT_LEVELS),
             set(events.PROVIDER_EVENT_TYPES),
         )
+        self.assertEqual(len(events.PROVIDER_EVENT_TYPES), 54)
 
         for node in tree.body:
             if not isinstance(node, ast.ClassDef) or node.name not in declarations:
@@ -147,6 +149,73 @@ class ProviderEventPostureTests(unittest.TestCase):
             )
         )
         self.assertNotIn("__getattr__", {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)})
+
+    def test_fact_contract_and_conditional_presence_are_catalogue_owned(self) -> None:
+        tree = ast.parse(_EVENTS_PATH.read_text(encoding="utf-8"))
+        external_field_helper_uses: list[Path] = []
+        for path in _production_paths():
+            if path == _EVENTS_PATH:
+                continue
+            other_tree = ast.parse(path.read_text(encoding="utf-8"))
+            if any(
+                isinstance(node, ast.Name) and node.id == "_event_field"
+                for node in ast.walk(other_tree)
+            ):
+                external_field_helper_uses.append(path)
+        self.assertEqual(external_field_helper_uses, [])
+
+        overrides = {
+            node.name
+            for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            and any(
+                isinstance(statement, ast.FunctionDef)
+                and statement.name == "_omitted_fact_names"
+                for statement in node.body
+            )
+        }
+        self.assertEqual(overrides, {"ProviderEvent", "ProgressUnconfirmed"})
+        concrete_names = {
+            event_type.__name__ for event_type in events.PROVIDER_EVENT_TYPES
+        }
+        for function_name in {"render_provider_event", "_render_event_message"}:
+            renderer = next(
+                node
+                for node in tree.body
+                if isinstance(node, ast.FunctionDef)
+                and node.name == function_name
+            )
+            referenced_names = {
+                node.id
+                for node in ast.walk(renderer)
+                if isinstance(node, ast.Name)
+            }
+            self.assertTrue(concrete_names.isdisjoint(referenced_names))
+
+    def test_catalogue_count_and_rendered_state_are_not_production_facts(self) -> None:
+        tree = ast.parse(_EVENTS_PATH.read_text(encoding="utf-8"))
+        validator = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_validate_catalogue"
+        )
+        self.assertNotIn(
+            54,
+            {
+                node.value
+                for node in ast.walk(validator)
+                if isinstance(node, ast.Constant) and type(node.value) is int
+            },
+        )
+        for event_type in events.PROVIDER_EVENT_TYPES:
+            self.assertTrue(
+                all(
+                    "render" not in event_fact.name
+                    and "message" not in event_fact.name
+                    for event_fact in event_type.__dataclass_fields__.values()
+                )
+            )
 
     def test_logging_surface_has_only_snapshot_and_emission(self) -> None:
         self.assertEqual(

@@ -3,9 +3,10 @@
 from dataclasses import MISSING, dataclass, field, fields
 from datetime import datetime
 from enum import Enum
+from functools import cache
 import re
 from types import MappingProxyType, UnionType
-from typing import ClassVar, TypeAlias, get_args, get_origin
+from typing import ClassVar, get_args, get_origin
 
 from magnet_provider.protocol_values import render_api_utc_timestamp
 
@@ -18,11 +19,12 @@ _EVENT_LABEL = re.compile(
 _EVENT_FIELDS = frozenset({"provider_event", "interpreter_event"})
 _LABEL_METADATA = "provider_event_label"
 _OMIT_NONE_METADATA = "provider_event_omit_none"
-
-
-EventFactValue: TypeAlias = (
-    str | int | bool | None | Enum | datetime | tuple[str, ...]
-)
+_MAX_EVENT_FACT_TEXT_BYTES = 4_096
+_MAX_EVENT_FACT_TUPLE_ITEMS = 64
+_MAX_EVENT_FACT_TUPLE_TEXT_BYTES = 4_096
+_MIN_EVENT_FACT_INTEGER = -(2**63)
+_MAX_EVENT_FACT_INTEGER = 2**63 - 1
+MAX_PROVIDER_EVENT_BYTES = 16_384
 
 
 class ProviderEventError(ValueError):
@@ -31,7 +33,7 @@ class ProviderEventError(ValueError):
         super().__init__(f"provider event rejected: {reason}")
 
 
-def event_field(
+def _event_field(
     *,
     label: str | None = None,
     omit_if_none: bool = False,
@@ -39,16 +41,6 @@ def event_field(
 ) -> object:
     """Declare one approved scalar fact and its stable operator label."""
 
-    if label is not None and (
-        type(label) is not str
-        or len(label) > _MAX_EVENT_NAME_LENGTH
-        or _EVENT_LABEL.fullmatch(label) is None
-    ):
-        raise ProviderEventError("fact_label")
-    if type(omit_if_none) is not bool:
-        raise ProviderEventError("omit_if_none")
-    if omit_if_none and default is not None:
-        raise ProviderEventError("omitted_fact_default")
     metadata = MappingProxyType(
         {
             _LABEL_METADATA: label,
@@ -58,6 +50,117 @@ def event_field(
     if default is MISSING:
         return field(metadata=metadata)
     return field(default=default, metadata=metadata)
+
+
+class _EventFactKind(Enum):
+    STRING = "string"
+    INTEGER = "integer"
+    BOOLEAN = "boolean"
+    NONE = "none"
+    STRING_ENUM = "string_enum"
+    TIMESTAMP = "timestamp"
+    STRING_TUPLE = "string_tuple"
+
+
+@dataclass(frozen=True, slots=True)
+class _EventFactContract:
+    kind: _EventFactKind
+    optional: bool = False
+
+    def render(self, value: object, /) -> str:
+        if value is None:
+            if self.optional or self.kind is _EventFactKind.NONE:
+                return "None"
+            raise ProviderEventError("fact_value")
+        match self.kind:
+            case _EventFactKind.STRING:
+                if type(value) is not str:
+                    raise ProviderEventError("fact_value")
+                return _render_bounded_text(value)
+            case _EventFactKind.INTEGER:
+                if type(value) is not int:
+                    raise ProviderEventError("fact_value")
+                if not _MIN_EVENT_FACT_INTEGER <= value <= _MAX_EVENT_FACT_INTEGER:
+                    raise ProviderEventError("fact_integer_out_of_range")
+                return str(value)
+            case _EventFactKind.BOOLEAN:
+                if type(value) is not bool:
+                    raise ProviderEventError("fact_value")
+                return "True" if value else "False"
+            case _EventFactKind.NONE:
+                raise ProviderEventError("fact_value")
+            case _EventFactKind.STRING_ENUM:
+                if not isinstance(value, Enum) or type(value.value) is not str:
+                    raise ProviderEventError("fact_value")
+                return _render_bounded_text(value.value)
+            case _EventFactKind.TIMESTAMP:
+                if type(value) is not datetime:
+                    raise ProviderEventError("fact_value")
+                try:
+                    rendered = render_api_utc_timestamp(value)
+                except ValueError:
+                    raise ProviderEventError("fact_value") from None
+                return repr(rendered)
+            case _EventFactKind.STRING_TUPLE:
+                if type(value) is not tuple:
+                    raise ProviderEventError("fact_value")
+                if len(value) > _MAX_EVENT_FACT_TUPLE_ITEMS:
+                    raise ProviderEventError("fact_tuple_too_large")
+                total_bytes = 0
+                for item in value:
+                    if type(item) is not str:
+                        raise ProviderEventError("fact_value")
+                    total_bytes += _encoded_text_size(item)
+                if total_bytes > _MAX_EVENT_FACT_TUPLE_TEXT_BYTES:
+                    raise ProviderEventError("fact_tuple_too_large")
+                return repr(value)
+        raise AssertionError("provider event fact kind is not closed")
+
+
+def _encoded_text_size(value: str, /) -> int:
+    try:
+        return len(value.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ProviderEventError("fact_value") from None
+
+
+def _render_bounded_text(value: str, /) -> str:
+    if _encoded_text_size(value) > _MAX_EVENT_FACT_TEXT_BYTES:
+        raise ProviderEventError("fact_text_too_large")
+    return repr(value)
+
+
+@cache
+def _compile_event_fact_contract(
+    annotation: object,
+    /,
+) -> _EventFactContract:
+    kinds = {
+        str: _EventFactKind.STRING,
+        int: _EventFactKind.INTEGER,
+        bool: _EventFactKind.BOOLEAN,
+        type(None): _EventFactKind.NONE,
+        Enum: _EventFactKind.STRING_ENUM,
+        datetime: _EventFactKind.TIMESTAMP,
+    }
+    kind = kinds.get(annotation)
+    if kind is not None:
+        return _EventFactContract(kind)
+    origin = get_origin(annotation)
+    arguments = get_args(annotation)
+    if origin is tuple and arguments == (str, Ellipsis):
+        return _EventFactContract(_EventFactKind.STRING_TUPLE)
+    if origin is UnionType:
+        non_none = tuple(
+            argument for argument in arguments if argument is not type(None)
+        )
+        if len(arguments) != 2 or len(non_none) != 1:
+            raise ProviderEventError("fact_annotation")
+        contract = _compile_event_fact_contract(non_none[0])
+        if contract.optional or contract.kind is _EventFactKind.NONE:
+            raise ProviderEventError("fact_annotation")
+        return _EventFactContract(contract.kind, optional=True)
+    raise ProviderEventError("fact_annotation")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -76,89 +179,13 @@ class ProviderEvent:
     def __post_init__(self) -> None:
         if type(self) is ProviderEvent:
             raise ProviderEventError("event_type")
-        for event_fact in fields(self):
-            value = getattr(self, event_fact.name)
-            if event_fact.metadata.get(_OMIT_NONE_METADATA, False) and value is None:
-                continue
-            if not _event_fact_matches_annotation(value, event_fact.type):
-                # Reject against the declared schema before the renderer sees
-                # the value. No fallback conversion may widen the contract.
-                raise ProviderEventError("fact_value")
-        self._validate_shape()
+        _render_event_message(self)
 
     def _validate_shape(self) -> None:
         """Validate dependencies among otherwise valid scalar facts."""
 
-
-def _event_fact_matches_annotation(value: object, annotation: object) -> bool:
-    if annotation is str:
-        return type(value) is str
-    if annotation is bool:
-        return type(value) is bool
-    if annotation is int:
-        return type(value) is int
-    if annotation is type(None):
-        return value is None
-    if annotation is datetime:
-        if type(value) is not datetime:
-            return False
-        try:
-            render_api_utc_timestamp(value)
-        except ValueError:
-            return False
-        return True
-    if annotation is Enum:
-        return isinstance(value, Enum) and type(value.value) is str
-    origin = get_origin(annotation)
-    arguments = get_args(annotation)
-    if origin is tuple:
-        return (
-            arguments == (str, Ellipsis)
-            and type(value) is tuple
-            and all(type(item) is str for item in value)
-        )
-    if origin is UnionType:
-        return any(
-            _event_fact_matches_annotation(value, argument)
-            for argument in arguments
-        )
-    return False
-
-
-def _render_event_fact_value(value: EventFactValue) -> str:
-    if type(value) is str:
-        return repr(value)
-    if type(value) is bool:
-        return "True" if value else "False"
-    if type(value) is int:
-        return str(value)
-    if value is None:
-        return "None"
-    if type(value) is datetime:
-        return repr(render_api_utc_timestamp(value))
-    if isinstance(value, Enum) and type(value.value) is str:
-        return repr(value.value)
-    if type(value) is tuple and all(type(item) is str for item in value):
-        return repr(value)
-    raise ProviderEventError("fact_value")
-
-
-def _annotation_permits_none(annotation: object) -> bool:
-    return type(None) in get_args(annotation)
-
-
-def _is_event_fact_annotation(annotation: object) -> bool:
-    if annotation in {str, int, bool, type(None), Enum, datetime}:
-        return True
-    origin = get_origin(annotation)
-    arguments = get_args(annotation)
-    if origin is tuple:
-        return arguments == (str, Ellipsis)
-    if origin is UnionType:
-        return bool(arguments) and all(
-            _is_event_fact_annotation(argument) for argument in arguments
-        )
-    return False
+    def _omitted_fact_names(self) -> frozenset[str]:
+        return frozenset()
 
 
 def _validate_event_class(event_type: type[ProviderEvent]) -> None:
@@ -174,9 +201,9 @@ def _validate_event_class(event_type: type[ProviderEvent]) -> None:
         raise ProviderEventError("event_code")
     labels: set[str] = set()
     for event_fact in fields(event_type):
-        if not _is_event_fact_annotation(event_fact.type):
-            raise ProviderEventError("fact_annotation")
-        label = event_fact.metadata.get(_LABEL_METADATA) or event_fact.name
+        contract = _compile_event_fact_contract(event_fact.type)
+        declared_label = event_fact.metadata.get(_LABEL_METADATA)
+        label = declared_label or event_fact.name
         if (
             type(label) is not str
             or len(label) > _MAX_EVENT_NAME_LENGTH
@@ -186,9 +213,15 @@ def _validate_event_class(event_type: type[ProviderEvent]) -> None:
         if label in labels:
             raise ProviderEventError("duplicate_fact_label")
         labels.add(label)
-        if event_fact.metadata.get(_OMIT_NONE_METADATA, False) and (
+        omit_if_none = event_fact.metadata.get(_OMIT_NONE_METADATA, False)
+        if type(omit_if_none) is not bool:
+            raise ProviderEventError("omit_if_none")
+        if omit_if_none and (
             event_fact.default is not None
-            or not _annotation_permits_none(event_fact.type)
+            or not (
+                contract.optional
+                or contract.kind is _EventFactKind.NONE
+            )
         ):
             raise ProviderEventError("omitted_fact_contract")
 
@@ -200,14 +233,14 @@ class ProviderEndpointProblemDiagnostic(ProviderEvent):
     EVENT_CODE = "provider_endpoint_problem_diagnostic"
 
     http_status: int
-    server_a_request_instance: str | None = event_field(
+    server_a_request_instance: str | None = _event_field(
         omit_if_none=True, default=None
     )
-    edge_request_id_percent_encoded: str | None = event_field(
+    edge_request_id_percent_encoded: str | None = _event_field(
         omit_if_none=True, default=None
     )
-    problem_code: str = event_field(label="api_problem_diagnostic.code")
-    problem_detail: str = event_field(label="api_problem_diagnostic.detail")
+    problem_code: str = _event_field(label="api_problem_diagnostic.code")
+    problem_detail: str = _event_field(label="api_problem_diagnostic.detail")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -220,7 +253,7 @@ class InterpreterEndpointFailed(ProviderEvent):
     configuration_id: str
     failure_kind: str
     failure_reason: str
-    failure_state: str | None = event_field(omit_if_none=True, default=None)
+    failure_state: str | None = _event_field(omit_if_none=True, default=None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -232,28 +265,28 @@ class TerminalIntentIncompletePendingDiscarded(ProviderEvent):
 class ProgressUnconfirmed(ProviderEvent):
     EVENT_CODE = "progress_unconfirmed"
 
-    bound_provider_attempt_key: str | None = event_field(
+    bound_provider_attempt_key: str | None = _event_field(
         label="self.provider_attempt_key", omit_if_none=True, default=None
     )
-    request_provider_attempt_key: str | None = event_field(
+    request_provider_attempt_key: str | None = _event_field(
         label="request.provider_attempt_key", omit_if_none=True, default=None
     )
-    bound_execution_attempt_ref: str | None = event_field(
+    bound_execution_attempt_ref: str | None = _event_field(
         label="self.execution_attempt_ref", omit_if_none=True, default=None
     )
-    execution_attempt_ref: str | None = event_field(omit_if_none=True, default=None)
-    phase: Enum | None = event_field(
+    execution_attempt_ref: str | None = _event_field(omit_if_none=True, default=None)
+    phase: Enum | None = _event_field(
         label="command.phase.value", omit_if_none=True, default=None
     )
-    delivery_condition_code: str | None = event_field(
+    delivery_condition_code: str | None = _event_field(
         label="command.condition_code", default=None
     )
-    retry_condition_code: str | None = event_field(
+    retry_condition_code: str | None = _event_field(
         label="condition_code", default=None
     )
     reason: str
-    implementation_ref: str | None = event_field(omit_if_none=True, default=None)
-    analysis_kind_ref: str | None = event_field(omit_if_none=True, default=None)
+    implementation_ref: str | None = _event_field(omit_if_none=True, default=None)
+    analysis_kind_ref: str | None = _event_field(omit_if_none=True, default=None)
 
     def _validate_shape(self) -> None:
         delivery = (
@@ -279,6 +312,11 @@ class ProgressUnconfirmed(ProviderEvent):
         if not (delivery or retry):
             raise ProviderEventError("progress_unconfirmed_shape")
 
+    def _omitted_fact_names(self) -> frozenset[str]:
+        if self.bound_provider_attempt_key is not None:
+            return frozenset({"retry_condition_code"})
+        return frozenset({"delivery_condition_code"})
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TerminalIntentStoreFailed(ProviderEvent):
@@ -286,8 +324,8 @@ class TerminalIntentStoreFailed(ProviderEvent):
 
     EVENT_CODE = "terminal_intent_store_failed"
 
-    operation: str = event_field(label="error.operation")
-    reason: str = event_field(label="error.reason")
+    operation: str = _event_field(label="error.operation")
+    reason: str = _event_field(label="error.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -295,14 +333,14 @@ class CleanupFailed(ProviderEvent):
     EVENT_CODE = "cleanup_failed"
 
     operation: str
-    reason: str | None = event_field(omit_if_none=True, default=None)
-    implementation_ref: str | None = event_field(
+    reason: str | None = _event_field(omit_if_none=True, default=None)
+    implementation_ref: str | None = _event_field(
         label="identity.implementation_ref", omit_if_none=True, default=None
     )
-    analysis_kind_ref: str | None = event_field(
+    analysis_kind_ref: str | None = _event_field(
         label="identity.analysis_kind_ref", omit_if_none=True, default=None
     )
-    resource_name: str | None = event_field(omit_if_none=True, default=None)
+    resource_name: str | None = _event_field(omit_if_none=True, default=None)
 
     def _validate_shape(self) -> None:
         owned = (
@@ -323,7 +361,7 @@ class AnalysisFailurePolicyDrift(ProviderEvent):
     provider_attempt_key: str
     execution_attempt_ref: str
     failure_kind: str
-    reason: str = event_field(label="error.reason")
+    reason: str = _event_field(label="error.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -341,7 +379,7 @@ class AnalysisFailureHeld(ProviderEvent):
 class AnalysisRetryStarted(ProviderEvent):
     EVENT_CODE = "analysis_retry_started"
 
-    provider_attempt_key: str = event_field(label="request.provider_attempt_key")
+    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
     execution_attempt_ref: str
     unavailability_kind: str
     implementation_ref: str
@@ -352,7 +390,7 @@ class AnalysisRetryStarted(ProviderEvent):
 class AnalysisRetryKindChanged(ProviderEvent):
     EVENT_CODE = "analysis_retry_kind_changed"
 
-    provider_attempt_key: str = event_field(label="request.provider_attempt_key")
+    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
     execution_attempt_ref: str
     previous_unavailability_kind: str
     unavailability_kind: str
@@ -367,7 +405,7 @@ class AnalysisRetryStoppedByControl(ProviderEvent):
 
     EVENT_CODE = "analysis_retry_stopped_by_control"
 
-    provider_attempt_key: str = event_field(label="request.provider_attempt_key")
+    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
     execution_attempt_ref: str
     unavailability_kind: str
     retry_count: int
@@ -382,7 +420,7 @@ class AnalysisRetryBoundaryViolation(ProviderEvent):
 
     provider_attempt_key: str
     execution_attempt_ref: str
-    kind: str = event_field(label="outcome.kind")
+    kind: str = _event_field(label="outcome.kind")
     implementation_ref: str
     analysis_kind_ref: str
 
@@ -391,7 +429,7 @@ class AnalysisRetryBoundaryViolation(ProviderEvent):
 class AnalysisOutcomeInvalid(ProviderEvent):
     EVENT_CODE = "analysis_outcome_invalid"
 
-    provider_attempt_key: str = event_field(label="request.provider_attempt_key")
+    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
     execution_attempt_ref: str
     implementation_ref: str
     analysis_kind_ref: str
@@ -401,8 +439,8 @@ class AnalysisOutcomeInvalid(ProviderEvent):
 class AnalysisImplementationActivationFailed(ProviderEvent):
     EVENT_CODE = "analysis_implementation_activation_failed"
 
-    implementation_ref: str = event_field(label="identity.implementation_ref")
-    analysis_kind_ref: str = event_field(label="identity.analysis_kind_ref")
+    implementation_ref: str = _event_field(label="identity.implementation_ref")
+    analysis_kind_ref: str = _event_field(label="identity.analysis_kind_ref")
     reason: str
 
 
@@ -444,17 +482,17 @@ class ProcessFailed(ProviderEvent):
 
     EVENT_CODE = "process_failed"
 
-    stage: str | None = event_field(label="error.stage", omit_if_none=True, default=None)
-    implementation_ref: str | None = event_field(
+    stage: str | None = _event_field(label="error.stage", omit_if_none=True, default=None)
+    implementation_ref: str | None = _event_field(
         label="error.identity.implementation_ref", omit_if_none=True, default=None
     )
-    analysis_kind_ref: str | None = event_field(
+    analysis_kind_ref: str | None = _event_field(
         label="error.identity.analysis_kind_ref", omit_if_none=True, default=None
     )
-    preparation_stage: str | None = event_field(
+    preparation_stage: str | None = _event_field(
         label="error.preparation_stage", omit_if_none=True, default=None
     )
-    detail: str | None = event_field(label="error.detail", omit_if_none=True, default=None)
+    detail: str | None = _event_field(label="error.detail", omit_if_none=True, default=None)
 
     def _validate_shape(self) -> None:
         _validate_command_failure_shape(self)
@@ -466,17 +504,17 @@ class StartupValidationFailed(ProviderEvent):
 
     EVENT_CODE = "startup_validation_failed"
 
-    stage: str | None = event_field(label="error.stage", omit_if_none=True, default=None)
-    implementation_ref: str | None = event_field(
+    stage: str | None = _event_field(label="error.stage", omit_if_none=True, default=None)
+    implementation_ref: str | None = _event_field(
         label="error.identity.implementation_ref", omit_if_none=True, default=None
     )
-    analysis_kind_ref: str | None = event_field(
+    analysis_kind_ref: str | None = _event_field(
         label="error.identity.analysis_kind_ref", omit_if_none=True, default=None
     )
-    preparation_stage: str | None = event_field(
+    preparation_stage: str | None = _event_field(
         label="error.preparation_stage", omit_if_none=True, default=None
     )
-    detail: str | None = event_field(label="error.detail", omit_if_none=True, default=None)
+    detail: str | None = _event_field(label="error.detail", omit_if_none=True, default=None)
 
     def _validate_shape(self) -> None:
         _validate_command_failure_shape(self)
@@ -489,10 +527,10 @@ class ProviderEndpointNonSuccessResponse(ProviderEvent):
     EVENT_CODE = "provider_endpoint_non_success_response"
 
     http_status: int
-    server_a_request_instance: str | None = event_field(
+    server_a_request_instance: str | None = _event_field(
         omit_if_none=True, default=None
     )
-    edge_request_id_percent_encoded: str | None = event_field(
+    edge_request_id_percent_encoded: str | None = _event_field(
         omit_if_none=True, default=None
     )
 
@@ -512,10 +550,10 @@ class InterpreterRoute(ProviderEvent):
 class ProgressConfirmed(ProviderEvent):
     EVENT_CODE = "progress_confirmed"
 
-    provider_attempt_key: str = event_field(label="self.provider_attempt_key")
-    execution_attempt_ref: str = event_field(label="self.execution_attempt_ref")
-    phase: Enum = event_field(label="command.phase.value")
-    condition_code: str | None = event_field(label="command.condition_code")
+    provider_attempt_key: str = _event_field(label="self.provider_attempt_key")
+    execution_attempt_ref: str = _event_field(label="self.execution_attempt_ref")
+    phase: Enum = _event_field(label="command.phase.value")
+    condition_code: str | None = _event_field(label="command.condition_code")
     updated_at: datetime
 
 
@@ -523,7 +561,7 @@ class ProgressConfirmed(ProviderEvent):
 class AttemptStarted(ProviderEvent):
     EVENT_CODE = "attempt_started"
 
-    job_ref: str = event_field(label="feed.job_ref")
+    job_ref: str = _event_field(label="feed.job_ref")
     provider_attempt_key: str
     execution_attempt_ref: str
     started_at: datetime
@@ -534,10 +572,10 @@ class AttemptCompleted(ProviderEvent):
     EVENT_CODE = "attempt_completed"
 
     provider_attempt_key: str
-    execution_attempt_ref: str = event_field(label="receipt.execution_attempt_ref")
-    analysis_result_ref: str = event_field(label="receipt.analysis_result_ref")
+    execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
+    analysis_result_ref: str = _event_field(label="receipt.analysis_result_ref")
     committed_at: datetime
-    replayed: bool = event_field(label="receipt.replayed")
+    replayed: bool = _event_field(label="receipt.replayed")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -545,10 +583,10 @@ class AttemptFailed(ProviderEvent):
     EVENT_CODE = "attempt_failed"
 
     provider_attempt_key: str
-    execution_attempt_ref: str = event_field(label="receipt.execution_attempt_ref")
-    failure_code: str = event_field(label="command.failure_code")
+    execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
+    failure_code: str = _event_field(label="command.failure_code")
     committed_at: datetime
-    replayed: bool = event_field(label="receipt.replayed")
+    replayed: bool = _event_field(label="receipt.replayed")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -557,8 +595,8 @@ class TerminalIntentStoreUnavailable(ProviderEvent):
 
     EVENT_CODE = "terminal_intent_store_unavailable"
 
-    operation: str = event_field(label="error.operation")
-    reason: str = event_field(label="error.reason")
+    operation: str = _event_field(label="error.operation")
+    reason: str = _event_field(label="error.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -570,8 +608,8 @@ class TerminalIntentStoreRecovered(ProviderEvent):
 class TerminalIntentRecovered(ProviderEvent):
     EVENT_CODE = "terminal_intent_recovered"
 
-    provider_attempt_key: str = event_field(label="intent.provider_attempt_key")
-    execution_attempt_ref: str = event_field(
+    provider_attempt_key: str = _event_field(label="intent.provider_attempt_key")
+    execution_attempt_ref: str = _event_field(
         label="intent.command.execution_attempt_ref"
     )
 
@@ -580,8 +618,8 @@ class TerminalIntentRecovered(ProviderEvent):
 class TerminalIntentRetired(ProviderEvent):
     EVENT_CODE = "terminal_intent_retired"
 
-    provider_attempt_key: str = event_field(label="intent.provider_attempt_key")
-    execution_attempt_ref: str = event_field(
+    provider_attempt_key: str = _event_field(label="intent.provider_attempt_key")
+    execution_attempt_ref: str = _event_field(
         label="intent.command.execution_attempt_ref"
     )
 
@@ -590,8 +628,8 @@ class TerminalIntentRetired(ProviderEvent):
 class FatalRun(ProviderEvent):
     EVENT_CODE = "fatal_run"
 
-    reason: str | None = event_field(omit_if_none=True, default=None)
-    error_reason: str | None = event_field(
+    reason: str | None = _event_field(omit_if_none=True, default=None)
+    error_reason: str | None = _event_field(
         label="error.reason", omit_if_none=True, default=None
     )
 
@@ -619,10 +657,10 @@ class ProviderOperationsFailed(ProviderEvent):
 class AnalysisProcessorUnavailable(ProviderEvent):
     EVENT_CODE = "analysis_processor_unavailable"
 
-    implementation_ref: str = event_field(
+    implementation_ref: str = _event_field(
         label="implementation.identity.implementation_ref"
     )
-    analysis_kind_ref: str = event_field(
+    analysis_kind_ref: str = _event_field(
         label="implementation.identity.analysis_kind_ref"
     )
 
@@ -643,33 +681,33 @@ class AnalysisUnavailable(ProviderEvent):
 
     EVENT_CODE = "analysis_unavailable"
 
-    implementation_ref: str = event_field(label="self.identity.implementation_ref")
-    analysis_kind_ref: str = event_field(label="self.identity.analysis_kind_ref")
+    implementation_ref: str = _event_field(label="self.identity.implementation_ref")
+    analysis_kind_ref: str = _event_field(label="self.identity.analysis_kind_ref")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AnalysisRecovered(ProviderEvent):
     EVENT_CODE = "analysis_recovered"
 
-    retry_count: int = event_field(label="self._analysis_retry_count")
-    implementation_ref: str = event_field(label="self.identity.implementation_ref")
-    analysis_kind_ref: str = event_field(label="self.identity.analysis_kind_ref")
+    retry_count: int = _event_field(label="self._analysis_retry_count")
+    implementation_ref: str = _event_field(label="self.identity.implementation_ref")
+    analysis_kind_ref: str = _event_field(label="self.identity.analysis_kind_ref")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TerminalRetentionUnavailable(ProviderEvent):
     EVENT_CODE = "terminal_retention_unavailable"
 
-    operation: str = event_field(label="store_unavailability.operation")
-    reason: str = event_field(label="store_unavailability.reason")
+    operation: str = _event_field(label="store_unavailability.operation")
+    reason: str = _event_field(label="store_unavailability.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TerminalRetirementUnavailable(ProviderEvent):
     EVENT_CODE = "terminal_retirement_unavailable"
 
-    operation: str = event_field(label="store_unavailability.operation")
-    reason: str = event_field(label="store_unavailability.reason")
+    operation: str = _event_field(label="store_unavailability.operation")
+    reason: str = _event_field(label="store_unavailability.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -688,8 +726,8 @@ class FeedCapacityReached(ProviderEvent):
 class AttemptInProgress(ProviderEvent):
     EVENT_CODE = "attempt_in_progress"
 
-    provider_attempt_key: str = event_field(label="receipt.provider_attempt_key")
-    execution_attempt_ref: str = event_field(label="receipt.execution_attempt_ref")
+    provider_attempt_key: str = _event_field(label="receipt.provider_attempt_key")
+    execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
     started_at: datetime
 
 
@@ -704,21 +742,21 @@ class AttemptConflict(ProviderEvent):
 class ReconciliationRequired(ProviderEvent):
     EVENT_CODE = "reconciliation_required"
 
-    provider_attempt_key: str = event_field(label="outcome.provider_attempt_key")
+    provider_attempt_key: str = _event_field(label="outcome.provider_attempt_key")
     reconciliation_stage: str
     reconciliation_evidence: str
-    execution_attempt_ref: str | None = event_field(
+    execution_attempt_ref: str | None = _event_field(
         label="outcome.execution_attempt_ref", omit_if_none=True, default=None
     )
-    terminal_command_sha256: str | None = event_field(
+    terminal_command_sha256: str | None = _event_field(
         label="outcome.terminal_command_sha256", omit_if_none=True, default=None
     )
-    reconciliation_reason: str | None = event_field(omit_if_none=True, default=None)
-    protocol_failure_reason: Enum | None = event_field(
+    reconciliation_reason: str | None = _event_field(omit_if_none=True, default=None)
+    protocol_failure_reason: Enum | None = _event_field(
         label="protocol_failure_reason.value", omit_if_none=True, default=None
     )
-    implementation_ref: str = event_field(label="identity.implementation_ref")
-    analysis_kind_ref: str = event_field(label="identity.analysis_kind_ref")
+    implementation_ref: str = _event_field(label="identity.implementation_ref")
+    analysis_kind_ref: str = _event_field(label="identity.analysis_kind_ref")
 
     def _validate_shape(self) -> None:
         stage = self.reconciliation_stage
@@ -758,18 +796,18 @@ class ReconciliationRequired(ProviderEvent):
 class JobCancelled(ProviderEvent):
     EVENT_CODE = "job_cancelled"
 
-    provider_attempt_key: str = event_field(label="outcome.provider_attempt_key")
-    execution_attempt_ref: str = event_field(label="outcome.execution_attempt_ref")
+    provider_attempt_key: str = _event_field(label="outcome.provider_attempt_key")
+    execution_attempt_ref: str = _event_field(label="outcome.execution_attempt_ref")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AttemptTerminalReplayed(ProviderEvent):
     EVENT_CODE = "attempt_terminal_replayed"
 
-    job_ref: str = event_field(label="selection.input_facts.job_ref")
-    provider_attempt_key: str = event_field(label="receipt.provider_attempt_key")
-    execution_attempt_ref: str = event_field(label="receipt.execution_attempt_ref")
-    disposition: Enum = event_field(label="receipt.disposition.value")
+    job_ref: str = _event_field(label="selection.input_facts.job_ref")
+    provider_attempt_key: str = _event_field(label="receipt.provider_attempt_key")
+    execution_attempt_ref: str = _event_field(label="receipt.execution_attempt_ref")
+    disposition: Enum = _event_field(label="receipt.disposition.value")
     started_at: datetime
 
 
@@ -787,7 +825,7 @@ class JobFeedUnavailable(ProviderEvent):
 class JobFeedInvalid(ProviderEvent):
     EVENT_CODE = "job_feed_invalid"
 
-    reason: str = event_field(label="error.reason")
+    reason: str = _event_field(label="error.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -801,14 +839,14 @@ class AttemptObservationFailed(ProviderEvent):
 
     provider_attempt_key: str
     execution_attempt_ref: str
-    reason: str = event_field(label="exc.reason")
+    reason: str = _event_field(label="exc.reason")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AnalysisRetryRecovered(ProviderEvent):
     EVENT_CODE = "analysis_retry_recovered"
 
-    provider_attempt_key: str = event_field(label="request.provider_attempt_key")
+    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
     execution_attempt_ref: str
     unavailability_kind: str
     retry_count: int
@@ -822,7 +860,7 @@ class AnalysisRetryCancelled(ProviderEvent):
 
     EVENT_CODE = "analysis_retry_cancelled"
 
-    provider_attempt_key: str = event_field(label="request.provider_attempt_key")
+    provider_attempt_key: str = _event_field(label="request.provider_attempt_key")
     execution_attempt_ref: str
     unavailability_kind: str
     retry_count: int
@@ -921,8 +959,6 @@ def _declared_event_types() -> set[type[ProviderEvent]]:
 
 
 def _validate_catalogue() -> None:
-    if len(PROVIDER_EVENT_TYPES) != 54:
-        raise RuntimeError("provider event catalogue must contain 54 events")
     if len(set(PROVIDER_EVENT_TYPES)) != len(PROVIDER_EVENT_TYPES):
         raise RuntimeError("provider event catalogue contains a duplicate class")
     if set(PROVIDER_EVENT_TYPES) != _declared_event_types():
@@ -957,24 +993,43 @@ def require_provider_event(value: object, /) -> ProviderEvent:
 
 def render_provider_event(event: ProviderEvent, /) -> str:
     event = require_provider_event(event)
+    return _render_event_message(event)
+
+
+def _render_event_message(event: ProviderEvent, /) -> str:
+    event_facts = fields(event)
+    rendered_facts = tuple(
+        (
+            event_fact,
+            getattr(event, event_fact.name),
+            _compile_event_fact_contract(event_fact.type).render(
+                getattr(event, event_fact.name)
+            ),
+        )
+        for event_fact in event_facts
+    )
+    event._validate_shape()
+    fact_names = frozenset(event_fact.name for event_fact in event_facts)
+    omitted_names = event._omitted_fact_names()
+    if (
+        type(omitted_names) is not frozenset
+        or not omitted_names <= fact_names
+        or any(
+            getattr(event, omitted_name) is not None
+            for omitted_name in omitted_names
+        )
+    ):
+        raise ProviderEventError("omitted_fact_contract")
     message = f"{event.EVENT_FIELD}={event.EVENT_CODE!r}"
-    for event_fact in fields(event):
-        value = getattr(event, event_fact.name)
-        if type(event) is ProgressUnconfirmed:
-            if (
-                event_fact.name == "delivery_condition_code"
-                and event.bound_provider_attempt_key is None
-            ):
-                continue
-            if (
-                event_fact.name == "retry_condition_code"
-                and event.request_provider_attempt_key is None
-            ):
-                continue
+    for event_fact, value, rendered_value in rendered_facts:
+        if event_fact.name in omitted_names:
+            continue
         if event_fact.metadata.get(_OMIT_NONE_METADATA, False) and value is None:
             continue
         label = event_fact.metadata.get(_LABEL_METADATA) or event_fact.name
-        message += f"; {label}={_render_event_fact_value(value)}"
+        message += f"; {label}={rendered_value}"
+    if len(message.encode("utf-8")) > MAX_PROVIDER_EVENT_BYTES:
+        raise ProviderEventError("event_too_large")
     return message
 
 
