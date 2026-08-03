@@ -12,7 +12,7 @@ from magnet_provider.analysis_runtime import (
     AnalysisRuntimeOwner,
     require_analysis_runtime_owner,
 )
-from magnet_provider.controller import (
+from magnet_provider.analysis_contract import (
     ProviderAnalysisProcessor,
     RunAuthority,
     require_provider_analysis_processor,

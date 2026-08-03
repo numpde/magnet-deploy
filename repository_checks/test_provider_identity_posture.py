@@ -11,6 +11,7 @@ import magnet_provider
 
 _PROVIDER_ROOT = Path(magnet_provider.__file__).resolve().parent
 _GENERIC_MODULES = (
+    "analysis_contract.py",
     "analysis_lane.py",
     "analysis_lane_service.py",
     "analysis_runtime.py",

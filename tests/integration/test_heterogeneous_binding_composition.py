@@ -16,6 +16,12 @@ from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from magnet_provider.analysis_contract import (
+    AnalysisFailurePolicy,
+    AnalysisFailureRule,
+    AnalysisRequest,
+    AnalysisSucceeded,
+)
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
@@ -28,12 +34,6 @@ from magnet_provider.analysis_runtime import (
     PreparedRuntimeActivation,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.controller import (
-    AnalysisFailurePolicy,
-    AnalysisFailureRule,
-    AnalysisRequest,
-    AnalysisSucceeded,
-)
 from magnet_provider.job_input import VerifiedJobInput
 from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
 from magnet_provider.provider_product import (

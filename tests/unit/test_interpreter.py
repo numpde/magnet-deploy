@@ -18,7 +18,7 @@ from magnet_provider.canonical_json import (
     parse_canonical_json_bytes,
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.controller import (
+from magnet_provider.analysis_contract import (
     AnalysisFailed,
     ClassifiedAnalysisFailure,
     AnalysisIndeterminate,

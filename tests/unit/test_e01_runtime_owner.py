@@ -9,7 +9,7 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
 from magnet_provider.analysis_runtime import AnalysisRuntimeCleanupError
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.controller import (
+from magnet_provider.analysis_contract import (
     AnalysisIndeterminate,
     AnalysisRequest,
     ClassifiedAnalysisFailure,

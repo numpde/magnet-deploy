@@ -6,6 +6,10 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
+from magnet_provider.analysis_contract import (
+    AnalysisFailurePolicy,
+    ProviderAnalysisProcessor,
+)
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
@@ -16,10 +20,6 @@ from magnet_provider.analysis_implementation import (
 from magnet_provider.analysis_runtime import (
     AnalysisRuntimeOwner,
     PreparedRuntimeActivation,
-)
-from magnet_provider.controller import (
-    AnalysisFailurePolicy,
-    ProviderAnalysisProcessor,
 )
 from magnet_provider.local_input import LocalDocumentSpec
 from magnet_provider.openai_chat_interpreter import (

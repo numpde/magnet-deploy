@@ -15,13 +15,7 @@ from magnet.stairway.e_01_jvae_nmrexp.client_input import (
     ClientInputError,
 )
 
-from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
-from magnet_provider.attempt_progress import (
-    AttemptProgressPhase,
-    AttemptProgressReporter,
-)
-from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
-from magnet_provider.controller import (
+from magnet_provider.analysis_contract import (
     AnalysisIndeterminate,
     AnalysisUnavailable,
     AnalysisOutcome,
@@ -29,6 +23,12 @@ from magnet_provider.controller import (
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
+from magnet_provider.attempt_outcome import MAX_CANONICAL_RESULT_BYTES
+from magnet_provider.attempt_progress import (
+    AttemptProgressPhase,
+    AttemptProgressReporter,
+)
+from magnet_provider.canonical_json import JsonValue, canonical_json_bytes
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast, Protocol
 
-from magnet_provider.controller import ProviderAnalysisProcessor
+from magnet_provider.analysis_contract import ProviderAnalysisProcessor
 
 
 _CLEANUP_OPERATION = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)

@@ -39,9 +39,14 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/job_input.py` binds feed identity to
   the input-read response and exact UTF-8 specification text. It does not
   apply E01 meaning or normalize the text.
+- `~/repos/magnet-deploy/magnet_provider/analysis_contract.py` owns the
+  immutable request and outcome vocabulary, failure-publication policy, run
+  authority, and processor port shared by implementations and lifecycle
+  control. Implementation packages depend on this contract, not the controller.
 - `~/repos/magnet-deploy/magnet_provider/controller.py` owns one selected Job
   from authoritative input read through attempt start and one exact terminal
-  intent through authoritative receipt or reconciliation.
+  intent through authoritative receipt or reconciliation. It consumes the
+  analysis contract while owning Server A effects, retry, and reconciliation.
 - `~/repos/magnet-deploy/magnet_provider/analysis_runtime.py` owns the
   resource-free activation plan, runtime-owner cleanup ports, and bounded
   cleanup evidence.
@@ -179,9 +184,12 @@ One-Job lifecycle
     mutation without claiming that the peer cannot fail after the observation.
 
 Analysis semantics
-    The generic controller sees `ProviderAnalysisProcessor`. E01 remains behind
-    that port and owns its interpretation prompt, constructor, runner request,
-    result shape, and caller-safe failure messages.
+    `magnet_provider/analysis_contract.py` defines
+    `ProviderAnalysisProcessor`, `AnalysisRequest`, and the closed analysis
+    outcomes. The generic controller consumes that contract; E01 remains behind
+    the port and owns its interpretation prompt, constructor, runner request,
+    result shape, and caller-safe failure messages without importing controller
+    lifecycle code.
 
 Caller progress
     After a fresh start, `run_one(...)` binds the returned execution-attempt

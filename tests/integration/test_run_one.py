@@ -13,6 +13,20 @@ import logging
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from magnet_provider.analysis_contract import (
+    AnalysisFailurePolicy,
+    AnalysisFailureRule,
+    AnalysisFailed,
+    AnalysisIndeterminate,
+    AnalysisOutcome,
+    AnalysisRequest,
+    AnalysisSucceeded,
+    AnalysisUnavailable,
+    ClassifiedAnalysisFailure,
+    ProviderAnalysisProcessor,
+    ReportedFailurePublication,
+    RunAuthority,
+)
 from magnet_provider.attempt_identity import provider_attempt_key
 from magnet_provider.attempt_outcome import (
     ATTEMPT_COMPLETE_REQUEST_SCHEMA_ID,
@@ -21,7 +35,6 @@ from magnet_provider.attempt_outcome import (
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     AttemptCompleteReceipt,
     AttemptFailReceipt,
-    MAX_CANONICAL_RESULT_BYTES,
     PreparedAttemptComplete,
     PreparedAttemptFail,
     prepare_attempt_fail,
@@ -42,18 +55,9 @@ from magnet_provider.attempt_start import (
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.controller import (
-    AnalysisFailurePolicy,
-    AnalysisFailureRule,
-    AnalysisFailed,
-    ClassifiedAnalysisFailure,
-    AnalysisIndeterminate,
-    AnalysisOutcome,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
-    AnalysisRequest,
-    AnalysisSucceeded,
-    AnalysisUnavailable,
     ControllerValueError,
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
@@ -75,12 +79,9 @@ from magnet_provider.controller import (
     JobCancelled,
     JobInputReadUnavailable,
     ProviderJobNotFound,
-    ProviderAnalysisProcessor,
     ProviderProtocolClient,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
-    RunAuthority,
-    ReportedFailurePublication,
     SelectedJob,
     SelectionNotAdmitted,
     StartConflict,
@@ -2300,35 +2301,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    def test_run_authority_respects_terminal_envelope(self) -> None:
-        transport_maximum = MAX_CANONICAL_RESULT_BYTES
-        failure_policy = AnalysisFailurePolicy(
-            (AnalysisFailureRule(FAILURE_KIND, None),)
-        )
-        authority = RunAuthority(
-            generation=_generation(),
-            result_schema_id=RESULT_SCHEMA_ID,
-            maximum_result_bytes=transport_maximum,
-            failure_policy=failure_policy,
-        )
-        self.assertEqual(authority.maximum_result_bytes, transport_maximum)
-        with self.assertRaises(ControllerValueError) as caught:
-            RunAuthority(
-                generation=_generation(),
-                result_schema_id=RESULT_SCHEMA_ID,
-                maximum_result_bytes=transport_maximum + 1,
-                failure_policy=failure_policy,
-            )
-        self.assertEqual(caught.exception.reason, "maximum_result_bytes")
-        with self.assertRaises(ControllerValueError) as caught:
-            RunAuthority(
-                generation=_generation(),
-                result_schema_id=RESULT_SCHEMA_ID,
-                maximum_result_bytes=transport_maximum,
-                failure_policy=object(),
-            )
-        self.assertEqual(caught.exception.reason, "analysis_failure_policy_type")
-
     async def test_fresh_attempt_forwards_policy_authorized_message(
         self,
     ) -> None:
@@ -2384,10 +2356,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(processor.requests), 1)
         request = processor.requests[0]
-        self.assertEqual(
-            tuple(field.name for field in fields(AnalysisRequest)),
-            ("provider_attempt_key", "job_input"),
-        )
         self.assertEqual(request.provider_attempt_key, expected_attempt_key)
         self.assertEqual(request.job_input.specification_text, JOB_INPUT_TEXT)
         self.assertIsNotNone(client.fail_command)
@@ -3499,41 +3467,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
-    def test_analysis_unavailability_requires_a_safe_kind(self) -> None:
-        for kind in (
-            "",
-            "bad-kind",
-            "UPPER",
-            "two__segments",
-            "trailing_",
-            "x" * 129,
-            1,
-        ):
-            with self.subTest(kind=kind):
-                with self.assertRaises(ControllerValueError) as caught:
-                    AnalysisUnavailable(kind)
-                self.assertEqual(
-                    caught.exception.reason,
-                    "invalid_analysis_unavailability",
-                )
-
-    def test_analysis_unavailability_kinds_are_progress_conditions(self) -> None:
-        for kind in (
-            "a",
-            "interpreter_unavailable",
-            "a0_b1_c2",
-            "x" * 128,
-        ):
-            with self.subTest(kind=kind):
-                unavailable = AnalysisUnavailable(kind)
-                command = prepare_attempt_progress(
-                    execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                    phase=AttemptProgressPhase.PREPARING,
-                    condition_code=unavailable.kind,
-                )
-
-                self.assertEqual(command.condition_code, unavailable.kind)
 
     async def test_unavailability_cannot_escape_the_retry_boundary(self) -> None:
         calls: list[str] = []

@@ -512,7 +512,7 @@
           </div>
           <p>
             The <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">E01 processor</a> turns
-            <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a>
+            <a href="../magnet_provider/analysis_contract.py"><code>AnalysisRequest</code></a>
             into a typed E01 input and one generic
             <code>AnalysisSucceeded</code>, <code>ClassifiedAnalysisFailure</code>,
             or <code>AnalysisIndeterminate</code> value. The
@@ -631,7 +631,7 @@
             <li><strong>Admit selection.</strong> Bind the selected Job to immutable run authority and the processor’s declared analysis kind.</li>
             <li><strong>Read input.</strong> Bind exact UTF-8 specification text to the retained feed identity, byte length, and fingerprint without normalization.</li>
             <li><strong>Start attempt.</strong> Prepare one stable attempt key and deliver one immutable start command; ambiguous commitment becomes an explicit hold.</li>
-            <li><strong>Delegate exactly once.</strong> Call <a href="../magnet_provider/controller.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress attempt, with a reporter bound to that attempt rather than embedded in its input.</li>
+            <li><strong>Delegate exactly once.</strong> Call <a href="../magnet_provider/analysis_contract.py"><code>ProviderAnalysisProcessor.process(AnalysisRequest)</code></a> only for a fresh in-progress attempt, with a reporter bound to that attempt rather than embedded in its input.</li>
             <li><strong>Report coarse progress.</strong> The implementation uses the generic <a href="../magnet_provider/attempt_progress.py"><code>preparing</code>/<code>running</code></a> vocabulary; delivery is signed and operator-visible but cannot replace the analysis outcome.</li>
             <li><strong>Submit or hold.</strong> Validate the generic outcome against run authority, then retain and redeliver exact complete/fail bytes across transient Server A unavailability. Graceful stop drains that obligation, including startup replay before the interpreter or runner exists. Once retention succeeds, a forced cutoff preserves the record for automatic replay without inventing reconciliation evidence; failure before that durability boundary returns command-digest reconciliation. Genuine non-transient remote evidence still requires reconciliation. An authoritative late-cancellation snapshot instead retires the local result and continues.</li>
           </ol>
@@ -988,7 +988,7 @@
         <li><strong>Controller → analysis processor.</strong> At the last reversible gate before attempt admission, require bounded processor readiness. For E01, the binding-selected Unix backend connects under one startup deadline; the supervisor accepts and removes the endpoint name, starts the worker, and the worker loads the component before emitting readiness. Timeout leaves the candidate unadmitted and retryable; readiness drift remains fatal.</li>
         <li><strong>Provider controller → Server A.</strong> Only after readiness succeeds, start the execution attempt. This ordering is owned inside <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>, not by the outer admission loop.</li>
         <li><strong>Generic controller → Server A and E01 processor.</strong> First bind a fresh <a href="../magnet_provider/attempt_read.py">Attempt snapshot</a>. Then run the processor while paced signed reads of that exact Attempt continue in parallel. Authoritative Job cancellation stops and joins local analysis without sending complete or fail; prolonged observation loss holds the started Attempt.</li>
-        <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedJobInput</code></a>. Generic code preserves the text but stops interpreting it here.</li>
+        <li><strong>Generic controller → E01 processor.</strong> Pass exactly one <a href="../magnet_provider/analysis_contract.py"><code>AnalysisRequest</code></a> containing the provider attempt key and <a href="../magnet_provider/job_input.py"><code>VerifiedJobInput</code></a>. Generic code preserves the text but stops interpreting it here.</li>
         <li><strong>E01 processor: admit input.</strong> Apply E01's narrower size and control-character policy through <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/provider_input.py">E01 input admission</a>. Rejected text becomes a classified <code>provider_input_rejected</code> occurrence, not an interpreter or runner call; publication policy later supplies the exact API failure.</li>
         <li><strong>E01 processor: interpret and admit.</strong> The <a href="../magnet_provider/interpreter.py">generic interpreter</a> uses the ordered <a href="../magnet_provider/openai_chat_interpreter.py">Chat Completions endpoints</a>, preserving rejected assistant turns for at most two conversational repairs per endpoint. The <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/processor.py">E01 implementation</a> supplies its code-owned prompt, read from its in-container file at the start of each interpretation, constructs the existing typed input, and rejects values outside the NMR-only product path. Scientific evidence policy remains unresolved rather than hidden in another proposal type.</li>
         <li><strong>E01 generation backend: project request.</strong> The <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py">Unix adapter</a> acquires one loaded boot; its <a href="../models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/runner.py">E01 runner</a> combines the existing <code>Client1HNmrInput</code> with its derived seed, fixed decode policy, and serial request id.</li>
@@ -1178,7 +1178,7 @@
             </tr>
             <tr>
               <td>Generic controller → E01 processor</td>
-              <td><a href="../magnet_provider/controller.py"><code>AnalysisRequest</code></a></td>
+              <td><a href="../magnet_provider/analysis_contract.py"><code>AnalysisRequest</code></a></td>
               <td>Provider attempt identity plus the verified specification text</td>
               <td><span class="tag current">protocol implemented</span></td>
             </tr>
@@ -1208,7 +1208,7 @@
             </tr>
             <tr>
               <td>E01 processor → generic controller</td>
-              <td><a href="../magnet_provider/controller.py"><code>AnalysisSucceeded | ClassifiedAnalysisFailure | AnalysisIndeterminate</code></a></td>
+              <td><a href="../magnet_provider/analysis_contract.py"><code>AnalysisSucceeded | ClassifiedAnalysisFailure | AnalysisIndeterminate</code></a></td>
               <td>Model-specific causes close into a safe occurrence kind before generic publication policy is applied</td>
               <td><span class="tag current">implemented</span></td>
             </tr>
@@ -1274,7 +1274,7 @@
             response cannot prove whether execution occurred. The
             <a href="../magnet_provider/runner_session.py">session kernel</a> is
             closed and the processor must return
-            <a href="../magnet_provider/controller.py"><code>AnalysisIndeterminate</code></a>;
+            <a href="../magnet_provider/analysis_contract.py"><code>AnalysisIndeterminate</code></a>;
             the controller holds the attempt instead of reporting a false failure.
           </p>
         </article>
@@ -1337,7 +1337,8 @@
             <li><a href="../magnet_provider/provider_process.py"><code>magnet_provider/provider_process.py</code></a> — process composition, serial admission, status, and shutdown</li>
             <li><a href="../magnet_provider/terminal_intent.py"><code>magnet_provider/terminal_intent.py</code></a> — one crash-safe complete/fail obligation and process-lifetime exclusion</li>
             <li><a href="../magnet_provider/startup_documents.py"><code>magnet_provider/startup_documents.py</code></a> — persisted configuration and signing-credential documents</li>
-            <li><a href="../magnet_provider/controller.py"><code>magnet_provider/controller.py</code></a> — lifecycle values, protocols, and <code>run_one(...)</code></li>
+            <li><a href="../magnet_provider/analysis_contract.py"><code>magnet_provider/analysis_contract.py</code></a> — immutable analysis request/outcome values, failure-publication policy, run authority, and the processor port shared by implementations and lifecycle control</li>
+            <li><a href="../magnet_provider/controller.py"><code>magnet_provider/controller.py</code></a> — selected-Job and Attempt effects, retry, reconciliation, terminal delivery, and <code>run_one(...)</code></li>
             <li><a href="../magnet_provider/analysis_runtime.py"><code>magnet_provider/analysis_runtime.py</code></a> — resource-free activation plan, runtime-owner cleanup ports, and bounded cleanup evidence</li>
             <li><a href="../magnet_provider/analysis_implementation.py"><code>magnet_provider/analysis_implementation.py</code></a> — complete static implementation contract and resource-free activation-preparation entry point</li>
             <li><a href="../magnet_provider/analysis_lane.py"><code>magnet_provider/analysis_lane.py</code></a> — configured implementation policy and the sole activated live-lane authority</li>

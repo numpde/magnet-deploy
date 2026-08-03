@@ -29,6 +29,13 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 
+from magnet_provider.analysis_contract import (
+    AnalysisFailurePolicy,
+    AnalysisFailureRule,
+    AnalysisOutcome,
+    AnalysisRequest,
+    RunAuthority,
+)
 from magnet_provider.attempt_outcome import (
     ATTEMPT_FAIL_RESPONSE_SCHEMA_ID,
     prepare_attempt_fail,
@@ -36,7 +43,6 @@ from magnet_provider.attempt_outcome import (
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
-    AnalysisImplementationPreparer,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane
@@ -45,14 +51,7 @@ from magnet_provider.analysis_lane_service import (
     AnalysisLaneService,
     InvalidAnalysisRuntimeStartupError,
 )
-from magnet_provider.controller import (
-    AnalysisOutcome,
-    AnalysisRequest,
-    AttemptProgressReporter,
-    AnalysisFailurePolicy,
-    AnalysisFailureRule,
-    RunAuthority,
-)
+from magnet_provider.attempt_progress import AttemptProgressReporter
 from magnet_provider_bindings.e_01_jvae_nmrexp import binding as e01_binding
 from magnet_provider_bindings.e_01_jvae_nmrexp.binding import (
     E01_IMPLEMENTATION,
@@ -2429,7 +2428,7 @@ def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
 def _lane_spec(
     implementation: AnalysisImplementation,
     policy: AnalysisLanePolicy,
-    prepare: AnalysisImplementationPreparer,
+    prepare: Callable[[], PreparedRuntimeActivation],
 ) -> ConfiguredAnalysisLane:
     return ConfiguredAnalysisLane(
         replace(implementation, prepare=prepare),

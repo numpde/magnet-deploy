@@ -6,17 +6,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 import re
-from typing import Protocol
 
+from magnet_provider.analysis_contract import AnalysisFailurePolicy
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.analysis_runtime import PreparedRuntimeActivation
 from magnet_provider.attempt_outcome import (
     AttemptOutcomeError,
     require_maximum_result_bytes,
     require_result_schema_id,
-)
-from magnet_provider.controller import (
-    AnalysisFailurePolicy,
 )
 from magnet_provider.local_input import (
     LocalDocumentSpec,
@@ -67,10 +64,6 @@ class RunnerContractRequirement:
         )
 
 
-class FailurePolicyParser(Protocol):
-    def __call__(self, raw: bytes, /) -> AnalysisFailurePolicy: ...
-
-
 class AnalysisImplementationPreparationError(RuntimeError):
     """Carry binding-owned safe codes across the generic startup boundary.
 
@@ -82,10 +75,6 @@ class AnalysisImplementationPreparationError(RuntimeError):
         self.stage = require_analysis_implementation_preparation_evidence(stage)
         self.reason = require_analysis_implementation_preparation_evidence(reason)
         super().__init__(f"{stage}: {reason}")
-
-
-class AnalysisImplementationPreparer(Protocol):
-    def __call__(self) -> PreparedRuntimeActivation: ...
 
 
 def prepare_document_analysis_implementation(
@@ -114,10 +103,10 @@ class AnalysisImplementation:
     result_schema_id: str
     maximum_result_bytes: int
     failure_policy_path: Path
-    parse_failure_policy: FailurePolicyParser
+    parse_failure_policy: Callable[[bytes], AnalysisFailurePolicy]
     terminal_state_slot: str
     hello_description_path: Path
-    prepare: AnalysisImplementationPreparer
+    prepare: Callable[[], PreparedRuntimeActivation]
 
     def __post_init__(self) -> None:
         if type(self.identity) is not AnalysisImplementationIdentity:

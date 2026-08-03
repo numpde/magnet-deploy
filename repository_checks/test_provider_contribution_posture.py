@@ -59,10 +59,6 @@ class EmbeddedFixtureContributionPostureTests(unittest.TestCase):
 
         binding_imports = _imported_names(trees["binding.py"])
         self.assertNotIn("tomllib", binding_imports)
-        self.assertNotIn("magnet_provider.controller.AnalysisFailed", binding_imports)
-        self.assertNotIn(
-            "magnet_provider.controller.AnalysisFailureRule", binding_imports
-        )
         binding_names = {
             node.id
             for node in ast.walk(trees["binding.py"])

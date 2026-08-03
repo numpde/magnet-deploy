@@ -16,8 +16,9 @@ from enum import Enum
 from hashlib import sha256
 import math
 import re
-from typing import cast, Protocol, TypeAlias
+from typing import Protocol, TypeAlias
 
+import magnet_provider.analysis_contract as _analysis
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.attempt_identity import (
     is_bounded_provider_attempt_key,
@@ -26,21 +27,16 @@ from magnet_provider.attempt_identity import (
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
-    AttemptOutcomeError,
     CompleteResponseDrift,
     FailResponseDrift,
     InvalidCompleteResponse,
     InvalidFailResponse,
     PreparedAttemptComplete,
     PreparedAttemptFail,
-    require_maximum_result_bytes,
-    require_result_schema_id,
     parse_attempt_complete_response,
     parse_attempt_fail_response,
     prepare_attempt_complete,
     prepare_attempt_fail,
-    require_failure_code,
-    require_failure_message,
 )
 from magnet_provider.attempt_read import (
     AttemptReadResponseDrift,
@@ -51,11 +47,9 @@ from magnet_provider.attempt_read import (
 from magnet_provider.attempt_progress import (
     AttemptProgressError,
     AttemptProgressPhase,
-    AttemptProgressReporter,
     InvalidProgressResponse,
     PreparedAttemptProgress,
     ProgressResponseDrift,
-    is_attempt_progress_condition_code,
     parse_attempt_progress_response,
     prepare_attempt_progress,
 )
@@ -72,7 +66,6 @@ from magnet_provider.attempt_start import (
 from magnet_provider.job_input import (
     AdmittedFeedInputFacts,
     JobInputError,
-    VerifiedJobInput,
     parse_job_input_read_response,
 )
 from magnet_provider.protocol_values import (
@@ -81,7 +74,6 @@ from magnet_provider.protocol_values import (
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.run_generation import (
-    RunGenerationIdentity,
     run_generation_admits,
     run_generation_fingerprint,
 )
@@ -91,10 +83,7 @@ from magnet_provider.terminal_intent import (
     TerminalIntentStore,
     TerminalIntentUnavailable,
 )
-from magnet_provider.text_provenance import ModelGeneratedText
-
-
-_SAFE_CODED_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
+_SAFE_RESPONSE_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
 _SAFE_FAILURE_REASON = re.compile(r"[a-z0-9_:]{1,160}", re.ASCII)
 
 
@@ -116,153 +105,11 @@ class SelectedJob:
         _validate_selection(self)
 
 
-@dataclass(frozen=True, slots=True)
-class ClassifiedAnalysisFailure:
-    """A determinate processor failure before API publication policy.
-
-    Reported prose retains its model provenance so publication remains an
-    explicit policy decision rather than an accidental conversion to trusted
-    product copy.
-    """
-
-    kind: str
-    reported_message: ModelGeneratedText | None = None
-
-    def __post_init__(self) -> None:
-        _validate_classified_failure(self)
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisFailed:
-    """The exact failure pair authorized for the API attempt."""
-
-    failure_code: str
-    failure_message: str
-
-    def __post_init__(self) -> None:
-        _validate_failure(self)
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisSucceeded:
-    result_schema_id: str
-    canonical_result: bytes
-
-    def __post_init__(self) -> None:
-        _validate_success(self)
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisIndeterminate:
-    """The provider cannot establish an exact outcome; preserve the Attempt."""
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisUnavailable:
-    """Certify that re-invoking this immutable request is safe in this Attempt.
-
-    Retry-safe observations or remote calls may have occurred, but a processor
-    must not return this after a non-repeatable analysis effect.
-    """
-
-    kind: str
-
-    def __post_init__(self) -> None:
-        _validate_analysis_unavailability(self)
-
-
-@dataclass(frozen=True, slots=True)
-class ReportedFailurePublication:
-    """Authorize one API failure code with the occurrence's reported message."""
-
-    failure_code: str
-
-    def __post_init__(self) -> None:
-        try:
-            require_failure_code(self.failure_code)
-        except AttemptOutcomeError:
-            raise ControllerValueError(
-                "invalid_reported_failure_publication"
-            ) from None
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisFailureRule:
-    """Map one classified kind to a local, fixed, or reported disposition."""
-
-    kind: str
-    publication: AnalysisFailed | ReportedFailurePublication | None
-
-    def __post_init__(self) -> None:
-        _validate_failure_rule(self)
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisFailurePolicy:
-    """The complete immutable disposition table for one selected processor."""
-
-    rules: tuple[AnalysisFailureRule, ...]
-
-    def __post_init__(self) -> None:
-        _validate_failure_policy(self)
-
-    def resolve(
-        self,
-        failure: ClassifiedAnalysisFailure,
-        /,
-    ) -> AnalysisFailed | None:
-        """Return an authorized API pair, or ``None`` for a local hold."""
-
-        for rule in self.rules:
-            if rule.kind != failure.kind:
-                continue
-            match rule.publication:
-                case None:
-                    return None
-                case AnalysisFailed():
-                    return rule.publication
-                case ReportedFailurePublication(failure_code=failure_code):
-                    if failure.reported_message is None:
-                        raise ControllerValueError(
-                            "analysis_failure_message_missing"
-                        )
-                    return AnalysisFailed(
-                        failure_code,
-                        failure.reported_message,
-                    )
-        raise ControllerValueError("analysis_failure_kind_unknown")
-
-
-AnalysisOutcome: TypeAlias = (
-    AnalysisSucceeded
-    | ClassifiedAnalysisFailure
-    | AnalysisIndeterminate
-    | AnalysisUnavailable
+_AnalysisRetryLoopExit: TypeAlias = (
+    _analysis.AnalysisSucceeded
+    | _analysis.ClassifiedAnalysisFailure
+    | _analysis.AnalysisIndeterminate
 )
-
-AnalysisRetryLoopExit: TypeAlias = (
-    AnalysisSucceeded | ClassifiedAnalysisFailure | AnalysisIndeterminate
-)
-
-
-@dataclass(frozen=True, slots=True)
-class RunAuthority:
-    generation: RunGenerationIdentity
-    result_schema_id: str
-    maximum_result_bytes: int
-    failure_policy: AnalysisFailurePolicy
-
-    def __post_init__(self) -> None:
-        _validate_authority(self)
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisRequest:
-    provider_attempt_key: str
-    job_input: VerifiedJobInput
-
-    def __post_init__(self) -> None:
-        _validate_analysis_request(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -461,7 +308,7 @@ class AnalysisReconciliationNeeded:
 def _validate_response_reason(reason: object) -> None:
     """Bound parser diagnostics before retaining them as reconciliation evidence."""
 
-    if type(reason) is not str or _SAFE_CODED_REASON.fullmatch(reason) is None:
+    if type(reason) is not str or _SAFE_RESPONSE_REASON.fullmatch(reason) is None:
         raise ControllerValueError("response_reconciliation_reason")
 
 
@@ -710,45 +557,6 @@ class ProviderProtocolClient(Protocol):
         command: PreparedAttemptFail,
         /,
     ) -> _TerminalDeliveryOutcome: ...
-
-
-class ProviderAnalysisProcessor(Protocol):
-    """Run opaque analysis while leaving Job and Attempt effects to this module.
-
-    The controller passes one immutable admitted request. ``AnalysisUnavailable``
-    is a positive retry-safety claim about that same request inside the current
-    Attempt, not a generic failure result.
-    """
-
-    @property
-    def analysis_kind_ref(self) -> str: ...
-
-    async def ensure_ready(self) -> bool:
-        """Establish bounded readiness; return false only for unavailability."""
-
-    async def process(
-        self,
-        request: AnalysisRequest,
-        /,
-        *,
-        progress: AttemptProgressReporter,
-    ) -> AnalysisOutcome:
-        """Analyze one admitted request while reporting implementation-neutral phases."""
-
-        ...
-
-
-def require_provider_analysis_processor(
-    value: object,
-    /,
-) -> ProviderAnalysisProcessor:
-    """Return one processor only when both execution ports are callable."""
-
-    if not callable(getattr(value, "ensure_ready", None)):
-        raise TypeError("processor.ensure_ready must be callable")
-    if not callable(getattr(value, "process", None)):
-        raise TypeError("processor.process must be callable")
-    return cast(ProviderAnalysisProcessor, value)
 
 
 @dataclass(slots=True)
@@ -1321,9 +1129,9 @@ async def run_one(
     *,
     event_logging: ProviderEventLogging,
     implementation_ref: str,
-    authority: RunAuthority,
+    authority: _analysis.RunAuthority,
     provider_client: ProviderProtocolClient,
-    analysis_processor: ProviderAnalysisProcessor,
+    analysis_processor: _analysis.ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: _AttemptObservationAvailability,
     wait_before_attempt_observation: _AttemptObservationWait,
@@ -1397,9 +1205,9 @@ async def _run_one_lifecycle(
     *,
     event_logging: ProviderEventLogging,
     implementation_ref: str,
-    authority: RunAuthority,
+    authority: _analysis.RunAuthority,
     provider_client: ProviderProtocolClient,
-    analysis_processor: ProviderAnalysisProcessor,
+    analysis_processor: _analysis.ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentStore,
     report_attempt_observation_availability: _AttemptObservationAvailability,
     wait_before_attempt_observation: _AttemptObservationWait,
@@ -1414,7 +1222,7 @@ async def _run_one_lifecycle(
 
     if type(selection) is not SelectedJob:
         raise FatalRunError("selection_type")
-    if type(authority) is not RunAuthority:
+    if type(authority) is not _analysis.RunAuthority:
         raise FatalRunError("authority_type")
     feed = selection.input_facts
     selected_analysis_kind = selection.analysis_kind_ref
@@ -1552,7 +1360,7 @@ async def _run_one_lifecycle(
         f"{execution_attempt_ref=}; {started_at=}"
     )
 
-    request = AnalysisRequest(
+    request = _analysis.AnalysisRequest(
         provider_attempt_key=provider_attempt_key,
         job_input=job_input,
     )
@@ -1632,7 +1440,7 @@ async def _run_one_lifecycle(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         ) from None
-    if type(outcome) is AnalysisUnavailable:
+    if type(outcome) is _analysis.AnalysisUnavailable:
         reason = AnalysisReconciliationReason.UNAVAILABILITY_ESCAPED_RETRY_BOUNDARY
         provider_event = "analysis_retry_boundary_violation"
         event_logging.analysis_retry_boundary_violation(
@@ -1644,11 +1452,11 @@ async def _run_one_lifecycle(
             reason.value,
             reconciliation=analysis_reconciliation(reason),
         )
-    if type(outcome) is AnalysisIndeterminate:
+    if type(outcome) is _analysis.AnalysisIndeterminate:
         return analysis_reconciliation(
             AnalysisReconciliationReason.INDETERMINATE
         )
-    if type(outcome) is AnalysisSucceeded:
+    if type(outcome) is _analysis.AnalysisSucceeded:
         if outcome.result_schema_id != result_schema_id:
             reason = AnalysisReconciliationReason.RESULT_SCHEMA_NOT_ALLOWED
             raise FatalRunError(
@@ -1684,7 +1492,7 @@ async def _run_one_lifecycle(
             ),
         )
 
-    if type(outcome) is not ClassifiedAnalysisFailure:
+    if type(outcome) is not _analysis.ClassifiedAnalysisFailure:
         reason = AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
         raise FatalRunError(
             reason.value,
@@ -1693,7 +1501,7 @@ async def _run_one_lifecycle(
     failure_kind = outcome.kind
     try:
         resolved_failure = failure_policy.resolve(outcome)
-    except ControllerValueError as error:
+    except _analysis.AnalysisContractError as error:
         provider_event = "analysis_failure_policy_drift"
         event_logging.analysis_failure_policy_drift(
             f"{provider_event=}; {provider_attempt_key=}; "
@@ -1751,7 +1559,7 @@ class _InvalidProcessorAnalysisOutcome(RuntimeError):
 
 
 async def _process_while_job_is_active(
-    request: AnalysisRequest,
+    request: _analysis.AnalysisRequest,
     *,
     event_logging: ProviderEventLogging,
     implementation_ref: str,
@@ -1759,14 +1567,14 @@ async def _process_while_job_is_active(
     job_ref: str,
     execution_attempt_ref: str,
     provider_client: ProviderProtocolClient,
-    analysis_processor: ProviderAnalysisProcessor,
+    analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_observation_availability: _AttemptObservationAvailability,
     wait_before_observation: _AttemptObservationWait,
     report_analysis_availability: _AnalysisAvailability,
     wait_before_analysis_retry: _AnalysisRetryWait,
     maximum_observation_gap_seconds: float,
     progress: _BoundAttemptProgressReporter,
-) -> AnalysisRetryLoopExit:
+) -> _AnalysisRetryLoopExit:
     """Run opaque analysis only while Server A still reports an active Job.
 
     A successful read is required before work begins. During work, read loss is
@@ -1887,17 +1695,17 @@ async def _process_while_job_is_active(
 
 
 async def _process_until_available(
-    request: AnalysisRequest,
+    request: _analysis.AnalysisRequest,
     *,
     event_logging: ProviderEventLogging,
     implementation_ref: str,
     analysis_kind_ref: str,
     execution_attempt_ref: str,
-    analysis_processor: ProviderAnalysisProcessor,
+    analysis_processor: _analysis.ProviderAnalysisProcessor,
     progress: _BoundAttemptProgressReporter,
     report_availability: _AnalysisAvailability,
     wait_before_retry: _AnalysisRetryWait,
-) -> AnalysisRetryLoopExit:
+) -> _AnalysisRetryLoopExit:
     """Repeat only when the processor explicitly authorizes re-invocation.
 
     A process-root callback may decline retry pacing or availability
@@ -1927,8 +1735,8 @@ async def _process_until_available(
             )
 
     async def return_after_recovery(
-        outcome: AnalysisRetryLoopExit,
-    ) -> AnalysisRetryLoopExit:
+        outcome: _AnalysisRetryLoopExit,
+    ) -> _AnalysisRetryLoopExit:
         if unavailability_kind is None:
             return outcome
         if not await report_availability(True):
@@ -1940,7 +1748,7 @@ async def _process_until_available(
                 f"{retry_count=}; {control_stage=}; "
                 f"{implementation_ref=}; {analysis_kind_ref=}"
             )
-            return AnalysisIndeterminate()
+            return _analysis.AnalysisIndeterminate()
         await report_condition_best_effort(None)
         provider_event = "analysis_retry_recovered"
         event_logging.analysis_retry_recovered(
@@ -1957,10 +1765,10 @@ async def _process_until_available(
                 progress=progress,
             )
             if type(outcome) not in (
-                AnalysisSucceeded,
-                ClassifiedAnalysisFailure,
-                AnalysisIndeterminate,
-                AnalysisUnavailable,
+                _analysis.AnalysisSucceeded,
+                _analysis.ClassifiedAnalysisFailure,
+                _analysis.AnalysisIndeterminate,
+                _analysis.AnalysisUnavailable,
             ):
                 provider_event = "analysis_outcome_invalid"
                 event_logging.analysis_outcome_invalid(
@@ -1969,11 +1777,11 @@ async def _process_until_available(
                     f"{analysis_kind_ref=}"
                 )
                 raise _InvalidProcessorAnalysisOutcome
-            if type(outcome) is AnalysisSucceeded:
+            if type(outcome) is _analysis.AnalysisSucceeded:
                 return await return_after_recovery(outcome)
-            if type(outcome) is ClassifiedAnalysisFailure:
+            if type(outcome) is _analysis.ClassifiedAnalysisFailure:
                 return await return_after_recovery(outcome)
-            if type(outcome) is AnalysisIndeterminate:
+            if type(outcome) is _analysis.AnalysisIndeterminate:
                 return await return_after_recovery(outcome)
             if unavailability_kind is None:
                 unavailability_kind = outcome.kind
@@ -1986,7 +1794,7 @@ async def _process_until_available(
                         f"{retry_count=}; {control_stage=}; "
                         f"{implementation_ref=}; {analysis_kind_ref=}"
                     )
-                    return AnalysisIndeterminate()
+                    return _analysis.AnalysisIndeterminate()
                 await report_condition_best_effort(unavailability_kind)
                 provider_event = "analysis_retry_started"
                 event_logging.analysis_retry_started(
@@ -2016,7 +1824,7 @@ async def _process_until_available(
                     f"{retry_count=}; {control_stage=}; "
                     f"{implementation_ref=}; {analysis_kind_ref=}"
                 )
-                return AnalysisIndeterminate()
+                return _analysis.AnalysisIndeterminate()
     except asyncio.CancelledError:
         if retry_started:
             provider_event = "analysis_retry_stopped"
@@ -2194,87 +2002,6 @@ def _validate_selection(value: SelectedJob) -> None:
     _require_analysis_kind_ref(value.analysis_kind_ref)
     if type(value.created_at) is not datetime or value.created_at.tzinfo is not UTC:
         raise ControllerValueError("created_at")
-
-
-def _validate_authority(value: RunAuthority) -> None:
-    if type(value.generation) is not RunGenerationIdentity:
-        raise ControllerValueError("run_generation_type")
-    try:
-        require_result_schema_id(value.result_schema_id)
-    except AttemptOutcomeError:
-        raise ControllerValueError("result_schema_id") from None
-    try:
-        require_maximum_result_bytes(value.maximum_result_bytes)
-    except AttemptOutcomeError:
-        raise ControllerValueError("maximum_result_bytes") from None
-    if type(value.failure_policy) is not AnalysisFailurePolicy:
-        raise ControllerValueError("analysis_failure_policy_type")
-
-
-def _validate_analysis_request(value: AnalysisRequest) -> None:
-    _require_attempt_key(value.provider_attempt_key)
-    if type(value.job_input) is not VerifiedJobInput:
-        raise ControllerValueError("verified_job_input_type")
-
-
-def _validate_failure(value: AnalysisFailed) -> None:
-    try:
-        require_failure_code(value.failure_code)
-        require_failure_message(value.failure_message)
-    except AttemptOutcomeError:
-        raise ControllerValueError("invalid_analysis_failure") from None
-
-
-def _validate_classified_failure(value: ClassifiedAnalysisFailure) -> None:
-    if (
-        type(value.kind) is not str
-        or _SAFE_CODED_REASON.fullmatch(value.kind) is None
-    ):
-        raise ControllerValueError("invalid_classified_analysis_failure")
-    try:
-        if value.reported_message is not None:
-            require_failure_message(value.reported_message)
-    except AttemptOutcomeError:
-        raise ControllerValueError("invalid_classified_analysis_failure") from None
-
-
-def _validate_failure_rule(value: AnalysisFailureRule) -> None:
-    if (
-        type(value.kind) is not str
-        or _SAFE_CODED_REASON.fullmatch(value.kind) is None
-    ):
-        raise ControllerValueError("invalid_analysis_failure_rule")
-    if value.publication is not None and type(value.publication) not in {
-        AnalysisFailed,
-        ReportedFailurePublication,
-    }:
-        raise ControllerValueError("invalid_analysis_failure_publication")
-
-
-def _validate_failure_policy(value: AnalysisFailurePolicy) -> None:
-    if type(value.rules) is not tuple:
-        raise ControllerValueError("analysis_failure_policy_type")
-    if not value.rules or any(
-        type(rule) is not AnalysisFailureRule for rule in value.rules
-    ):
-        raise ControllerValueError("analysis_failure_policy_rules")
-    kinds = [rule.kind for rule in value.rules]
-    if len(kinds) != len(set(kinds)):
-        raise ControllerValueError("analysis_failure_policy_duplicate_kind")
-
-
-def _validate_success(value: AnalysisSucceeded) -> None:
-    try:
-        require_result_schema_id(value.result_schema_id)
-    except AttemptOutcomeError:
-        raise ControllerValueError("result_schema_id") from None
-    if type(value.canonical_result) is not bytes or not value.canonical_result:
-        raise ControllerValueError("invalid_analysis_result")
-
-
-def _validate_analysis_unavailability(value: AnalysisUnavailable) -> None:
-    if not is_attempt_progress_condition_code(value.kind):
-        raise ControllerValueError("invalid_analysis_unavailability")
 
 
 def _validate_terminal_evidence_fields(value: object) -> None:

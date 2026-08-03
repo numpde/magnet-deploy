@@ -8,6 +8,10 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import cast, Protocol, TypeAlias
 
+from magnet_provider.analysis_contract import (
+    AnalysisFailurePolicy,
+    RunAuthority,
+)
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
@@ -29,7 +33,6 @@ from magnet_provider.analysis_runtime import (
     require_prepared_runtime_activation,
 )
 from magnet_provider.controller import (
-    AnalysisFailurePolicy,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     CompleteReconciliationNeeded,
@@ -48,7 +51,6 @@ from magnet_provider.controller import (
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
     ReconciliationEvidence,
-    RunAuthority,
     SelectionNotAdmitted,
     SelectedJob,
     StaleSelection,

@@ -6,7 +6,7 @@ from enum import StrEnum
 from pathlib import Path
 import tomllib
 
-from magnet_provider.controller import (
+from magnet_provider.analysis_contract import (
     AnalysisFailed,
     AnalysisFailurePolicy,
     AnalysisFailureRule,

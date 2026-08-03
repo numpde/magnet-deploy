@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from magnet_provider.attempt_progress import (
-    AttemptProgressPhase,
-    AttemptProgressReporter,
-)
-from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.controller import (
+from magnet_provider.analysis_contract import (
     AnalysisOutcome,
     AnalysisRequest,
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,
 )
+from magnet_provider.attempt_progress import (
+    AttemptProgressPhase,
+    AttemptProgressReporter,
+)
+from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider_bindings.embedded_fixture.analysis_failure_policy import (
     EmbeddedFixtureFailureKind,
 )

@@ -4,7 +4,7 @@ from hashlib import sha256
 import unittest
 
 from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.controller import (
+from magnet_provider.analysis_contract import (
     AnalysisRequest,
     AnalysisSucceeded,
     ClassifiedAnalysisFailure,

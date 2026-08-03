@@ -10,11 +10,11 @@ from time import monotonic
 
 from magnet.stairway.e_01_jvae_nmrexp.client_input import Client1HNmrInput
 
-from magnet_provider.attempt_progress import AttemptProgressPhase
-from magnet_provider.controller import (
+from magnet_provider.analysis_contract import (
     AnalysisRequest,
     AnalysisSucceeded,
 )
+from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider_bindings.e_01_jvae_nmrexp.processor import E01AnalysisProcessor
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
     E01GenerationFailure,

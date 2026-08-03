@@ -2,7 +2,7 @@
 
 import unittest
 
-from magnet_provider.controller import ClassifiedAnalysisFailure
+from magnet_provider.analysis_contract import ClassifiedAnalysisFailure
 from magnet_provider_bindings.embedded_fixture.analysis_failure_policy import (
     EmbeddedFixtureFailureKind,
     POLICY_PATH,
