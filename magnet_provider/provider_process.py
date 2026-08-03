@@ -556,9 +556,9 @@ def main(
                     )
                 )
             except (
-                AnalysisImplementationPreparationStartupError
-                | InvalidAnalysisRuntimeStartupError
-                | _StartupValidationError
+                AnalysisImplementationPreparationStartupError,
+                InvalidAnalysisRuntimeStartupError,
+                _StartupValidationError,
             ) as error:
                 failure: BaseException | None = error
             except Exception:
