@@ -21,8 +21,8 @@ RUN python -B -P scripts/toml-to-bash.py strings \
         test-products/runnerless.toml implementation_manifests \
         > .runnerless-implementation-manifests \
     && test -s .runnerless-implementation-manifests \
-    && test "$(cat .runnerless-implementation-manifests)" = \
-        models/embedded_fixture/provider/deployment.toml \
+    && test "$(wc -l < .runnerless-implementation-manifests)" -eq 1 \
+    && grep -Eq '[^[:space:]]' .runnerless-implementation-manifests \
     && set -- /build \
     && while IFS= read -r manifest; do \
         project="${manifest%/provider/deployment.toml}"; \
@@ -48,7 +48,10 @@ RUN python -B -P scripts/toml-to-bash.py strings \
         test "$project" != "$manifest"; \
         inputs="$project/provider/image-inputs.txt"; \
         test -f "$manifest"; \
+        test ! -L "$manifest"; \
         test -f "$inputs"; \
+        test ! -L "$inputs"; \
+        LC_ALL=C sort -C -u -- "$inputs"; \
         mkdir -p "$stage/${manifest%/*}"; \
         cp -p "$manifest" "$stage/$manifest"; \
         : > .staged-provider-inputs; \

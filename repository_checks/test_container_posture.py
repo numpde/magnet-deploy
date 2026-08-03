@@ -62,8 +62,14 @@ class RuntimePostureTests(unittest.TestCase):
         self.assertEqual((cgroup / "cpu.max").read_text().strip(), "50000 100000")
 
     def test_fixture_install_retains_no_build_source(self) -> None:
-        self.assertEqual(tuple(Path("/build").iterdir()), ())
+        build_root = Path("/build")
+        self.assertFalse((build_root / "models/embedded_fixture").exists())
+        self.assertFalse((build_root / "test-products").exists())
         self.assertFalse(Path("/fixture-stage").exists())
+        if build_root.exists():
+            self.assertFalse(
+                any(path.is_file() for path in build_root.rglob("*"))
+            )
 
 
 class ReviewedSourcePostureTests(unittest.TestCase):
@@ -138,12 +144,24 @@ class ReviewedSourcePostureTests(unittest.TestCase):
                     imported_names.update(
                         f"{module}.{alias.name}" for alias in node.names
                     )
-                    if module == "magnet_provider" or module.startswith(
-                        "magnet_provider."
-                    ):
-                        self.assertTrue(
-                            all(not alias.name.startswith("_") for alias in node.names)
-                        )
+
+        def is_private_provider_import(imported: str) -> bool:
+            components = imported.split(".")
+            return components[0] == "magnet_provider" and any(
+                component.startswith("_") for component in components[1:]
+            )
+
+        for private_import in (
+            "magnet_provider._private_module",
+            "magnet_provider._private_module.public_name",
+            "magnet_provider.public_module._private_name",
+        ):
+            with self.subTest(private_import=private_import):
+                self.assertTrue(is_private_provider_import(private_import))
+        self.assertFalse(
+            is_private_provider_import("magnet_provider.public_module.public_name")
+        )
+
         forbidden_roots = (
             "httpx",
             "socket",
@@ -154,6 +172,10 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         for imported in imported_names:
             with self.subTest(imported=imported):
+                self.assertFalse(
+                    is_private_provider_import(imported),
+                    f"private generic provider dependency: {imported}",
+                )
                 self.assertFalse(
                     any(
                         imported == forbidden
@@ -242,6 +264,38 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         )
         self.assertFalse(
             (fixture_root / "provider-deployment-runnerless.toml").exists()
+        )
+
+    def test_fixture_product_declarations_select_expected_implementations(
+        self,
+    ) -> None:
+        fixture_root = Path(
+            "/test-suites/repository/fixtures/provider-products"
+        )
+        runnerless = tomllib.loads(
+            (fixture_root / "runnerless.toml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            runnerless,
+            {
+                "product_id": "runnerless_fixture",
+                "implementation_manifests": [
+                    "models/embedded_fixture/provider/deployment.toml"
+                ],
+            },
+        )
+        mixed = tomllib.loads(
+            (fixture_root / "mixed.toml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            mixed,
+            {
+                "product_id": "default",
+                "implementation_manifests": [
+                    "models/e_01_jvae_nmrexp/provider/deployment.toml",
+                    "models/embedded_fixture/provider/deployment.toml",
+                ],
+            },
         )
 
     def test_implementation_manifest_has_two_closed_shapes(self) -> None:
@@ -1701,11 +1755,15 @@ class ReviewedSourcePostureTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         obsolete_direct_install = "set -- . models/" + "embedded_fixture"
         self.assertNotIn(obsolete_direct_install, dockerfile)
+        self.assertNotIn("embedded_fixture", dockerfile)
         for required in (
             "repository_checks/fixtures/provider-products/runnerless.toml",
             "test-products/runnerless.toml implementation_manifests",
             'inputs="$project/provider/image-inputs.txt"',
             'cp -p "$manifest" "$stage/$manifest"',
+            'test ! -L "$manifest"',
+            'test ! -L "$inputs"',
+            'LC_ALL=C sort -C -u -- "$inputs"',
             'done < "$inputs"',
             'test -f "$stage/$project/pyproject.toml"',
             'set -- "$@" "$stage/$project"',
