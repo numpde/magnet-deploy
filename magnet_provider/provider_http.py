@@ -55,6 +55,10 @@ from magnet_provider.provider_hello import (
     parse_provider_hello_response,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_events import (
+    ServerANonSuccessResponse,
+    ServerAProblemDiagnostic,
+)
 from magnet_provider.job_feed import (
     MAX_JOB_FEED_RESPONSE_BYTES,
     JobFeedPage,
@@ -892,35 +896,18 @@ def _report_non_success_response(
 ) -> None:
     """Expose upstream diagnostics without changing the lifecycle outcome.
 
-    The API and edge permit correlation values beyond the operator log's token
-    alphabet. Their distinct reversible forms preserve ownership without
-    narrowing either upstream contract or guessing which layer answered. API
-    problem details are bounded client diagnostics and may quote request facts;
-    they are eligible only for the provider-operator diagnostic event, never
-    projection into another public response.
+    The occurrence is immediately projected from the response status, headers,
+    and validated problem. Neither the response nor the problem survives event
+    construction.
     """
 
     # Keep both records from this response on one policy snapshot. Reloading for
     # the diagnostic could split one observation across a concurrent policy change.
     event_logging = ProviderEventLogging.load()
-    response_facts = f"{http_status=}"
-    request_id = _single_header(headers, "x-request-id")
-    if request_id is not None and _is_header_safe_request_id(request_id):
-        server_a_request_instance = _api_request_instance(request_id)
-        response_facts += f"; {server_a_request_instance=}"
-    edge_request_id = _single_header(headers, "nmr-edge-request-id")
-    if edge_request_id is not None and _is_header_safe_request_id(edge_request_id):
-        edge_request_id_percent_encoded = quote(edge_request_id, safe="")
-        response_facts += f"; {edge_request_id_percent_encoded=}"
-    provider_event = "provider_endpoint_non_success_response"
-    event_logging.server_a_non_success_response(f"{provider_event=}; {response_facts}")
+    event_logging.emit(ServerANonSuccessResponse.observe(http_status, headers))
     if problem is not None and problem.diagnostic is not None:
-        api_problem_diagnostic = problem.diagnostic
-        provider_event = "provider_endpoint_problem_diagnostic"
-        event_logging.server_a_problem_diagnostic(
-            f"{provider_event=}; {response_facts}; {api_problem_diagnostic.code=}; "
-            # repr preserves freeform diagnostic text on one log line.
-            f"{api_problem_diagnostic.detail=!r}"
+        event_logging.emit(
+            ServerAProblemDiagnostic.observe(http_status, headers, problem)
         )
 
 
