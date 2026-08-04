@@ -51,36 +51,50 @@ class AttemptObservationPostureTests(unittest.TestCase):
             },
         )
 
-    def test_controller_delegates_both_observation_consumers(self) -> None:
-        tree = _parse(_PROVIDER_ROOT / "controller.py")
-        imports = {
-            alias.name: alias.asname
-            for node in tree.body
-            if isinstance(node, ast.Import)
-            for alias in node.names
-        }
-        self.assertEqual(
-            imports.get("magnet_provider.attempt_observation"),
-            "_attempt_observation",
+    def test_observation_consumers_use_the_owned_operations_once(self) -> None:
+        controller = _parse(_PROVIDER_ROOT / "controller.py")
+        terminal_delivery = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
+        controller_attributes = _module_alias_attributes(
+            controller, "_attempt_observation"
         )
+        delivery_attributes = _module_alias_attributes(
+            terminal_delivery, "_attempt_observation"
+        )
+
+        self.assertEqual(controller_attributes.count("begin_attempt_observation"), 1)
         self.assertNotIn(
-            "magnet_provider.attempt_read",
-            _imported_modules(tree),
+            "resolve_completion_conflict_as_job_cancellation",
+            controller_attributes,
         )
-        attributes = [
-            node.attr
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "_attempt_observation"
-        ]
-        self.assertEqual(attributes.count("begin_attempt_observation"), 1)
         self.assertEqual(
-            attributes.count(
+            delivery_attributes.count(
                 "resolve_completion_conflict_as_job_cancellation"
             ),
             1,
         )
+        self.assertNotIn("begin_attempt_observation", delivery_attributes)
+        for tree in (controller, terminal_delivery):
+            self.assertNotIn(
+                "magnet_provider.attempt_read",
+                _imported_modules(tree),
+            )
+
+    def test_terminal_delivery_does_not_observe_attempts_itself(self) -> None:
+        tree = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
+        self.assertFalse(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "read_execution_attempt"
+                for node in ast.walk(tree)
+            )
+        )
+        attributes = {
+            node.attr
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute)
+        }
+        self.assertTrue({"attempt_state", "job_state"}.isdisjoint(attributes))
 
     def test_analysis_lane_service_owns_only_process_callbacks(self) -> None:
         tree = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
@@ -174,6 +188,7 @@ class AttemptObservationPostureTests(unittest.TestCase):
                 "magnet_provider.controller",
                 "magnet_provider.provider_process",
                 "magnet_provider.provider_status",
+                "magnet_provider.terminal_delivery",
                 "magnet_provider.terminal_intent",
             }.isdisjoint(imported)
         )
@@ -184,10 +199,14 @@ def _parse(path: Path) -> ast.Module:
 
 
 def _production_sources() -> tuple[Path, ...]:
-    return (
-        *_PROVIDER_ROOT.glob("*.py"),
-        *(_REVIEWED_ROOT / "models").glob("**/*.py"),
-        *_PRODUCT_ROOT.glob("*.py"),
+    return tuple(
+        sorted(
+            (
+                *_PROVIDER_ROOT.glob("*.py"),
+                *(_REVIEWED_ROOT / "models").glob("**/*.py"),
+                *_PRODUCT_ROOT.glob("*.py"),
+            )
+        )
     )
 
 
@@ -207,6 +226,16 @@ def _declaration_name(node: ast.stmt) -> str | None:
         if isinstance(target, ast.Name):
             return target.id
     return None
+
+
+def _module_alias_attributes(tree: ast.AST, alias: str) -> list[str]:
+    return [
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == alias
+    ]
 
 
 def _imported_modules(tree: ast.AST) -> set[str]:
