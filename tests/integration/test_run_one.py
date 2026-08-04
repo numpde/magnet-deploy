@@ -53,7 +53,7 @@ from magnet_provider.attempt_start import (
     StartDisposition,
 )
 from magnet_provider.canonical_json import canonical_json_bytes
-from magnet_provider.controller import deliver_retained_terminal_intent, run_one
+from magnet_provider.controller import run_one
 from magnet_provider.run_outcome import (
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
@@ -110,6 +110,7 @@ from magnet_provider.terminal_intent import (
     TerminalIntentStore,
     TerminalIntentUnavailable,
 )
+from magnet_provider.terminal_delivery import deliver_retained_terminal_intent
 
 
 JOB_REF = "job:one"

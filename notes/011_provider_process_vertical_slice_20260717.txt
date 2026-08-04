@@ -51,9 +51,18 @@ Current, implemented boundaries:
   control. Implementation packages depend on this contract, not the controller.
 - `~/repos/magnet-deploy/magnet_provider/controller.py` consumes the analysis
   and provider-protocol contracts while owning one selected Job from
-  authoritative input read through attempt start and one exact terminal intent
-  through authoritative receipt or reconciliation, including retry and
-  reconciliation decisions.
+  authoritative input read through attempt start and the scientific decision
+  to prepare one exact complete or fail command. It invokes terminal delivery
+  but does not retain, deliver, parse receipts, or retire commands.
+- `~/repos/magnet-deploy/magnet_provider/attempt_observation.py` is the sole
+  authoritative Attempt reader and cancellation interpreter. The controller
+  owns the live observation task; terminal delivery uses its completion-conflict
+  cancellation operation without reading Attempts itself.
+- `~/repos/magnet-deploy/magnet_provider/terminal_delivery.py` owns durable
+  complete/fail command retention, delivery and redelivery, cumulative commit
+  uncertainty, receipt parsing, terminal reconciliation evidence, completion-
+  conflict cancellation resolution, and exact-intent retirement. Fresh
+  execution and startup recovery invoke this same owner.
 - `~/repos/magnet-deploy/magnet_provider/run_outcome.py` owns the closed result
   and reconciliation vocabulary returned by selected-Job execution. The
   controller constructs these values; the lane service consumes them.
@@ -86,7 +95,8 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/terminal_intent.py` owns the private
   store protocol hierarchy, single-slot record, crash-safe replacement,
   process-lifetime exclusion, terminal-command fingerprint, and reconstruction
-  through the existing complete/fail command types.
+  through the existing complete/fail command types. It persists commands; it
+  does not decide or deliver them.
 - `~/repos/magnet-deploy/magnet_provider/interpreter.py` owns the generic
   tool-call conversation and bounded protocol repair.
 - `~/repos/magnet-deploy/magnet_provider/openai_chat_interpreter.py` owns the

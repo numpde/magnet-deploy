@@ -486,10 +486,14 @@
             <a href="../magnet_provider/controller.py"><code>run_one(...)</code></a>
             reads one verified Job input, opens or replays its
             <a href="../../nmr-api-v1/nmr_api/provider/routes.py">Server A attempt</a>,
-            delegates analysis once, and submits complete or fail. The exact
-            terminal command is retained before its first send and survives
-            provider replacement until a bound receipt retires it; unresolved
-            or contradictory evidence becomes an explicit reconciliation fact.
+            delegates analysis once, and decides complete or fail. The exact
+            command is handed to <a href="../magnet_provider/terminal_delivery.py">terminal delivery</a>,
+            which retains it before its first send and survives provider
+            replacement until a bound receipt retires it; unresolved or
+            contradictory evidence becomes an explicit reconciliation fact.
+            Authoritative Attempt reads and cancellation interpretation belong
+            to <a href="../magnet_provider/attempt_observation.py">Attempt observation</a>,
+            not to terminal delivery or the analysis implementation.
           </p>
         </article>
         <article class="card">
@@ -797,8 +801,14 @@
             <tr>
               <td><strong><a href="../magnet_provider/controller.py">Generic controller</a></strong></td>
               <td>The durable Server A attempt and reconciliation rules are necessary even for E01, but contain no E01 meaning.</td>
-              <td>E01 chemistry must not alter delivery, idempotency, or commit-ambiguity semantics.</td>
+              <td>E01 chemistry must not alter command choice, delivery, idempotency, or commit-ambiguity semantics.</td>
               <td>Merge only if Server A lifecycle and E01 policy truly gain one owner and no second analysis component can reuse the lifecycle unchanged.</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../magnet_provider/terminal_delivery.py">Terminal delivery</a></strong></td>
+              <td>One owner retains, delivers, reconciles, redelivers, and retires exact complete/fail commands.</td>
+              <td>The controller decides the scientific command; the lane service owns startup recovery and process pacing.</td>
+              <td>Keep this as one explicit complete/fail authority; do not turn it into a terminal state-machine framework.</td>
             </tr>
             <tr>
               <td><strong>Concrete E01 processor</strong></td>

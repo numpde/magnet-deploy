@@ -26,7 +26,7 @@ _MOVED_CONTROLLER_HELPERS = frozenset(
         "_deliver_terminal",
         "_deliver_terminal_intent",
         "deliver_retained_terminal_intent",
-        "_retain_and_deliver_terminal_intent",
+        "_" + "retain_and_deliver_terminal_intent",
         "_report_terminal_store_failure",
         "_terminal_reconciliation_for_command",
     }
@@ -78,9 +78,10 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             if name is not None
         }
         self.assertTrue(_MOVED_CONTROLLER_HELPERS.isdisjoint(declared))
-        self.assertNotIn("_retain_and_deliver_terminal_intent", _all_names(
-            _parse(_PROVIDER_ROOT / "controller.py")
-        ))
+        self.assertNotIn(
+            "_" + "retain_and_deliver_terminal_intent",
+            _all_names(_parse(_PROVIDER_ROOT / "controller.py")),
+        )
 
     def test_consumers_import_one_private_module_owner(self) -> None:
         for module_name in ("controller.py", "analysis_lane_service.py"):

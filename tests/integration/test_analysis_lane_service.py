@@ -2890,7 +2890,7 @@ class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
         hold = AsyncMock(return_value=1)
         arguments = _retained_recovery_arguments(intent, status_path, stop)
         with patch(
-            "magnet_provider.controller.deliver_retained_terminal_intent",
+            "magnet_provider.terminal_delivery.deliver_retained_terminal_intent",
             new=AsyncMock(return_value=reconciliation),
         ), patch("magnet_provider.analysis_lane_service._hold", new=hold), patch(
             "magnet_provider.provider_status._replace_status"

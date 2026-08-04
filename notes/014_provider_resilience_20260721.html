@@ -746,10 +746,16 @@
               <td>A possibly committed start treated as a fresh start.</td>
             </tr>
             <tr>
-              <td><strong><a href="../magnet_provider/terminal_intent.py">Terminal intent store</a></strong></td>
-              <td>One exact canonical complete/fail command, retained before first delivery.</td>
-              <td>Fsynced state permits startup replay; the process-lifetime lock excludes a second local runtime from the same slot before new admission.</td>
+              <td><strong><a href="../magnet_provider/terminal_delivery.py">Terminal delivery</a></strong></td>
+              <td>One owner retains, delivers, reconciles, redelivers, and retires exact complete/fail commands.</td>
+              <td>The controller decides the command; startup recovery invokes this owner directly; the lane service owns process health, pacing, and holds around recovery.</td>
               <td>Interpretation, model execution, a different command, or a command bound to another provider/API origin.</td>
+            </tr>
+            <tr>
+              <td><strong><a href="../magnet_provider/terminal_intent.py">Terminal intent store</a></strong></td>
+              <td>One exact canonical complete/fail command in one crash-safe durable slot.</td>
+              <td>Fsynced state permits startup replay; the process-lifetime lock excludes a second local runtime from the same slot before new admission. The store persists and retires records but does not deliver them.</td>
+              <td>Interpretation, model execution, delivery policy, or a second command representation.</td>
             </tr>
             <tr>
               <td><strong><a href="../compose/provider.yml">Production containers</a></strong></td>

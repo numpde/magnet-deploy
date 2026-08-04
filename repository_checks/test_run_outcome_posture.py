@@ -114,7 +114,7 @@ class RunOutcomePostureTests(unittest.TestCase):
         }
         self.assertEqual(
             controller_attributes,
-            {"run_one", "deliver_retained_terminal_intent"},
+            {"run_one"},
         )
         imports = _imported_modules(tree)
         self.assertNotIn("magnet_provider.provider_http", imports)
