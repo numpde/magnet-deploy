@@ -22,6 +22,7 @@ _GENERIC_MODULES = (
     "provider_process.py",
     "provider_status.py",
     "provider_supervision.py",
+    "terminal_delivery.py",
 )
 _RUNNER_IDENTITY_NAMES = frozenset({"runner_ref", "runner_contract_id"})
 
