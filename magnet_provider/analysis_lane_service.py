@@ -12,6 +12,7 @@ import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
+import magnet_provider.terminal_delivery as _terminal_delivery
 from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy,
     RunAuthority,
@@ -617,7 +618,7 @@ async def _recover_terminal_intent(
         return await wait_after_durable_terminal_retry()
 
     try:
-        outcome = await _controller.deliver_retained_terminal_intent(
+        outcome = await _terminal_delivery.deliver_retained_terminal_intent(
             intent,
             event_logging=event_logging,
             terminal_intents=terminal_intents,
