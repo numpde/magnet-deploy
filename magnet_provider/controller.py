@@ -9,8 +9,6 @@ supplies analysis-specific interpretation and execution.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from typing import TypeAlias
 
 import magnet_provider.analysis_contract as _analysis
 import magnet_provider.attempt_observation as _attempt_observation
@@ -43,10 +41,40 @@ from magnet_provider.run_generation import (
     run_generation_fingerprint,
 )
 from magnet_provider.terminal_intent import TerminalIntentStore
-_AttemptObservationAvailability: TypeAlias = (
-    _attempt_observation.AttemptObservationAvailability
-)
-_AttemptObservationWait: TypeAlias = _attempt_observation.AttemptObservationWait
+_ANALYSIS_EXECUTION_FAILURE_PROJECTION = {
+    _analysis_execution.AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE: (
+        "progress_reporting_failure",
+        _run_outcome.AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE,
+    ),
+    _analysis_execution.AnalysisExecutionFailureReason.INVALID_OUTCOME_TYPE: (
+        "analysis_outcome_type",
+        _run_outcome.AnalysisReconciliationReason.INVALID_OUTCOME_TYPE,
+    ),
+    _analysis_execution.AnalysisExecutionFailureReason.PROCESSOR_EXCEPTION: (
+        "analysis_processor_exception",
+        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+    ),
+    _analysis_execution.AnalysisExecutionFailureReason.AVAILABILITY_CALLBACK_EXCEPTION: (
+        "analysis_processor_exception",
+        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+    ),
+    _analysis_execution.AnalysisExecutionFailureReason.AVAILABILITY_CALLBACK_RESULT: (
+        "analysis_processor_exception",
+        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+    ),
+    _analysis_execution.AnalysisExecutionFailureReason.RETRY_CALLBACK_EXCEPTION: (
+        "analysis_processor_exception",
+        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+    ),
+    _analysis_execution.AnalysisExecutionFailureReason.RETRY_CALLBACK_RESULT: (
+        "analysis_processor_exception",
+        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+    ),
+}
+if set(_ANALYSIS_EXECUTION_FAILURE_PROJECTION) != set(
+    _analysis_execution.AnalysisExecutionFailureReason
+):
+    raise RuntimeError("analysis execution failure projection is incomplete")
 
 
 async def run_one(
@@ -58,8 +86,10 @@ async def run_one(
     provider_client: _provider_protocol.ProviderProtocolClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentStore,
-    report_attempt_observation_availability: _AttemptObservationAvailability,
-    wait_before_attempt_observation: _AttemptObservationWait,
+    report_attempt_observation_availability: (
+        _attempt_observation.AttemptObservationAvailability
+    ),
+    wait_before_attempt_observation: _attempt_observation.AttemptObservationWait,
     report_analysis_availability: _analysis_execution.AnalysisAvailability,
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
     maximum_cancellation_observation_gap_seconds: float,
@@ -138,8 +168,10 @@ async def _run_one_lifecycle(
     provider_client: _provider_protocol.ProviderProtocolClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     terminal_intents: TerminalIntentStore,
-    report_attempt_observation_availability: _AttemptObservationAvailability,
-    wait_before_attempt_observation: _AttemptObservationWait,
+    report_attempt_observation_availability: (
+        _attempt_observation.AttemptObservationAvailability
+    ),
+    wait_before_attempt_observation: _attempt_observation.AttemptObservationWait,
     report_analysis_availability: _analysis_execution.AnalysisAvailability,
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
     maximum_cancellation_observation_gap_seconds: float,
@@ -349,26 +381,7 @@ async def _run_one_lifecycle(
             reconciliation=analysis_reconciliation(reason),
         ) from None
     except _analysis_execution.AnalysisExecutionError as error:
-        if error.reason == "progress_reporting_failure":
-            reason = (
-                _run_outcome.AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE
-            )
-            failure = reason.value
-        elif error.reason == "invalid_outcome_type":
-            reason = _run_outcome.AnalysisReconciliationReason.INVALID_OUTCOME_TYPE
-            failure = "analysis_outcome_type"
-        elif error.reason in (
-            "processor_exception",
-            "availability_callback_exception",
-            "availability_callback_result",
-            "retry_callback_exception",
-            "retry_callback_result",
-        ):
-            reason = _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION
-            failure = "analysis_processor_exception"
-        else:
-            reason = _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION
-            failure = "analysis_processor_exception"
+        failure, reason = _ANALYSIS_EXECUTION_FAILURE_PROJECTION[error.reason]
         raise _run_outcome.FatalRunError(
             failure,
             reconciliation=analysis_reconciliation(reason),
@@ -503,8 +516,10 @@ async def _race_analysis_with_attempt_observation(
     execution_attempt_ref: str,
     provider_client: _provider_protocol.ProviderProtocolClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
-    report_observation_availability: _AttemptObservationAvailability,
-    wait_before_observation: _AttemptObservationWait,
+    report_observation_availability: (
+        _attempt_observation.AttemptObservationAvailability
+    ),
+    wait_before_observation: _attempt_observation.AttemptObservationWait,
     report_analysis_availability: _analysis_execution.AnalysisAvailability,
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
     maximum_observation_gap_seconds: float,

@@ -58,7 +58,11 @@ Current, implemented boundaries:
   reporting, processor invocation, and the safe retry campaign for one
   immutable analysis request. The controller races that campaign against
   `attempt_observation.py`; the lane service supplies availability and pacing
-  callbacks and publishes their process-owned health effects.
+  callbacks and publishes their process-owned health effects. Progress
+  receipts are observational: invalid or drifting receipts emit unconfirmed
+  evidence without deciding the scientific lifecycle. Processor condition-port
+  failures remain execution failures; retry-condition publication is the
+  execution owner’s best-effort observation.
 - `~/repos/magnet-deploy/magnet_provider/attempt_observation.py` is the sole
   authoritative Attempt reader and cancellation interpreter. The controller
   owns the live observation task; terminal delivery uses its completion-conflict

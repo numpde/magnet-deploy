@@ -497,7 +497,10 @@
             <a href="../magnet_provider/analysis_execution.py">Analysis execution</a>
             owns progress reporting, processor invocation, and safe retry for
             the immutable request; the controller races that campaign against
-            Attempt observation.
+            Attempt observation. Progress receipts are observational: invalid
+            or drifting receipts are unconfirmed evidence, while processor
+            condition-port failures remain execution failures and retry-condition
+            publication is best-effort.
           </p>
         </article>
         <article class="card">

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TypeAlias
 
 import magnet_provider.analysis_contract as _analysis
@@ -23,10 +24,22 @@ AnalysisExecutionOutcome: TypeAlias = (
 )
 
 
+class AnalysisExecutionFailureReason(StrEnum):
+    PROGRESS_REPORTING_FAILURE = "progress_reporting_failure"
+    INVALID_OUTCOME_TYPE = "invalid_outcome_type"
+    PROCESSOR_EXCEPTION = "processor_exception"
+    AVAILABILITY_CALLBACK_EXCEPTION = "availability_callback_exception"
+    AVAILABILITY_CALLBACK_RESULT = "availability_callback_result"
+    RETRY_CALLBACK_EXCEPTION = "retry_callback_exception"
+    RETRY_CALLBACK_RESULT = "retry_callback_result"
+
+
 class AnalysisExecutionError(RuntimeError):
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: AnalysisExecutionFailureReason) -> None:
+        if type(reason) is not AnalysisExecutionFailureReason:
+            raise TypeError("reason must be AnalysisExecutionFailureReason")
         self.reason = reason
-        super().__init__(f"analysis execution failed: {reason}")
+        super().__init__(f"analysis execution failed: {reason.value}")
 
 
 class _ProgressReportingError(RuntimeError):
@@ -51,12 +64,11 @@ class _BoundAttemptProgressReporter:
     event_logging: ProviderEventLogging
     provider_attempt_key: str
     execution_attempt_ref: str
-    implementation_ref: str
-    analysis_kind_ref: str
     _state: _AttemptProgressState = field(
         default_factory=_AttemptProgressState,
         init=False,
         repr=False,
+        compare=False,
     )
 
     async def report(self, phase: _attempt_progress.AttemptProgressPhase, /) -> None:
@@ -97,19 +109,7 @@ class _BoundAttemptProgressReporter:
         if condition_code == self._state.last_attempted_condition_code:
             return
 
-        try:
-            await self._submit(command)
-        except _ProgressAdapterRaised:
-            self.event_logging.emit(
-                _events.ProgressUnconfirmed(
-                    request_provider_attempt_key=self.provider_attempt_key,
-                    execution_attempt_ref=self.execution_attempt_ref,
-                    retry_condition_code=condition_code,
-                    reason="condition_delivery_exception",
-                    implementation_ref=self.implementation_ref,
-                    analysis_kind_ref=self.analysis_kind_ref,
-                )
-            )
+        await self._submit(command)
 
     async def _submit(self, command: _attempt_progress.PreparedAttemptProgress, /) -> None:
         # Preserve intended snapshot before I/O to suppress duplicate delivery if
@@ -117,9 +117,12 @@ class _BoundAttemptProgressReporter:
         self._state.last_attempted_phase = command.phase
         self._state.last_attempted_condition_code = command.condition_code
 
+        delivery_failed = False
         try:
             delivery = await self.provider_client.report_attempt_progress(command)
         except Exception:
+            delivery_failed = True
+        if delivery_failed:
             raise _ProgressAdapterRaised
 
         if type(delivery) is bytes:
@@ -129,9 +132,9 @@ class _BoundAttemptProgressReporter:
                     command=command,
                 )
             except _attempt_progress.InvalidProgressResponse as error:
-                reason = f"invalid_progress_response:{error.reason}"
+                reason = f"invalid_response:{error.reason}"
             except _attempt_progress.ProgressResponseDrift as error:
-                reason = f"progress_response_drift:{error.reason}"
+                reason = f"response_drift:{error.reason}"
             else:
                 self.event_logging.emit(
                     _events.ProgressConfirmed(
@@ -165,10 +168,6 @@ class _BoundAttemptProgressReporter:
                 reason=reason,
             )
         )
-        if type(delivery) is bytes:
-            # Response shape is known to be invalid or drifting, both of which must
-            # fail the analysis campaign per current contract.
-            raise _ProgressReportingError
 
 
 async def execute_analysis_until_available(
@@ -184,7 +183,7 @@ async def execute_analysis_until_available(
     report_availability: AnalysisAvailability,
     wait_before_retry: AnalysisRetryWait,
 ) -> AnalysisExecutionOutcome:
-    """Run one immutable request until it resolves or requires reconciliation."""
+    """Validate and sanitize one processor-execution campaign."""
 
     if type(request) is not _analysis.AnalysisRequest:
         raise TypeError("request must be AnalysisRequest")
@@ -208,25 +207,97 @@ async def execute_analysis_until_available(
     if not callable(wait_before_retry):
         raise TypeError("wait_before_retry must be callable")
 
+    operation = _execute_analysis_until_available(
+        request,
+        event_logging=event_logging,
+        implementation_ref=implementation_ref,
+        analysis_kind_ref=analysis_kind_ref,
+        execution_attempt_ref=execution_attempt_ref,
+        provider_client=provider_client,
+        analysis_processor=analysis_processor,
+        report_availability=report_availability,
+        wait_before_retry=wait_before_retry,
+    )
+    del request, event_logging, implementation_ref, analysis_kind_ref
+    del execution_attempt_ref, provider_client, analysis_processor
+    del report_availability, wait_before_retry
+    try:
+        return await operation
+    except AnalysisExecutionError as error:
+        reason = error.reason
+    finally:
+        del operation
+    raise AnalysisExecutionError(reason) from None
+
+
+async def _report_availability(
+    callback: AnalysisAvailability,
+    available: bool,
+    /,
+) -> bool:
+    try:
+        result = await callback(available)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        raise AnalysisExecutionError(
+            AnalysisExecutionFailureReason.AVAILABILITY_CALLBACK_EXCEPTION
+        ) from None
+    if type(result) is not bool:
+        raise AnalysisExecutionError(
+            AnalysisExecutionFailureReason.AVAILABILITY_CALLBACK_RESULT
+        )
+    return result
+
+
+async def _wait_before_retry(
+    callback: AnalysisRetryWait,
+    /,
+) -> bool:
+    try:
+        result = await callback()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        raise AnalysisExecutionError(
+            AnalysisExecutionFailureReason.RETRY_CALLBACK_EXCEPTION
+        ) from None
+    if type(result) is not bool:
+        raise AnalysisExecutionError(
+            AnalysisExecutionFailureReason.RETRY_CALLBACK_RESULT
+        )
+    return result
+
+
+async def _execute_analysis_until_available(
+    request: _analysis.AnalysisRequest,
+    /,
+    *,
+    event_logging: ProviderEventLogging,
+    implementation_ref: str,
+    analysis_kind_ref: str,
+    execution_attempt_ref: str,
+    provider_client: _provider_protocol.ProviderProtocolClient,
+    analysis_processor: _analysis.ProviderAnalysisProcessor,
+    report_availability: AnalysisAvailability,
+    wait_before_retry: AnalysisRetryWait,
+) -> AnalysisExecutionOutcome:
     progress = _BoundAttemptProgressReporter(
         provider_client=provider_client,
         event_logging=event_logging,
         provider_attempt_key=request.provider_attempt_key,
         execution_attempt_ref=execution_attempt_ref,
-        implementation_ref=implementation_ref,
-        analysis_kind_ref=analysis_kind_ref,
     )
-
     unavailability_kind: str | None = None
     retry_count = 0
     retry_started = False
 
-    async def report_condition_best_effort(condition_code: str | None) -> None:
+    async def report_retry_condition_best_effort(
+        condition_code: str | None,
+    ) -> None:
         try:
             await progress.report_condition(condition_code)
         except _ProgressAdapterRaised:
-            # Condition reporting is observability-only and cannot fail the
-            # analysis seam.
             event_logging.emit(
                 _events.ProgressUnconfirmed(
                     request_provider_attempt_key=request.provider_attempt_key,
@@ -243,13 +314,7 @@ async def execute_analysis_until_available(
     ) -> AnalysisExecutionOutcome:
         if unavailability_kind is None:
             return outcome
-
-        try:
-            available = await report_availability(True)
-        except Exception:
-            raise AnalysisExecutionError("availability_callback_exception")
-        if type(available) is not bool:
-            raise AnalysisExecutionError("availability_callback_result")
+        available = await _report_availability(report_availability, True)
         if not available:
             event_logging.emit(
                 _events.AnalysisRetryStoppedByControl(
@@ -263,10 +328,9 @@ async def execute_analysis_until_available(
                 )
             )
             return _analysis.AnalysisIndeterminate()
-
-        await report_condition_best_effort(None)
+        await report_retry_condition_best_effort(None)
         event_logging.emit(
-                _events.AnalysisRetryRecovered(
+            _events.AnalysisRetryRecovered(
                 provider_attempt_key=request.provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 unavailability_kind=unavailability_kind,
@@ -289,7 +353,9 @@ async def execute_analysis_until_available(
             except _ProgressReportingError:
                 raise
             except Exception:
-                raise AnalysisExecutionError("processor_exception") from None
+                raise AnalysisExecutionError(
+                    AnalysisExecutionFailureReason.PROCESSOR_EXCEPTION
+                ) from None
 
             if type(outcome) not in (
                 _analysis.AnalysisSucceeded,
@@ -297,6 +363,7 @@ async def execute_analysis_until_available(
                 _analysis.AnalysisIndeterminate,
                 _analysis.AnalysisUnavailable,
             ):
+                del outcome
                 event_logging.emit(
                     _events.AnalysisOutcomeInvalid(
                         provider_attempt_key=request.provider_attempt_key,
@@ -305,7 +372,9 @@ async def execute_analysis_until_available(
                         analysis_kind_ref=analysis_kind_ref,
                     )
                 )
-                raise AnalysisExecutionError("invalid_outcome_type")
+                raise AnalysisExecutionError(
+                    AnalysisExecutionFailureReason.INVALID_OUTCOME_TYPE
+                )
 
             if type(outcome) is _analysis.AnalysisSucceeded:
                 return await return_after_recovery(outcome)
@@ -316,14 +385,10 @@ async def execute_analysis_until_available(
 
             if unavailability_kind is None:
                 unavailability_kind = outcome.kind
-                try:
-                    available = await report_availability(False)
-                except Exception:
-                    raise AnalysisExecutionError(
-                        "availability_callback_exception"
-                    )
-                if type(available) is not bool:
-                    raise AnalysisExecutionError("availability_callback_result")
+                available = await _report_availability(
+                    report_availability,
+                    False,
+                )
                 if not available:
                     event_logging.emit(
                         _events.AnalysisRetryStoppedByControl(
@@ -337,8 +402,7 @@ async def execute_analysis_until_available(
                         )
                     )
                     return _analysis.AnalysisIndeterminate()
-
-                await report_condition_best_effort(unavailability_kind)
+                await report_retry_condition_best_effort(unavailability_kind)
                 event_logging.emit(
                     _events.AnalysisRetryStarted(
                         provider_attempt_key=request.provider_attempt_key,
@@ -352,7 +416,7 @@ async def execute_analysis_until_available(
             elif unavailability_kind != outcome.kind:
                 previous_unavailability_kind = unavailability_kind
                 unavailability_kind = outcome.kind
-                await report_condition_best_effort(unavailability_kind)
+                await report_retry_condition_best_effort(unavailability_kind)
                 event_logging.emit(
                     _events.AnalysisRetryKindChanged(
                         provider_attempt_key=request.provider_attempt_key,
@@ -366,12 +430,7 @@ async def execute_analysis_until_available(
                 )
 
             retry_count += 1
-            try:
-                keep_retrying = await wait_before_retry()
-            except Exception:
-                raise AnalysisExecutionError("retry_callback_exception")
-            if type(keep_retrying) is not bool:
-                raise AnalysisExecutionError("retry_callback_result")
+            keep_retrying = await _wait_before_retry(wait_before_retry)
             if not keep_retrying:
                 event_logging.emit(
                     _events.AnalysisRetryStoppedByControl(
@@ -386,7 +445,9 @@ async def execute_analysis_until_available(
                 )
                 return _analysis.AnalysisIndeterminate()
     except _ProgressReportingError:
-        raise AnalysisExecutionError("progress_reporting_failure")
+        raise AnalysisExecutionError(
+            AnalysisExecutionFailureReason.PROGRESS_REPORTING_FAILURE
+        ) from None
     except asyncio.CancelledError:
         if retry_started:
             event_logging.emit(
