@@ -94,14 +94,7 @@ TerminalDeliveryOutcome: TypeAlias = (
 )
 
 
-class ProviderProtocolClient(Protocol):
-    """Expose typed provider-API effects without transport-specific policy.
-
-    Mutation methods preserve whether failed delivery was proven not committed
-    or may have committed; lifecycle control cannot recover that fact from an
-    undifferentiated exception.
-    """
-
+class ProviderJobInputClient(Protocol):
     async def read_job_input(
         self,
         *,
@@ -114,6 +107,7 @@ class ProviderProtocolClient(Protocol):
         | ProviderProtocolFailure
     ): ...
 
+class ProviderAttemptStartClient(Protocol):
     async def start_attempt(
         self,
         command: PreparedAttemptStart,
@@ -126,6 +120,7 @@ class ProviderProtocolClient(Protocol):
         | ProviderProtocolFailure
     ): ...
 
+class ProviderAttemptReadClient(Protocol):
     async def read_execution_attempt(
         self,
         execution_attempt_ref: str,
@@ -137,6 +132,7 @@ class ProviderProtocolClient(Protocol):
         | ProviderProtocolFailure
     ): ...
 
+class ProviderAttemptProgressClient(Protocol):
     async def report_attempt_progress(
         self,
         command: PreparedAttemptProgress,
@@ -152,6 +148,7 @@ class ProviderProtocolClient(Protocol):
 
         ...
 
+class ProviderTerminalMutationClient(Protocol):
     async def complete_attempt(
         self,
         command: PreparedAttemptComplete,
@@ -165,18 +162,80 @@ class ProviderProtocolClient(Protocol):
     ) -> TerminalDeliveryOutcome: ...
 
 
+class ProviderProtocolClient(
+    ProviderJobInputClient,
+    ProviderAttemptStartClient,
+    ProviderAttemptReadClient,
+    ProviderAttemptProgressClient,
+    ProviderTerminalMutationClient,
+    Protocol,
+):
+    """Complete Server A port required by one selected-Job lifecycle."""
+
+
+def _require_ports(value: object, ports: tuple[str, ...]) -> object:
+    if any(not callable(getattr(value, port, None)) for port in ports):
+        raise TypeError("provider protocol client ports are invalid")
+    return value
+
+
+def require_provider_job_input_client(
+    value: object,
+    /,
+) -> ProviderJobInputClient:
+    return cast(
+        ProviderJobInputClient,
+        _require_ports(value, ("read_job_input",)),
+    )
+
+
+def require_provider_attempt_start_client(
+    value: object,
+    /,
+) -> ProviderAttemptStartClient:
+    return cast(
+        ProviderAttemptStartClient,
+        _require_ports(value, ("start_attempt",)),
+    )
+
+
+def require_provider_attempt_read_client(
+    value: object,
+    /,
+) -> ProviderAttemptReadClient:
+    return cast(
+        ProviderAttemptReadClient,
+        _require_ports(value, ("read_execution_attempt",)),
+    )
+
+
+def require_provider_attempt_progress_client(
+    value: object,
+    /,
+) -> ProviderAttemptProgressClient:
+    return cast(
+        ProviderAttemptProgressClient,
+        _require_ports(value, ("report_attempt_progress",)),
+    )
+
+
+def require_provider_terminal_mutation_client(
+    value: object,
+    /,
+) -> ProviderTerminalMutationClient:
+    return cast(
+        ProviderTerminalMutationClient,
+        _require_ports(value, ("complete_attempt", "fail_attempt")),
+    )
+
+
 def require_provider_protocol_client(
     value: object,
     /,
 ) -> ProviderProtocolClient:
-    for port in (
-        "read_job_input",
-        "start_attempt",
-        "read_execution_attempt",
-        "report_attempt_progress",
-        "complete_attempt",
-        "fail_attempt",
-    ):
-        if not callable(getattr(value, port, None)):
-            raise TypeError("provider protocol client ports are invalid")
+    require_provider_job_input_client(value)
+    require_provider_attempt_start_client(value)
+    require_provider_attempt_read_client(value)
+    require_provider_attempt_progress_client(value)
+    require_provider_terminal_mutation_client(value)
     return cast(ProviderProtocolClient, value)

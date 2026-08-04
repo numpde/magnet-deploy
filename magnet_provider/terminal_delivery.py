@@ -10,13 +10,12 @@ store discovery, or process shutdown.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import TypeAlias
+from typing import Protocol, TypeAlias, cast
 
 import magnet_provider.attempt_observation as _attempt_observation
 import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
-from magnet_provider.provider_protocol import require_provider_protocol_client
 from magnet_provider.attempt_outcome import (
     AttemptCompleteReceipt,
     AttemptFailReceipt,
@@ -46,6 +45,23 @@ TerminalIntentStoreRetryWait: TypeAlias = Callable[
     [TerminalIntentUnavailable], Awaitable[bool]
 ]
 TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
+
+
+class TerminalDeliveryProviderClient(
+    _provider_protocol.ProviderTerminalMutationClient,
+    _provider_protocol.ProviderAttemptReadClient,
+    Protocol,
+):
+    """Server A capabilities required by complete/fail terminal delivery."""
+
+
+def require_terminal_delivery_provider_client(
+    value: object,
+    /,
+) -> TerminalDeliveryProviderClient:
+    _provider_protocol.require_provider_terminal_mutation_client(value)
+    _provider_protocol.require_provider_attempt_read_client(value)
+    return cast(TerminalDeliveryProviderClient, value)
 
 
 _TerminalDeliveryCall: TypeAlias = Callable[
@@ -170,7 +186,7 @@ async def _deliver_terminal_intent(
     intent: TerminalIntent,
     *,
     event_logging: ProviderEventLogging,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: TerminalDeliveryProviderClient,
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: TerminalRedeliveryWait,
 ) -> _run_outcome.TerminalIntentOutcome:
@@ -373,7 +389,7 @@ async def deliver_retained_terminal_intent(
     *,
     event_logging: ProviderEventLogging,
     terminal_intents: TerminalIntentStore,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: TerminalDeliveryProviderClient,
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: TerminalRedeliveryWait,
     wait_before_retirement_retry: TerminalIntentStoreRetryWait,
@@ -383,7 +399,7 @@ async def deliver_retained_terminal_intent(
     if type(intent) is not TerminalIntent:
         raise _run_outcome.FatalRunError("terminal_intent_type")
     require_terminal_intent_store(terminal_intents)
-    require_provider_protocol_client(provider_client)
+    provider_client = require_terminal_delivery_provider_client(provider_client)
     if type(prior_delivery_commit_possible) is not bool:
         raise _run_outcome.FatalRunError(
             "terminal_delivery_prior_commit_possible_type"
@@ -461,7 +477,7 @@ async def retain_and_deliver_terminal_command(
     provider_attempt_key: str,
     job_ref: str,
     command: TerminalCommand,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: TerminalDeliveryProviderClient,
     wait_before_retention_retry: TerminalIntentStoreRetryWait,
     wait_before_redelivery: TerminalRedeliveryWait,
     wait_before_retirement_retry: TerminalIntentStoreRetryWait,
@@ -469,7 +485,7 @@ async def retain_and_deliver_terminal_command(
     """Retain an exact complete/fail command before its first delivery."""
 
     require_terminal_intent_store(terminal_intents)
-    require_provider_protocol_client(provider_client)
+    provider_client = require_terminal_delivery_provider_client(provider_client)
     if not is_terminal_command(command):
         raise _run_outcome.FatalRunError("terminal_intent_command_type")
     _require_callable_callbacks(

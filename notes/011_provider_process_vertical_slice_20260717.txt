@@ -62,11 +62,14 @@ Current, implemented boundaries:
   receipts are observational: invalid or drifting receipts emit unconfirmed
   evidence without deciding the scientific lifecycle. Processor condition-port
   failures remain execution failures; retry-condition publication is the
-  execution owner’s best-effort observation.
+  execution owner’s best-effort observation. This campaign consumes only the
+  narrow Attempt-progress provider port; Attempt reads and terminal mutations
+  are supplied through their owning campaign ports rather than a copied client.
 - `~/repos/magnet-deploy/magnet_provider/attempt_observation.py` is the sole
   authoritative Attempt reader and cancellation interpreter. The controller
   owns the live observation task; terminal delivery uses its completion-conflict
-  cancellation operation without reading Attempts itself.
+  cancellation operation without reading Attempts itself. It consumes only the
+  narrow Attempt-read provider port.
 - `~/repos/magnet-deploy/magnet_provider/terminal_delivery.py` owns durable
   complete/fail command retention, delivery and redelivery, cumulative commit
   uncertainty, receipt parsing, terminal reconciliation evidence, completion-

@@ -17,7 +17,18 @@ from magnet_provider.provider_protocol import (
     ProviderProtocolContractError,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
+    ProviderProtocolClient,
+    ProviderJobInputClient,
+    ProviderAttemptStartClient,
+    ProviderAttemptReadClient,
+    ProviderAttemptProgressClient,
+    ProviderTerminalMutationClient,
     TerminalDeliveryOutcome,
+    require_provider_job_input_client,
+    require_provider_attempt_start_client,
+    require_provider_attempt_read_client,
+    require_provider_attempt_progress_client,
+    require_provider_terminal_mutation_client,
     require_provider_protocol_client,
 )
 
@@ -131,3 +142,36 @@ class ProviderProtocolClientTests(unittest.TestCase):
                         ports[port] = invalid
                     with self.assertRaises(TypeError):
                         require_provider_protocol_client(SimpleNamespace(**ports))
+
+    def test_narrow_validators_own_only_their_ports(self) -> None:
+        cases = (
+            (ProviderJobInputClient, require_provider_job_input_client, ("read_job_input",)),
+            (ProviderAttemptStartClient, require_provider_attempt_start_client, ("start_attempt",)),
+            (ProviderAttemptReadClient, require_provider_attempt_read_client, ("read_execution_attempt",)),
+            (ProviderAttemptProgressClient, require_provider_attempt_progress_client, ("report_attempt_progress",)),
+            (ProviderTerminalMutationClient, require_provider_terminal_mutation_client, ("complete_attempt", "fail_attempt")),
+        )
+        for _protocol, validator, owned in cases:
+            with self.subTest(owned=owned):
+                client = SimpleNamespace(**{name: Mock() for name in owned})
+                self.assertIs(validator(client), client)
+                for name in owned:
+                    getattr(client, name).assert_not_called()
+                for name in self._PORTS:
+                    if name not in owned:
+                        broken = SimpleNamespace(**{owned_name: Mock() for owned_name in owned})
+                        setattr(broken, name, object())
+                        self.assertIs(validator(broken), broken)
+
+    def test_complete_protocol_is_pure_composition(self) -> None:
+        self.assertTrue(
+            not set(self._PORTS).intersection(ProviderProtocolClient.__dict__)
+        )
+        for port in (
+            ProviderJobInputClient,
+            ProviderAttemptStartClient,
+            ProviderAttemptReadClient,
+            ProviderAttemptProgressClient,
+            ProviderTerminalMutationClient,
+        ):
+            self.assertIn(port, ProviderProtocolClient.__mro__)

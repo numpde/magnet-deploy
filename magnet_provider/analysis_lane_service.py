@@ -519,7 +519,7 @@ async def _recover_terminal_intent(
     *,
     identity: AnalysisImplementationIdentity,
     terminal_intents: TerminalIntentRecoveryStore,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: _terminal_delivery.TerminalDeliveryProviderClient,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     poll_interval: float,

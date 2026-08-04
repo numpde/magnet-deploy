@@ -135,7 +135,7 @@ class RunningAttemptObservation:
 
 async def begin_attempt_observation(
     *,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderAttemptReadClient,
     execution_attempt_ref: str,
     job_ref: str,
     report_availability: AttemptObservationAvailability,
@@ -144,6 +144,9 @@ async def begin_attempt_observation(
 ) -> RunningAttemptObservation | ClosedAttemptObservation:
     """Require one active snapshot, then observe until the lifecycle closes."""
 
+    provider_client = _provider_protocol.require_provider_attempt_read_client(
+        provider_client
+    )
     _require_maximum_gap(maximum_observation_gap_seconds)
     initial_read_unavailable = False
     initial_deadline = (
@@ -194,12 +197,15 @@ async def begin_attempt_observation(
 
 async def resolve_completion_conflict_as_job_cancellation(
     *,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderAttemptReadClient,
     execution_attempt_ref: str,
     job_ref: str,
 ) -> JobCancellationObserved | None:
     """Resolve only an authoritative late-cancellation cause for completion."""
 
+    provider_client = _provider_protocol.require_provider_attempt_read_client(
+        provider_client
+    )
     observation = await _read_attempt_observation(
         provider_client=provider_client,
         execution_attempt_ref=execution_attempt_ref,
@@ -214,7 +220,7 @@ async def resolve_completion_conflict_as_job_cancellation(
 
 async def _observe_attempt(
     *,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderAttemptReadClient,
     execution_attempt_ref: str,
     job_ref: str,
     report_availability: AttemptObservationAvailability,
@@ -256,7 +262,7 @@ async def _observe_attempt(
 
 async def _read_attempt_observation(
     *,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderAttemptReadClient,
     execution_attempt_ref: str,
     job_ref: str,
 ) -> _AttemptObservation | None:

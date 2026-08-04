@@ -70,6 +70,10 @@ _ANALYSIS_EXECUTION_FAILURE_PROJECTION = {
         "analysis_processor_exception",
         _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
     ),
+    _analysis_execution.AnalysisExecutionFailureReason.UNEXPECTED_INTERNAL_EXCEPTION: (
+        "analysis_processor_exception",
+        _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
+    ),
 }
 if set(_ANALYSIS_EXECUTION_FAILURE_PROJECTION) != set(
     _analysis_execution.AnalysisExecutionFailureReason

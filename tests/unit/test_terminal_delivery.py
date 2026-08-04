@@ -180,15 +180,6 @@ class _Protocol:
         self.fail_commands: list[PreparedAttemptFail] = []
         self.attempt_reads: list[str] = []
 
-    async def read_job_input(self, **_kwargs: object) -> object:
-        raise AssertionError("job input was not expected")
-
-    async def start_attempt(self, _command: object) -> object:
-        raise AssertionError("attempt start was not expected")
-
-    async def report_attempt_progress(self, _command: object) -> object:
-        raise AssertionError("progress was not expected")
-
     async def complete_attempt(self, command: PreparedAttemptComplete, /) -> object:
         self.calls.append("complete")
         self.complete_commands.append(command)

@@ -32,6 +32,7 @@ class AnalysisExecutionFailureReason(StrEnum):
     AVAILABILITY_CALLBACK_RESULT = "availability_callback_result"
     RETRY_CALLBACK_EXCEPTION = "retry_callback_exception"
     RETRY_CALLBACK_RESULT = "retry_callback_result"
+    UNEXPECTED_INTERNAL_EXCEPTION = "unexpected_internal_exception"
 
 
 class AnalysisExecutionError(RuntimeError):
@@ -60,7 +61,7 @@ class _AttemptProgressState:
 class _BoundAttemptProgressReporter:
     """Bind progress commands to one immutable attempt."""
 
-    provider_client: _provider_protocol.ProviderProtocolClient
+    provider_client: _provider_protocol.ProviderAttemptProgressClient
     event_logging: ProviderEventLogging
     provider_attempt_key: str
     execution_attempt_ref: str
@@ -178,7 +179,7 @@ async def execute_analysis_until_available(
     implementation_ref: str,
     analysis_kind_ref: str,
     execution_attempt_ref: str,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderAttemptProgressClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_availability: AnalysisAvailability,
     wait_before_retry: AnalysisRetryWait,
@@ -199,7 +200,7 @@ async def execute_analysis_until_available(
     analysis_processor = _analysis.require_provider_analysis_processor(
         analysis_processor
     )
-    provider_client = _provider_protocol.require_provider_protocol_client(
+    provider_client = _provider_protocol.require_provider_attempt_progress_client(
         provider_client
     )
     if not callable(report_availability):
@@ -225,6 +226,8 @@ async def execute_analysis_until_available(
         return await operation
     except AnalysisExecutionError as error:
         reason = error.reason
+    except Exception:
+        reason = AnalysisExecutionFailureReason.UNEXPECTED_INTERNAL_EXCEPTION
     finally:
         del operation
     raise AnalysisExecutionError(reason) from None
@@ -277,7 +280,7 @@ async def _execute_analysis_until_available(
     implementation_ref: str,
     analysis_kind_ref: str,
     execution_attempt_ref: str,
-    provider_client: _provider_protocol.ProviderProtocolClient,
+    provider_client: _provider_protocol.ProviderAttemptProgressClient,
     analysis_processor: _analysis.ProviderAnalysisProcessor,
     report_availability: AnalysisAvailability,
     wait_before_retry: AnalysisRetryWait,

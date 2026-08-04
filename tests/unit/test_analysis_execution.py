@@ -22,6 +22,8 @@ from magnet_provider.attempt_progress import (
 from magnet_provider.analysis_kind_ref import is_analysis_kind_ref
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.provider_event_logging import ProviderEventLogging
+import magnet_provider.provider_event_logging as _event_logging
+import magnet_provider.provider_events as _events
 from magnet_provider.provider_protocol import ProviderProtocolClient
 
 _PROVIDER_ATTEMPT_KEY = "provider:attempt:analysis-exec"
@@ -90,15 +92,6 @@ class _ProtocolClient:
         self.progress_outcomes = list(progress_outcomes)
         self.progress_index = 0
 
-    async def read_job_input(self, **_kwargs: object) -> object:
-        raise AssertionError("unexpected")
-
-    async def start_attempt(self, _command: object) -> object:
-        raise AssertionError("unexpected")
-
-    async def read_execution_attempt(self, _execution_attempt_ref: str, /) -> object:
-        raise AssertionError("unexpected")
-
     async def report_attempt_progress(
         self,
         command: PreparedAttemptProgress,
@@ -112,12 +105,6 @@ class _ProtocolClient:
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
-
-    async def complete_attempt(self, _command: object) -> object:
-        raise AssertionError("unexpected")
-
-    async def fail_attempt(self, _command: object) -> object:
-        raise AssertionError("unexpected")
 
 
 class _Processor:
@@ -697,6 +684,47 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TypeError):
             _analysis_execution.AnalysisExecutionError("processor_exception")  # type: ignore[arg-type]
 
+    async def test_event_destination_failure_is_sanitized(self) -> None:
+        calls = 0
+
+        def failing_destination(_message: str) -> None:
+            nonlocal calls
+            calls += 1
+            raise RuntimeError("private destination text")
+
+        logging_snapshot = ProviderEventLogging(
+            _destinations={
+                event_type: (
+                    failing_destination
+                    if event_type is _events.AnalysisRetryStarted
+                    else (lambda _message: None)
+                )
+                for event_type in _event_logging._DEFAULT_EVENT_LEVELS
+            }
+        )
+        with self.assertRaises(_analysis_execution.AnalysisExecutionError) as caught:
+            await _analysis_execution.execute_analysis_until_available(
+                _analysis_request(),
+                event_logging=logging_snapshot,
+                implementation_ref=_IMPLEMENTATION_REF,
+                analysis_kind_ref=_ANALYSIS_KIND_REF,
+                execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
+                provider_client=_ProtocolClient([]),
+                analysis_processor=_Processor(
+                    [],
+                    (_analysis_contract.AnalysisUnavailable("interpreter_unavailable"),),
+                ),
+                report_availability=lambda _available: _async_true(),
+                wait_before_retry=lambda: _async_true(),
+            )
+        self.assertEqual(
+            caught.exception.reason,
+            _analysis_execution.AnalysisExecutionFailureReason.UNEXPECTED_INTERNAL_EXCEPTION,
+        )
+        self.assertEqual(calls, 1)
+        self.assertNotIn("private destination text", repr(caught.exception))
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertIsNone(caught.exception.__context__)
     async def test_callback_validation_and_non_boolean_results(self) -> None:
         processor = _Processor(
             [],
@@ -907,3 +935,7 @@ if __name__ == "__main__":
     import unittest
 
     unittest.main()
+
+
+async def _async_true() -> bool:
+    return True
