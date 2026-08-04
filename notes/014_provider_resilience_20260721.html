@@ -728,9 +728,9 @@
               <td>A second Attempt, a Server A failure mutation, or generic endpoint policy.</td>
             </tr>
             <tr>
-              <td><strong><a href="../magnet_provider/controller.py">One-Job controller</a></strong></td>
+              <td><strong><a href="../magnet_provider/analysis_execution.py">Analysis execution</a></strong></td>
               <td>The immutable <code>AnalysisRequest</code> inside the already-started, concurrently observed Attempt.</td>
-              <td><code>AnalysisUnavailable</code> authorizes another processor invocation; the injected lane-service callback publishes local degradation. Progress phases are coalesced.</td>
+              <td><code>AnalysisUnavailable</code> authorizes another processor invocation; the injected lane-service callbacks publish local degradation and pace retry. Progress phases are coalesced, while the controller owns the race against Attempt observation.</td>
               <td>A fresh Attempt or an API failure for the interpreter's operational outage.</td>
             </tr>
             <tr>

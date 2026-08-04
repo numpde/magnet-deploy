@@ -3347,7 +3347,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         client = _ProtocolScript(calls)
 
         with patch(
-            "magnet_provider.controller._process_while_job_is_active",
+            "magnet_provider.controller._race_analysis_with_attempt_observation",
             new=AsyncMock(
                 return_value=AnalysisUnavailable("interpreter_unavailable")
             ),
@@ -3570,98 +3570,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             EXECUTION_ATTEMPT_REF,
         )
         self.assertIs(event_facts[-1]["receipt.replayed"], False)
-
-    async def test_remote_progress_failures_do_not_replace_analysis(self) -> None:
-        class ProgressingProcessor(_AnalysisScript):
-            async def process(
-                self,
-                request: AnalysisRequest,
-                /,
-                *,
-                progress: AttemptProgressReporter,
-            ) -> ClassifiedAnalysisFailure:
-                self._calls.append("analysis.process")
-                await progress.report(AttemptProgressPhase.PREPARING)
-                return ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE)
-
-        cases = (
-            (
-                canonical_json_bytes({}),
-                "invalid_response:invalid_response_shape",
-            ),
-            ("drift", "response_drift:execution_attempt_ref_mismatch"),
-            (
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                "delivery_unavailable:commit_possible",
-            ),
-            (ExecutionAttemptNotFound(), "attempt_not_found"),
-            (ExecutionAttemptConflict(), "attempt_conflict"),
-            (
-                ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                ),
-                "protocol:authentication_failed:proven_not_committed",
-            ),
-        )
-        for scripted_outcome, expected_reason in cases:
-            with self.subTest(reason=expected_reason):
-                calls: list[str] = []
-
-                class ProgressClient(_ProtocolScript):
-                    async def report_attempt_progress(
-                        self,
-                        command: PreparedAttemptProgress,
-                        /,
-                    ) -> object:
-                        self._calls.append(
-                            f"attempt.progress:{command.phase.value}"
-                        )
-                        if scripted_outcome == "drift":
-                            return _drifting_progress_response(command)
-                        return scripted_outcome
-
-                client = ProgressClient(calls)
-                with self.assertLogs(
-                    "magnet_provider",
-                    level="WARNING",
-                ) as logs:
-                    result = await self._run_one(
-                        _selection(),
-                        authority=_authority(),
-                        provider_client=client,
-                        analysis_processor=ProgressingProcessor(
-                            calls,
-                            AnalysisIndeterminate(),
-                        ),
-                    )
-
-                self.assertIs(type(result), AttemptFailReceipt)
-                self.assertEqual(
-                    calls,
-                    [
-                        "input.read",
-                        "attempt.start",
-                        "analysis.process",
-                        "attempt.progress:preparing",
-                        "attempt.fail",
-                    ],
-                )
-                message = logs.records[0].getMessage()
-                expected_attempt_key = client.start_commands[0].provider_attempt_key
-                self.assertEqual(
-                    _structured_event_facts(message),
-                    {
-                        "provider_event": "progress_unconfirmed",
-                        "self.provider_attempt_key": expected_attempt_key,
-                        "self.execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-                        "command.phase.value": "preparing",
-                        "command.condition_code": None,
-                        "reason": expected_reason,
-                    },
-                )
 
     async def test_progress_methods_submit_complete_retained_snapshots(self) -> None:
         calls: list[str] = []

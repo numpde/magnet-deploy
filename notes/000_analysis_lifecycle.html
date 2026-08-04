@@ -494,6 +494,10 @@
             Authoritative Attempt reads and cancellation interpretation belong
             to <a href="../magnet_provider/attempt_observation.py">Attempt observation</a>,
             not to terminal delivery or the analysis implementation.
+            <a href="../magnet_provider/analysis_execution.py">Analysis execution</a>
+            owns progress reporting, processor invocation, and safe retry for
+            the immutable request; the controller races that campaign against
+            Attempt observation.
           </p>
         </article>
         <article class="card">

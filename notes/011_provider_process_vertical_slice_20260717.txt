@@ -54,6 +54,11 @@ Current, implemented boundaries:
   authoritative input read through attempt start and the scientific decision
   to prepare one exact complete or fail command. It invokes terminal delivery
   but does not retain, deliver, parse receipts, or retire commands.
+- `~/repos/magnet-deploy/magnet_provider/analysis_execution.py` owns progress
+  reporting, processor invocation, and the safe retry campaign for one
+  immutable analysis request. The controller races that campaign against
+  `attempt_observation.py`; the lane service supplies availability and pacing
+  callbacks and publishes their process-owned health effects.
 - `~/repos/magnet-deploy/magnet_provider/attempt_observation.py` is the sole
   authoritative Attempt reader and cancellation interpreter. The controller
   owns the live observation task; terminal delivery uses its completion-conflict
