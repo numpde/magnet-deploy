@@ -180,6 +180,15 @@ class _Protocol:
         self.fail_commands: list[PreparedAttemptFail] = []
         self.attempt_reads: list[str] = []
 
+    async def read_job_input(self, **_kwargs: object) -> object:
+        raise AssertionError("job input was not expected")
+
+    async def start_attempt(self, _command: object) -> object:
+        raise AssertionError("attempt start was not expected")
+
+    async def report_attempt_progress(self, _command: object) -> object:
+        raise AssertionError("progress was not expected")
+
     async def complete_attempt(self, command: PreparedAttemptComplete, /) -> object:
         self.calls.append("complete")
         self.complete_commands.append(command)
@@ -214,6 +223,164 @@ async def _unexpected_redelivery() -> bool:
 
 
 class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_campaign_inputs_are_validated_before_effects(self) -> None:
+        calls: list[str] = []
+        store = _MemoryStore(calls)
+        client = _Protocol(calls)
+
+        with self.assertRaises(FatalRunError) as raised:
+            await retain_and_deliver_terminal_command(
+                event_logging=ProviderEventLogging.load(),
+                terminal_intents=store,
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                job_ref=JOB_REF,
+                command=object(),  # type: ignore[arg-type]
+                provider_client=client,
+                wait_before_retention_retry=_unexpected_store_retry,
+                wait_before_redelivery=_unexpected_redelivery,
+                wait_before_retirement_retry=_unexpected_store_retry,
+            )
+
+        self.assertEqual(raised.exception.reason, "terminal_intent_command_type")
+        self.assertEqual(calls, [])
+
+        with self.assertRaises(FatalRunError) as raised:
+            await deliver_retained_terminal_intent(
+                TerminalIntent(
+                    server_a_origin="https://server-a.test",
+                    provider_ref=PROVIDER_REF,
+                    provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                    job_ref=JOB_REF,
+                    command=_complete_command(),
+                ),
+                event_logging=ProviderEventLogging.load(),
+                terminal_intents=store,
+                provider_client=client,
+                prior_delivery_commit_possible=1,  # type: ignore[arg-type]
+                wait_before_redelivery=_unexpected_redelivery,
+                wait_before_retirement_retry=_unexpected_store_retry,
+            )
+
+        self.assertEqual(
+            raised.exception.reason,
+            "terminal_delivery_prior_commit_possible_type",
+        )
+        self.assertEqual(calls, [])
+
+    async def test_malformed_retention_result_is_not_delivered(self) -> None:
+        calls: list[str] = []
+
+        class MalformedStore(_MemoryStore):
+            def retain(self, **_kwargs: object) -> object:
+                self.calls.append("retain")
+                return object()
+
+        store = MalformedStore(calls)
+        client = _Protocol(calls)
+        with self.assertRaises(FatalRunError) as raised:
+            await retain_and_deliver_terminal_command(
+                event_logging=ProviderEventLogging.load(),
+                terminal_intents=store,
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                job_ref=JOB_REF,
+                command=_complete_command(),
+                provider_client=client,
+                wait_before_retention_retry=_unexpected_store_retry,
+                wait_before_redelivery=_unexpected_redelivery,
+                wait_before_retirement_retry=_unexpected_store_retry,
+            )
+
+        self.assertEqual(raised.exception.reason, "terminal_intent_retention_result")
+        self.assertIs(type(raised.exception.reconciliation), CompleteReconciliationNeeded)
+        self.assertEqual(calls, ["retain"])
+
+    async def test_retry_decisions_require_exact_booleans(self) -> None:
+        calls: list[str] = []
+        store = _MemoryStore(calls)
+        store.retain_failures.append(
+            TerminalIntentUnavailable(operation="retain", reason="busy")
+        )
+
+        async def invalid_retention(_error: TerminalIntentUnavailable) -> object:
+            return 1
+
+        with self.assertRaises(FatalRunError) as raised:
+            await retain_and_deliver_terminal_command(
+                event_logging=ProviderEventLogging.load(),
+                terminal_intents=store,
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                job_ref=JOB_REF,
+                command=_complete_command(),
+                provider_client=_Protocol(calls),
+                wait_before_retention_retry=invalid_retention,  # type: ignore[arg-type]
+                wait_before_redelivery=_unexpected_redelivery,
+                wait_before_retirement_retry=_unexpected_store_retry,
+            )
+        self.assertEqual(
+            raised.exception.reason,
+            "terminal_intent_retention_retry_result",
+        )
+        self.assertIs(type(raised.exception.reconciliation), CompleteReconciliationNeeded)
+
+        store = _MemoryStore(calls)
+        client = _Protocol(
+            calls,
+            complete=(ExecutionAttemptUnavailable(ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),),
+        )
+
+        async def invalid_redelivery() -> object:
+            return "yes"
+
+        with self.assertRaises(FatalRunError) as raised:
+            await retain_and_deliver_terminal_command(
+                event_logging=ProviderEventLogging.load(),
+                terminal_intents=store,
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                job_ref=JOB_REF,
+                command=_complete_command(),
+                provider_client=client,
+                wait_before_retention_retry=_unexpected_store_retry,
+                wait_before_redelivery=invalid_redelivery,  # type: ignore[arg-type]
+                wait_before_retirement_retry=_unexpected_store_retry,
+            )
+        self.assertEqual(raised.exception.reason, "terminal_redelivery_retry_result")
+        self.assertIs(type(raised.exception.reconciliation), CompleteReconciliationNeeded)
+        self.assertIs(
+            raised.exception.reconciliation.reason,
+            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+        )
+
+        store = _MemoryStore(calls)
+        store.clear_failures.append(
+            TerminalIntentUnavailable(operation="clear", reason="busy")
+        )
+        intent = store.retain(
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            job_ref=JOB_REF,
+            command=_fail_command(),
+        )
+        client = _Protocol(calls, fail=(_fail_response(),))
+
+        async def invalid_retirement(_error: TerminalIntentUnavailable) -> object:
+            return None
+
+        with self.assertRaises(FatalRunError) as raised:
+            await deliver_retained_terminal_intent(
+                intent,
+                event_logging=ProviderEventLogging.load(),
+                terminal_intents=store,
+                provider_client=client,
+                prior_delivery_commit_possible=False,
+                wait_before_redelivery=_unexpected_redelivery,
+                wait_before_retirement_retry=invalid_retirement,  # type: ignore[arg-type]
+            )
+        self.assertEqual(
+            raised.exception.reason,
+            "terminal_intent_retirement_retry_result",
+        )
+        self.assertIsNone(raised.exception.reconciliation)
+        self.assertIs(store.intent, intent)
+
     async def test_complete_retains_delivers_and_retires_exact_command(self) -> None:
         calls: list[str] = []
         command = _complete_command()

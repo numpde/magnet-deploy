@@ -26,7 +26,6 @@ _MOVED_CONTROLLER_HELPERS = frozenset(
         "_deliver_terminal",
         "_deliver_terminal_intent",
         "deliver_retained_terminal_intent",
-        "_" + "retain_and_deliver_terminal_intent",
         "_report_terminal_store_failure",
         "_terminal_reconciliation_for_command",
     }
@@ -78,10 +77,6 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             if name is not None
         }
         self.assertTrue(_MOVED_CONTROLLER_HELPERS.isdisjoint(declared))
-        self.assertNotIn(
-            "_" + "retain_and_deliver_terminal_intent",
-            _all_names(_parse(_PROVIDER_ROOT / "controller.py")),
-        )
 
     def test_consumers_import_one_private_module_owner(self) -> None:
         for module_name in ("controller.py", "analysis_lane_service.py"):
@@ -178,6 +173,39 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             self.assertTrue(_PUBLIC_NAMES.isdisjoint(imported_names))
             self.assertTrue(_PUBLIC_NAMES.isdisjoint(assigned_names))
 
+    def test_run_one_owns_orchestration_not_retained_delivery(self) -> None:
+        root = Path(__file__).parents[1]
+        integration = (
+            root / "tests" / "integration" / "test_run_one.py"
+            if (root / "tests" / "integration" / "test_run_one.py").exists()
+            else root / "integration" / "test_run_one.py"
+        )
+        tree = ast.parse(integration.read_text(encoding="utf-8"))
+        self.assertFalse(
+            any(
+                isinstance(node, ast.Call)
+                and (
+                    (isinstance(node.func, ast.Name) and node.func.id == "deliver_retained_terminal_intent")
+                    or (
+                        isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "deliver_retained_terminal_intent"
+                    )
+                )
+                for node in ast.walk(tree)
+            )
+        )
+
+    def test_terminal_command_membership_has_one_authority(self) -> None:
+        consumers = []
+        for source in _production_sources():
+            tree = _parse(source)
+            if _calls_name(tree, "is_terminal_command"):
+                consumers.append(source.name)
+        self.assertEqual(
+            consumers,
+            ["terminal_delivery.py", "terminal_intent.py"],
+        )
+
 
 def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -215,14 +243,6 @@ def _calls_attribute(tree: ast.AST, name: str) -> bool:
         and node.func.attr == name
         for node in ast.walk(tree)
     )
-
-
-def _all_names(tree: ast.AST) -> set[str]:
-    return {
-        node.id
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Name)
-    }
 
 
 def _imported_modules(tree: ast.AST) -> set[str]:

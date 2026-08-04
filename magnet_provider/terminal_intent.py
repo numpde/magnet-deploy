@@ -16,7 +16,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import stat
-from typing import cast, Protocol, TypeAlias
+from typing import cast, Protocol, TypeAlias, TypeGuard
 
 import magnet_provider.provider_events as _events
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
@@ -53,6 +53,15 @@ _RECORD_FIELDS = {
 }
 
 TerminalCommand: TypeAlias = PreparedAttemptComplete | PreparedAttemptFail
+
+
+def is_terminal_command(
+    value: object,
+    /,
+) -> TypeGuard[TerminalCommand]:
+    """Recognize the two exact prepared commands that may be retained."""
+
+    return type(value) in (PreparedAttemptComplete, PreparedAttemptFail)
 
 
 class TerminalIntentError(RuntimeError):
@@ -136,7 +145,7 @@ def require_terminal_intent_runtime_store(
 
 
 def terminal_command_sha256(command: TerminalCommand, /) -> str:
-    if type(command) not in (PreparedAttemptComplete, PreparedAttemptFail):
+    if not is_terminal_command(command):
         raise TerminalIntentError(
             operation="fingerprint",
             reason="invalid_command_type",
@@ -163,7 +172,7 @@ class TerminalIntent:
             raise TerminalIntentError(operation="construct", reason="invalid_provider_attempt_key")
         if not is_job_ref(self.job_ref):
             raise TerminalIntentError(operation="construct", reason="invalid_job_ref")
-        if type(self.command) not in (PreparedAttemptComplete, PreparedAttemptFail):
+        if not is_terminal_command(self.command):
             raise TerminalIntentError(operation="construct", reason="invalid_command_type")
 
 

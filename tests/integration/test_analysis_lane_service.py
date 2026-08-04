@@ -2835,6 +2835,21 @@ class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
         intent = _retained_failure_intent()
 
         class Provider:
+            async def read_job_input(self, **_kwargs: object) -> object:
+                raise AssertionError("job input was not expected")
+
+            async def start_attempt(self, _command: object) -> object:
+                raise AssertionError("attempt start was not expected")
+
+            async def read_execution_attempt(self, _ref: str) -> object:
+                raise AssertionError("attempt read was not expected")
+
+            async def report_attempt_progress(self, _command: object) -> object:
+                raise AssertionError("progress was not expected")
+
+            async def complete_attempt(self, _command: object) -> object:
+                raise AssertionError("complete was not expected")
+
             async def fail_attempt(self, _command: object) -> object:
                 return ExecutionAttemptUnavailable(
                     ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE

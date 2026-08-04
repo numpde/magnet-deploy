@@ -110,7 +110,6 @@ from magnet_provider.terminal_intent import (
     TerminalIntentStore,
     TerminalIntentUnavailable,
 )
-from magnet_provider.terminal_delivery import deliver_retained_terminal_intent
 
 
 JOB_REF = "job:one"
@@ -3043,55 +3042,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(type(evidence), CompleteReconciliationNeeded)
                 self.assertIs(evidence.reason, expected_reason)
                 self.assertEqual(len(client.complete_commands), 2)
-
-    async def test_prior_delivery_ambiguity_cannot_be_downgraded(self) -> None:
-        calls: list[str] = []
-        store = _MemoryTerminalIntentStore(calls)
-        command = prepare_attempt_fail(
-            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            failure_code=FAILURE_CODE,
-            failure_message=FAILURE_MESSAGE,
-        )
-        intent = store.retain(
-            provider_attempt_key="magnet-provider.v1:" + "a" * 64,
-            job_ref=JOB_REF,
-            command=command,
-        )
-        client = _ProtocolScript(
-            calls,
-            fail_outcomes=(
-                ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                ),
-            ),
-        )
-        event_logging = ProviderEventLogging.load()
-
-        with self.assertRaises(FatalRunError) as raised:
-            await deliver_retained_terminal_intent(
-                intent,
-                event_logging=event_logging,
-                terminal_intents=store,
-                provider_client=client,
-                prior_delivery_commit_possible=True,
-                wait_before_redelivery=_reject_unexpected_terminal_redelivery,
-                wait_before_retirement_retry=(
-                    _reject_unexpected_terminal_store_retry
-                ),
-            )
-
-        evidence = raised.exception.reconciliation
-        self.assertIs(type(evidence), FailReconciliationNeeded)
-        self.assertIs(
-            evidence.reason,
-            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-        )
-        self.assertIs(
-            evidence.protocol_failure_reason,
-            ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-        )
-        self.assertEqual(store.intent, intent)
 
     async def test_terminal_delivery_exceptions_retain_exact_intent(self) -> None:
         class CompleteExceptionClient(_ProtocolScript):
