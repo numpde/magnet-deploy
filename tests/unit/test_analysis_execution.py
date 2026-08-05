@@ -728,6 +728,7 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
     async def test_retry_cancellation_outranks_cancelled_event_failure(self) -> None:
         cancellation_destination_calls = 0
         retry_wait_started = asyncio.Event()
+        retry_joined = asyncio.Event()
         processor_calls = 0
 
         def failing_cancellation_destination(_message: str) -> None:
@@ -763,7 +764,10 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
 
         async def wait_before_retry() -> bool:
             retry_wait_started.set()
-            await asyncio.Future()
+            try:
+                await asyncio.Future()
+            finally:
+                retry_joined.set()
             return True
 
         task = asyncio.create_task(
@@ -789,6 +793,7 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private cancellation destination", repr(caught.exception))
         self.assertIsNone(caught.exception.__cause__)
         self.assertIsNone(caught.exception.__context__)
+        self.assertTrue(retry_joined.is_set())
         self.assertEqual(processor_calls, 1)
 
     async def test_callback_validation_and_non_boolean_results(self) -> None:

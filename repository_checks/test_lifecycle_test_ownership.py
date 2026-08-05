@@ -49,20 +49,29 @@ class LifecycleTestOwnershipTests(unittest.TestCase):
                 else:
                     self.assertFalse(calls, (operation, path))
 
-    def test_run_one_is_not_a_direct_campaign_test_owner(self) -> None:
+    def test_run_one_has_the_four_controller_test_classes(self) -> None:
         tree = _tree(INTEGRATION / "test_run_one.py")
         source = (INTEGRATION / "test_run_one.py").read_text()
         self.assertNotIn("_drifting_progress_response", source)
-        self.assertIsNotNone(
-            next(
-                (
-                    node
-                    for node in ast.walk(tree)
-                    if isinstance(node, ast.ClassDef)
-                    and node.name == "RunOneLifecycleTests"
-                ),
-                None,
-            )
+        names = {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ClassDef)
+        }
+        self.assertEqual(
+            names & {
+                "RunOneAdmissionTests",
+                "RunOneCoordinationTests",
+                "RunOneAuthorizationTests",
+                "RunOneBoundaryTests",
+                "RunOneLifecycleTests",
+            },
+            {
+                "RunOneAdmissionTests",
+                "RunOneCoordinationTests",
+                "RunOneAuthorizationTests",
+                "RunOneBoundaryTests",
+            },
         )
 
     def test_focused_fakes_expose_only_the_campaign_ports(self) -> None:

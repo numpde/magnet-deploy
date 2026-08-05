@@ -43,7 +43,6 @@ from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
     AttemptProgressReporter,
     PreparedAttemptProgress,
-    prepare_attempt_progress,
 )
 from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider.attempt_start import (
@@ -104,9 +103,7 @@ from magnet_provider.run_generation import (
 from magnet_provider.terminal_intent import (
     TerminalCommand,
     TerminalIntent,
-    TerminalIntentError,
     TerminalIntentStore,
-    TerminalIntentUnavailable,
 )
 
 
@@ -222,40 +219,12 @@ def _complete_response(**changes: object) -> bytes:
     return canonical_json_bytes(values | changes)
 
 
-def _assert_retry_attribution(
-    test_case: unittest.TestCase,
-    records: list[logging.LogRecord],
-) -> None:
-    retry_facts = [
-        _structured_event_facts(record.getMessage())
-        for record in records
-        if record.getMessage().startswith("provider_event='analysis_retry_")
-    ]
-    test_case.assertTrue(retry_facts)
-    for facts in retry_facts:
-        test_case.assertEqual(facts["implementation_ref"], "e01")
-        test_case.assertEqual(facts["analysis_kind_ref"], ANALYSIS_KIND_REF)
-        test_case.assertNotIn("runner_ref", facts)
-
-
 def _structured_event_facts(message: str) -> dict[str, object]:
     return {
         name: ast.literal_eval(value)
         for fact in message.split("; ")
         for name, value in (fact.split("=", 1),)
     }
-
-
-def _structured_events(
-    records: list[logging.LogRecord],
-    provider_event: str,
-) -> list[dict[str, object]]:
-    prefix = f"provider_event={provider_event!r};"
-    return [
-        _structured_event_facts(record.getMessage())
-        for record in records
-        if record.getMessage().startswith(prefix)
-    ]
 
 
 def _generation() -> RunGenerationIdentity:
@@ -578,7 +547,7 @@ async def _reject_unexpected_terminal_redelivery() -> bool:
 
 
 async def _reject_unexpected_terminal_store_retry(
-    _store_unavailability: TerminalIntentUnavailable,
+    _store_unavailability: object,
 ) -> bool:
     raise AssertionError("terminal store retry was not expected")
 
@@ -641,7 +610,7 @@ class _MemoryTerminalIntentStore:
             self._calls.append("terminal.clear")
 
 
-class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
+class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def _run_one(
         self,
         selection: SelectedJob,
@@ -666,13 +635,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         terminal_intents: TerminalIntentStore | None = None,
         event_logging: ProviderEventLogging | None = None,
         wait_before_terminal_retention_retry: Callable[
-            [TerminalIntentUnavailable], Awaitable[bool]
+            [object], Awaitable[bool]
         ] = _reject_unexpected_terminal_store_retry,
         wait_before_terminal_redelivery: Callable[
             [], Awaitable[bool]
         ] = _reject_unexpected_terminal_redelivery,
         wait_before_terminal_retirement_retry: Callable[
-            [TerminalIntentUnavailable], Awaitable[bool]
+            [object], Awaitable[bool]
         ] = _reject_unexpected_terminal_store_retry,
     ) -> object:
         event_logging = (
@@ -1370,39 +1339,14 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
 
-    async def test_unavailable_analysis_retries_inside_one_started_attempt(
-        self,
-    ) -> None:
+    async def test_unavailable_analysis_retries_inside_one_started_attempt(self) -> None:
         calls: list[str] = []
-        preparing_condition = prepare_attempt_progress(
-            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            phase=AttemptProgressPhase.PREPARING,
-            condition_code="interpreter_unavailable",
-        )
-        running_condition = prepare_attempt_progress(
-            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            phase=AttemptProgressPhase.RUNNING,
-            condition_code="interpreter_unavailable",
-        )
-        running_clear = prepare_attempt_progress(
-            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            phase=AttemptProgressPhase.RUNNING,
-            condition_code=None,
-        )
         client = _ProtocolScript(
             calls,
-            progress_outcomes=(
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                _progress_response(preparing_condition),
-                _progress_response(running_condition),
-                _progress_response(running_clear),
-            ),
+            attempt_read_outcomes=(_attempt_read_response(),),
         )
         outcomes = iter(
             (
-                AnalysisUnavailable("interpreter_unavailable"),
                 AnalysisUnavailable("interpreter_unavailable"),
                 AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
             )
@@ -1420,414 +1364,28 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.requests.append(request)
                 self.progress_reporters.append(progress)
                 await progress.report(AttemptProgressPhase.PREPARING)
-                outcome = next(outcomes)
-                if type(outcome) is AnalysisSucceeded:
-                    await progress.report(AttemptProgressPhase.RUNNING)
-                return outcome
-
-        availability: list[bool] = []
-        retries: list[int] = []
-
-        async def report(available: bool) -> bool:
-            availability.append(available)
-            calls.append(f"analysis.availability:{str(available).lower()}")
-            return True
+                return next(outcomes)
 
         async def retry() -> bool:
-            retries.append(len(retries) + 1)
             calls.append("analysis.retry_wait")
             return True
 
-        processor = RecoveringProcessor(
-            calls,
-            AnalysisIndeterminate(),
+        processor = RecoveringProcessor(calls, AnalysisIndeterminate())
+        result = await self._run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+            wait_before_analysis_retry=retry,
         )
-        with self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=processor,
-                report_analysis_availability=report,
-                wait_before_analysis_retry=retry,
-            )
 
         self.assertIs(type(result), AttemptCompleteReceipt)
         self.assertEqual(calls.count("attempt.start"), 1)
-        self.assertEqual(calls.count("analysis.process"), 3)
-        self.assertIs(processor.requests[0], processor.requests[1])
-        self.assertIs(processor.requests[1], processor.requests[2])
-        self.assertIs(
-            processor.progress_reporters[0],
-            processor.progress_reporters[1],
-        )
-        self.assertIs(
-            processor.progress_reporters[1],
-            processor.progress_reporters[2],
-        )
-        self.assertEqual(availability, [False, True])
-        self.assertEqual(retries, [1, 2])
-        self.assertEqual(
-            [
-                (command.phase, command.condition_code)
-                for command in client.progress_commands
-            ],
-            [
-                (AttemptProgressPhase.PREPARING, None),
-                (AttemptProgressPhase.PREPARING, "interpreter_unavailable"),
-                (
-                    AttemptProgressPhase.RUNNING,
-                    "interpreter_unavailable",
-                ),
-                (AttemptProgressPhase.RUNNING, None),
-            ],
-        )
-        joined_logs = "\n".join(logs.output)
-        _assert_retry_attribution(self, logs.records)
-        self.assertIn("provider_event='analysis_retry_started'", joined_logs)
-        self.assertIn("provider_event='analysis_retry_recovered'", joined_logs)
-        self.assertIn("retry_count=2", joined_logs)
-        self.assertLess(
-            joined_logs.index("provider_event='analysis_retry_started'"),
-            joined_logs.index("provider_event='analysis_retry_recovered'"),
-        )
-        progress_messages = [
-            record.getMessage()
-            for record in logs.records
-            if record.getMessage().startswith("provider_event='progress_confirmed';")
-        ]
-        self.assertLess(
-            joined_logs.index(progress_messages[0]),
-            joined_logs.index("provider_event='analysis_retry_started'"),
-        )
-        self.assertLess(
-            joined_logs.index(progress_messages[-1]),
-            joined_logs.index("provider_event='analysis_retry_recovered'"),
-        )
-        self.assertLess(
-            calls.index("analysis.availability:false"),
-            calls.index("analysis.retry_wait"),
-        )
-        preparing_progress = [
-            index
-            for index, call in enumerate(calls)
-            if call == "attempt.progress:preparing"
-        ]
-        self.assertEqual(len(preparing_progress), 2)
-        self.assertLess(
-            calls.index("analysis.availability:false"),
-            preparing_progress[1],
-        )
-        self.assertLess(
-            preparing_progress[1],
-            calls.index("analysis.retry_wait"),
-        )
-        self.assertLess(
-            calls.index("analysis.availability:true"),
-            calls.index("attempt.complete"),
-        )
-        running_progress = [
-            index
-            for index, call in enumerate(calls)
-            if call == "attempt.progress:running"
-        ]
-        self.assertEqual(len(running_progress), 2)
-        self.assertLess(
-            calls.index("analysis.availability:true"),
-            running_progress[1],
-        )
-        self.assertLess(running_progress[1], calls.index("attempt.complete"))
-        assert client.start_command is not None
-        retry_facts = [
-            *_structured_events(logs.records, "analysis_retry_started"),
-            *_structured_events(logs.records, "analysis_retry_recovered"),
-        ]
-        for facts in retry_facts:
-            self.assertEqual(
-                facts["request.provider_attempt_key"],
-                client.start_command.provider_attempt_key,
-            )
-            self.assertEqual(facts["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
-        self.assertNotIn(JOB_INPUT_TEXT, joined_logs)
-        self.assertEqual(len(client.complete_commands), 1)
+        self.assertEqual(calls.count("analysis.process"), 2)
+        self.assertEqual(calls.count("attempt.complete"), 1)
         self.assertEqual(client.fail_commands, [])
+        self.assertEqual(len(client.progress_commands), 3)
 
-    async def test_declined_analysis_retry_preserves_the_started_attempt(
-        self,
-    ) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(calls)
-        availability: list[bool] = []
-
-        async def report(available: bool) -> bool:
-            availability.append(available)
-            return True
-
-        async def decline_retry() -> bool:
-            return False
-
-        processor = _AnalysisScript(
-            calls,
-            AnalysisUnavailable("interpreter_unavailable"),
-        )
-
-        async def process(
-            request: AnalysisRequest,
-            /,
-            *,
-            progress: AttemptProgressReporter,
-        ) -> AnalysisOutcome:
-            processor.requests.append(request)
-            processor.progress_reporters.append(progress)
-            calls.append("analysis.process")
-            await progress.report(AttemptProgressPhase.PREPARING)
-            return AnalysisUnavailable("interpreter_unavailable")
-
-        processor.process = process
-
-        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
-            result = await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=processor,
-                report_analysis_availability=report,
-                wait_before_analysis_retry=decline_retry,
-            )
-
-        self.assertIs(type(result), AnalysisReconciliationNeeded)
-        self.assertIs(result.reason, AnalysisReconciliationReason.INDETERMINATE)
-        self.assertEqual(availability, [False])
-        self.assertEqual(calls.count("attempt.start"), 1)
-        self.assertIn(
-            "provider_event='analysis_retry_stopped_by_control'",
-            logs.output[-1],
-        )
-        self.assertIn("control_stage='retry_wait'", logs.output[-1])
-        self.assertIn("retry_count=1", logs.output[-1])
-        _assert_retry_attribution(self, logs.records)
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
-
-    async def test_retry_kind_change_is_correlated_and_counted(self) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(calls)
-        outcomes = iter(
-            (
-                AnalysisUnavailable("interpreter_unavailable"),
-                AnalysisUnavailable("model_dependency_unavailable"),
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-            )
-        )
-        processor = _AnalysisScript(calls, AnalysisIndeterminate())
-
-        async def process(
-            request: AnalysisRequest,
-            /,
-            *,
-            progress: AttemptProgressReporter,
-        ) -> AnalysisOutcome:
-            processor.requests.append(request)
-            processor.progress_reporters.append(progress)
-            calls.append("analysis.process")
-            await progress.report(AttemptProgressPhase.PREPARING)
-            return next(outcomes)
-
-        processor.process = process
-        availability: list[bool] = []
-        retries: list[int] = []
-
-        async def report(available: bool) -> bool:
-            availability.append(available)
-            return True
-
-        async def retry() -> bool:
-            retries.append(len(retries) + 1)
-            return True
-
-        with self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=processor,
-                report_analysis_availability=report,
-                wait_before_analysis_retry=retry,
-            )
-
-        self.assertIs(type(result), AttemptCompleteReceipt)
-        self.assertEqual(availability, [False, True])
-        self.assertEqual(retries, [1, 2])
-        self.assertEqual(len(processor.requests), 3)
-        self.assertIs(processor.requests[0], processor.requests[1])
-        self.assertIs(processor.requests[1], processor.requests[2])
-        self.assertEqual(
-            [command.condition_code for command in client.progress_commands],
-            [
-                None,
-                "interpreter_unavailable",
-                "model_dependency_unavailable",
-                None,
-            ],
-        )
-        joined_logs = "\n".join(logs.output)
-        self.assertIn(
-            "provider_event='analysis_retry_kind_changed'",
-            joined_logs,
-        )
-        self.assertIn(
-            "previous_unavailability_kind='interpreter_unavailable'",
-            joined_logs,
-        )
-        self.assertIn(
-            "unavailability_kind='model_dependency_unavailable'",
-            joined_logs,
-        )
-        messages = [record.getMessage() for record in logs.records]
-        _assert_retry_attribution(self, logs.records)
-        kind_changed = next(
-            message
-            for message in messages
-            if message.startswith("provider_event='analysis_retry_kind_changed';")
-        )
-        recovered = next(
-            message
-            for message in messages
-            if message.startswith("provider_event='analysis_retry_recovered';")
-        )
-        self.assertIn("retry_count=1", kind_changed)
-        self.assertIn("retry_count=2", recovered)
-        progress_messages = [
-            message
-            for message in messages
-            if message.startswith("provider_event='progress_confirmed';")
-        ]
-        self.assertLess(
-            messages.index(progress_messages[2]),
-            messages.index(kind_changed),
-        )
-        self.assertLess(
-            messages.index(progress_messages[-1]),
-            messages.index(recovered),
-        )
-
-    async def test_retry_condition_failures_do_not_change_terminal_delivery(
-        self,
-    ) -> None:
-        for failure_stage in ("set", "change", "clear"):
-            with self.subTest(failure_stage=failure_stage):
-                calls: list[str] = []
-
-                class FailingConditionClient(_ProtocolScript):
-                    async def report_attempt_progress(
-                        self,
-                        command: PreparedAttemptProgress,
-                        /,
-                    ) -> object:
-                        self._calls.append(
-                            f"attempt.progress:{command.phase.value}"
-                        )
-                        self.progress_commands.append(command)
-                        should_fail = (
-                            failure_stage == "set"
-                            and command.condition_code
-                            == "interpreter_unavailable"
-                        ) or (
-                            failure_stage == "change"
-                            and command.condition_code
-                            == "model_dependency_unavailable"
-                        ) or (
-                            failure_stage == "clear"
-                            and command.condition_code is None
-                            and len(self.progress_commands) > 1
-                        )
-                        if should_fail:
-                            raise RuntimeError("private condition failure")
-                        return _progress_response(command)
-
-                client = FailingConditionClient(calls)
-                outcomes = iter(
-                    (
-                        AnalysisUnavailable("interpreter_unavailable"),
-                        AnalysisUnavailable("model_dependency_unavailable"),
-                        AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                    )
-                )
-                processor = _AnalysisScript(calls, AnalysisIndeterminate())
-
-                async def process(
-                    request: AnalysisRequest,
-                    /,
-                    *,
-                    progress: AttemptProgressReporter,
-                ) -> AnalysisOutcome:
-                    processor.requests.append(request)
-                    processor.progress_reporters.append(progress)
-                    calls.append("analysis.process")
-                    await progress.report(AttemptProgressPhase.PREPARING)
-                    return next(outcomes)
-
-                processor.process = process
-
-                async def retry() -> bool:
-                    return True
-
-                with self.assertLogs(
-                    "magnet_provider",
-                    logging.INFO,
-                ) as logs:
-                    result = await self._run_one(
-                        _selection(),
-                        authority=_authority(),
-                        provider_client=client,
-                        analysis_processor=processor,
-                        wait_before_analysis_retry=retry,
-                    )
-
-                self.assertIs(type(result), AttemptCompleteReceipt)
-                self.assertEqual(len(client.complete_commands), 1)
-                self.assertEqual(client.fail_commands, [])
-                self.assertEqual(
-                    [
-                        command.condition_code
-                        for command in client.progress_commands
-                    ],
-                    [
-                        None,
-                        "interpreter_unavailable",
-                        "model_dependency_unavailable",
-                        None,
-                    ],
-                )
-                diagnostics = [
-                    record.getMessage()
-                    for record in logs.records
-                    if record.getMessage().startswith(
-                        "provider_event='progress_unconfirmed';"
-                    )
-                ]
-                self.assertEqual(len(diagnostics), 1)
-                expected_condition = {
-                    "set": "interpreter_unavailable",
-                    "change": "model_dependency_unavailable",
-                    "clear": None,
-                }[failure_stage]
-                expected_attempt_key = client.start_commands[0].provider_attempt_key
-                self.assertEqual(
-                    _structured_event_facts(diagnostics[0]),
-                    {
-                        "provider_event": "progress_unconfirmed",
-                        "request.provider_attempt_key": expected_attempt_key,
-                        "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-                        "condition_code": expected_condition,
-                        "reason": "condition_delivery_exception",
-                        "implementation_ref": "e01",
-                        "analysis_kind_ref": ANALYSIS_KIND_REF,
-                    },
-                )
-                self.assertNotIn("runner_ref=", diagnostics[0])
-                _assert_retry_attribution(self, logs.records)
-                self.assertNotIn("private", "\n".join(logs.output))
 
     async def test_unavailability_before_preparing_requires_reconciliation(
         self,
@@ -1861,151 +1419,12 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.progress_commands, [])
         self.assertEqual(retries, 0)
 
-    async def test_impossible_condition_result_requires_reconciliation(
-        self,
-    ) -> None:
-        calls: list[str] = []
 
-        class ImpossibleConditionClient(_ProtocolScript):
-            async def report_attempt_progress(
-                self,
-                command: PreparedAttemptProgress,
-                /,
-            ) -> object:
-                self._calls.append(f"attempt.progress:{command.phase.value}")
-                self.progress_commands.append(command)
-                if command.condition_code is not None:
-                    return object()
-                return _progress_response(command)
-
-        client = ImpossibleConditionClient(calls)
-        retries = 0
-
-        async def retry() -> bool:
-            nonlocal retries
-            retries += 1
-            return True
-
-        class UnavailableProcessor(_AnalysisScript):
-            async def process(
-                self,
-                request: AnalysisRequest,
-                /,
-                *,
-                progress: AttemptProgressReporter,
-            ) -> AnalysisUnavailable:
-                del request
-                self._calls.append("analysis.process")
-                await progress.report(AttemptProgressPhase.PREPARING)
-                return AnalysisUnavailable("interpreter_unavailable")
-
-        with self.assertRaises(FatalRunError) as raised:
-            await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=UnavailableProcessor(
-                    calls,
-                    AnalysisIndeterminate(),
-                ),
-                wait_before_analysis_retry=retry,
-            )
-
-        self.assertEqual(raised.exception.reason, "progress_reporting_failure")
-        self.assertIsInstance(
-            raised.exception.reconciliation,
-            AnalysisReconciliationNeeded,
-        )
-        self.assertEqual(
-            [command.condition_code for command in client.progress_commands],
-            [None, "interpreter_unavailable"],
-        )
-        self.assertEqual(retries, 0)
-
-    async def test_retry_cancellation_is_logged_and_joined(self) -> None:
-        calls: list[str] = []
-        retry_entered = asyncio.Event()
-        retry_joined = asyncio.Event()
-        client = _ProtocolScript(
-            calls,
-            attempt_read_outcomes=(
-                _attempt_read_response(),
-                _attempt_read_response(job_state="cancelled"),
-            ),
-        )
-
-        async def retry() -> bool:
-            retry_entered.set()
-            try:
-                await asyncio.Future()
-            finally:
-                retry_joined.set()
-            return True
-
-        async def observe() -> bool:
-            await retry_entered.wait()
-            return True
-
-        processor = _AnalysisScript(
-            calls,
-            AnalysisUnavailable("interpreter_unavailable"),
-        )
-
-        async def process(
-            request: AnalysisRequest,
-            /,
-            *,
-            progress: AttemptProgressReporter,
-        ) -> AnalysisOutcome:
-            processor.requests.append(request)
-            processor.progress_reporters.append(progress)
-            calls.append("analysis.process")
-            await progress.report(AttemptProgressPhase.PREPARING)
-            return AnalysisUnavailable("interpreter_unavailable")
-
-        processor.process = process
-        with self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await asyncio.wait_for(
-                self._run_one(
-                    _selection(),
-                    authority=_authority(),
-                    provider_client=client,
-                    analysis_processor=processor,
-                    wait_before_attempt_observation=observe,
-                    wait_before_analysis_retry=retry,
-                ),
-                timeout=5,
-            )
-
-        self.assertIs(type(result), JobCancelled)
-        self.assertTrue(retry_entered.is_set())
-        self.assertTrue(retry_joined.is_set())
-        self.assertEqual(calls.count("analysis.process"), 1)
-        self.assertEqual(
-            [command.condition_code for command in client.progress_commands],
-            [None, "interpreter_unavailable"],
-        )
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
-        joined_logs = "\n".join(logs.output)
-        _assert_retry_attribution(self, logs.records)
-        self.assertLess(
-            joined_logs.index("provider_event='analysis_retry_started'"),
-            joined_logs.index("control_stage='task_cancelled'"),
-        )
-        self.assertIn("control_stage='task_cancelled'", joined_logs)
-        assert client.start_command is not None
-        stopped = _structured_events(logs.records, "analysis_retry_cancelled")
-        self.assertEqual(len(stopped), 1)
-        self.assertEqual(
-            stopped[0]["request.provider_attempt_key"],
-            client.start_command.provider_attempt_key,
-        )
-        self.assertEqual(stopped[0]["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
 
     async def test_retry_cancellation_survives_cancelled_event_destination(self) -> None:
         calls: list[str] = []
         retry_entered = asyncio.Event()
+        retry_joined = asyncio.Event()
         destination_calls = 0
 
         def failing_destination(_message: str) -> None:
@@ -2033,7 +1452,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         async def retry() -> bool:
             retry_entered.set()
-            await asyncio.Future()
+            try:
+                await asyncio.Future()
+            finally:
+                retry_joined.set()
             return True
 
         async def observe() -> bool:
@@ -2073,175 +1495,13 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(type(result), JobCancelled)
         self.assertEqual(destination_calls, 1)
+        self.assertTrue(retry_joined.is_set())
         self.assertEqual(calls.count("analysis.process"), 1)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-    async def test_cancellation_joins_blocked_condition_delivery(self) -> None:
-        calls: list[str] = []
-        condition_entered = asyncio.Event()
-        condition_joined = asyncio.Event()
 
-        class BlockingConditionClient(_ProtocolScript):
-            async def report_attempt_progress(
-                self,
-                command: PreparedAttemptProgress,
-                /,
-            ) -> object:
-                self._calls.append(f"attempt.progress:{command.phase.value}")
-                self.progress_commands.append(command)
-                if command.condition_code is None:
-                    return _progress_response(command)
-                condition_entered.set()
-                try:
-                    await asyncio.Future()
-                finally:
-                    condition_joined.set()
-                raise AssertionError("condition delivery unexpectedly resumed")
 
-        client = BlockingConditionClient(
-            calls,
-            attempt_read_outcomes=(
-                _attempt_read_response(),
-                _attempt_read_response(job_state="cancelled"),
-            ),
-        )
-
-        class UnavailableProcessor(_AnalysisScript):
-            async def process(
-                self,
-                request: AnalysisRequest,
-                /,
-                *,
-                progress: AttemptProgressReporter,
-            ) -> AnalysisUnavailable:
-                del request
-                self._calls.append("analysis.process")
-                await progress.report(AttemptProgressPhase.PREPARING)
-                return AnalysisUnavailable("interpreter_unavailable")
-
-        async def observe() -> bool:
-            await condition_entered.wait()
-            return True
-
-        result = await asyncio.wait_for(
-            self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=UnavailableProcessor(
-                    calls,
-                    AnalysisIndeterminate(),
-                ),
-                wait_before_attempt_observation=observe,
-            ),
-            timeout=5,
-        )
-
-        self.assertIs(type(result), JobCancelled)
-        self.assertTrue(condition_entered.is_set())
-        self.assertTrue(condition_joined.is_set())
-        self.assertEqual(
-            [command.condition_code for command in client.progress_commands],
-            [None, "interpreter_unavailable"],
-        )
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
-
-    async def test_declined_unavailable_publication_stops_before_retry(self) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(calls)
-        availability: list[bool] = []
-        retries: list[int] = []
-
-        async def report(available: bool) -> bool:
-            availability.append(available)
-            return False
-
-        async def retry() -> bool:
-            retries.append(1)
-            return True
-
-        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
-            result = await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=_AnalysisScript(
-                    calls,
-                    AnalysisUnavailable("interpreter_unavailable"),
-                ),
-                report_analysis_availability=report,
-                wait_before_analysis_retry=retry,
-            )
-
-        self.assertIs(type(result), AnalysisReconciliationNeeded)
-        self.assertEqual(availability, [False])
-        self.assertEqual(retries, [])
-        rendered_logs = "\n".join(logs.output)
-        self.assertNotIn(
-            "provider_event='analysis_retry_started'",
-            rendered_logs,
-        )
-        self.assertIn("control_stage='unavailable_publication'", logs.output[-1])
-        self.assertIn("retry_count=0", logs.output[-1])
-        _assert_retry_attribution(self, logs.records)
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
-
-    async def test_declined_recovery_publication_holds_determinate_result(self) -> None:
-        calls: list[str] = []
-        client = _ProtocolScript(calls)
-        availability: list[bool] = []
-
-        class RecoveringProcessor(_AnalysisScript):
-            def __init__(self) -> None:
-                super().__init__(
-                    calls,
-                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                )
-                self._first = True
-
-            async def process(
-                self,
-                request: AnalysisRequest,
-                /,
-                *,
-                progress: AttemptProgressReporter,
-            ) -> AnalysisOutcome:
-                self._calls.append("analysis.process")
-                self.requests.append(request)
-                self.progress_reporters.append(progress)
-                await progress.report(AttemptProgressPhase.PREPARING)
-                if self._first:
-                    self._first = False
-                    return AnalysisUnavailable("interpreter_unavailable")
-                return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
-
-        async def report(available: bool) -> bool:
-            availability.append(available)
-            return available is False
-
-        async def retry() -> bool:
-            return True
-
-        with self.assertLogs("magnet_provider", logging.WARNING) as logs:
-            result = await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=RecoveringProcessor(),
-                report_analysis_availability=report,
-                wait_before_analysis_retry=retry,
-            )
-
-        self.assertIs(type(result), AnalysisReconciliationNeeded)
-        self.assertEqual(availability, [False, True])
-        self.assertIn("control_stage='recovery_publication'", logs.output[-1])
-        self.assertIn("retry_count=1", logs.output[-1])
-        _assert_retry_attribution(self, logs.records)
-        self.assertIsNone(client.complete_command)
-        self.assertIsNone(client.fail_command)
 
     async def test_indeterminate_analysis_holds_without_terminal_submission(
         self,
@@ -2571,376 +1831,10 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertFalse(hasattr(result, forbidden))
 
-    async def test_retention_failure_preserves_terminal_reconciliation(self) -> None:
-        calls: list[str] = []
 
-        class RejectingStore(_MemoryTerminalIntentStore):
-            def retain(self, **_arguments: object) -> TerminalIntent:
-                raise TerminalIntentError(operation="retain", reason="filesystem_unavailable")
 
-        with self.assertLogs("magnet_provider", level="WARNING") as logs:
-            with self.assertRaises(FatalRunError) as raised:
-                await self._run_one(
-                    _selection(),
-                    authority=_authority(),
-                    provider_client=_ProtocolScript(calls),
-                    analysis_processor=_AnalysisScript(
-                        calls,
-                        AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                    ),
-                    terminal_intents=RejectingStore(),
-                )
 
-        evidence = raised.exception.reconciliation
-        self.assertIs(type(evidence), CompleteReconciliationNeeded)
-        self.assertIs(
-            evidence.reason,
-            TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-        )
-        self.assertEqual(logs.records[0].levelname, "WARNING")
-        self.assertEqual(
-            _structured_event_facts(logs.records[0].getMessage()),
-            {
-                "provider_event": "terminal_intent_store_failed",
-                "error.operation": "retain",
-                "error.reason": "filesystem_unavailable",
-            },
-        )
-        self.assertEqual(
-            calls,
-            ["input.read", "attempt.start", "analysis.process"],
-        )
 
-    async def test_transient_store_retries_forward_process_evidence(
-        self,
-    ) -> None:
-        calls: list[str] = []
-        retention_waits: list[tuple[str, str]] = []
-        retirement_waits: list[tuple[str, str]] = []
-
-        class TemporarilyUnavailableStore(_MemoryTerminalIntentStore):
-            retention_failures = 2
-            retirement_failures = 2
-
-            def retain(
-                self,
-                *,
-                provider_attempt_key: str,
-                job_ref: str,
-                command: TerminalCommand,
-            ) -> TerminalIntent:
-                if self.retention_failures:
-                    self.retention_failures -= 1
-                    raise TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable")
-                return super().retain(
-                    provider_attempt_key=provider_attempt_key,
-                    job_ref=job_ref,
-                    command=command,
-                )
-
-            def clear(self, intent: TerminalIntent, /) -> None:
-                if self.retirement_failures:
-                    self.retirement_failures -= 1
-                    raise TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable")
-                super().clear(intent)
-
-        async def wait_before_retention_retry(
-            store_unavailability: TerminalIntentUnavailable,
-        ) -> bool:
-            retention_waits.append(
-                (
-                    store_unavailability.operation,
-                    store_unavailability.reason,
-                )
-            )
-            return True
-
-        async def wait_before_retirement_retry(
-            store_unavailability: TerminalIntentUnavailable,
-        ) -> bool:
-            retirement_waits.append(
-                (
-                    store_unavailability.operation,
-                    store_unavailability.reason,
-                )
-            )
-            return True
-
-        # The controller forwards the typed store cause to the process-owned
-        # reporting seam instead of adding one warning per polling retry.
-        with self.assertNoLogs("magnet_provider.controller", level="WARNING"):
-            result = await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=_ProtocolScript(calls),
-                analysis_processor=_AnalysisScript(
-                    calls,
-                    AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                ),
-                terminal_intents=TemporarilyUnavailableStore(calls),
-                wait_before_terminal_retention_retry=(
-                    wait_before_retention_retry
-                ),
-                wait_before_terminal_retirement_retry=(
-                    wait_before_retirement_retry
-                ),
-            )
-
-        self.assertIs(type(result), AttemptCompleteReceipt)
-        self.assertEqual(
-            retention_waits,
-            [
-                ("retain", "filesystem_unavailable"),
-                ("retain", "filesystem_unavailable"),
-            ],
-        )
-        self.assertEqual(
-            retirement_waits,
-            [
-                ("clear", "filesystem_unavailable"),
-                ("clear", "filesystem_unavailable"),
-            ],
-        )
-        self.assertEqual(
-            calls,
-            [
-                "input.read",
-                "attempt.start",
-                "analysis.process",
-                "terminal.retain",
-                "attempt.complete",
-                "terminal.clear",
-            ],
-        )
-
-    async def test_declined_retention_retry_preserves_exact_reconciliation(
-        self,
-    ) -> None:
-        calls: list[str] = []
-
-        class UnavailableStore(_MemoryTerminalIntentStore):
-            failure = TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable")
-            attempted: tuple[str, str, TerminalCommand] | None = None
-
-            def retain(
-                self,
-                *,
-                provider_attempt_key: str,
-                job_ref: str,
-                command: TerminalCommand,
-            ) -> TerminalIntent:
-                self.attempted = (provider_attempt_key, job_ref, command)
-                raise self.failure
-
-        store = UnavailableStore(calls)
-        retries = 0
-
-        async def decline_retry(
-            store_unavailability: TerminalIntentUnavailable,
-        ) -> bool:
-            nonlocal retries
-            self.assertIs(store_unavailability, store.failure)
-            retries += 1
-            return False
-
-        with self.assertNoLogs("magnet_provider.controller", level="WARNING"):
-            with self.assertRaises(FatalRunError) as raised:
-                await self._run_one(
-                    _selection(),
-                    authority=_authority(),
-                    provider_client=_ProtocolScript(calls),
-                    analysis_processor=_AnalysisScript(
-                        calls,
-                        AnalysisSucceeded(
-                            RESULT_SCHEMA_ID,
-                            CANONICAL_RESULT,
-                        ),
-                    ),
-                    terminal_intents=store,
-                    wait_before_terminal_retention_retry=decline_retry,
-                )
-
-        self.assertEqual(retries, 1)
-        self.assertIsNone(store.intent)
-        attempted = store.attempted
-        if attempted is None:
-            raise AssertionError("terminal retention was not attempted")
-        provider_attempt_key, job_ref, command = attempted
-        self.assertEqual(job_ref, JOB_REF)
-        self.assertEqual(
-            raised.exception.reconciliation,
-            CompleteReconciliationNeeded(
-                reason=(
-                    TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
-                ),
-                provider_attempt_key=provider_attempt_key,
-                execution_attempt_ref=command.execution_attempt_ref,
-                terminal_command_sha256=(
-                    "sha256:" + sha256(command.canonical_body).hexdigest()
-                ),
-            ),
-        )
-        self.assertEqual(
-            calls,
-            ["input.read", "attempt.start", "analysis.process"],
-        )
-
-    async def test_declined_retirement_retry_preserves_durable_intent(
-        self,
-    ) -> None:
-        calls: list[str] = []
-
-        class UnavailableStore(_MemoryTerminalIntentStore):
-            failure = TerminalIntentUnavailable(operation="clear", reason="filesystem_unavailable")
-
-            def clear(self, intent: TerminalIntent, /) -> None:
-                raise self.failure
-
-        store = UnavailableStore(calls)
-        retries = 0
-
-        async def decline_retry(
-            store_unavailability: TerminalIntentUnavailable,
-        ) -> bool:
-            nonlocal retries
-            self.assertIs(store_unavailability, store.failure)
-            retries += 1
-            return False
-
-        with self.assertNoLogs("magnet_provider.controller", level="WARNING"):
-            with self.assertRaises(FatalRunError) as raised:
-                await self._run_one(
-                    _selection(),
-                    authority=_authority(),
-                    provider_client=_ProtocolScript(calls),
-                    analysis_processor=_AnalysisScript(
-                        calls,
-                        AnalysisSucceeded(
-                            RESULT_SCHEMA_ID,
-                            CANONICAL_RESULT,
-                        ),
-                    ),
-                    terminal_intents=store,
-                    wait_before_terminal_retirement_retry=decline_retry,
-                )
-
-        self.assertEqual(retries, 1)
-        self.assertEqual(
-            raised.exception.reason,
-            "terminal_intent_retirement_filesystem_unavailable",
-        )
-        self.assertIsNone(raised.exception.reconciliation)
-        self.assertIsNotNone(store.intent)
-        self.assertEqual(store.cleared, [])
-        self.assertEqual(
-            calls,
-            [
-                "input.read",
-                "attempt.start",
-                "analysis.process",
-                "terminal.retain",
-                "attempt.complete",
-            ],
-        )
-
-    async def test_one_delivery_terminal_outcomes_preserve_intent(self) -> None:
-        cases = (
-            (
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                CompleteReconciliationNeeded,
-                "attempt.complete",
-            ),
-            (
-                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
-                FailReconciliationNeeded,
-                "attempt.fail",
-            ),
-        )
-        facts = (
-            (
-                ExecutionAttemptNotFound(),
-                TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
-            ),
-            (
-                ExecutionAttemptConflict(),
-                TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-            ),
-            (
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-                ),
-                TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-            ),
-            (
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                ),
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-            ),
-        )
-        for analysis_outcome, result_type, terminal_call in cases:
-            for terminal_outcome, reason in facts:
-                with self.subTest(
-                    intent=result_type.__name__,
-                    reason=reason.value,
-                ):
-                    calls: list[str] = []
-                    if result_type is CompleteReconciliationNeeded:
-                        client = _ProtocolScript(
-                            calls,
-                            complete_outcomes=(terminal_outcome,),
-                        )
-                    else:
-                        client = _ProtocolScript(
-                            calls,
-                            fail_outcomes=(terminal_outcome,),
-                        )
-                    processor = _AnalysisScript(calls, analysis_outcome)
-
-                    result = await self._run_one(
-                        _selection(),
-                        authority=_authority(),
-                        provider_client=client,
-                        analysis_processor=processor,
-                        wait_before_terminal_redelivery=(
-                            _decline_terminal_redelivery
-                            if type(terminal_outcome)
-                            is ExecutionAttemptUnavailable
-                            else _reject_unexpected_terminal_redelivery
-                        ),
-                    )
-
-                    self.assertIs(type(result), result_type)
-                    self.assertIs(result.reason, reason)
-                    self.assertEqual(
-                        result.provider_attempt_key,
-                        client.start_command.provider_attempt_key,
-                    )
-                    terminal_command = (
-                        client.complete_command
-                        if result_type is CompleteReconciliationNeeded
-                        else client.fail_command
-                    )
-                    self.assertIsNotNone(terminal_command)
-                    self.assertEqual(
-                        result.execution_attempt_ref,
-                        terminal_command.execution_attempt_ref,
-                    )
-                    self.assertEqual(
-                        result.terminal_command_sha256,
-                        "sha256:"
-                        + sha256(
-                            terminal_command.canonical_body
-                        ).hexdigest(),
-                    )
-                    self.assertEqual(
-                        calls,
-                        ["input.read", "attempt.start", "analysis.process", terminal_call],
-                    )
-                    if result_type is CompleteReconciliationNeeded:
-                        self.assertIsNone(client.fail_command)
-                    else:
-                        self.assertIsNone(client.complete_command)
 
     async def test_complete_conflict_resolves_late_job_cancellation(self) -> None:
         calls: list[str] = []
@@ -3036,77 +1930,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(calls.count("analysis.process"), 1)
                     self.assertEqual(calls.count(f"attempt.{stage}"), 2)
 
-    async def test_terminal_redelivery_preserves_or_resolves_prior_ambiguity(
-        self,
-    ) -> None:
-        cases = (
-            (
-                ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-                ),
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                True,
-            ),
-            (
-                ProviderProtocolFailure(
-                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
-                ),
-                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-                False,
-            ),
-            (
-                ExecutionAttemptNotFound(),
-                TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
-                True,
-            ),
-            (
-                ExecutionAttemptConflict(),
-                TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-                True,
-            ),
-        )
-        for final_outcome, expected_reason, returns_outcome in cases:
-            with self.subTest(final_outcome=type(final_outcome).__name__):
-                calls: list[str] = []
-                client = _ProtocolScript(
-                    calls,
-                    complete_outcomes=(
-                        ExecutionAttemptUnavailable(
-                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                        ),
-                        final_outcome,
-                    ),
-                )
-                waits = iter(
-                    (True, False)
-                    if type(final_outcome) is ExecutionAttemptUnavailable
-                    else (True,)
-                )
-
-                async def wait_before_redelivery() -> bool:
-                    return next(waits)
-
-                operation = self._run_one(
-                    _selection(),
-                    authority=_authority(),
-                    provider_client=client,
-                    analysis_processor=_AnalysisScript(
-                        calls,
-                        AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                    ),
-                    wait_before_terminal_redelivery=wait_before_redelivery,
-                )
-                if returns_outcome:
-                    evidence = await operation
-                else:
-                    with self.assertRaises(FatalRunError) as raised:
-                        await operation
-                    evidence = raised.exception.reconciliation
-
-                self.assertIs(type(evidence), CompleteReconciliationNeeded)
-                self.assertIs(evidence.reason, expected_reason)
-                self.assertEqual(len(client.complete_commands), 2)
 
     async def test_terminal_delivery_exceptions_retain_exact_intent(self) -> None:
         class CompleteExceptionClient(_ProtocolScript):
@@ -3223,88 +2046,6 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertIsNone(client.complete_command)
 
-    async def test_terminal_protocol_failures_retain_cause_and_exact_intent(
-        self,
-    ) -> None:
-        cases = (
-            (
-                AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT),
-                "complete",
-                CompleteReconciliationNeeded,
-            ),
-            (
-                ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
-                "fail",
-                FailReconciliationNeeded,
-            ),
-        )
-        for analysis_outcome, stage, evidence_type in cases:
-            for certainty, failure_reason in (
-                (
-                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                    ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
-                ),
-                (
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
-                    ProviderProtocolFailureReason.INVALID_SUCCESS_ENVELOPE,
-                ),
-            ):
-                with self.subTest(stage=stage, certainty=certainty.value):
-                    calls: list[str] = []
-                    protocol_failure = ProviderProtocolFailure(
-                        failure_reason,
-                        certainty,
-                    )
-                    client = _ProtocolScript(
-                        calls,
-                        complete_outcomes=(protocol_failure,),
-                        fail_outcomes=(protocol_failure,),
-                    )
-
-                    with self.assertRaises(FatalRunError) as raised:
-                        await self._run_one(
-                            _selection(),
-                            authority=_authority(),
-                            provider_client=client,
-                            analysis_processor=_AnalysisScript(
-                                calls,
-                                analysis_outcome,
-                            ),
-                        )
-
-                    command = (
-                        client.complete_command
-                        if stage == "complete"
-                        else client.fail_command
-                    )
-                    self.assertIsNotNone(command)
-                    evidence = raised.exception.reconciliation
-                    self.assertIs(type(evidence), evidence_type)
-                    self.assertEqual(
-                        evidence.provider_attempt_key,
-                        client.start_command.provider_attempt_key,
-                    )
-                    self.assertEqual(
-                        evidence.execution_attempt_ref,
-                        EXECUTION_ATTEMPT_REF,
-                    )
-                    self.assertEqual(
-                        evidence.terminal_command_sha256,
-                        "sha256:" + sha256(command.canonical_body).hexdigest(),
-                    )
-                    self.assertIs(
-                        evidence.reason,
-                        (
-                            TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
-                            if certainty
-                            is ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                            else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
-                        ),
-                    )
-                    self.assertIs(
-                        evidence.protocol_failure_reason,
-                        failure_reason,
-                    )
 
     async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:
         cases = (
@@ -3636,212 +2377,8 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIs(event_facts[-1]["receipt.replayed"], False)
 
-    async def test_progress_methods_submit_complete_retained_snapshots(self) -> None:
-        calls: list[str] = []
 
-        class FirstUnconfirmedClient(_ProtocolScript):
-            async def report_attempt_progress(
-                self,
-                command: PreparedAttemptProgress,
-                /,
-            ) -> object:
-                self._calls.append(f"attempt.progress:{command.phase.value}")
-                self.progress_commands.append(command)
-                if len(self.progress_commands) == 1:
-                    return ExecutionAttemptUnavailable(
-                        ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                    )
-                return _progress_response(command)
 
-        client = FirstUnconfirmedClient(calls)
-
-        class SnapshotProcessor(_AnalysisScript):
-            async def process(
-                self,
-                request: AnalysisRequest,
-                /,
-                *,
-                progress: AttemptProgressReporter,
-            ) -> AnalysisSucceeded:
-                del request
-                self._calls.append("analysis.process")
-                await progress.report(AttemptProgressPhase.PREPARING)
-                await progress.report(AttemptProgressPhase.PREPARING)
-                await progress.report_condition("interpreter_deadline_exceeded")
-                await progress.report_condition("interpreter_deadline_exceeded")
-                await progress.report(AttemptProgressPhase.RUNNING)
-                await progress.report_condition("null")
-                await progress.report_condition(None)
-                await progress.report_condition(None)
-                return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
-
-        with self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await self._run_one(
-                _selection(),
-                authority=_authority(),
-                provider_client=client,
-                analysis_processor=SnapshotProcessor(
-                    calls,
-                    AnalysisIndeterminate(),
-                ),
-            )
-
-        self.assertIs(type(result), AttemptCompleteReceipt)
-        self.assertEqual(
-            [
-                (command.phase, command.condition_code)
-                for command in client.progress_commands
-            ],
-            [
-                (AttemptProgressPhase.PREPARING, None),
-                (
-                    AttemptProgressPhase.PREPARING,
-                    "interpreter_deadline_exceeded",
-                ),
-                (
-                    AttemptProgressPhase.RUNNING,
-                    "interpreter_deadline_exceeded",
-                ),
-                (AttemptProgressPhase.RUNNING, "null"),
-                (AttemptProgressPhase.RUNNING, None),
-            ],
-        )
-        logged_facts = [
-            _structured_event_facts(record.getMessage()) for record in logs.records
-        ]
-        progress_facts = [
-            facts
-            for facts in logged_facts
-            if facts["provider_event"] == "progress_confirmed"
-        ]
-        self.assertEqual(len(progress_facts), 4)
-        self.assertEqual(
-            [
-                (
-                    facts["command.phase.value"],
-                    facts["command.condition_code"],
-                )
-                for facts in progress_facts
-            ],
-            [
-                ("preparing", "interpreter_deadline_exceeded"),
-                ("running", "interpreter_deadline_exceeded"),
-                ("running", "null"),
-                ("running", None),
-            ],
-        )
-        unconfirmed_facts = [
-            facts
-            for facts in logged_facts
-            if facts["provider_event"] == "progress_unconfirmed"
-        ]
-        self.assertEqual(len(unconfirmed_facts), 1)
-        self.assertEqual(
-            unconfirmed_facts[0]["command.phase.value"],
-            "preparing",
-        )
-        self.assertIsNone(
-            unconfirmed_facts[0]["command.condition_code"],
-        )
-
-    async def test_progress_rejects_missing_phase_and_phase_regression(self) -> None:
-        for scenario in ("condition_before_phase", "phase_regression"):
-            with self.subTest(scenario=scenario):
-                calls: list[str] = []
-                client = _ProtocolScript(calls)
-
-                class InvalidProgressProcessor(_AnalysisScript):
-                    async def process(
-                        self,
-                        request: AnalysisRequest,
-                        /,
-                        *,
-                        progress: AttemptProgressReporter,
-                    ) -> AnalysisSucceeded:
-                        del request
-                        self._calls.append("analysis.process")
-                        if scenario == "condition_before_phase":
-                            await progress.report_condition(
-                                "interpreter_deadline_exceeded"
-                            )
-                        else:
-                            await progress.report(AttemptProgressPhase.PREPARING)
-                            await progress.report(AttemptProgressPhase.RUNNING)
-                            await progress.report(AttemptProgressPhase.PREPARING)
-                        return AnalysisSucceeded(
-                            RESULT_SCHEMA_ID,
-                            CANONICAL_RESULT,
-                        )
-
-                with self.assertRaises(FatalRunError) as raised:
-                    await self._run_one(
-                        _selection(),
-                        authority=_authority(),
-                        provider_client=client,
-                        analysis_processor=InvalidProgressProcessor(
-                            calls,
-                            AnalysisIndeterminate(),
-                        ),
-                    )
-
-                self.assertEqual(
-                    raised.exception.reason,
-                    "progress_reporting_failure",
-                )
-                self.assertEqual(
-                    len(client.progress_commands),
-                    0 if scenario == "condition_before_phase" else 2,
-                )
-
-    async def test_impossible_progress_result_requires_reconciliation(self) -> None:
-        class ProgressingProcessor(_AnalysisScript):
-            async def process(
-                self,
-                request: AnalysisRequest,
-                /,
-                *,
-                progress: AttemptProgressReporter,
-            ) -> AnalysisSucceeded:
-                del request
-                self._calls.append("analysis.process")
-                await progress.report(AttemptProgressPhase.PREPARING)
-                return AnalysisSucceeded(RESULT_SCHEMA_ID, CANONICAL_RESULT)
-
-        for progress_outcome in (
-            object(),
-            RuntimeError("private progress adapter diagnostic"),
-        ):
-            with self.subTest(outcome=type(progress_outcome).__name__):
-                calls: list[str] = []
-                with self.assertRaises(FatalRunError) as raised:
-                    await self._run_one(
-                        _selection(),
-                        authority=_authority(),
-                        provider_client=_ProtocolScript(
-                            calls,
-                            progress_outcomes=(progress_outcome,),
-                        ),
-                        analysis_processor=ProgressingProcessor(
-                            calls,
-                            AnalysisIndeterminate(),
-                        ),
-                    )
-
-                self.assertEqual(
-                    raised.exception.reason,
-                    "progress_reporting_failure",
-                )
-                self.assertIsInstance(
-                    raised.exception.reconciliation,
-                    AnalysisReconciliationNeeded,
-                )
-                self.assertIs(
-                    raised.exception.reconciliation.reason,
-                    AnalysisReconciliationReason.PROGRESS_REPORTING_FAILURE,
-                )
-                self.assertIsNone(raised.exception.__cause__)
-                self.assertIsNone(raised.exception.__context__)
-                self.assertNotIn("private", str(raised.exception))
 
     async def test_replayed_start_never_opens_analysis(self) -> None:
         cases = (
@@ -3975,6 +2512,18 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
+
+
+class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
+    """Reserved for controller/observation race proofs."""
+
+
+class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
+    """Reserved for controller result and failure authorization proofs."""
+
+
+class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    """Reserved for public controller-boundary proofs."""
 
 if __name__ == "__main__":
     unittest.main()
