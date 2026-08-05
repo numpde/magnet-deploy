@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import cast, Protocol, TypeAlias
 
 import magnet_provider.controller as _controller
+import magnet_provider.analysis_lane_control as _lane_control
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
@@ -90,10 +91,6 @@ def require_analysis_lane_provider_client(
     _provider_protocol.require_provider_protocol_client(value)
     _job_feed.require_provider_job_feed_client(value)
     return cast(AnalysisLaneProviderClient, value)
-
-
-class _TerminalRetryCutoff(RuntimeError):
-    """Forced shutdown cut off delivery or retirement after durable retention."""
 
 
 class AnalysisImplementationPreparationStartupError(RuntimeError):
@@ -618,7 +615,7 @@ async def _recover_terminal_intent(
         # HTTP authority at the deadline; the retained command then remains
         # safe for the successor to replay.
         if await call_provider_pace(pace, None, poll_interval):
-            raise _TerminalRetryCutoff
+            raise _lane_control.TerminalRetryCutoff
         return True
 
     async def wait_before_retirement_retry(
@@ -640,7 +637,7 @@ async def _recover_terminal_intent(
             wait_before_redelivery=wait_after_durable_terminal_retry,
             wait_before_retirement_retry=wait_before_retirement_retry,
         )
-    except _TerminalRetryCutoff:
+    except _lane_control.TerminalRetryCutoff:
         return 1
     except _run_outcome.FatalRunError as error:
         if (
@@ -705,217 +702,6 @@ def _terminal_recovery_failed(
     return 1
 
 
-@dataclass(slots=True)
-class _SelectedJobControl:
-    """Own process callbacks for one Job.
-
-    Callback failures remain here until ``run_one`` releases its resources and
-    returns the reconciliation evidence that must accompany the failure.
-    """
-
-    identity: AnalysisImplementationIdentity
-    event_logging: ProviderEventLogging
-    status_board: AnalysisLaneStatusBoard
-    policy: AnalysisLanePolicy
-    pace: ProviderPace
-    terminal_retry_error: Exception | None = field(init=False, default=None)
-    operation_control_error: Exception | None = field(init=False, default=None)
-    _announced_terminal_retry_events: set[type[_events.ProviderEvent]] = field(
-        init=False, default_factory=set
-    )
-    _attempt_observation_unready: bool = field(init=False, default=False)
-    _analysis_unready: bool = field(init=False, default=False)
-    _analysis_retry_count: int = field(init=False, default=0)
-    _next_analysis_retry_interval: float = field(init=False)
-
-    def __post_init__(self) -> None:
-        self._next_analysis_retry_interval = (
-            self.policy.analysis_unavailable_initial_retry_interval_seconds
-        )
-
-    def _retain_operation_control_error(self, error: Exception) -> None:
-        if self.operation_control_error is None:
-            self.operation_control_error = error
-
-    async def report_attempt_observation_availability(
-        self, available: bool
-    ) -> bool:
-        try:
-            if type(available) is not bool:
-                raise TypeError("attempt observation availability is invalid")
-            if not available and not self._attempt_observation_unready:
-                self._attempt_observation_unready = True
-                self.event_logging.emit(
-                    _events.AttemptObservationUnavailable()
-                )
-            elif available and self._attempt_observation_unready:
-                self._attempt_observation_unready = False
-                self.event_logging.emit(
-                    _events.AttemptObservationRecovered()
-                )
-            self.status_board.set_attempt_observation_available(
-                self.identity.implementation_ref, available
-            )
-            return True
-        except Exception as error:
-            # Let the controller join analysis and observation before this
-            # process root propagates its own status-publication failure.
-            self._retain_operation_control_error(error)
-            return False
-
-    async def report_analysis_availability(self, available: bool) -> bool:
-        if type(available) is not bool:
-            error = TypeError("analysis availability is invalid")
-            self._retain_operation_control_error(error)
-            return False
-        try:
-            if not available and not self._analysis_unready:
-                self._analysis_unready = True
-                self.event_logging.emit(
-                    _events.AnalysisUnavailable(
-                        implementation_ref=self.identity.implementation_ref,
-                        analysis_kind_ref=self.identity.analysis_kind_ref,
-                    )
-                )
-            elif available and self._analysis_unready:
-                self._analysis_unready = False
-                self.event_logging.emit(
-                    _events.AnalysisRecovered(
-                        retry_count=self._analysis_retry_count,
-                        implementation_ref=self.identity.implementation_ref,
-                        analysis_kind_ref=self.identity.analysis_kind_ref,
-                    )
-                )
-            self.status_board.set_analysis_available(
-                self.identity.implementation_ref, available
-            )
-            return True
-        except Exception as error:
-            self._retain_operation_control_error(error)
-            # Once the processor has recovered, preserve its completed outcome.
-            # The process root propagates this operational failure after
-            # run_one has performed the authoritative terminal operation.
-            return available
-
-    async def wait_before_analysis_retry(self) -> bool:
-        try:
-            self._analysis_retry_count += 1
-            interval = self._next_analysis_retry_interval
-            self._next_analysis_retry_interval = min(
-                self.policy.analysis_unavailable_maximum_retry_interval_seconds,
-                interval * 2,
-            )
-            return not await call_provider_pace(self.pace, None, interval)
-        except Exception as error:
-            self._retain_operation_control_error(error)
-            return False
-
-    async def wait_before_attempt_observation(self) -> bool:
-        try:
-            # None makes this a delay, not a stop-aware admission wait. An
-            # already-started Attempt remains owned throughout graceful drain.
-            return not await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-            )
-        except Exception as error:
-            # Pacing is process-owned control. Do not let an adapter failure
-            # cross the controller boundary disguised as processor failure.
-            self._retain_operation_control_error(error)
-            return False
-
-    def _announce_terminal_retry(
-        self,
-        event: _events.ProviderEvent,
-    ) -> None:
-        event_type = type(event)
-        if event_type in self._announced_terminal_retry_events:
-            return
-        first_retry_event = not self._announced_terminal_retry_events
-        self.event_logging.emit(event)
-        self._announced_terminal_retry_events.add(event_type)
-        if first_retry_event:
-            self.status_board.set_terminal_redelivery(
-                self.identity.implementation_ref, True
-            )
-
-    async def wait_before_terminal_retention_retry(
-        self, store_unavailability: TerminalIntentUnavailable
-    ) -> bool:
-        try:
-            if type(store_unavailability) is not TerminalIntentUnavailable:
-                raise TypeError("terminal retry unavailability is invalid")
-            self._announce_terminal_retry(
-                _events.TerminalRetentionUnavailable(
-                    operation=store_unavailability.operation,
-                    reason=store_unavailability.reason,
-                )
-            )
-            # Before retention, no durable command exists for a successor.
-            # Declining the retry lets the controller preserve that exact fact
-            # in reconciliation rather than pretend replay is possible.
-            return not await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-            )
-        except Exception as error:
-            # Let run_one release its input and exact terminal command before
-            # the process root propagates its own status/pacing failure.
-            self.terminal_retry_error = error
-            return False
-
-    async def wait_before_terminal_retirement_retry(
-        self, store_unavailability: TerminalIntentUnavailable
-    ) -> bool:
-        try:
-            if type(store_unavailability) is not TerminalIntentUnavailable:
-                raise TypeError("terminal retry unavailability is invalid")
-            self._announce_terminal_retry(
-                _events.TerminalRetirementUnavailable(
-                    operation=store_unavailability.operation,
-                    reason=store_unavailability.reason,
-                )
-            )
-            # The exact command is already durable. A forced cutoff can leave
-            # it for startup recovery without weakening delivery evidence.
-            if await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-            ):
-                raise _TerminalRetryCutoff
-            return True
-        except _TerminalRetryCutoff:
-            raise
-        except Exception as error:
-            # Let run_one classify and detach its private frame first. The
-            # durable command remains intact for startup recovery.
-            self.terminal_retry_error = error
-            return False
-
-    async def wait_before_terminal_redelivery(self) -> bool:
-        try:
-            self._announce_terminal_retry(
-                _events.TerminalDeliveryUnavailable()
-            )
-            if await call_provider_pace(
-                self.pace,
-                None,
-                self.policy.operational_poll_interval_seconds,
-            ):
-                raise _TerminalRetryCutoff
-            return True
-        except _TerminalRetryCutoff:
-            raise
-        except Exception as error:
-            # Let run_one classify and detach its private frame first. The
-            # durable command remains intact for startup recovery.
-            self.terminal_retry_error = error
-            return False
-
-
 async def _run_selected_job(
     selection: _job_feed.SelectedJob,
     *,
@@ -943,7 +729,7 @@ async def _run_selected_job(
     # One selected Job is one lifecycle observation. Controller events and
     # process-side availability, retry, and readiness events share this snapshot.
     event_logging = ProviderEventLogging.load()
-    control = _SelectedJobControl(
+    control = _lane_control.SelectedJobControl(
         identity=identity,
         event_logging=event_logging,
         status_board=status_board,
@@ -984,7 +770,7 @@ async def _run_selected_job(
                     control.wait_before_terminal_retirement_retry
                 ),
             )
-        except _TerminalRetryCutoff:
+        except _lane_control.TerminalRetryCutoff:
             return 1
         except _run_outcome.FatalRunError as error:
             if (

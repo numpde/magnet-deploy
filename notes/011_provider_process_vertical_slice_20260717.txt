@@ -57,8 +57,9 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/analysis_execution.py` owns progress
   reporting, processor invocation, and the safe retry campaign for one
   immutable analysis request. The controller races that campaign against
-  `attempt_observation.py`; the lane service supplies availability and pacing
-  callbacks and publishes their process-owned health effects. Progress
+  `attempt_observation.py`; `analysis_lane_control.py` supplies the
+  process-side availability and pacing callbacks and publishes their health
+  effects. Progress
   receipts are observational: invalid or drifting receipts emit unconfirmed
   evidence without deciding the scientific lifecycle. Processor condition-port
   failures remain execution failures; retry-condition publication is the
@@ -146,6 +147,13 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/magnet_provider/provider_supervision.py` owns
   concurrent operation outcomes, graceful drain, and forced
   cutoff.
+- `~/repos/magnet-deploy/magnet_provider/analysis_lane_control.py` owns the
+  process-side callbacks for one selected-Job controller invocation: callback
+  state, retry pacing, terminal announcements, cutoff, and deferred errors.
+  The controller remains unaware of status boards and process pacing; the lane
+  service retains controller-outcome interpretation, holds, feed traversal,
+  recovery, activation, and releases sensitive frames before propagating
+  deferred operational failures.
 - `~/repos/magnet-deploy/magnet_provider/provider_cleanup.py` owns cleanup
   evidence, cancellation shielding, Server A and lane-service teardown,
   response cleanup joining, terminal-store closure, and signal removal.
@@ -245,7 +253,9 @@ Caller progress
 Runtime lifetime
     `magnet_provider/analysis_lane_service.py` validates and activates each
     selected implementation, publishes partial runtime ownership before
-    resource acquisition, and owns its serial admission lifecycle. The process
+    resource acquisition, and owns its serial admission lifecycle. Its
+    selected-Job control callbacks are owned by
+    `magnet_provider/analysis_lane_control.py`; the process
     root supplies shared clients and pacing, composes one service per configured
     lane, owns stop requests and exit status, and starts every service cleanup
     before joining any one cleanup.

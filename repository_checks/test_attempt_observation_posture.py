@@ -110,17 +110,16 @@ class AttemptObservationPostureTests(unittest.TestCase):
                 for node in ast.walk(tree)
             )
         )
-        methods = {
-            node.name
-            for node in ast.walk(tree)
-            if isinstance(node, ast.AsyncFunctionDef)
-        }
-        self.assertTrue(
+        self.assertFalse(
             {
                 "report_attempt_observation_availability",
                 "wait_before_attempt_observation",
             }
-            <= methods
+            & {
+                node.name
+                for node in ast.walk(tree)
+                if isinstance(node, ast.AsyncFunctionDef)
+            }
         )
 
     def test_attempt_snapshot_has_one_production_reader(self) -> None:
