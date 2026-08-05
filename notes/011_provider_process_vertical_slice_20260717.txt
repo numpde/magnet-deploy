@@ -70,6 +70,8 @@ Current, implemented boundaries:
   owns the live observation task; terminal delivery uses its completion-conflict
   cancellation operation without reading Attempts itself. It consumes only the
   narrow Attempt-read provider port.
+- Cancellation remains authoritative process control: if publishing the
+  retry-cancelled observer event fails, the original cancellation still wins.
 - `~/repos/magnet-deploy/magnet_provider/terminal_delivery.py` owns durable
   complete/fail command retention, delivery and redelivery, cumulative commit
   uncertainty, receipt parsing, terminal reconciliation evidence, completion-

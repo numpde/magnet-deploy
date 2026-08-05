@@ -453,15 +453,18 @@ async def _execute_analysis_until_available(
         ) from None
     except asyncio.CancelledError:
         if retry_started:
-            event_logging.emit(
-                _events.AnalysisRetryCancelled(
-                    provider_attempt_key=request.provider_attempt_key,
-                    execution_attempt_ref=execution_attempt_ref,
-                    unavailability_kind=unavailability_kind,
-                    retry_count=retry_count,
-                    control_stage="task_cancelled",
-                    implementation_ref=implementation_ref,
-                    analysis_kind_ref=analysis_kind_ref,
+            try:
+                event_logging.emit(
+                    _events.AnalysisRetryCancelled(
+                        provider_attempt_key=request.provider_attempt_key,
+                        execution_attempt_ref=execution_attempt_ref,
+                        unavailability_kind=unavailability_kind,
+                        retry_count=retry_count,
+                        control_stage="task_cancelled",
+                        implementation_ref=implementation_ref,
+                        analysis_kind_ref=analysis_kind_ref,
+                    )
                 )
-            )
+            except Exception:
+                pass
         raise

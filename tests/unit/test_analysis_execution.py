@@ -24,7 +24,6 @@ from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_event_logging as _event_logging
 import magnet_provider.provider_events as _events
-from magnet_provider.provider_protocol import ProviderProtocolClient
 
 _PROVIDER_ATTEMPT_KEY = "provider:attempt:analysis-exec"
 _ANALYSIS_KIND_REF = "embedded_fixture"
@@ -725,6 +724,73 @@ class TestAnalysisExecution(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private destination text", repr(caught.exception))
         self.assertIsNone(caught.exception.__cause__)
         self.assertIsNone(caught.exception.__context__)
+
+    async def test_retry_cancellation_outranks_cancelled_event_failure(self) -> None:
+        cancellation_destination_calls = 0
+        retry_wait_started = asyncio.Event()
+        processor_calls = 0
+
+        def failing_cancellation_destination(_message: str) -> None:
+            nonlocal cancellation_destination_calls
+            cancellation_destination_calls += 1
+            raise RuntimeError("private cancellation destination")
+
+        logging_snapshot = ProviderEventLogging(
+            _destinations={
+                event_type: (
+                    failing_cancellation_destination
+                    if event_type is _events.AnalysisRetryCancelled
+                    else (lambda _message: None)
+                )
+                for event_type in _event_logging._DEFAULT_EVENT_LEVELS
+            }
+        )
+
+        class _RetryingProcessor(_Processor):
+            async def process(
+                self,
+                request: _analysis_contract.AnalysisRequest,
+                /,
+                *,
+                progress: object,
+            ) -> object:
+                nonlocal processor_calls
+                processor_calls += 1
+                await progress.report(AttemptProgressPhase.PREPARING)  # type: ignore[attr-defined]
+                return _analysis_contract.AnalysisUnavailable(
+                    "interpreter_unavailable"
+                )
+
+        async def wait_before_retry() -> bool:
+            retry_wait_started.set()
+            await asyncio.Future()
+            return True
+
+        task = asyncio.create_task(
+            _analysis_execution.execute_analysis_until_available(
+                _analysis_request(),
+                event_logging=logging_snapshot,
+                implementation_ref=_IMPLEMENTATION_REF,
+                analysis_kind_ref=_ANALYSIS_KIND_REF,
+                execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
+                provider_client=_ProtocolClient([]),
+                analysis_processor=_RetryingProcessor([], ()),
+                report_availability=lambda _available: _async_true(),
+                wait_before_retry=wait_before_retry,
+            )
+        )
+        await asyncio.wait_for(retry_wait_started.wait(), timeout=1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError) as caught:
+            await task
+
+        self.assertEqual(cancellation_destination_calls, 1)
+        self.assertNotIn("private cancellation destination", str(caught.exception))
+        self.assertNotIn("private cancellation destination", repr(caught.exception))
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertIsNone(caught.exception.__context__)
+        self.assertEqual(processor_calls, 1)
+
     async def test_callback_validation_and_non_boolean_results(self) -> None:
         processor = _Processor(
             [],

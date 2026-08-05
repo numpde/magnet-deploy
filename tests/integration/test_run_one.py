@@ -82,6 +82,8 @@ from magnet_provider.job_input import (
     VerifiedJobInput,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
+import magnet_provider.provider_event_logging as _event_logging
+import magnet_provider.provider_events as _events
 from magnet_provider.provider_protocol import (
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
@@ -190,18 +192,6 @@ def _attempt_read_response(
             "job_state": job_state,
             "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
             "state": attempt_state,
-        }
-    )
-
-
-def _drifting_progress_response(command: PreparedAttemptProgress) -> bytes:
-    return canonical_json_bytes(
-        {
-            "condition_code": command.condition_code,
-            "execution_attempt_ref": "execution_attempt:sha256:" + "f" * 64,
-            "phase": command.phase.value,
-            "schema_id": ATTEMPT_PROGRESS_RESPONSE_SCHEMA_ID,
-            "updated_at": "2026-07-13T12:34:58Z",
         }
     )
 
@@ -674,6 +664,7 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ] = _reject_unexpected_analysis_retry,
         maximum_cancellation_observation_gap_seconds: float = 45,
         terminal_intents: TerminalIntentStore | None = None,
+        event_logging: ProviderEventLogging | None = None,
         wait_before_terminal_retention_retry: Callable[
             [TerminalIntentUnavailable], Awaitable[bool]
         ] = _reject_unexpected_terminal_store_retry,
@@ -684,7 +675,11 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             [TerminalIntentUnavailable], Awaitable[bool]
         ] = _reject_unexpected_terminal_store_retry,
     ) -> object:
-        event_logging = ProviderEventLogging.load()
+        event_logging = (
+            ProviderEventLogging.load()
+            if event_logging is None
+            else event_logging
+        )
         return await run_one(
             selection,
             event_logging=event_logging,
@@ -2007,6 +2002,80 @@ class RunOneLifecycleTests(unittest.IsolatedAsyncioTestCase):
             client.start_command.provider_attempt_key,
         )
         self.assertEqual(stopped[0]["execution_attempt_ref"], EXECUTION_ATTEMPT_REF)
+
+    async def test_retry_cancellation_survives_cancelled_event_destination(self) -> None:
+        calls: list[str] = []
+        retry_entered = asyncio.Event()
+        destination_calls = 0
+
+        def failing_destination(_message: str) -> None:
+            nonlocal destination_calls
+            destination_calls += 1
+            raise RuntimeError("private cancellation destination")
+
+        event_logging = ProviderEventLogging(
+            _destinations={
+                event_type: (
+                    failing_destination
+                    if event_type is _events.AnalysisRetryCancelled
+                    else (lambda _message: None)
+                )
+                for event_type in _event_logging._DEFAULT_EVENT_LEVELS
+            }
+        )
+        client = _ProtocolScript(
+            calls,
+            attempt_read_outcomes=(
+                _attempt_read_response(),
+                _attempt_read_response(job_state="cancelled"),
+            ),
+        )
+
+        async def retry() -> bool:
+            retry_entered.set()
+            await asyncio.Future()
+            return True
+
+        async def observe() -> bool:
+            await retry_entered.wait()
+            return True
+
+        processor = _AnalysisScript(
+            calls,
+            AnalysisUnavailable("interpreter_unavailable"),
+        )
+
+        async def process(
+            request: AnalysisRequest,
+            /,
+            *,
+            progress: AttemptProgressReporter,
+        ) -> AnalysisUnavailable:
+            processor.requests.append(request)
+            processor.progress_reporters.append(progress)
+            calls.append("analysis.process")
+            await progress.report(AttemptProgressPhase.PREPARING)
+            return AnalysisUnavailable("interpreter_unavailable")
+
+        processor.process = process  # type: ignore[method-assign]
+        result = await asyncio.wait_for(
+            self._run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=client,
+                analysis_processor=processor,
+                event_logging=event_logging,
+                wait_before_attempt_observation=observe,
+                wait_before_analysis_retry=retry,
+            ),
+            timeout=5,
+        )
+
+        self.assertIs(type(result), JobCancelled)
+        self.assertEqual(destination_calls, 1)
+        self.assertEqual(calls.count("analysis.process"), 1)
+        self.assertIsNone(client.complete_command)
+        self.assertIsNone(client.fail_command)
 
     async def test_cancellation_joins_blocked_condition_delivery(self) -> None:
         calls: list[str] = []
