@@ -10,11 +10,10 @@ from magnet_provider.provider_status import (
     ProviderStatusBoard,
     StatusPublishError,
 )
+from magnet_provider.provider_pacing import ProviderPace, paced_wait
 from magnet_provider.provider_supervision import (
     OperationExitedEarly,
     ProcessOperationFailed,
-    ProviderPace,
-    paced_wait,
     run_process_operations,
     run_with_shutdown_drain,
 )
@@ -554,10 +553,10 @@ class ProviderShutdownSupervisionTests(unittest.IsolatedAsyncioTestCase):
 class ProviderPacingTests(unittest.IsolatedAsyncioTestCase):
     async def test_delay_only_wait_uses_jittered_interval(self) -> None:
         with patch(
-            "magnet_provider.provider_supervision.random.uniform",
+            "magnet_provider.provider_pacing.random.uniform",
             return_value=11.5,
         ) as jitter, patch(
-            "magnet_provider.provider_supervision.asyncio.sleep",
+            "magnet_provider.provider_pacing.asyncio.sleep",
             new=AsyncMock(),
         ) as sleep:
             interrupted = await paced_wait(None, 10)
@@ -571,14 +570,14 @@ class ProviderPacingTests(unittest.IsolatedAsyncioTestCase):
         stop.set()
 
         with patch(
-            "magnet_provider.provider_supervision.random.uniform",
+            "magnet_provider.provider_pacing.random.uniform",
             return_value=10,
         ):
             self.assertTrue(await paced_wait(stop, 10))
 
     async def test_event_wait_reports_timeout(self) -> None:
         with patch(
-            "magnet_provider.provider_supervision.random.uniform",
+            "magnet_provider.provider_pacing.random.uniform",
             return_value=0,
         ):
             self.assertFalse(await paced_wait(asyncio.Event(), 10))

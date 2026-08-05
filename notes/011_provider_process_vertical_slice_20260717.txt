@@ -141,8 +141,10 @@ Current, implemented boundaries:
   persisted signing-credential document contract.
 - `~/repos/magnet-deploy/magnet_provider/provider_status.py` owns status
   projection, precedence, bounded reading, and atomic mode-0600 publication.
+- `~/repos/magnet-deploy/magnet_provider/provider_pacing.py` owns the process
+  pacing port, exact Boolean decision, and concrete jittered wait.
 - `~/repos/magnet-deploy/magnet_provider/provider_supervision.py` owns
-  concurrent operation outcomes, stop-aware pacing, graceful drain, and forced
+  concurrent operation outcomes, graceful drain, and forced
   cutoff.
 - `~/repos/magnet-deploy/magnet_provider/provider_cleanup.py` owns cleanup
   evidence, cancellation shielding, Server A and lane-service teardown,
@@ -413,6 +415,8 @@ processor readiness alone publishes `unready:server_a`; only the normal signed
 feed path may promote it to `ready`. This makes deployment readiness exercise
 the real route and credential without creating a second probe or signing path.
 
+Supervision owns shutdown policy, not pacing semantics; lane control owns the
+interpretation of pacing failure; and the process root injects `paced_wait`.
 Pacing is one interruptible wait owned by the process root. The first
 deployment configures a five-second interval; each wait is independently and
 uniformly jittered from four through six seconds. This keeps the average

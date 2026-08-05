@@ -5,17 +5,18 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-import random
 from typing import NoReturn, TypeAlias, TypeVar
 
 import magnet_provider.provider_events as _events
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_pacing import (
+    ProviderPace,
+    call_provider_pace,
+    require_provider_pace,
+)
 from magnet_provider.provider_status import ProviderStatusBoard, StatusPublishError
 
 
-ProviderPace: TypeAlias = Callable[
-    [asyncio.Event | None, float], Awaitable[bool]
-]
 _OperationResult = TypeVar("_OperationResult")
 ProviderOperation: TypeAlias = Callable[
     [ProviderPace], Awaitable[_OperationResult]
@@ -86,6 +87,7 @@ async def run_process_operations(
 ) -> int:
     """Join every process operation and preserve declared failure precedence."""
 
+    require_provider_pace(pace)
     state = _OperationGroupState(
         stop_event,
         asyncio.current_task(),
@@ -115,6 +117,7 @@ async def run_with_shutdown_drain(
 ) -> _OperationResult:
     """Own graceful drain and forced cutoff without knowing operation policy."""
 
+    require_provider_pace(pace)
     stop_event = status_board.stop_event
     cutoff_event = asyncio.Event()
 
@@ -124,7 +127,8 @@ async def run_with_shutdown_drain(
     ) -> bool:
         # None marks delay-only work that may drain through graceful stop. The
         # private cutoff still wakes it before effect-capable owners close.
-        return await pace(
+        return await call_provider_pace(
+            pace,
             cutoff_event if interrupt is None else interrupt,
             interval,
         )
@@ -191,24 +195,6 @@ async def run_with_shutdown_drain(
             cutoff_event.set()
             await force_close()
             await _join_task(operation_task)
-
-
-async def paced_wait(
-    stop_event: asyncio.Event | None,
-    interval: float,
-) -> bool:
-    """Wait with jitter; return whether an optional stop authority interrupted."""
-
-    delay = random.uniform(interval * 0.8, interval * 1.2)
-    if stop_event is None:
-        await asyncio.sleep(delay)
-        return False
-    try:
-        async with asyncio.timeout(delay):
-            await stop_event.wait()
-    except TimeoutError:
-        return False
-    return True
 
 
 async def _join_task(task: asyncio.Task[object]) -> None:

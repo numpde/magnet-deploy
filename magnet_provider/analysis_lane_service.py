@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import cast, Protocol, TypeAlias
 
@@ -42,6 +41,11 @@ from magnet_provider.local_input import (
     read_bounded_regular_file,
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy
+from magnet_provider.provider_pacing import (
+    ProviderPace,
+    call_provider_pace,
+    require_provider_pace,
+)
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_status import (
     AnalysisLaneStatusBoard,
@@ -62,9 +66,6 @@ from magnet_provider.terminal_intent import (
 )
 
 
-AnalysisLanePace: TypeAlias = Callable[
-    [asyncio.Event | None, float], Awaitable[bool]
-]
 _HoldOutcome: TypeAlias = (
     _job_feed.JobFeedPageBudgetReached
     | _run_outcome.ExistingInProgress
@@ -165,6 +166,8 @@ class AnalysisLaneService:
     ) -> RunningAnalysisLane:
         if self._activation_started:
             raise RuntimeError("analysis lane activation has already been attempted")
+        if type(credential) is not ProviderSigningCredential:
+            raise TypeError("provider signing credential is invalid")
         self._activation_started = True
         prepared, authority = _prepare_lane_activation(self.configured, credential)
         event_logging = ProviderEventLogging.load()
@@ -209,7 +212,7 @@ class AnalysisLaneService:
 
     async def run(
         self,
-        pace: AnalysisLanePace,
+        pace: ProviderPace,
         *,
         credential: ProviderSigningCredential,
         provider_client: AnalysisLaneProviderClient,
@@ -218,6 +221,11 @@ class AnalysisLaneService:
     ) -> int:
         """Recover retained work before activating and serving this lane."""
 
+        pace = require_provider_pace(pace)
+        if type(credential) is not ProviderSigningCredential:
+            raise TypeError("provider signing credential is invalid")
+        if not isinstance(forced_shutdown, asyncio.Event):
+            raise TypeError("forced shutdown event is invalid")
         provider_client = require_analysis_lane_provider_client(provider_client)
         status_board = require_analysis_lane_status_board(status_board)
         stop_event = status_board.stop_event
@@ -265,6 +273,8 @@ def validate_analysis_lane_startup(
 ) -> None:
     """Validate lane-owned startup inputs without constructing a runtime owner."""
 
+    if type(credential) is not ProviderSigningCredential:
+        raise TypeError("provider signing credential is invalid")
     _prepare_lane_activation(configured, credential)
 
 
@@ -378,7 +388,7 @@ async def _admit_serially(
     terminal_intents: TerminalIntentRecoveryStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
-    pace: AnalysisLanePace,
+    pace: ProviderPace,
 ) -> int:
     """Consume complete feed traversals while admitting at most one Job."""
 
@@ -443,7 +453,7 @@ async def _admit_serially(
                         if has_provider_execution_attempt:
                             has_provider_execution_attempt = False
                             break
-                        if await pace(stop_event, poll_interval):
+                        if await call_provider_pace(pace, stop_event, poll_interval):
                             return 0
                         break
                     case _job_feed.JobFeedPageBudgetReached():
@@ -460,7 +470,7 @@ async def _admit_serially(
                             )
                         awaiting_feed_recovery = True
                         traversal_event_logging.emit(_events.JobFeedUnavailable())
-                        if await pace(stop_event, poll_interval):
+                        if await call_provider_pace(pace, stop_event, poll_interval):
                             return 0
                         break
                     case _provider_protocol.ProviderProtocolFailure(reason=reason):
@@ -523,7 +533,7 @@ async def _recover_terminal_intent(
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     poll_interval: float,
-    pace: AnalysisLanePace,
+    pace: ProviderPace,
 ) -> int | None:
     """Retire one durable terminal obligation before any new admission."""
 
@@ -564,7 +574,7 @@ async def _recover_terminal_intent(
             break
         except TerminalIntentUnavailable as error:
             report_store_unavailable("claim", error)
-            if await pace(stop_event, poll_interval):
+            if await call_provider_pace(pace, stop_event, poll_interval):
                 return 0
         except TerminalIntentError as error:
             return _terminal_recovery_failed(
@@ -578,7 +588,7 @@ async def _recover_terminal_intent(
             break
         except TerminalIntentUnavailable as error:
             report_store_unavailable("load", error)
-            if await pace(stop_event, poll_interval):
+            if await call_provider_pace(pace, stop_event, poll_interval):
                 return 0
         except TerminalIntentError as error:
             return _terminal_recovery_failed(
@@ -607,7 +617,7 @@ async def _recover_terminal_intent(
         # command its configured drain window. The process owner closes the
         # HTTP authority at the deadline; the retained command then remains
         # safe for the successor to replay.
-        if await pace(None, poll_interval):
+        if await call_provider_pace(pace, None, poll_interval):
             raise _TerminalRetryCutoff
         return True
 
@@ -707,7 +717,7 @@ class _SelectedJobControl:
     event_logging: ProviderEventLogging
     status_board: AnalysisLaneStatusBoard
     policy: AnalysisLanePolicy
-    pace: AnalysisLanePace
+    pace: ProviderPace
     terminal_retry_error: Exception | None = field(init=False, default=None)
     operation_control_error: Exception | None = field(init=False, default=None)
     _announced_terminal_retry_events: set[type[_events.ProviderEvent]] = field(
@@ -731,6 +741,8 @@ class _SelectedJobControl:
         self, available: bool
     ) -> bool:
         try:
+            if type(available) is not bool:
+                raise TypeError("attempt observation availability is invalid")
             if not available and not self._attempt_observation_unready:
                 self._attempt_observation_unready = True
                 self.event_logging.emit(
@@ -752,6 +764,10 @@ class _SelectedJobControl:
             return False
 
     async def report_analysis_availability(self, available: bool) -> bool:
+        if type(available) is not bool:
+            error = TypeError("analysis availability is invalid")
+            self._retain_operation_control_error(error)
+            return False
         try:
             if not available and not self._analysis_unready:
                 self._analysis_unready = True
@@ -789,7 +805,7 @@ class _SelectedJobControl:
                 self.policy.analysis_unavailable_maximum_retry_interval_seconds,
                 interval * 2,
             )
-            return not await self.pace(None, interval)
+            return not await call_provider_pace(self.pace, None, interval)
         except Exception as error:
             self._retain_operation_control_error(error)
             return False
@@ -798,8 +814,10 @@ class _SelectedJobControl:
         try:
             # None makes this a delay, not a stop-aware admission wait. An
             # already-started Attempt remains owned throughout graceful drain.
-            return not await self.pace(
-                None, self.policy.operational_poll_interval_seconds
+            return not await call_provider_pace(
+                self.pace,
+                None,
+                self.policy.operational_poll_interval_seconds,
             )
         except Exception as error:
             # Pacing is process-owned control. Do not let an adapter failure
@@ -826,6 +844,8 @@ class _SelectedJobControl:
         self, store_unavailability: TerminalIntentUnavailable
     ) -> bool:
         try:
+            if type(store_unavailability) is not TerminalIntentUnavailable:
+                raise TypeError("terminal retry unavailability is invalid")
             self._announce_terminal_retry(
                 _events.TerminalRetentionUnavailable(
                     operation=store_unavailability.operation,
@@ -835,8 +855,10 @@ class _SelectedJobControl:
             # Before retention, no durable command exists for a successor.
             # Declining the retry lets the controller preserve that exact fact
             # in reconciliation rather than pretend replay is possible.
-            return not await self.pace(
-                None, self.policy.operational_poll_interval_seconds
+            return not await call_provider_pace(
+                self.pace,
+                None,
+                self.policy.operational_poll_interval_seconds,
             )
         except Exception as error:
             # Let run_one release its input and exact terminal command before
@@ -848,6 +870,8 @@ class _SelectedJobControl:
         self, store_unavailability: TerminalIntentUnavailable
     ) -> bool:
         try:
+            if type(store_unavailability) is not TerminalIntentUnavailable:
+                raise TypeError("terminal retry unavailability is invalid")
             self._announce_terminal_retry(
                 _events.TerminalRetirementUnavailable(
                     operation=store_unavailability.operation,
@@ -856,8 +880,10 @@ class _SelectedJobControl:
             )
             # The exact command is already durable. A forced cutoff can leave
             # it for startup recovery without weakening delivery evidence.
-            if await self.pace(
-                None, self.policy.operational_poll_interval_seconds
+            if await call_provider_pace(
+                self.pace,
+                None,
+                self.policy.operational_poll_interval_seconds,
             ):
                 raise _TerminalRetryCutoff
             return True
@@ -874,8 +900,10 @@ class _SelectedJobControl:
             self._announce_terminal_retry(
                 _events.TerminalDeliveryUnavailable()
             )
-            if await self.pace(
-                None, self.policy.operational_poll_interval_seconds
+            if await call_provider_pace(
+                self.pace,
+                None,
+                self.policy.operational_poll_interval_seconds,
             ):
                 raise _TerminalRetryCutoff
             return True
@@ -896,7 +924,7 @@ async def _run_selected_job(
     terminal_intents: TerminalIntentRecoveryStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
-    pace: AnalysisLanePace,
+    pace: ProviderPace,
 ) -> int | None | _run_outcome.InputReadUnavailable | _run_outcome.StartNotDelivered:
     """Own process status and pacing around one controller lifecycle.
 
@@ -1079,7 +1107,7 @@ async def _run_selected_job(
                     False,
                 )
                 event_logging.emit(_events.ServerAUnavailable())
-                if await pace(stop_event, poll_interval):
+                if await call_provider_pace(pace, stop_event, poll_interval):
                     return 0
                 return outcome
             case _run_outcome.ExistingInProgress() | _run_outcome.StartConflict():
@@ -1113,7 +1141,7 @@ async def _wait_for_processor_ready(
     starts_unavailable: bool,
     status_board: AnalysisLaneStatusBoard,
     poll_interval: float,
-    pace: AnalysisLanePace,
+    pace: ProviderPace,
 ) -> bool:
     """Own health-facing readiness and recovery pacing.
 
@@ -1150,7 +1178,7 @@ async def _wait_for_processor_ready(
 
     if starts_unavailable:
         publish_unavailable()
-        if await pace(stop_event, poll_interval):
+        if await call_provider_pace(pace, stop_event, poll_interval):
             return False
     while not stop_event.is_set():
         try:
@@ -1169,7 +1197,7 @@ async def _wait_for_processor_ready(
             )
             return True
         publish_unavailable()
-        if await pace(stop_event, poll_interval):
+        if await call_provider_pace(pace, stop_event, poll_interval):
             return False
     return False
 

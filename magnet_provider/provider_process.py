@@ -54,6 +54,12 @@ from magnet_provider.provider_policy import (
     ProviderSharedPolicy,
     require_shutdown_drain_limit,
 )
+from magnet_provider.provider_pacing import (
+    ProviderPace,
+    call_provider_pace,
+    paced_wait,
+    require_provider_pace,
+)
 from magnet_provider.provider_product import (
     ConfiguredProvider,
     ProviderProduct,
@@ -65,8 +71,6 @@ from magnet_provider.provider_status import (
 )
 from magnet_provider.provider_supervision import (
     ProcessOperationFailed,
-    ProviderPace,
-    paced_wait,
     run_process_operations,
     run_with_shutdown_drain,
 )
@@ -122,6 +126,9 @@ async def _publish_provider_hello(
 ) -> int:
     """Publish the current product presentation until process shutdown."""
 
+    require_provider_pace(pace)
+    if not isinstance(stop_event, asyncio.Event):
+        raise TypeError("provider hello stop event is invalid")
     while not stop_event.is_set():
         outcome = await provider_client.publish_hello(
             _prepare_configured_provider_hello(configured, provider_ref)
@@ -136,7 +143,8 @@ async def _publish_provider_hello(
             event_logging.emit(
                 _events.ProviderHelloPublished(accepted_at=outcome)
             )
-        if await pace(
+        if await call_provider_pace(
+            pace,
             stop_event,
             configured.shared.hello_publication_interval_seconds,
         ):
