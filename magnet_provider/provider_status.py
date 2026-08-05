@@ -44,17 +44,7 @@ class StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
 
 
-class AnalysisLaneStatusBoard(Protocol):
-    stop_event: asyncio.Event
-
-    def set_processor_ready(
-        self, implementation_ref: str, ready: bool, /
-    ) -> None: ...
-
-    def set_feed_available(
-        self, implementation_ref: str, available: bool, /
-    ) -> None: ...
-
+class AnalysisLaneControlStatusBoard(Protocol):
     def set_attempt_observation_available(
         self, implementation_ref: str, available: bool, /
     ) -> None: ...
@@ -65,6 +55,32 @@ class AnalysisLaneStatusBoard(Protocol):
 
     def set_terminal_redelivery(
         self, implementation_ref: str, active: bool, /
+    ) -> None: ...
+
+
+def require_analysis_lane_control_status_board(
+    value: object,
+    /,
+) -> AnalysisLaneControlStatusBoard:
+    for port in (
+        "set_attempt_observation_available",
+        "set_analysis_available",
+        "set_terminal_redelivery",
+    ):
+        if not callable(getattr(value, port, None)):
+            raise TypeError("analysis lane control status board ports are invalid")
+    return cast(AnalysisLaneControlStatusBoard, value)
+
+
+class AnalysisLaneStatusBoard(AnalysisLaneControlStatusBoard, Protocol):
+    stop_event: asyncio.Event
+
+    def set_processor_ready(
+        self, implementation_ref: str, ready: bool, /
+    ) -> None: ...
+
+    def set_feed_available(
+        self, implementation_ref: str, available: bool, /
     ) -> None: ...
 
     def revalidate_processor_after_terminal(
@@ -87,12 +103,10 @@ def require_analysis_lane_status_board(
 ) -> AnalysisLaneStatusBoard:
     if not isinstance(getattr(value, "stop_event", None), asyncio.Event):
         raise TypeError("analysis lane status stop event is invalid")
+    require_analysis_lane_control_status_board(value)
     for port in (
         "set_processor_ready",
         "set_feed_available",
-        "set_attempt_observation_available",
-        "set_analysis_available",
-        "set_terminal_redelivery",
         "revalidate_processor_after_terminal",
         "set_hold",
         "publish_fatal",

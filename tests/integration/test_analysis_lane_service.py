@@ -640,116 +640,55 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_analysis_unavailability_backs_off_inside_one_operation(
-        self,
-    ) -> None:
-        delays: list[float] = []
-        statuses: list[str] = []
+    async def test_selected_job_composes_one_control_owner(self) -> None:
         lane = _running_lane_for_processor()
-        provider, store = object(), _NoTerminalIntents()
+        status_board = _ready_status_board()
+        provider = object()
+        terminal_intents = _NoTerminalIntents()
+        forced_shutdown = asyncio.Event()
+        pace = AsyncMock(return_value=False)
+        selection = _selection("job:first")
 
-        async def pace(_stop: asyncio.Event | None, interval: float) -> bool:
-            delays.append(interval)
-            return False
-
-        async def recovering_run(*_args: object, **kwargs: object) -> object:
-            report_analysis = kwargs["report_analysis_availability"]
-            wait_for_retry = kwargs["wait_before_analysis_retry"]
-            report_observation = kwargs[
-                "report_attempt_observation_availability"
-            ]
-            await report_analysis(False)
-            for _ in range(6):
-                await wait_for_retry()
-            await report_observation(False)
-            await report_analysis(True)
-            await report_observation(True)
-            return AttemptCompleteReceipt(
-                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-                analysis_result_ref="analysis_result:sha256:" + "1" * 64,
-                committed_at=datetime(2026, 7, 21, tzinfo=UTC),
-                replayed=False,
+        async def run_one(_selection: SelectedJob, **arguments: object) -> JobCancelled:
+            self.assertIsInstance(arguments["event_logging"], ProviderEventLogging)
+            self.assertIs(arguments["provider_client"], provider)
+            self.assertIs(arguments["terminal_intents"], terminal_intents)
+            self.assertEqual(arguments["implementation_ref"], lane.identity.implementation_ref)
+            callbacks = (
+                "report_attempt_observation_availability",
+                "wait_before_attempt_observation",
+                "report_analysis_availability",
+                "wait_before_analysis_retry",
+                "wait_before_terminal_retention_retry",
+                "wait_before_terminal_redelivery",
+                "wait_before_terminal_retirement_retry",
+            )
+            bound = [arguments[name] for name in callbacks]
+            self.assertTrue(all(callable(callback) for callback in bound))
+            self.assertEqual({getattr(callback, "__self__", None) for callback in bound}, {bound[0].__self__})
+            return JobCancelled(
+                provider_attempt_key="magnet-provider.v1:" + "1" * 64,
+                execution_attempt_ref="execution_attempt:sha256:" + "2" * 64,
             )
 
         with (
-            patch(
-                "magnet_provider.controller.run_one",
-                side_effect=recovering_run,
-            ) as run,
-            patch(
-                "magnet_provider.provider_status._replace_status",
-                side_effect=lambda _path, value: statuses.append(value),
-            ),
-            self.assertLogs("magnet_provider", logging.INFO) as logs,
+            patch("magnet_provider.controller.run_one", side_effect=run_one) as run,
+            patch("magnet_provider.provider_status._replace_status"),
         ):
-            outcome = await _run_selected_job(
-                _selection("job:first"),
+            result = await _run_selected_job(
+                selection,
                 lane=lane,
                 provider_client=provider,
-                terminal_intents=store,
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
+                terminal_intents=terminal_intents,
+                status_board=status_board,
+                forced_shutdown=forced_shutdown,
                 pace=pace,
             )
 
-        self.assertIsNone(outcome)
-        self.assertEqual(run.await_count, 1)
-        arguments = run.call_args.kwargs
-        self.assertEqual(
-            arguments["implementation_ref"], lane.identity.implementation_ref
-        )
-        self.assertIs(arguments["authority"], lane.authority)
-        self.assertIs(arguments["analysis_processor"], lane.processor)
-        self.assertIs(arguments["provider_client"], provider)
-        self.assertIs(arguments["terminal_intents"], store)
-        self.assertEqual(delays, [5, 10, 20, 40, 60, 60])
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {
-                        "provider_event": "analysis_unavailable",
-                        "self.identity.implementation_ref": (
-                            _ADMISSION_IDENTITY.implementation_ref
-                        ),
-                        "self.identity.analysis_kind_ref": (
-                            _ADMISSION_IDENTITY.analysis_kind_ref
-                        ),
-                    },
-                ),
-                (
-                    "INFO",
-                    {"provider_event": "attempt_observation_unavailable"},
-                ),
-                (
-                    "INFO",
-                    {
-                        "provider_event": "analysis_recovered",
-                        "self._analysis_retry_count": 6,
-                        "self.identity.implementation_ref": (
-                            _ADMISSION_IDENTITY.implementation_ref
-                        ),
-                        "self.identity.analysis_kind_ref": (
-                            _ADMISSION_IDENTITY.analysis_kind_ref
-                        ),
-                    },
-                ),
-                (
-                    "INFO",
-                    {"provider_event": "attempt_observation_recovered"},
-                ),
-            ],
-        )
-        self.assertEqual(
-            statuses,
-            [
-                "unready:analysis",
-                "unready:server_a",
-                "ready",
-                "unready:processor",
-                "ready",
-            ],
+        self.assertIsNone(result)
+        run.assert_awaited_once()
+        self.assertIsInstance(
+            run.call_args.kwargs["event_logging"], ProviderEventLogging
         )
 
     async def test_recovery_status_failure_preserves_analysis_outcome(
@@ -1786,101 +1725,6 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, 0)
         self.assertEqual(pace_calls, [(status_board.stop_event, 5)])
-
-    async def test_terminal_redelivery_withdraws_and_restores_readiness(
-        self,
-    ) -> None:
-        statuses: list[str] = []
-        pace = AsyncMock(return_value=False)
-        processor = AsyncMock()
-        processor.analysis_kind_ref = _ADMISSION_IDENTITY.analysis_kind_ref
-        processor.ensure_ready.return_value = True
-
-        async def run_one_with_redelivery(
-            _selection: SelectedJob,
-            **arguments: object,
-        ) -> AttemptCompleteReceipt:
-            wait_before_retention = arguments[
-                "wait_before_terminal_retention_retry"
-            ]
-            wait_before_redelivery = arguments[
-                "wait_before_terminal_redelivery"
-            ]
-            wait_before_retirement = arguments[
-                "wait_before_terminal_retirement_retry"
-            ]
-            if not all(
-                callable(wait)
-                for wait in (
-                    wait_before_retention,
-                    wait_before_redelivery,
-                    wait_before_retirement,
-                )
-            ):
-                raise AssertionError("terminal retry port is not callable")
-            retention = TerminalIntentUnavailable(operation="retain", reason="filesystem_unavailable")
-            retirement = TerminalIntentUnavailable(operation="clear", reason="directory_sync_failed")
-            self.assertTrue(await wait_before_retention(retention))
-            self.assertTrue(await wait_before_retention(retention))
-            self.assertTrue(await wait_before_redelivery())
-            self.assertTrue(await wait_before_redelivery())
-            self.assertTrue(await wait_before_retirement(retirement))
-            self.assertTrue(await wait_before_retirement(retirement))
-            return AttemptCompleteReceipt(
-                execution_attempt_ref="execution_attempt:sha256:" + "0" * 64,
-                analysis_result_ref="analysis_result:sha256:" + "1" * 64,
-                committed_at=datetime(2026, 7, 17, tzinfo=UTC),
-                replayed=True,
-            )
-
-        with patch(
-            "magnet_provider.controller.run_one",
-            side_effect=run_one_with_redelivery,
-        ), patch(
-            "magnet_provider.provider_status._replace_status",
-            side_effect=lambda _path, value: statuses.append(value),
-        ), self.assertLogs("magnet_provider", logging.INFO) as logs:
-            result = await _run_selected_job(
-                _selection("job:first"),
-                lane=_running_lane_for_processor(processor),
-                provider_client=object(),
-                terminal_intents=_NoTerminalIntents(),
-                status_board=_ready_status_board(),
-                forced_shutdown=asyncio.Event(),
-                pace=pace,
-            )
-
-        self.assertIsNone(result)
-        self.assertEqual(
-            statuses,
-            ["unready:terminal_redelivery", "unready:processor", "ready"],
-        )
-        self.assertEqual(pace.await_count, 6)
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {
-                        "provider_event": "terminal_retention_unavailable",
-                        "store_unavailability.operation": "retain",
-                        "store_unavailability.reason": "filesystem_unavailable",
-                    },
-                ),
-                (
-                    "INFO",
-                    {"provider_event": "terminal_delivery_unavailable"},
-                ),
-                (
-                    "INFO",
-                    {
-                        "provider_event": "terminal_retirement_unavailable",
-                        "store_unavailability.operation": "clear",
-                        "store_unavailability.reason": "directory_sync_failed",
-                    },
-                ),
-            ],
-        )
 
     async def test_graceful_stop_does_not_abort_terminal_redelivery(self) -> None:
         stop_event = asyncio.Event()

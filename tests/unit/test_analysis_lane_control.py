@@ -12,6 +12,7 @@ from magnet_provider.analysis_lane_control import (
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
 import magnet_provider.provider_events as _events
+from magnet_provider.provider_pacing import ProviderPacingError
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_status import StatusPublishError
 from magnet_provider.terminal_intent import TerminalIntentUnavailable
@@ -20,14 +21,7 @@ from magnet_provider.run_generation import CreatedAtWindow
 
 class _Status:
     def __init__(self) -> None:
-        self.stop_event = asyncio.Event()
         self.calls: list[tuple[str, object]] = []
-
-    def set_processor_ready(self, implementation_ref: str, ready: bool) -> None:
-        self.calls.append(("processor", (implementation_ref, ready)))
-
-    def set_feed_available(self, implementation_ref: str, available: bool) -> None:
-        self.calls.append(("feed", (implementation_ref, available)))
 
     def set_attempt_observation_available(
         self, implementation_ref: str, available: bool
@@ -39,15 +33,6 @@ class _Status:
 
     def set_terminal_redelivery(self, implementation_ref: str, active: bool) -> None:
         self.calls.append(("terminal", (implementation_ref, active)))
-
-    def revalidate_processor_after_terminal(self, implementation_ref: str) -> None:
-        self.calls.append(("revalidate", implementation_ref))
-
-    def set_hold(self, *, implementation_ref: str, status: object) -> None:
-        self.calls.append(("hold", (implementation_ref, status)))
-
-    def publish_fatal(self) -> None:
-        self.calls.append(("fatal", None))
 
 
 def _policy(**changes: object) -> AnalysisLanePolicy:
@@ -84,16 +69,42 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         return SelectedJobControl(**values)
 
     def test_constructor_validates_and_retains_exact_objects_without_effects(self) -> None:
-        control = self.control()
-        self.assertIs(control.identity, self.identity)
-        self.assertIs(control.event_logging, self.event_logging)
-        self.assertIs(control.status_board, self.status)
-        self.assertIs(control.policy, control.policy)
-        self.assertIs(control.pace, self.pace)
+        identity = self.identity
+        event_logging = self.event_logging
+        status_board = self.status
+        policy = _policy()
+        pace = self.pace
+        control = SelectedJobControl(
+            identity=identity,
+            event_logging=event_logging,
+            status_board=status_board,
+            policy=policy,
+            pace=pace,
+        )
+        self.assertIs(control.identity, identity)
+        self.assertIs(control.event_logging, event_logging)
+        self.assertIs(control.status_board, status_board)
+        self.assertIs(control.policy, policy)
+        self.assertIs(control.pace, pace)
         self.assertIsNone(control.operation_control_error)
         self.assertIsNone(control.terminal_retry_error)
         self.assertEqual(self.status.calls, [])
         self.pace.assert_not_awaited()
+        with self.assertRaises(TypeError):
+            SelectedJobControl(
+                self.identity,
+                self.event_logging,
+                self.status,
+                policy,
+                self.pace,
+            )
+        self.assertNotEqual(control, self.control())
+        representation = repr(control)
+        for injected in (event_logging, status_board, policy, pace):
+            self.assertNotIn(repr(injected), representation)
+        self.assertNotIn("operation_control_error", representation)
+        self.assertNotIn("terminal_retry_error", representation)
+        self.assertNotIn("analysis_retry_count", representation)
         with self.assertRaises(AttributeError):
             control.operation_control_error = RuntimeError("no")  # type: ignore[misc]
         for field, value in (
@@ -124,6 +135,24 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await failing.report_attempt_observation_availability(False))
         self.assertIsNotNone(failing.operation_control_error)
 
+        status_failure = self.control()
+        with patch.object(
+            status_failure.status_board,
+            "set_attempt_observation_available",
+            side_effect=StatusPublishError,
+        ):
+            self.assertFalse(
+                await status_failure.report_attempt_observation_availability(False)
+            )
+        first_error = status_failure.operation_control_error
+        with patch.object(
+            ProviderEventLogging, "emit", side_effect=RuntimeError("later")
+        ):
+            self.assertFalse(
+                await status_failure.report_attempt_observation_availability(True)
+            )
+        self.assertIs(status_failure.operation_control_error, first_error)
+
         malformed = self.control()
         self.assertFalse(await malformed.report_attempt_observation_availability(1))  # type: ignore[arg-type]
         self.assertIsInstance(malformed.operation_control_error, TypeError)
@@ -133,7 +162,8 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
             control = self.control()
             self.assertTrue(await control.report_analysis_availability(False))
             self.assertTrue(await control.report_analysis_availability(False))
-            control._analysis_retry_count = 3
+            for _ in range(3):
+                self.assertTrue(await control.wait_before_analysis_retry())
             self.assertTrue(await control.report_analysis_availability(True))
         self.assertEqual(
             [type(call.args[1]) for call in emit.call_args_list],
@@ -148,6 +178,14 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await recovered.report_analysis_availability(False))
             self.assertTrue(await recovered.report_analysis_availability(True))
         self.assertIsNotNone(recovered.operation_control_error)
+
+        cancelled = self.control()
+        with patch.object(
+            ProviderEventLogging, "emit", side_effect=asyncio.CancelledError()
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await cancelled.report_analysis_availability(False)
+        self.assertIsNone(cancelled.operation_control_error)
 
     async def test_retry_pacing_doubles_clamps_and_retains_failures(self) -> None:
         control = self.control()
@@ -165,6 +203,13 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         failure = self.control(pace=AsyncMock(side_effect=RuntimeError("pace")))
         self.assertFalse(await failure.wait_before_analysis_retry())
         self.assertIsNotNone(failure.operation_control_error)
+        pacing_failure = self.control(
+            pace=AsyncMock(side_effect=ProviderPacingError("invalid_result"))
+        )
+        self.assertFalse(await pacing_failure.wait_before_analysis_retry())
+        self.assertIsInstance(pacing_failure.operation_control_error, ProviderPacingError)
+        stops = self.control(pace=AsyncMock(return_value=True))
+        self.assertFalse(await stops.wait_before_analysis_retry())
         cancelled = self.control(pace=AsyncMock(side_effect=asyncio.CancelledError()))
         with self.assertRaises(asyncio.CancelledError):
             await cancelled.wait_before_attempt_observation()
@@ -195,3 +240,10 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
         malformed = self.control()
         self.assertFalse(await malformed.wait_before_terminal_retention_retry(object()))  # type: ignore[arg-type]
         self.assertIsInstance(malformed.terminal_retry_error, TypeError)
+        replacement = self.control(
+            pace=AsyncMock(side_effect=[RuntimeError("first"), RuntimeError("second")])
+        )
+        self.assertFalse(await replacement.wait_before_terminal_retention_retry(unavailable))
+        first = replacement.terminal_retry_error
+        self.assertFalse(await replacement.wait_before_terminal_retention_retry(unavailable))
+        self.assertIsNot(replacement.terminal_retry_error, first)

@@ -142,6 +142,10 @@ Current, implemented boundaries:
   persisted signing-credential document contract.
 - `~/repos/magnet-deploy/magnet_provider/provider_status.py` owns status
   projection, precedence, bounded reading, and atomic mode-0600 publication.
+  Its narrow `AnalysisLaneControlStatusBoard` capability supplies only the
+  three status facts used by selected-Job process control; the complete lane
+  board composes that capability with feed, processor, hold, fatal,
+  revalidation, and stop authority. No wrapper or copied status state exists.
 - `~/repos/magnet-deploy/magnet_provider/provider_pacing.py` owns the process
   pacing port, exact Boolean decision, and concrete jittered wait.
 - `~/repos/magnet-deploy/magnet_provider/provider_supervision.py` owns
@@ -153,7 +157,10 @@ Current, implemented boundaries:
   The controller remains unaware of status boards and process pacing; the lane
   service retains controller-outcome interpretation, holds, feed traversal,
   recovery, activation, and releases sensitive frames before propagating
-  deferred operational failures.
+  deferred operational failures. Its callback semantics are exhaustively
+  tested by the control owner; lane integration tests prove composition,
+  deferred-error precedence, and outcome interpretation only. `_run_selected_job`
+  remains in the lane service.
 - `~/repos/magnet-deploy/magnet_provider/provider_cleanup.py` owns cleanup
   evidence, cancellation shielding, Server A and lane-service teardown,
   response cleanup joining, terminal-store closure, and signal removal.

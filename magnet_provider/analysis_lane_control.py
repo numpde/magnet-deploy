@@ -14,8 +14,8 @@ from magnet_provider.provider_pacing import (
 )
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_status import (
-    AnalysisLaneStatusBoard,
-    require_analysis_lane_status_board,
+    AnalysisLaneControlStatusBoard,
+    require_analysis_lane_control_status_board,
 )
 from magnet_provider.terminal_intent import TerminalIntentUnavailable
 
@@ -24,15 +24,15 @@ class TerminalRetryCutoff(RuntimeError):
     """Forced process cutoff interrupted durable terminal retry."""
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, kw_only=True)
 class SelectedJobControl:
     """Own process callbacks for one selected-Job controller invocation."""
 
     identity: AnalysisImplementationIdentity
-    event_logging: ProviderEventLogging
-    status_board: AnalysisLaneStatusBoard
-    policy: AnalysisLanePolicy
-    pace: ProviderPace
+    event_logging: ProviderEventLogging = field(repr=False)
+    status_board: AnalysisLaneControlStatusBoard = field(repr=False)
+    policy: AnalysisLanePolicy = field(repr=False)
+    pace: ProviderPace = field(repr=False)
     _terminal_retry_error: Exception | None = field(
         init=False, default=None, repr=False
     )
@@ -54,7 +54,7 @@ class SelectedJobControl:
             raise TypeError("analysis implementation identity is invalid")
         if type(self.event_logging) is not ProviderEventLogging:
             raise TypeError("provider event logging is invalid")
-        self.status_board = require_analysis_lane_status_board(
+        self.status_board = require_analysis_lane_control_status_board(
             self.status_board
         )
         if type(self.policy) is not AnalysisLanePolicy:

@@ -55,6 +55,8 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
             "require_terminal_intent_recovery_store": [],
             "require_terminal_intent_runtime_store": [],
             "AnalysisLaneStatusBoard": [],
+            "AnalysisLaneControlStatusBoard": [],
+            "require_analysis_lane_control_status_board": [],
             "require_analysis_lane_status_board": [],
             "ProviderHoldStatus": [],
         }
@@ -74,6 +76,8 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
                 "require_terminal_intent_recovery_store": ["terminal_intent.py"],
                 "require_terminal_intent_runtime_store": ["terminal_intent.py"],
                 "AnalysisLaneStatusBoard": ["provider_status.py"],
+                "AnalysisLaneControlStatusBoard": ["provider_status.py"],
+                "require_analysis_lane_control_status_board": ["provider_status.py"],
                 "require_analysis_lane_status_board": ["provider_status.py"],
                 "ProviderHoldStatus": ["provider_status.py"],
             },
