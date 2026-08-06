@@ -19,8 +19,6 @@ from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy,
     RunAuthority,
 )
-from magnet_provider.attempt_outcome import AttemptCompleteReceipt, AttemptFailReceipt
-
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
@@ -54,8 +52,9 @@ from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.startup_documents import ProviderSigningCredential
 from magnet_provider.terminal_intent import (
     TerminalIntentError,
-    TerminalIntentRecoveryStore,
+    TerminalIntentLoadStore,
     TerminalIntentRuntimeStore,
+    require_terminal_intent_load_store,
     require_terminal_intent_runtime_store,
 )
 
@@ -365,7 +364,7 @@ async def _admit_serially(
     *,
     lane: RunningAnalysisLane,
     provider_client: AnalysisLaneProviderClient,
-    terminal_intents: TerminalIntentRecoveryStore,
+    terminal_intents: TerminalIntentRuntimeStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
@@ -510,7 +509,7 @@ async def _run_selected_job(
     *,
     lane: RunningAnalysisLane,
     provider_client: _provider_protocol.ProviderProtocolClient,
-    terminal_intents: TerminalIntentRecoveryStore,
+    terminal_intents: TerminalIntentRuntimeStore,
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
@@ -613,10 +612,7 @@ async def _run_selected_job(
                 event_logging=event_logging,
             )
         if control.terminal_retry_error is not None:
-            if type(outcome) not in {
-                _run_outcome.CompleteReconciliationNeeded,
-                _run_outcome.FailReconciliationNeeded,
-            }:
+            if not _run_outcome.is_terminal_reconciliation_evidence(outcome):
                 raise _run_outcome.FatalRunError("terminal_retry_outcome")
             _lane_hold.report_analysis_lane_hold(
                 outcome,
@@ -625,46 +621,48 @@ async def _run_selected_job(
             )
             raise control.terminal_retry_error
         if control.operation_control_error is not None:
-            if type(outcome) in {
-                _run_outcome.AnalysisReconciliationNeeded,
-                _run_outcome.CompleteReconciliationNeeded,
-                _run_outcome.FailReconciliationNeeded,
-            }:
+            if (
+                type(outcome) is _run_outcome.AnalysisReconciliationNeeded
+                or _run_outcome.is_terminal_reconciliation_evidence(outcome)
+            ):
                 _lane_hold.report_analysis_lane_hold(
                     outcome,
                     identity=identity,
                     event_logging=event_logging,
                 )
             raise control.operation_control_error
-        match outcome:
-            case (
-                AttemptCompleteReceipt()
-                | AttemptFailReceipt()
-                | _run_outcome.JobCancelled()
-            ):
-                if type(outcome) is _run_outcome.JobCancelled:
-                    event_logging.emit(
-                        _events.JobCancelled(
-                            provider_attempt_key=outcome.provider_attempt_key,
-                            execution_attempt_ref=outcome.execution_attempt_ref,
-                        )
+        if _run_outcome.is_authoritative_terminal_outcome(outcome):
+            if type(outcome) is _run_outcome.JobCancelled:
+                event_logging.emit(
+                    _events.JobCancelled(
+                        provider_attempt_key=outcome.provider_attempt_key,
+                        execution_attempt_ref=outcome.execution_attempt_ref,
                     )
-                # A terminal operation may retire processor availability. Withdraw
-                # ready before revalidation; restore the independently known
-                # Server A status only after the processor is available.
-                status_board.revalidate_processor_after_terminal(
-                    identity.implementation_ref
                 )
-                if not await _wait_for_processor_ready(
-                    lane,
-                    event_logging=event_logging,
-                    starts_unavailable=False,
-                    status_board=status_board,
-                    poll_interval=poll_interval,
-                    pace=pace,
-                ):
-                    return 0
-                return None
+            # A terminal operation may retire processor availability. Withdraw
+            # ready before revalidation; restore the independently known
+            # Server A status only after the processor is available.
+            status_board.revalidate_processor_after_terminal(
+                identity.implementation_ref
+            )
+            if not await _wait_for_processor_ready(
+                lane,
+                event_logging=event_logging,
+                starts_unavailable=False,
+                status_board=status_board,
+                poll_interval=poll_interval,
+                pace=pace,
+            ):
+                return 0
+            return None
+        if _run_outcome.is_terminal_reconciliation_evidence(outcome):
+            return await _lane_hold.hold_analysis_lane(
+                status_board,
+                outcome,
+                identity=identity,
+                event_logging=event_logging,
+            )
+        match outcome:
             case _run_outcome.StaleSelection():
                 return None
             case _run_outcome.ExistingTerminal(start_receipt=receipt):
@@ -708,8 +706,6 @@ async def _run_selected_job(
                 )
             case (
                 _run_outcome.StartReconciliationNeeded()
-                | _run_outcome.CompleteReconciliationNeeded()
-                | _run_outcome.FailReconciliationNeeded()
                 | _run_outcome.AnalysisReconciliationNeeded()
             ):
                 return await _lane_hold.hold_analysis_lane(
@@ -792,7 +788,7 @@ async def _wait_for_processor_ready(
 
 
 def _retains_exact_replayable_terminal_reconciliation(
-    terminal_intents: TerminalIntentRecoveryStore,
+    terminal_intents: TerminalIntentLoadStore,
     evidence: _run_outcome.ReconciliationEvidence | None,
     *,
     event_logging: ProviderEventLogging,
@@ -800,6 +796,7 @@ def _retains_exact_replayable_terminal_reconciliation(
 ) -> bool:
     """Prove forced HTTP close left this exact terminal command replayable."""
 
+    terminal_intents = require_terminal_intent_load_store(terminal_intents)
     try:
         intent = terminal_intents.load()
     except TerminalIntentError as error:

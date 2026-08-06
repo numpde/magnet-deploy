@@ -77,8 +77,27 @@ class TerminalIntentUnavailable(TerminalIntentError):
     """The private store is temporarily unavailable without proven drift."""
 
 
-class TerminalIntentStore(Protocol):
-    """Narrow persistence port required by the one-Job controller."""
+class TerminalIntentLoadStore(Protocol):
+    """Primitive capability for inspecting the durable terminal slot."""
+
+    def load(self) -> TerminalIntent | None:
+        """Recover one crash-safe command or a durably empty slot."""
+        ...
+
+
+class TerminalIntentRetirementStore(Protocol):
+    """Primitive capability for retiring a matching durable command."""
+
+    def clear(self, intent: TerminalIntent, /) -> None:
+        """Retire only the matching durable command."""
+        ...
+
+
+class TerminalIntentStore(
+    TerminalIntentRetirementStore,
+    Protocol,
+):
+    """Persistence port required by a fresh selected-Job lifecycle."""
 
     def retain(
         self,
@@ -90,36 +109,54 @@ class TerminalIntentStore(Protocol):
         """Durably retain this exact command, idempotently if already present."""
         ...
 
-    def clear(self, intent: TerminalIntent, /) -> None:
-        """Retire only the matching durable command; an empty slot is idempotent."""
-        ...
 
-
-class TerminalIntentRecoveryStore(TerminalIntentStore, Protocol):
-    """Process-owned extension that fences cooperating peers and recovers work."""
+class TerminalIntentRecoveryStore(
+    TerminalIntentLoadStore,
+    TerminalIntentRetirementStore,
+    Protocol,
+):
+    """Startup-recovery port: fence, load, and retire existing work."""
 
     def acquire_runtime_ownership(self) -> None:
         """Exclude another cooperating process using this durable slot."""
         ...
 
-    def load(self) -> TerminalIntent | None:
-        """Recover one crash-safe command or stabilize a durably empty slot."""
-        ...
 
-
-class TerminalIntentRuntimeStore(TerminalIntentRecoveryStore, Protocol):
-    """Process-lifetime store that can release its recovery ownership."""
+class TerminalIntentRuntimeStore(
+    TerminalIntentStore,
+    TerminalIntentRecoveryStore,
+    Protocol,
+):
+    """Process-lifetime store composing live and startup capabilities."""
 
     def close(self) -> None: ...
+
+
+def require_terminal_intent_load_store(
+    value: object,
+    /,
+) -> TerminalIntentLoadStore:
+    if not callable(getattr(value, "load", None)):
+        raise TypeError("terminal intent load store port is invalid")
+    return cast(TerminalIntentLoadStore, value)
+
+
+def require_terminal_intent_retirement_store(
+    value: object,
+    /,
+) -> TerminalIntentRetirementStore:
+    if not callable(getattr(value, "clear", None)):
+        raise TypeError("terminal intent retirement store port is invalid")
+    return cast(TerminalIntentRetirementStore, value)
 
 
 def require_terminal_intent_store(
     value: object,
     /,
 ) -> TerminalIntentStore:
-    for port in ("retain", "clear"):
-        if not callable(getattr(value, port, None)):
-            raise TypeError("terminal intent store ports are invalid")
+    require_terminal_intent_retirement_store(value)
+    if not callable(getattr(value, "retain", None)):
+        raise TypeError("terminal intent store port is invalid")
     return cast(TerminalIntentStore, value)
 
 
@@ -127,10 +164,10 @@ def require_terminal_intent_recovery_store(
     value: object,
     /,
 ) -> TerminalIntentRecoveryStore:
-    require_terminal_intent_store(value)
-    for port in ("acquire_runtime_ownership", "load"):
-        if not callable(getattr(value, port, None)):
-            raise TypeError("terminal intent recovery store ports are invalid")
+    require_terminal_intent_load_store(value)
+    require_terminal_intent_retirement_store(value)
+    if not callable(getattr(value, "acquire_runtime_ownership", None)):
+        raise TypeError("terminal intent recovery store port is invalid")
     return cast(TerminalIntentRecoveryStore, value)
 
 
@@ -138,6 +175,7 @@ def require_terminal_intent_runtime_store(
     value: object,
     /,
 ) -> TerminalIntentRuntimeStore:
+    require_terminal_intent_store(value)
     require_terminal_intent_recovery_store(value)
     if not callable(getattr(value, "close", None)):
         raise TypeError("terminal intent runtime store port is invalid")

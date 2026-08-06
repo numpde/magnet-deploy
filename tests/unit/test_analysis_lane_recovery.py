@@ -109,9 +109,6 @@ class _Store:
         self.claim_result: object = None
         self.load_result: object = intent
 
-    def retain(self, **_kwargs: object) -> object:
-        raise AssertionError("retain was not expected")
-
     def clear(self, _intent: TerminalIntent) -> None:
         raise AssertionError("clear was not expected")
 
@@ -140,17 +137,21 @@ class _Provider:
 
 
 async def _recover(
-        *,
-        store: _Store | object | None = None,
-        status: _Status | object | None = None,
-        provider: object | None = None,
-        forced: asyncio.Event | object | None = None,
+    *,
+    store: _Store | object | None = None,
+    status: _Status | object | None = None,
+    provider: object | None = None,
+    forced: asyncio.Event | object | None = None,
     pace: object | None = None,
     identity: object = _IDENTITY,
     policy: object | None = None,
     event_logging: Mock | None = None,
 ) -> int | None:
-    event_logging = Mock(spec=ProviderEventLogging) if event_logging is None else event_logging
+    event_logging = (
+        Mock(spec=ProviderEventLogging)
+        if event_logging is None
+        else event_logging
+    )
     with patch.object(ProviderEventLogging, "load", return_value=event_logging):
         return await recovery.recover_retained_terminal_intent(
             identity=identity,
@@ -273,6 +274,7 @@ class AnalysisLaneRecoveryBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result)
         deliver.assert_awaited_once()
         self.assertIs(deliver.call_args.args[0], intent)
+        self.assertIs(deliver.call_args.kwargs["terminal_intents"], store)
         self.assertTrue(deliver.call_args.kwargs["prior_delivery_commit_possible"])
         event_types = [call.args[0].__class__ for call in event_logging.emit.call_args_list]
         self.assertEqual(event_types, [TerminalIntentRecovered, TerminalIntentRetired])
@@ -292,7 +294,7 @@ class AnalysisLaneRecoveryBoundaryTests(unittest.IsolatedAsyncioTestCase):
         def load_and_stop() -> TerminalIntent | None:
             intent = original_load()
             status.stop_event.set()
-            return intent
+            return intent  # type: ignore[return-value]
 
         store.load = load_and_stop  # type: ignore[method-assign]
         event_logging = Mock(spec=ProviderEventLogging)

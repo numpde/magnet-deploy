@@ -167,6 +167,19 @@ The model-behavior lane receives the interpreter endpoint directory as
 `CONFIG_DIR`; the production provider container mounts it read-only at
 `/run/secrets/magnet-provider/implementations/e01/openai-chat-completions.d/`.
 
+## Terminal lifecycle contracts
+
+The process-owned `TerminalIntentRuntimeStore` structurally composes the
+complete durable terminal slot without a wrapper. Fresh selected-Job delivery
+receives retention and retirement capability; retained-command redelivery
+receives retirement only; startup recovery receives ownership, load, and
+retirement but never retention; and live replay inspection receives load only.
+
+`run_outcome.py` is the single exact-type runtime membership authority for both
+authoritative terminal outcomes and terminal reconciliation evidence. Delivery,
+recovery, and lane-service consumers use those predicates instead of maintaining
+parallel carrier inventories.
+
 ## Design map
 
 - `notes/000_analysis_lifecycle.html` teaches the current and target processes,

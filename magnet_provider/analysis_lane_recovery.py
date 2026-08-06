@@ -205,10 +205,7 @@ async def recover_retained_terminal_intent(
             event_logging=event_logging,
         )
 
-    if type(outcome) in (
-        _run_outcome.CompleteReconciliationNeeded,
-        _run_outcome.FailReconciliationNeeded,
-    ):
+    if _run_outcome.is_terminal_reconciliation_evidence(outcome):
         return await _lane_hold.hold_analysis_lane(
             status_board,
             outcome,

@@ -168,6 +168,22 @@ class FailReconciliationNeeded:
         _validate_terminal_evidence_fields(self)
 
 
+TerminalReconciliationEvidence: TypeAlias = (
+    CompleteReconciliationNeeded
+    | FailReconciliationNeeded
+)
+_TERMINAL_RECONCILIATION_EVIDENCE_TYPES = get_args(
+    TerminalReconciliationEvidence
+)
+
+
+def is_terminal_reconciliation_evidence(
+    value: object,
+    /,
+) -> TypeGuard[TerminalReconciliationEvidence]:
+    return type(value) in _TERMINAL_RECONCILIATION_EVIDENCE_TYPES
+
+
 class AnalysisReconciliationReason(Enum):
     """Why a started attempt lacks an authoritative analysis decision."""
 
@@ -269,8 +285,7 @@ class DriftingFailResponseEvidence:
 ReconciliationEvidence: TypeAlias = (
     StartReconciliationNeeded
     | AnalysisReconciliationNeeded
-    | CompleteReconciliationNeeded
-    | FailReconciliationNeeded
+    | TerminalReconciliationEvidence
     | InvalidStartResponseEvidence
     | DriftingStartResponseEvidence
     | InvalidCompleteResponseEvidence
@@ -305,26 +320,22 @@ def is_authoritative_terminal_outcome(
 
 TerminalIntentOutcome: TypeAlias = (
     AuthoritativeTerminalOutcome
-    | CompleteReconciliationNeeded
-    | FailReconciliationNeeded
+    | TerminalReconciliationEvidence
 )
 
 
 RunOneOutcome: TypeAlias = (
-    AttemptCompleteReceipt
-    | AttemptFailReceipt
+    AuthoritativeTerminalOutcome
     | ExistingInProgress
     | ExistingTerminal
     | SelectionNotAdmitted
     | StaleSelection
     | InputReadUnavailable
     | AnalysisProcessorUnavailable
-    | JobCancelled
     | StartConflict
     | StartNotDelivered
     | StartReconciliationNeeded
-    | CompleteReconciliationNeeded
-    | FailReconciliationNeeded
+    | TerminalReconciliationEvidence
     | AnalysisReconciliationNeeded
 )
 

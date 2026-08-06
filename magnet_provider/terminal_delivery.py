@@ -33,9 +33,11 @@ from magnet_provider.terminal_intent import (
     TerminalCommand,
     TerminalIntent,
     TerminalIntentError,
+    TerminalIntentRetirementStore,
     TerminalIntentStore,
     TerminalIntentUnavailable,
     is_terminal_command,
+    require_terminal_intent_retirement_store,
     require_terminal_intent_store,
     terminal_command_sha256,
 )
@@ -388,7 +390,7 @@ async def deliver_retained_terminal_intent(
     /,
     *,
     event_logging: ProviderEventLogging,
-    terminal_intents: TerminalIntentStore,
+    terminal_intents: TerminalIntentRetirementStore,
     provider_client: TerminalDeliveryProviderClient,
     prior_delivery_commit_possible: bool,
     wait_before_redelivery: TerminalRedeliveryWait,
@@ -398,7 +400,7 @@ async def deliver_retained_terminal_intent(
 
     if type(intent) is not TerminalIntent:
         raise _run_outcome.FatalRunError("terminal_intent_type")
-    require_terminal_intent_store(terminal_intents)
+    require_terminal_intent_retirement_store(terminal_intents)
     provider_client = require_terminal_delivery_provider_client(provider_client)
     if type(prior_delivery_commit_possible) is not bool:
         raise _run_outcome.FatalRunError(
@@ -441,7 +443,11 @@ async def deliver_retained_terminal_intent(
         return outcome
     while True:
         try:
-            terminal_intents.clear(intent)
+            retirement_result = terminal_intents.clear(intent)
+            if retirement_result is not None:
+                raise _run_outcome.FatalRunError(
+                    "terminal_intent_retirement_result"
+                )
             return outcome
         except TerminalIntentUnavailable as error:
             try:
@@ -620,11 +626,7 @@ def terminal_intent_matches_replayable_reconciliation(
         type(intent) is not TerminalIntent
         or type(job_ref) is not str
         or intent.job_ref != job_ref
-        or type(evidence)
-        not in (
-            _run_outcome.CompleteReconciliationNeeded,
-            _run_outcome.FailReconciliationNeeded,
-        )
+        or not _run_outcome.is_terminal_reconciliation_evidence(evidence)
         or not is_terminal_command(intent.command)
         or evidence.reason
         not in {
