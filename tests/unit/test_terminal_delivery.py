@@ -314,6 +314,13 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 base,
                 protocol_failure_reason=ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
             ),
+            FailReconciliationNeeded(
+                reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                terminal_command_sha256=terminal_command_sha256(_fail_command()),
+                protocol_failure_reason=ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+            ),
         )
         for evidence in invalid_cases:
             with self.subTest(evidence=type(evidence).__name__):
@@ -340,6 +347,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         )
         mismatches = (
             (replace(intent, job_ref="job:alternate"), evidence, JOB_REF),
+            (intent, evidence, "job:alternate"),
             (intent, replace(evidence, provider_attempt_key="magnet-provider.v1:" + "b" * 64), JOB_REF),
             (intent, replace(evidence, execution_attempt_ref="execution_attempt:sha256:" + "3" * 64), JOB_REF),
             (intent, replace(evidence, terminal_command_sha256="sha256:" + "f" * 64), JOB_REF),
@@ -381,6 +389,14 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         class EvidenceSubclass(CompleteReconciliationNeeded):
             pass
 
+        class EvidenceLookalike:
+            def __init__(self) -> None:
+                self.reason = evidence.reason
+                self.provider_attempt_key = evidence.provider_attempt_key
+                self.execution_attempt_ref = evidence.execution_attempt_ref
+                self.terminal_command_sha256 = evidence.terminal_command_sha256
+                self.protocol_failure_reason = evidence.protocol_failure_reason
+
         class Lookalike:
             def __init__(self) -> None:
                 self.job_ref = JOB_REF
@@ -407,6 +423,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
             (Lookalike(), evidence, JOB_REF),
             (intent_subclass, evidence, JOB_REF),
             (intent, evidence_subclass, JOB_REF),
+            (intent, EvidenceLookalike(), JOB_REF),
             (intent, evidence, 1),
         ):
             with self.subTest(candidate=type(candidate_intent).__name__):

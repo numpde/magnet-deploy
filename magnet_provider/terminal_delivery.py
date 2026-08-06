@@ -595,7 +595,7 @@ def _terminal_reconciliation_for_command(
     provider_attempt_key: str,
     reason: _run_outcome.TerminalReconciliationReason,
 ) -> _run_outcome.CompleteReconciliationNeeded | _run_outcome.FailReconciliationNeeded:
-    if type(command) not in (PreparedAttemptComplete, PreparedAttemptFail):
+    if not is_terminal_command(command):
         raise _run_outcome.FatalRunError("terminal_reconciliation_command_type")
     facts = {
         "reason": reason,
@@ -630,7 +630,6 @@ def terminal_intent_matches_replayable_reconciliation(
             _run_outcome.FailReconciliationNeeded,
         )
         or not is_terminal_command(intent.command)
-        or type(intent.command) not in (PreparedAttemptComplete, PreparedAttemptFail)
         or evidence.reason
         not in {
             _run_outcome.TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,

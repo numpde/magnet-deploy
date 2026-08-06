@@ -206,6 +206,26 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             consumers,
             ["terminal_delivery.py", "terminal_intent.py"],
         )
+        terminal_delivery = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
+        reconciliation_helper = next(
+            node
+            for node in terminal_delivery.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_terminal_reconciliation_for_command"
+        )
+        self.assertIn("is_terminal_command", _called_names(reconciliation_helper))
+        membership_tuples = [
+            node
+            for node in ast.walk(terminal_delivery)
+            if isinstance(node, ast.Tuple)
+            and {
+                element.id
+                for element in node.elts
+                if isinstance(element, ast.Name)
+            }
+            >= {"PreparedAttemptComplete", "PreparedAttemptFail"}
+        ]
+        self.assertEqual(len(membership_tuples), 0)
 
     def test_replayability_predicate_has_one_owner_and_delegates_construction(self) -> None:
         lane_service = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
@@ -235,14 +255,34 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             and node.value.id == "_terminal_delivery"
         }
         self.assertIn("terminal_intent_matches_replayable_reconciliation", service_attrs)
+        predicate = next(
+            node
+            for node in terminal_delivery.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "terminal_intent_matches_replayable_reconciliation"
+        )
         construction_calls = [
             node
-            for node in ast.walk(terminal_delivery)
+            for node in ast.walk(predicate)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id == "_terminal_reconciliation_for_command"
         ]
-        self.assertTrue(construction_calls)
+        self.assertEqual(len(construction_calls), 1)
+        self.assertFalse(
+            {
+                node.attr
+                for node in ast.walk(predicate)
+                if isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "evidence"
+            }
+            & {
+                "provider_attempt_key",
+                "execution_attempt_ref",
+                "terminal_command_sha256",
+            }
+        )
 
 
 def _parse(path: Path) -> ast.Module:
@@ -272,6 +312,15 @@ def _calls_name(tree: ast.AST, name: str) -> bool:
         and node.func.id == name
         for node in ast.walk(tree)
     )
+
+
+def _called_names(tree: ast.AST) -> set[str]:
+    return {
+        node.func.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+    }
 
 
 def _calls_attribute(tree: ast.AST, name: str) -> bool:
