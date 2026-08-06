@@ -1681,7 +1681,7 @@ def _startup_patches(
             return_value=sentinel.hello_command
         ),
         FileTerminalIntentStore=Mock(side_effect=construct_terminal_store),
-        _recover_terminal_intent=AsyncMock(
+        recover_retained_terminal_intent=AsyncMock(
             side_effect=lambda **_arguments: events.append("terminal_recovery")
         ),
     )
@@ -1892,7 +1892,7 @@ class _MultiLaneActivationFailureProbe:
 
     def _lane_replacements(self) -> dict[str, object]:
         return {
-            "_recover_terminal_intent": AsyncMock(side_effect=self.recover),
+            "recover_retained_terminal_intent": AsyncMock(side_effect=self.recover),
             "_admit_serially": AsyncMock(side_effect=self.admit),
         }
 
@@ -2355,17 +2355,23 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
         "_construct_run_authority",
         "_load_failure_policy",
         "_prepare_lane_activation",
-        "_recover_terminal_intent",
     }
     service = {
         name: value
         for name, value in replacements.items()
         if name in service_names
     }
+    recovery = {
+        name: value
+        for name, value in replacements.items()
+        if name == "recover_retained_terminal_intent"
+    }
     process = {
         name: value
         for name, value in replacements.items()
-        if name not in service_names and name != "lane_run"
+        if name not in service_names
+        and name != "recover_retained_terminal_intent"
+        and name != "lane_run"
     }
     with ExitStack() as stack:
         stack.enter_context(
@@ -2378,6 +2384,10 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
         if service:
             stack.enter_context(
                 patch.multiple("magnet_provider.analysis_lane_service", **service)
+            )
+        if recovery:
+            stack.enter_context(
+                patch.multiple("magnet_provider.analysis_lane_recovery", **recovery)
             )
         if "lane_run" in replacements:
             replacement = replacements["lane_run"]

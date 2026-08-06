@@ -63,6 +63,7 @@ from unittest.mock import ANY, AsyncMock, call, Mock, patch, sentinel
 
 import httpx
 
+import magnet_provider.analysis_lane_recovery as _lane_recovery
 import magnet_provider.provider_events as _events
 
 
@@ -120,7 +121,6 @@ from magnet_provider.analysis_lane_service import (
     _load_failure_policy,
     _prepare_analysis_implementation,
     _prepare_lane_activation,
-    _recover_terminal_intent,
     _retains_exact_replayable_terminal_reconciliation,
     _run_selected_job,
     require_analysis_lane_provider_client,
@@ -1700,7 +1700,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
         admit = AsyncMock(side_effect=lambda **_kwargs: events.append("admit") or 7)
 
         with (
-            patch("magnet_provider.analysis_lane_service._recover_terminal_intent", recovery),
+            patch("magnet_provider.analysis_lane_recovery.recover_retained_terminal_intent", recovery),
             patch(
                 "magnet_provider.analysis_lane_service.AnalysisLaneService.activate",
                 activate,
@@ -1719,7 +1719,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 recovery = AsyncMock(return_value=recovery_exit)
                 with (
                     patch(
-                        "magnet_provider.analysis_lane_service._recover_terminal_intent",
+                        "magnet_provider.analysis_lane_recovery.recover_retained_terminal_intent",
                         recovery,
                     ),
                     patch(
@@ -1751,7 +1751,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "magnet_provider.analysis_lane_service._recover_terminal_intent",
+                "magnet_provider.analysis_lane_recovery.recover_retained_terminal_intent",
                 side_effect=stop_after_recovery,
             ),
             patch(
@@ -2240,7 +2240,7 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
                 operation(second_resources, status_board),
             )
             with patch(
-                "magnet_provider.analysis_lane_service._recover_terminal_intent",
+                "magnet_provider.analysis_lane_recovery.recover_retained_terminal_intent",
                 side_effect=recover,
             ) as recovery_call, patch(
                 "magnet_provider.analysis_lane_service.AnalysisLaneService.activate",
@@ -2266,172 +2266,6 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_terminal_store_reports_first_cause_per_phase(self) -> None:
-        claim_outcomes = iter(
-            (
-                TerminalIntentUnavailable(operation="claim", reason="filesystem_unavailable"),
-                TerminalIntentUnavailable(operation="claim", reason="filesystem_unavailable"),
-                None,
-            )
-        )
-        load_outcomes = iter(
-            (
-                TerminalIntentUnavailable(operation="load", reason="pending_sync_failed"),
-                TerminalIntentUnavailable(operation="load", reason="record_unreadable"),
-                TerminalIntentUnavailable(operation="load", reason="pending_sync_failed"),
-                None,
-            )
-        )
-
-        class Store(_NoTerminalIntents):
-            def acquire_runtime_ownership(self) -> None:
-                outcome = next(claim_outcomes)
-                if outcome is not None:
-                    raise outcome
-
-            def load(self) -> None:
-                outcome = next(load_outcomes)
-                if outcome is not None:
-                    raise outcome
-
-        pace = AsyncMock(return_value=False)
-        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
-            "magnet_provider", logging.INFO
-        ) as logs, patch(
-            "magnet_provider.provider_status._replace_status"
-        ) as publish:
-            status_path = Path(directory) / "status"
-            stop = asyncio.Event()
-            result = await _recover_terminal_intent(
-                identity=_ADMISSION_IDENTITY,
-                terminal_intents=Store(),
-                provider_client=object(),
-                status_board=_status_board(status_path, stop),
-                forced_shutdown=asyncio.Event(),
-                poll_interval=5,
-                pace=pace,
-            )
-
-        self.assertIsNone(result)
-        self.assertEqual(pace.await_count, 5)
-        publish.assert_called_once_with(status_path, "unready:terminal_redelivery")
-        self.assertEqual(
-            [_logged_event(record) for record in logs.records],
-            [
-                (
-                    "INFO",
-                    {
-                        "provider_event": "terminal_intent_store_unavailable",
-                        "error.operation": "claim",
-                        "error.reason": "filesystem_unavailable",
-                    },
-                ),
-                (
-                    "INFO",
-                    {
-                        "provider_event": "terminal_intent_store_unavailable",
-                        "error.operation": "load",
-                        "error.reason": "pending_sync_failed",
-                    },
-                ),
-                (
-                    "INFO",
-                    {"provider_event": "terminal_intent_store_recovered"},
-                ),
-            ],
-        )
-
-    async def test_forced_recovery_defers_without_false_reconciliation(self) -> None:
-        intent = _retained_failure_intent()
-
-        class Provider:
-            async def read_job_input(self, **_kwargs: object) -> object:
-                raise AssertionError("job input was not expected")
-
-            async def start_attempt(self, _command: object) -> object:
-                raise AssertionError("attempt start was not expected")
-
-            async def read_execution_attempt(self, _ref: str) -> object:
-                raise AssertionError("attempt read was not expected")
-
-            async def report_attempt_progress(self, _command: object) -> object:
-                raise AssertionError("progress was not expected")
-
-            async def complete_attempt(self, _command: object) -> object:
-                raise AssertionError("complete was not expected")
-
-            async def fail_attempt(self, _command: object) -> object:
-                return ExecutionAttemptUnavailable(
-                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-                )
-
-        forced = asyncio.Event()
-
-        async def force_cutoff(
-            _interrupt: asyncio.Event | None,
-            _interval: float,
-        ) -> bool:
-            forced.set()
-            return True
-
-        with tempfile.TemporaryDirectory() as directory, self.assertLogs(
-            "magnet_provider", logging.INFO
-        ) as logs:
-            status_path = Path(directory) / "status"
-            stop = asyncio.Event()
-            result = await _recover_terminal_intent(
-                identity=_ADMISSION_IDENTITY,
-                terminal_intents=_LoadedTerminalIntentStore(intent),
-                provider_client=Provider(),
-                status_board=_status_board(status_path, stop),
-                forced_shutdown=forced,
-                poll_interval=1,
-                pace=force_cutoff,
-            )
-            status = status_path.read_bytes()
-
-        self.assertEqual(result, 1)
-        self.assertNotIn(
-            "reconciliation_required",
-            [
-                _logged_event(record)[1].get("provider_event")
-                for record in logs.records
-            ],
-        )
-        self.assertNotIn(
-            "fatal_run",
-            [
-                _logged_event(record)[1].get("provider_event")
-                for record in logs.records
-            ],
-        )
-        self.assertEqual(status, b"unready:terminal_redelivery\n")
-
-    async def test_retained_reconciliation_keeps_slot_owner_identity(self) -> None:
-        intent = _retained_failure_intent()
-        reconciliation = _retained_reconciliation(intent)
-        stop = asyncio.Event()
-        status_path = Path("/unused")
-        hold = AsyncMock(return_value=1)
-        arguments = _retained_recovery_arguments(intent, status_path, stop)
-        with patch(
-            "magnet_provider.terminal_delivery.deliver_retained_terminal_intent",
-            new=AsyncMock(return_value=reconciliation),
-        ), patch("magnet_provider.analysis_lane_hold.hold_analysis_lane", new=hold), patch(
-            "magnet_provider.provider_status._replace_status"
-        ):
-            result = await _recover_terminal_intent(
-                **arguments
-            )
-
-        self.assertEqual(result, 1)
-        hold.assert_awaited_once()
-        self.assertEqual(
-            hold.call_args.args,
-            (arguments["status_board"], reconciliation),
-        )
-        self.assertEqual(hold.call_args.kwargs["identity"], _ADMISSION_IDENTITY)
-
     async def test_forced_retention_retry_reports_proven_not_committed(
         self,
     ) -> None:
@@ -3205,55 +3039,6 @@ class _CompleteLaneProviderClient:
 
     async def fail_attempt(self, *_args: object, **_kwargs: object) -> object:
         raise AssertionError("provider client port was not expected")
-
-
-class _LoadedTerminalIntentStore(_NoTerminalIntents):
-    def __init__(self, intent: TerminalIntent) -> None:
-        super().__init__()
-        self._intent = intent
-
-    def load(self) -> TerminalIntent:
-        return self._intent
-
-
-def _retained_failure_intent() -> TerminalIntent:
-    command = prepare_attempt_fail(
-        execution_attempt_ref="execution_attempt:sha256:" + "b" * 64,
-        failure_code="model_output_invalid",
-        failure_message="Retained terminal command.",
-    )
-    return TerminalIntent(
-        server_a_origin="https://api.example.test",
-        provider_ref="provider:test",
-        provider_attempt_key="magnet-provider.v1:" + "a" * 64,
-        job_ref="job:test",
-        command=command,
-    )
-
-
-def _retained_reconciliation(intent: TerminalIntent) -> FailReconciliationNeeded:
-    return FailReconciliationNeeded(
-        reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-        provider_attempt_key=intent.provider_attempt_key,
-        execution_attempt_ref=intent.command.execution_attempt_ref,
-        terminal_command_sha256="sha256:" + "c" * 64,
-    )
-
-
-def _retained_recovery_arguments(
-    intent: TerminalIntent,
-    status_path: Path,
-    stop: asyncio.Event,
-) -> dict[str, object]:
-    return {
-        "identity": _ADMISSION_IDENTITY,
-        "terminal_intents": _LoadedTerminalIntentStore(intent),
-        "provider_client": _CompleteLaneProviderClient(),
-        "status_board": _status_board(status_path, stop),
-        "forced_shutdown": asyncio.Event(),
-        "poll_interval": 1,
-        "pace": AsyncMock(),
-    }
 
 
 def _lane_executor_arguments(

@@ -9,6 +9,7 @@ from typing import cast, Protocol
 import magnet_provider.controller as _controller
 import magnet_provider.analysis_lane_control as _lane_control
 import magnet_provider.analysis_lane_hold as _lane_hold
+import magnet_provider.analysis_lane_recovery as _lane_recovery
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
@@ -55,7 +56,6 @@ from magnet_provider.terminal_intent import (
     TerminalIntentError,
     TerminalIntentRecoveryStore,
     TerminalIntentRuntimeStore,
-    TerminalIntentUnavailable,
     require_terminal_intent_runtime_store,
 )
 
@@ -213,21 +213,17 @@ class AnalysisLaneService:
         provider_client = require_analysis_lane_provider_client(provider_client)
         status_board = require_analysis_lane_status_board(status_board)
         stop_event = status_board.stop_event
-        recovery_exit = await _recover_terminal_intent(
+        recovery_exit = await _lane_recovery.recover_retained_terminal_intent(
             identity=self.identity,
+            policy=self.configured.policy,
             terminal_intents=self.terminal_intents,
             provider_client=provider_client,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
-            poll_interval=self.configured.policy.operational_poll_interval_seconds,
             pace=pace,
         )
         if recovery_exit is not None:
             return recovery_exit
-        status_board.set_terminal_redelivery(
-            self.identity.implementation_ref,
-            False,
-        )
         if stop_event.is_set():
             return 0
         return await _admit_serially(
@@ -507,186 +503,6 @@ async def _admit_serially(
             traversal_event_logging.emit(_events.StatusPublishFailed())
         return 1
     return 0
-
-
-async def _recover_terminal_intent(
-    *,
-    identity: AnalysisImplementationIdentity,
-    terminal_intents: TerminalIntentRecoveryStore,
-    provider_client: _terminal_delivery.TerminalDeliveryProviderClient,
-    status_board: AnalysisLaneStatusBoard,
-    forced_shutdown: asyncio.Event,
-    poll_interval: float,
-    pace: ProviderPace,
-) -> int | None:
-    """Retire one durable terminal obligation before any new admission."""
-
-    stop_event = status_board.stop_event
-    if stop_event.is_set():
-        return 0
-    # One recovery pass and any redelivery it discovers share one policy
-    # snapshot. Choose it after the no-effect stop boundary and carry it into
-    # the shared delivery operation instead of reloading there midstream.
-    event_logging = ProviderEventLogging.load()
-    reported_store_failure_phases: set[str] = set()
-    terminal_redelivery_status_published = False
-
-    def publish_terminal_redelivery_unready() -> None:
-        nonlocal terminal_redelivery_status_published
-        if terminal_redelivery_status_published:
-            return
-        status_board.set_terminal_redelivery(identity.implementation_ref, True)
-        terminal_redelivery_status_published = True
-
-    def report_store_unavailable(
-        phase: str,
-        error: TerminalIntentUnavailable,
-    ) -> None:
-        if phase not in reported_store_failure_phases:
-            event_logging.emit(
-                _events.TerminalIntentStoreUnavailable(
-                    operation=error.operation,
-                    reason=error.reason,
-                )
-            )
-            reported_store_failure_phases.add(phase)
-        publish_terminal_redelivery_unready()
-
-    while True:
-        try:
-            terminal_intents.acquire_runtime_ownership()
-            break
-        except TerminalIntentUnavailable as error:
-            report_store_unavailable("claim", error)
-            if await call_provider_pace(pace, stop_event, poll_interval):
-                return 0
-        except TerminalIntentError as error:
-            return _terminal_recovery_failed(
-                status_board,
-                event_logging=event_logging,
-                reason=f"terminal_intent_{error.operation}_{error.reason}",
-            )
-    while True:
-        try:
-            intent = terminal_intents.load()
-            break
-        except TerminalIntentUnavailable as error:
-            report_store_unavailable("load", error)
-            if await call_provider_pace(pace, stop_event, poll_interval):
-                return 0
-        except TerminalIntentError as error:
-            return _terminal_recovery_failed(
-                status_board,
-                event_logging=event_logging,
-                reason=f"terminal_intent_{error.operation}_{error.reason}",
-            )
-    if reported_store_failure_phases:
-        event_logging.emit(_events.TerminalIntentStoreRecovered())
-    if intent is None:
-        return None
-    if stop_event.is_set():
-        # Loading is pre-effect. A stop observed at this boundary leaves the
-        # durable command untouched rather than beginning a new HTTP mutation.
-        return 0
-    event_logging.emit(
-        _events.TerminalIntentRecovered(
-            provider_attempt_key=intent.provider_attempt_key,
-            execution_attempt_ref=intent.command.execution_attempt_ref,
-        )
-    )
-    publish_terminal_redelivery_unready()
-
-    async def wait_after_durable_terminal_retry() -> bool:
-        # Once delivery starts, graceful shutdown gives the exact durable
-        # command its configured drain window. The process owner closes the
-        # HTTP authority at the deadline; the retained command then remains
-        # safe for the successor to replay.
-        if await call_provider_pace(pace, None, poll_interval):
-            raise _lane_control.TerminalRetryCutoff
-        return True
-
-    async def wait_before_retirement_retry(
-        store_unavailability: TerminalIntentUnavailable,
-    ) -> bool:
-        report_store_unavailable("retirement", store_unavailability)
-        return await wait_after_durable_terminal_retry()
-
-    try:
-        outcome = await _terminal_delivery.deliver_retained_terminal_intent(
-            intent,
-            event_logging=event_logging,
-            terminal_intents=terminal_intents,
-            provider_client=provider_client,
-            # The record proves the command, not whether a predecessor sent it
-            # before exiting. Preserve that uncertainty until Server A returns
-            # command-bound authoritative state.
-            prior_delivery_commit_possible=True,
-            wait_before_redelivery=wait_after_durable_terminal_retry,
-            wait_before_retirement_retry=wait_before_retirement_retry,
-        )
-    except _lane_control.TerminalRetryCutoff:
-        return 1
-    except _run_outcome.FatalRunError as error:
-        if (
-            forced_shutdown.is_set()
-            and _terminal_delivery.terminal_intent_matches_replayable_reconciliation(
-                intent,
-                error.reconciliation,
-                job_ref=intent.job_ref,
-            )
-        ):
-            return 1
-        if error.reconciliation is None:
-            return _terminal_recovery_failed(
-                status_board,
-                event_logging=event_logging,
-                reason=error.reason,
-            )
-        return await _lane_hold.hold_analysis_lane(
-            status_board,
-            error.reconciliation,
-            identity=identity,
-            event_logging=event_logging,
-        )
-    if type(outcome) in (
-        _run_outcome.CompleteReconciliationNeeded,
-        _run_outcome.FailReconciliationNeeded,
-    ):
-        return await _lane_hold.hold_analysis_lane(
-            status_board,
-            outcome,
-            identity=identity,
-            event_logging=event_logging,
-        )
-    if type(outcome) not in (
-        AttemptCompleteReceipt,
-        AttemptFailReceipt,
-        _run_outcome.JobCancelled,
-    ):
-        raise _run_outcome.FatalRunError("terminal_intent_recovery_outcome")
-    event_logging.emit(
-        _events.TerminalIntentRetired(
-            provider_attempt_key=intent.provider_attempt_key,
-            execution_attempt_ref=intent.command.execution_attempt_ref,
-        )
-    )
-    return None
-
-
-def _terminal_recovery_failed(
-    status_board: AnalysisLaneStatusBoard,
-    *,
-    event_logging: ProviderEventLogging,
-    reason: str,
-) -> int:
-    """Publish the closed local cause before startup cleanup removes context."""
-
-    event_logging.emit(_events.FatalRun(reason=reason))
-    try:
-        status_board.publish_fatal()
-    except StatusPublishError:
-        event_logging.emit(_events.StatusPublishFailed())
-    return 1
 
 
 async def _run_selected_job(

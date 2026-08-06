@@ -87,7 +87,6 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
             {
                 "set_attempt_observation_available",
                 "set_analysis_available",
-                "set_terminal_redelivery",
             },
         )
         complete = next(
@@ -103,7 +102,7 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
             },
             {
                 "AnalysisLaneControlStatusBoard",
-                "AnalysisLaneHoldStatusBoard",
+                "AnalysisLaneRecoveryStatusBoard",
                 "Protocol",
             },
         )
@@ -111,7 +110,6 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
             {
                 "set_attempt_observation_available",
                 "set_analysis_available",
-                "set_terminal_redelivery",
             }
             & {
                 node.name

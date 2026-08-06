@@ -164,7 +164,7 @@ class AnalysisLaneHoldPostureTests(unittest.TestCase):
             },
             {
                 "AnalysisLaneControlStatusBoard",
-                "AnalysisLaneHoldStatusBoard",
+                "AnalysisLaneRecoveryStatusBoard",
                 "Protocol",
             },
         )

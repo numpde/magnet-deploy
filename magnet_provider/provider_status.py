@@ -44,7 +44,25 @@ class StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
 
 
-class AnalysisLaneControlStatusBoard(Protocol):
+class AnalysisLaneTerminalStatusBoard(Protocol):
+    def set_terminal_redelivery(
+        self, implementation_ref: str, active: bool, /
+    ) -> None: ...
+
+
+def require_analysis_lane_terminal_status_board(
+    value: object,
+    /,
+) -> AnalysisLaneTerminalStatusBoard:
+    if not callable(getattr(value, "set_terminal_redelivery", None)):
+        raise TypeError("analysis lane terminal status board port is invalid")
+    return cast(AnalysisLaneTerminalStatusBoard, value)
+
+
+class AnalysisLaneControlStatusBoard(
+    AnalysisLaneTerminalStatusBoard,
+    Protocol,
+):
     def set_attempt_observation_available(
         self, implementation_ref: str, available: bool, /
     ) -> None: ...
@@ -53,19 +71,14 @@ class AnalysisLaneControlStatusBoard(Protocol):
         self, implementation_ref: str, available: bool, /
     ) -> None: ...
 
-    def set_terminal_redelivery(
-        self, implementation_ref: str, active: bool, /
-    ) -> None: ...
-
-
 def require_analysis_lane_control_status_board(
     value: object,
     /,
 ) -> AnalysisLaneControlStatusBoard:
+    require_analysis_lane_terminal_status_board(value)
     for port in (
         "set_attempt_observation_available",
         "set_analysis_available",
-        "set_terminal_redelivery",
     ):
         if not callable(getattr(value, port, None)):
             raise TypeError("analysis lane control status board ports are invalid")
@@ -94,9 +107,28 @@ def require_analysis_lane_hold_status_board(
     return cast(AnalysisLaneHoldStatusBoard, value)
 
 
+class AnalysisLaneRecoveryStatusBoard(
+    AnalysisLaneTerminalStatusBoard,
+    AnalysisLaneHoldStatusBoard,
+    Protocol,
+):
+    def publish_fatal(self) -> None: ...
+
+
+def require_analysis_lane_recovery_status_board(
+    value: object,
+    /,
+) -> AnalysisLaneRecoveryStatusBoard:
+    require_analysis_lane_terminal_status_board(value)
+    require_analysis_lane_hold_status_board(value)
+    if not callable(getattr(value, "publish_fatal", None)):
+        raise TypeError("analysis lane recovery status board port is invalid")
+    return cast(AnalysisLaneRecoveryStatusBoard, value)
+
+
 class AnalysisLaneStatusBoard(
     AnalysisLaneControlStatusBoard,
-    AnalysisLaneHoldStatusBoard,
+    AnalysisLaneRecoveryStatusBoard,
     Protocol,
 ):
 
@@ -112,20 +144,16 @@ class AnalysisLaneStatusBoard(
         self, implementation_ref: str, /
     ) -> None: ...
 
-    def publish_fatal(self) -> None: ...
-
-
 def require_analysis_lane_status_board(
     value: object,
     /,
 ) -> AnalysisLaneStatusBoard:
     require_analysis_lane_control_status_board(value)
-    require_analysis_lane_hold_status_board(value)
+    require_analysis_lane_recovery_status_board(value)
     for port in (
         "set_processor_ready",
         "set_feed_available",
         "revalidate_processor_after_terminal",
-        "publish_fatal",
     ):
         if not callable(getattr(value, port, None)):
             raise TypeError("analysis lane status board ports are invalid")

@@ -17,21 +17,23 @@ from magnet_provider.provider_status import (
     read_provider_status,
     require_analysis_lane_control_status_board,
     require_analysis_lane_hold_status_board,
+    require_analysis_lane_recovery_status_board,
     require_analysis_lane_status_board,
+    require_analysis_lane_terminal_status_board,
 )
 
 
 _CONTROL_STATUS_PORTS = (
     "set_attempt_observation_available",
     "set_analysis_available",
-    "set_terminal_redelivery",
 )
+_TERMINAL_STATUS_PORTS = ("set_terminal_redelivery",)
+_RECOVERY_STATUS_PORTS = ("set_terminal_redelivery", "set_hold", "publish_fatal")
 _LANE_STATUS_PORTS = (
+    *_CONTROL_STATUS_PORTS,
+    *_TERMINAL_STATUS_PORTS,
     "set_processor_ready",
     "set_feed_available",
-    "set_attempt_observation_available",
-    "set_analysis_available",
-    "set_terminal_redelivery",
     "revalidate_processor_after_terminal",
     "set_hold",
     "publish_fatal",
@@ -40,7 +42,12 @@ _LANE_STATUS_PORTS = (
 
 class ProviderStatusTests(unittest.TestCase):
     def test_control_status_validator_accepts_minimal_exact_board(self) -> None:
-        board = SimpleNamespace(**{name: Mock() for name in _CONTROL_STATUS_PORTS})
+        board = SimpleNamespace(
+            **{
+                name: Mock()
+                for name in (*_CONTROL_STATUS_PORTS, *_TERMINAL_STATUS_PORTS)
+            }
+        )
 
         self.assertIs(require_analysis_lane_control_status_board(board), board)
         for port in _CONTROL_STATUS_PORTS:
@@ -63,13 +70,7 @@ class ProviderStatusTests(unittest.TestCase):
     def test_complete_validator_delegates_to_control_validator(self) -> None:
         board = SimpleNamespace(
             stop_event=asyncio.Event(),
-            **{
-                name: Mock()
-                for name in (*_CONTROL_STATUS_PORTS, *_LANE_STATUS_PORTS[:2])
-            },
-            revalidate_processor_after_terminal=Mock(),
-            set_hold=Mock(),
-            publish_fatal=Mock(),
+            **{name: Mock() for name in _LANE_STATUS_PORTS},
         )
         with patch(
             "magnet_provider.provider_status.require_analysis_lane_control_status_board",
@@ -77,6 +78,55 @@ class ProviderStatusTests(unittest.TestCase):
         ) as validate_control:
             self.assertIs(require_analysis_lane_status_board(board), board)
         validate_control.assert_called_once_with(board)
+
+    def test_terminal_status_validator_accepts_only_terminal_publication(self) -> None:
+        board = SimpleNamespace(set_terminal_redelivery=Mock())
+        self.assertIs(require_analysis_lane_terminal_status_board(board), board)
+        board.set_terminal_redelivery.assert_not_called()
+
+    def test_recovery_status_validator_requires_composed_ports(self) -> None:
+        board = SimpleNamespace(
+            stop_event=asyncio.Event(),
+            set_terminal_redelivery=Mock(),
+            set_hold=Mock(),
+            publish_fatal=Mock(),
+        )
+        self.assertIs(require_analysis_lane_recovery_status_board(board), board)
+        for port in _RECOVERY_STATUS_PORTS:
+            for invalid in (None, object()):
+                with self.subTest(port=port, invalid=invalid):
+                    ports = {
+                        "stop_event": asyncio.Event(),
+                        **{name: Mock() for name in _RECOVERY_STATUS_PORTS},
+                    }
+                    if invalid is None:
+                        del ports[port]
+                    else:
+                        ports[port] = invalid
+                    with self.assertRaises(TypeError):
+                        require_analysis_lane_recovery_status_board(
+                            SimpleNamespace(**ports)
+                        )
+
+    def test_control_and_recovery_share_terminal_status_validator(self) -> None:
+        control = SimpleNamespace(
+            set_terminal_redelivery=Mock(),
+            set_attempt_observation_available=Mock(),
+            set_analysis_available=Mock(),
+        )
+        recovery = SimpleNamespace(
+            stop_event=asyncio.Event(),
+            set_terminal_redelivery=Mock(),
+            set_hold=Mock(),
+            publish_fatal=Mock(),
+        )
+        with patch(
+            "magnet_provider.provider_status.require_analysis_lane_terminal_status_board",
+            wraps=require_analysis_lane_terminal_status_board,
+        ) as validate_terminal:
+            require_analysis_lane_control_status_board(control)
+            require_analysis_lane_recovery_status_board(recovery)
+        self.assertEqual(validate_terminal.call_count, 2)
 
     def test_hold_status_validator_accepts_minimal_exact_board(self) -> None:
         board = SimpleNamespace(stop_event=asyncio.Event(), set_hold=Mock())
