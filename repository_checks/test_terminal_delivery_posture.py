@@ -16,6 +16,7 @@ _PUBLIC_NAMES = frozenset(
         "TerminalRedeliveryWait",
         "retain_and_deliver_terminal_command",
         "deliver_retained_terminal_intent",
+        "terminal_intent_matches_replayable_reconciliation",
     }
 )
 _MOVED_CONTROLLER_HELPERS = frozenset(
@@ -205,6 +206,43 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             consumers,
             ["terminal_delivery.py", "terminal_intent.py"],
         )
+
+    def test_replayability_predicate_has_one_owner_and_delegates_construction(self) -> None:
+        lane_service = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
+        terminal_delivery = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
+        declarations = [
+            source.name
+            for source in _production_sources()
+            if any(
+                isinstance(node, ast.FunctionDef)
+                and node.name == "terminal_intent_matches_replayable_reconciliation"
+                for node in _parse(source).body
+            )
+        ]
+        self.assertEqual(declarations, ["terminal_delivery.py"])
+        self.assertTrue(
+            any(
+                isinstance(node, ast.FunctionDef)
+                and node.name == "terminal_intent_matches_replayable_reconciliation"
+                for node in terminal_delivery.body
+            )
+        )
+        service_attrs = {
+            node.attr
+            for node in ast.walk(lane_service)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "_terminal_delivery"
+        }
+        self.assertIn("terminal_intent_matches_replayable_reconciliation", service_attrs)
+        construction_calls = [
+            node
+            for node in ast.walk(terminal_delivery)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_terminal_reconciliation_for_command"
+        ]
+        self.assertTrue(construction_calls)
 
 
 def _parse(path: Path) -> ast.Module:

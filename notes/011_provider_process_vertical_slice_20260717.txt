@@ -470,6 +470,16 @@ A sole syntax-invalid UTF-8/JSON staging record is discardable because no valid
 command can be recovered from it and retain() never authorized delivery.
 Noncanonical or structurally malformed JSON, unsafe state, and misbound state
 remain fatal evidence rather than being guessed away.
+
+`terminal_delivery.py` owns both complete/fail command-to-reconciliation
+construction and the pure proof that a retained intent exactly matches a
+restart-replayable reconciliation. Delivery uncertainty is replayable only
+for `delivery_proven_not_committed` or `delivery_commit_possible` without a
+protocol-failure reason. The lane service owns durable-slot inspection and
+forced-shutdown process decisions: startup recovery delegates its loaded intent
+directly, while live selected-Job handling inspects the current slot before
+delegating. Store inspection failure remains a lane event and never becomes a
+replayability claim.
 Every HTTP delivery and wait is bounded; the one command is
 size-bounded, so an arbitrary aggregate timeout would only turn a recoverable
 outage into a manual hold.

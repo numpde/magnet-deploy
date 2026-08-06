@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
+from dataclasses import replace
 from hashlib import sha256
 import unittest
 
@@ -29,21 +30,30 @@ from magnet_provider.provider_protocol import (
     ProviderProtocolFailureReason,
 )
 from magnet_provider.run_outcome import (
+    AnalysisReconciliationNeeded,
+    AnalysisReconciliationReason,
     CompleteReconciliationNeeded,
+    DriftingCompleteResponseEvidence,
+    DriftingFailResponseEvidence,
     FatalRunError,
     FailReconciliationNeeded,
+    InvalidCompleteResponseEvidence,
+    InvalidFailResponseEvidence,
     JobCancelled,
+    StartReconciliationNeeded,
     TerminalReconciliationReason,
 )
 from magnet_provider.terminal_delivery import (
     deliver_retained_terminal_intent,
     retain_and_deliver_terminal_command,
+    terminal_intent_matches_replayable_reconciliation,
 )
 from magnet_provider.terminal_intent import (
     TerminalCommand,
     TerminalIntent,
     TerminalIntentError,
     TerminalIntentUnavailable,
+    terminal_command_sha256,
 )
 
 
@@ -214,6 +224,200 @@ async def _unexpected_redelivery() -> bool:
 
 
 class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    def test_replayability_predicate_accepts_complete_and_fail_uncertainty(self) -> None:
+        for command in (_complete_command(), _fail_command()):
+            intent = TerminalIntent(
+                server_a_origin="https://server-a.test",
+                provider_ref=PROVIDER_REF,
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                job_ref=JOB_REF,
+                command=command,
+            )
+            for reason in (
+                TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+                TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            ):
+                evidence_type = (
+                    CompleteReconciliationNeeded
+                    if type(command) is PreparedAttemptComplete
+                    else FailReconciliationNeeded
+                )
+                evidence = evidence_type(
+                    reason=reason,
+                    provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                    execution_attempt_ref=command.execution_attempt_ref,
+                    terminal_command_sha256=terminal_command_sha256(command),
+                )
+                with self.subTest(command=type(command).__name__, reason=reason):
+                    self.assertTrue(
+                        terminal_intent_matches_replayable_reconciliation(
+                            intent, evidence, job_ref=JOB_REF
+                        )
+                    )
+
+    def test_replayability_predicate_rejects_nonreplayable_evidence(self) -> None:
+        command = _complete_command()
+        intent = TerminalIntent(
+            server_a_origin="https://server-a.test",
+            provider_ref=PROVIDER_REF,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            job_ref=JOB_REF,
+            command=command,
+        )
+        base = CompleteReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            terminal_command_sha256=terminal_command_sha256(command),
+        )
+        invalid_cases: tuple[object, ...] = (
+            None,
+            StartReconciliationNeeded(PROVIDER_ATTEMPT_KEY),
+            AnalysisReconciliationNeeded(
+                reason=AnalysisReconciliationReason.INDETERMINATE,
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            ),
+            InvalidCompleteResponseEvidence(
+                reason="invalid_response_json",
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                terminal_command_sha256=terminal_command_sha256(command),
+            ),
+            DriftingCompleteResponseEvidence(
+                reason="result_fingerprint_mismatch",
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                terminal_command_sha256=terminal_command_sha256(command),
+            ),
+            InvalidFailResponseEvidence(
+                reason="invalid_response_json",
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                terminal_command_sha256=terminal_command_sha256(command),
+            ),
+            DriftingFailResponseEvidence(
+                reason="result_fingerprint_mismatch",
+                provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                terminal_command_sha256=terminal_command_sha256(command),
+            ),
+            replace(
+                base,
+                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_NOT_FOUND,
+            ),
+            replace(
+                base,
+                reason=TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
+            ),
+            replace(
+                base,
+                protocol_failure_reason=ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+            ),
+        )
+        for evidence in invalid_cases:
+            with self.subTest(evidence=type(evidence).__name__):
+                self.assertFalse(
+                    terminal_intent_matches_replayable_reconciliation(
+                        intent, evidence, job_ref=JOB_REF  # type: ignore[arg-type]
+                    )
+                )
+
+    def test_replayability_predicate_rejects_binding_and_type_mismatches(self) -> None:
+        command = _complete_command()
+        intent = TerminalIntent(
+            server_a_origin="https://server-a.test",
+            provider_ref=PROVIDER_REF,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            job_ref=JOB_REF,
+            command=command,
+        )
+        evidence = CompleteReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            terminal_command_sha256=terminal_command_sha256(command),
+        )
+        mismatches = (
+            (replace(intent, job_ref="job:alternate"), evidence, JOB_REF),
+            (intent, replace(evidence, provider_attempt_key="magnet-provider.v1:" + "b" * 64), JOB_REF),
+            (intent, replace(evidence, execution_attempt_ref="execution_attempt:sha256:" + "3" * 64), JOB_REF),
+            (intent, replace(evidence, terminal_command_sha256="sha256:" + "f" * 64), JOB_REF),
+            (
+                replace(intent, command=_fail_command()),
+                evidence,
+                JOB_REF,
+            ),
+        )
+        for candidate_intent, candidate_evidence, candidate_job_ref in mismatches:
+            with self.subTest(mismatch=candidate_evidence):
+                self.assertFalse(
+                    terminal_intent_matches_replayable_reconciliation(
+                        candidate_intent,
+                        candidate_evidence,
+                        job_ref=candidate_job_ref,
+                    )
+                )
+
+    def test_replayability_predicate_rejects_closed_type_drift_and_is_pure(self) -> None:
+        command = _complete_command()
+        intent = TerminalIntent(
+            server_a_origin="https://server-a.test",
+            provider_ref=PROVIDER_REF,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            job_ref=JOB_REF,
+            command=command,
+        )
+        evidence = CompleteReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+            terminal_command_sha256=terminal_command_sha256(command),
+        )
+
+        class IntentSubclass(TerminalIntent):
+            pass
+
+        class EvidenceSubclass(CompleteReconciliationNeeded):
+            pass
+
+        class Lookalike:
+            def __init__(self) -> None:
+                self.job_ref = JOB_REF
+                self.command = command
+
+        intent_subclass = IntentSubclass(
+            "https://server-a.test",
+            PROVIDER_REF,
+            PROVIDER_ATTEMPT_KEY,
+            JOB_REF,
+            command,
+        )
+        evidence_subclass = EvidenceSubclass(
+            reason=evidence.reason,
+            provider_attempt_key=evidence.provider_attempt_key,
+            execution_attempt_ref=evidence.execution_attempt_ref,
+            terminal_command_sha256=evidence.terminal_command_sha256,
+        )
+
+        before_intent = intent
+        before_evidence = evidence
+        for candidate_intent, candidate_evidence, candidate_job in (
+            (None, evidence, JOB_REF),
+            (Lookalike(), evidence, JOB_REF),
+            (intent_subclass, evidence, JOB_REF),
+            (intent, evidence_subclass, JOB_REF),
+            (intent, evidence, 1),
+        ):
+            with self.subTest(candidate=type(candidate_intent).__name__):
+                self.assertFalse(
+                    terminal_intent_matches_replayable_reconciliation(
+                        candidate_intent, candidate_evidence, job_ref=candidate_job  # type: ignore[arg-type]
+                    )
+                )
+        self.assertIs(intent, before_intent)
+        self.assertIs(evidence, before_evidence)
+
     async def test_campaign_inputs_are_validated_before_effects(self) -> None:
         calls: list[str] = []
         store = _MemoryStore(calls)

@@ -375,6 +375,28 @@ class AnalysisLaneHoldTests(unittest.IsolatedAsyncioTestCase):
             (carrier(reason=reason, provider_attempt_key=_ATTEMPT_KEY, execution_attempt_ref=_ATTEMPT_REF, terminal_command_sha256=_COMMAND_SHA), base),
             (invalid(reason="invalid_response_json", provider_attempt_key=_ATTEMPT_KEY, execution_attempt_ref=_ATTEMPT_REF, terminal_command_sha256=_COMMAND_SHA), {**base, "reconciliation_evidence": "invalid_response", "reconciliation_reason": "invalid_response_json"}),
             (drifting(reason="result_fingerprint_mismatch", provider_attempt_key=_ATTEMPT_KEY, execution_attempt_ref=_ATTEMPT_REF, terminal_command_sha256=_COMMAND_SHA), {**base, "reconciliation_evidence": "drifting_response", "reconciliation_reason": "result_fingerprint_mismatch"}),
+            (
+                carrier(
+                    reason=(
+                        TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE
+                        if stage == "complete"
+                        else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED
+                    ),
+                    provider_attempt_key=_ATTEMPT_KEY,
+                    execution_attempt_ref=_ATTEMPT_REF,
+                    terminal_command_sha256=_COMMAND_SHA,
+                    protocol_failure_reason=ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                ),
+                {
+                    **base,
+                    "reconciliation_reason": (
+                        TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE.value
+                        if stage == "complete"
+                        else TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED.value
+                    ),
+                    "protocol_failure_reason": ProviderProtocolFailureReason.AUTHENTICATION_FAILED,
+                },
+            ),
         )
 
 

@@ -595,6 +595,8 @@ def _terminal_reconciliation_for_command(
     provider_attempt_key: str,
     reason: _run_outcome.TerminalReconciliationReason,
 ) -> _run_outcome.CompleteReconciliationNeeded | _run_outcome.FailReconciliationNeeded:
+    if type(command) not in (PreparedAttemptComplete, PreparedAttemptFail):
+        raise _run_outcome.FatalRunError("terminal_reconciliation_command_type")
     facts = {
         "reason": reason,
         "provider_attempt_key": provider_attempt_key,
@@ -606,3 +608,40 @@ def _terminal_reconciliation_for_command(
             return _run_outcome.CompleteReconciliationNeeded(**facts)
         case PreparedAttemptFail():
             return _run_outcome.FailReconciliationNeeded(**facts)
+    raise _run_outcome.FatalRunError("terminal_reconciliation_command_type")
+
+
+def terminal_intent_matches_replayable_reconciliation(
+    intent: TerminalIntent | None,
+    evidence: _run_outcome.ReconciliationEvidence | None,
+    /,
+    *,
+    job_ref: str,
+) -> bool:
+    """Prove one retained terminal command can replay this uncertainty."""
+
+    if (
+        type(intent) is not TerminalIntent
+        or type(job_ref) is not str
+        or intent.job_ref != job_ref
+        or type(evidence)
+        not in (
+            _run_outcome.CompleteReconciliationNeeded,
+            _run_outcome.FailReconciliationNeeded,
+        )
+        or not is_terminal_command(intent.command)
+        or type(intent.command) not in (PreparedAttemptComplete, PreparedAttemptFail)
+        or evidence.reason
+        not in {
+            _run_outcome.TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+            _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+        }
+        or evidence.protocol_failure_reason is not None
+    ):
+        return False
+    expected = _terminal_reconciliation_for_command(
+        intent.command,
+        provider_attempt_key=intent.provider_attempt_key,
+        reason=evidence.reason,
+    )
+    return type(expected) is type(evidence) and expected == evidence

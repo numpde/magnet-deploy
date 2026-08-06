@@ -18,12 +18,7 @@ from magnet_provider.analysis_contract import (
     AnalysisFailurePolicy,
     RunAuthority,
 )
-from magnet_provider.attempt_outcome import (
-    AttemptCompleteReceipt,
-    AttemptFailReceipt,
-    PreparedAttemptComplete,
-    PreparedAttemptFail,
-)
+from magnet_provider.attempt_outcome import AttemptCompleteReceipt, AttemptFailReceipt
 
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
@@ -57,13 +52,11 @@ from magnet_provider.provider_status import (
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.startup_documents import ProviderSigningCredential
 from magnet_provider.terminal_intent import (
-    TerminalIntent,
     TerminalIntentError,
     TerminalIntentRecoveryStore,
     TerminalIntentRuntimeStore,
     TerminalIntentUnavailable,
     require_terminal_intent_runtime_store,
-    terminal_command_sha256,
 )
 
 
@@ -636,7 +629,7 @@ async def _recover_terminal_intent(
     except _run_outcome.FatalRunError as error:
         if (
             forced_shutdown.is_set()
-            and _terminal_intent_matches_replayable_reconciliation(
+            and _terminal_delivery.terminal_intent_matches_replayable_reconciliation(
                 intent,
                 error.reconciliation,
                 job_ref=intent.job_ref,
@@ -1003,40 +996,8 @@ def _retains_exact_replayable_terminal_reconciliation(
             )
         )
         return False
-    return _terminal_intent_matches_replayable_reconciliation(
+    return _terminal_delivery.terminal_intent_matches_replayable_reconciliation(
         intent,
         evidence,
         job_ref=job_ref,
-    )
-
-
-def _terminal_intent_matches_replayable_reconciliation(
-    intent: TerminalIntent | None,
-    evidence: _run_outcome.ReconciliationEvidence | None,
-    *,
-    job_ref: str,
-) -> bool:
-    """Bind replayable delivery uncertainty to one retained canonical command."""
-
-    match evidence:
-        case _run_outcome.CompleteReconciliationNeeded():
-            command_type = PreparedAttemptComplete
-        case _run_outcome.FailReconciliationNeeded():
-            command_type = PreparedAttemptFail
-        case _:
-            return False
-    return (
-        intent is not None
-        and evidence.reason
-        in {
-            _run_outcome.TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
-            _run_outcome.TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
-        }
-        and evidence.protocol_failure_reason is None
-        and intent.job_ref == job_ref
-        and type(intent.command) is command_type
-        and intent.provider_attempt_key == evidence.provider_attempt_key
-        and intent.command.execution_attempt_ref == evidence.execution_attempt_ref
-        and terminal_command_sha256(intent.command)
-        == evidence.terminal_command_sha256
     )
