@@ -186,7 +186,10 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             any(
                 isinstance(node, ast.Call)
                 and (
-                    (isinstance(node.func, ast.Name) and node.func.id == "deliver_retained_terminal_intent")
+                    (
+                        isinstance(node.func, ast.Name)
+                        and node.func.id == "deliver_retained_terminal_intent"
+                    )
                     or (
                         isinstance(node.func, ast.Attribute)
                         and node.func.attr == "deliver_retained_terminal_intent"
@@ -226,6 +229,20 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             >= {"PreparedAttemptComplete", "PreparedAttemptFail"}
         ]
         self.assertEqual(len(membership_tuples), 0)
+
+    def test_authoritative_terminal_membership_uses_run_outcome_authority(self) -> None:
+        tree = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
+        self.assertIn("is_authoritative_terminal_outcome", _called_attributes(tree))
+        self.assertFalse(
+            _contains_closed_membership_literal(
+                tree,
+                {
+                    "AttemptCompleteReceipt",
+                    "AttemptFailReceipt",
+                    "JobCancelled",
+                },
+            )
+        )
 
     def test_replayability_predicate_has_one_owner_and_delegates_construction(self) -> None:
         lane_service = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
@@ -318,18 +335,37 @@ def _called_names(tree: ast.AST) -> set[str]:
     return {
         node.func.id
         for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+
+
+def _called_attributes(tree: ast.AST) -> set[str]:
+    return {
+        node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
     }
 
 
 def _calls_attribute(tree: ast.AST, name: str) -> bool:
-    return any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == name
-        for node in ast.walk(tree)
-    )
+    return name in _called_attributes(tree)
+
+
+def _contains_closed_membership_literal(tree: ast.AST, members: set[str]) -> bool:
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Tuple, ast.Set)):
+            continue
+        names = {
+            element.id
+            if isinstance(element, ast.Name)
+            else element.attr
+            if isinstance(element, ast.Attribute)
+            else ""
+            for element in node.elts
+        }
+        if members <= names:
+            return True
+    return False
 
 
 def _imported_modules(tree: ast.AST) -> set[str]:

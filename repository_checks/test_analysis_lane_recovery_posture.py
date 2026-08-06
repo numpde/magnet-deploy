@@ -174,7 +174,10 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
                 for node in tree.body
             )
         )
-        self.assertNotRegex(RECOVERY.read_text(), r"class (Recovery|TerminalRecovery)(Manager|Registry)")
+        self.assertNotRegex(
+            RECOVERY.read_text(),
+            r"class (Recovery|TerminalRecovery)(Manager|Registry)",
+        )
 
     def test_direct_focused_calls_have_only_service_and_unit_owners(self) -> None:
         owners = []
@@ -201,7 +204,7 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
                 owners.append(source.name)
         self.assertEqual(owners, ["analysis_lane_service.py"])
 
-    def test_store_results_and_authoritative_outcomes_have_shared_posture(self) -> None:
+    def test_store_results_and_terminal_membership_have_shared_posture(self) -> None:
         tree = _parse(RECOVERY)
         recovery_function = next(
             node
@@ -212,6 +215,13 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
         self.assertIn("claim_result is not None", recovery_source)
         self.assertIn("loaded is not None", recovery_source)
         self.assertIn("type(loaded) is not TerminalIntent", recovery_source)
+        self.assertIn("is_terminal_reconciliation_evidence", recovery_source)
+        self.assertFalse(
+            _contains_closed_membership_literal(
+                recovery_function,
+                {"CompleteReconciliationNeeded", "FailReconciliationNeeded"},
+            )
+        )
         for path in (RECOVERY, Path(lane_delivery.__file__).resolve()):
             source = path.read_text()
             self.assertIn("is_authoritative_terminal_outcome", source)
@@ -276,3 +286,20 @@ def _constructs_name(tree: ast.AST, name: str) -> bool:
         and node.func.attr == name
         for node in ast.walk(tree)
     )
+
+
+def _contains_closed_membership_literal(tree: ast.AST, members: set[str]) -> bool:
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Tuple, ast.Set)):
+            continue
+        names = {
+            element.id
+            if isinstance(element, ast.Name)
+            else element.attr
+            if isinstance(element, ast.Attribute)
+            else ""
+            for element in node.elts
+        }
+        if members <= names:
+            return True
+    return False

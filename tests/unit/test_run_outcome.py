@@ -11,9 +11,11 @@ from magnet_provider.attempt_outcome import AttemptCompleteReceipt, AttemptFailR
 from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.provider_protocol import ProviderProtocolFailureReason
 from magnet_provider.run_outcome import (
+    _TERMINAL_RECONCILIATION_EVIDENCE_TYPES,
     AnalysisProcessorUnavailable,
     AnalysisReconciliationNeeded,
     AnalysisReconciliationReason,
+    AuthoritativeTerminalOutcome,
     CompleteReconciliationNeeded,
     DriftingCompleteResponseEvidence,
     DriftingFailResponseEvidence,
@@ -36,9 +38,10 @@ from magnet_provider.run_outcome import (
     StartNotDelivered,
     StartReconciliationNeeded,
     TerminalIntentOutcome,
+    TerminalReconciliationEvidence,
     TerminalReconciliationReason,
-    AuthoritativeTerminalOutcome,
     is_authoritative_terminal_outcome,
+    is_terminal_reconciliation_evidence,
 )
 
 
@@ -142,6 +145,10 @@ class RunOutcomeTests(unittest.TestCase):
                 self.assertEqual(carrier.__slots__, names)
 
         self.assertEqual(
+            get_args(TerminalReconciliationEvidence),
+            (CompleteReconciliationNeeded, FailReconciliationNeeded),
+        )
+        self.assertEqual(
             get_args(TerminalIntentOutcome),
             (
                 AttemptCompleteReceipt,
@@ -154,6 +161,21 @@ class RunOutcomeTests(unittest.TestCase):
         self.assertEqual(
             get_args(AuthoritativeTerminalOutcome),
             (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled),
+        )
+        self.assertEqual(
+            get_args(ReconciliationEvidence),
+            (
+                StartReconciliationNeeded,
+                AnalysisReconciliationNeeded,
+                CompleteReconciliationNeeded,
+                FailReconciliationNeeded,
+                InvalidStartResponseEvidence,
+                DriftingStartResponseEvidence,
+                InvalidCompleteResponseEvidence,
+                DriftingCompleteResponseEvidence,
+                InvalidFailResponseEvidence,
+                DriftingFailResponseEvidence,
+            ),
         )
         self.assertEqual(
             get_args(RunOneOutcome),
@@ -209,20 +231,48 @@ class RunOutcomeTests(unittest.TestCase):
             )
         )
         self.assertFalse(is_authoritative_terminal_outcome(Lookalike()))
+
+    def test_terminal_reconciliation_membership_is_exact_and_union_derived(self) -> None:
+        complete = CompleteReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_COMMIT_POSSIBLE,
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+            terminal_command_sha256=_COMMAND_SHA256,
+        )
+        failed = FailReconciliationNeeded(
+            reason=TerminalReconciliationReason.DELIVERY_PROVEN_NOT_COMMITTED,
+            provider_attempt_key=_ATTEMPT_KEY,
+            execution_attempt_ref=_ATTEMPT_REF,
+            terminal_command_sha256=_COMMAND_SHA256,
+        )
+        for value in (complete, failed):
+            self.assertTrue(is_terminal_reconciliation_evidence(value))
+
+        class CompleteSubclass(CompleteReconciliationNeeded):
+            pass
+
+        class Lookalike:
+            pass
+
+        self.assertFalse(
+            is_terminal_reconciliation_evidence(
+                CompleteSubclass(
+                    reason=complete.reason,
+                    provider_attempt_key=complete.provider_attempt_key,
+                    execution_attempt_ref=complete.execution_attempt_ref,
+                    terminal_command_sha256=complete.terminal_command_sha256,
+                )
+            )
+        )
+        self.assertFalse(is_terminal_reconciliation_evidence(Lookalike()))
         self.assertEqual(
-            get_args(ReconciliationEvidence),
-            (
-                StartReconciliationNeeded,
-                AnalysisReconciliationNeeded,
-                CompleteReconciliationNeeded,
-                FailReconciliationNeeded,
-                InvalidStartResponseEvidence,
-                DriftingStartResponseEvidence,
-                InvalidCompleteResponseEvidence,
-                DriftingCompleteResponseEvidence,
-                InvalidFailResponseEvidence,
-                DriftingFailResponseEvidence,
-            ),
+            _TERMINAL_RECONCILIATION_EVIDENCE_TYPES,
+            get_args(TerminalReconciliationEvidence),
+        )
+        self.assertTrue(
+            set(get_args(AuthoritativeTerminalOutcome)).isdisjoint(
+                get_args(TerminalReconciliationEvidence)
+            )
         )
 
     def test_replayed_start_dispositions_are_exact(self) -> None:

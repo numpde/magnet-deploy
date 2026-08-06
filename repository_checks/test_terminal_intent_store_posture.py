@@ -227,41 +227,6 @@ class TerminalIntentStorePostureTests(unittest.TestCase):
             {"load"},
         )
 
-    def test_outcome_membership_has_shared_exact_authorities(self) -> None:
-        delivery = _parse(_DELIVERY)
-        recovery = _parse(_RECOVERY)
-        service = _parse(_SERVICE)
-        self.assertIn("is_authoritative_terminal_outcome", _called_attributes(delivery))
-        self.assertIn("is_authoritative_terminal_outcome", _called_attributes(recovery))
-        self.assertIn("is_authoritative_terminal_outcome", _called_attributes(service))
-        self.assertIn(
-            "is_terminal_reconciliation_evidence", _called_attributes(recovery)
-        )
-        self.assertIn(
-            "is_terminal_reconciliation_evidence", _called_attributes(service)
-        )
-        for tree in (delivery, recovery, service):
-            self.assertFalse(
-                _contains_closed_membership_literal(
-                    tree,
-                    {
-                        "AttemptCompleteReceipt",
-                        "AttemptFailReceipt",
-                        "JobCancelled",
-                    },
-                )
-            )
-        for tree in (recovery, service):
-            self.assertFalse(
-                _contains_closed_membership_literal(
-                    tree,
-                    {
-                        "CompleteReconciliationNeeded",
-                        "FailReconciliationNeeded",
-                    },
-                )
-            )
-
     def test_no_terminal_store_wrapper_or_parallel_persistence_object_exists(self) -> None:
         forbidden_fragments = (
             "StoreWrapper",
@@ -359,22 +324,6 @@ def _called_attributes_on_name(tree: ast.AST, name: str) -> set[str]:
 def _referenced_names(tree: ast.AST) -> set[str]:
     return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
 
-
-def _contains_closed_membership_literal(tree: ast.AST, members: set[str]) -> bool:
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.Tuple, ast.Set)):
-            continue
-        names = {
-            element.id
-            if isinstance(element, ast.Name)
-            else element.attr
-            if isinstance(element, ast.Attribute)
-            else ""
-            for element in node.elts
-        }
-        if members <= names:
-            return True
-    return False
 
 
 if __name__ == "__main__":

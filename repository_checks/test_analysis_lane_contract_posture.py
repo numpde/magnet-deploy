@@ -52,7 +52,11 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
             "AnalysisLaneProviderClient": [],
             "AnalysisLaneTerminalStatusBoard": [],
             "require_analysis_lane_terminal_status_board": [],
+            "TerminalIntentLoadStore": [],
+            "TerminalIntentRetirementStore": [],
             "TerminalIntentRuntimeStore": [],
+            "require_terminal_intent_load_store": [],
+            "require_terminal_intent_retirement_store": [],
             "require_terminal_intent_store": [],
             "require_terminal_intent_recovery_store": [],
             "require_terminal_intent_runtime_store": [],
@@ -79,7 +83,11 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
                 "AnalysisLaneProviderClient": ["analysis_lane_service.py"],
                 "AnalysisLaneTerminalStatusBoard": ["provider_status.py"],
                 "require_analysis_lane_terminal_status_board": ["provider_status.py"],
+                "TerminalIntentLoadStore": ["terminal_intent.py"],
+                "TerminalIntentRetirementStore": ["terminal_intent.py"],
                 "TerminalIntentRuntimeStore": ["terminal_intent.py"],
+                "require_terminal_intent_load_store": ["terminal_intent.py"],
+                "require_terminal_intent_retirement_store": ["terminal_intent.py"],
                 "require_terminal_intent_store": ["terminal_intent.py"],
                 "require_terminal_intent_recovery_store": ["terminal_intent.py"],
                 "require_terminal_intent_runtime_store": ["terminal_intent.py"],
@@ -101,6 +109,32 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
         }
         self.assertIn("AnalysisLaneProviderClient", lane_declarations)
         self.assertNotIn("AnalysisLaneStatusBoard", lane_declarations)
+
+    def test_lane_terminal_membership_uses_shared_exact_authorities(self) -> None:
+        tree = _parse(_LANE_PATH)
+        called_attributes = {
+            node.func.attr
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        }
+        self.assertIn("is_authoritative_terminal_outcome", called_attributes)
+        self.assertIn("is_terminal_reconciliation_evidence", called_attributes)
+        self.assertFalse(
+            _contains_closed_membership_literal(
+                tree,
+                {
+                    "AttemptCompleteReceipt",
+                    "AttemptFailReceipt",
+                    "JobCancelled",
+                },
+            )
+        )
+        self.assertFalse(
+            _contains_closed_membership_literal(
+                tree,
+                {"CompleteReconciliationNeeded", "FailReconciliationNeeded"},
+            )
+        )
 
     def test_lane_contains_no_hold_wire_vocabulary(self) -> None:
         self.assertFalse(
@@ -170,6 +204,23 @@ def _string_constants(tree: ast.AST) -> set[str]:
         for node in ast.walk(tree)
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     }
+
+
+def _contains_closed_membership_literal(tree: ast.AST, members: set[str]) -> bool:
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Tuple, ast.Set)):
+            continue
+        names = {
+            element.id
+            if isinstance(element, ast.Name)
+            else element.attr
+            if isinstance(element, ast.Attribute)
+            else ""
+            for element in node.elts
+        }
+        if members <= names:
+            return True
+    return False
 
 
 def _imported_modules(tree: ast.AST) -> set[str]:

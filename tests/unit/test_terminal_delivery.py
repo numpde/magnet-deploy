@@ -5,6 +5,7 @@ from __future__ import annotations
 from base64 import b64encode
 from dataclasses import replace
 from hashlib import sha256
+from types import SimpleNamespace
 import unittest
 
 from magnet_provider.attempt_outcome import (
@@ -348,9 +349,27 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         mismatches = (
             (replace(intent, job_ref="job:alternate"), evidence, JOB_REF),
             (intent, evidence, "job:alternate"),
-            (intent, replace(evidence, provider_attempt_key="magnet-provider.v1:" + "b" * 64), JOB_REF),
-            (intent, replace(evidence, execution_attempt_ref="execution_attempt:sha256:" + "3" * 64), JOB_REF),
-            (intent, replace(evidence, terminal_command_sha256="sha256:" + "f" * 64), JOB_REF),
+            (
+                intent,
+                replace(
+                    evidence,
+                    provider_attempt_key="magnet-provider.v1:" + "b" * 64,
+                ),
+                JOB_REF,
+            ),
+            (
+                intent,
+                replace(
+                    evidence,
+                    execution_attempt_ref="execution_attempt:sha256:" + "3" * 64,
+                ),
+                JOB_REF,
+            ),
+            (
+                intent,
+                replace(evidence, terminal_command_sha256="sha256:" + "f" * 64),
+                JOB_REF,
+            ),
             (
                 replace(intent, command=_fail_command()),
                 evidence,
@@ -429,7 +448,9 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(candidate=type(candidate_intent).__name__):
                 self.assertFalse(
                     terminal_intent_matches_replayable_reconciliation(
-                        candidate_intent, candidate_evidence, job_ref=candidate_job  # type: ignore[arg-type]
+                        candidate_intent,
+                        candidate_evidence,
+                        job_ref=candidate_job,  # type: ignore[arg-type]
                     )
                 )
         self.assertIs(intent, before_intent)
@@ -478,6 +499,106 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
             "terminal_delivery_prior_commit_possible_type",
         )
         self.assertEqual(calls, [])
+
+    async def test_retained_delivery_accepts_clear_only_store(self) -> None:
+        intent = TerminalIntent(
+            server_a_origin="https://server-a.test",
+            provider_ref=PROVIDER_REF,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            job_ref=JOB_REF,
+            command=_complete_command(),
+        )
+        calls: list[object] = []
+
+        class ClearOnly:
+            def clear(self, candidate: TerminalIntent, /) -> None:
+                calls.append(candidate)
+
+        store = ClearOnly()
+        protocol_calls: list[str] = []
+        client = _Protocol(protocol_calls, complete=(_complete_response(),))
+        result = await deliver_retained_terminal_intent(
+            intent,
+            event_logging=ProviderEventLogging.load(),
+            terminal_intents=store,
+            provider_client=client,
+            prior_delivery_commit_possible=False,
+            wait_before_redelivery=_unexpected_redelivery,
+            wait_before_retirement_retry=_unexpected_store_retry,
+        )
+
+        self.assertIs(type(result), AttemptCompleteReceipt)
+        self.assertEqual(calls, [intent])
+        self.assertEqual(protocol_calls, ["complete"])
+        for foreign_port in ("retain", "load", "acquire_runtime_ownership", "close"):
+            self.assertFalse(hasattr(store, foreign_port))
+
+    async def test_retained_delivery_rejects_invalid_clear_before_provider_effects(self) -> None:
+        intent = TerminalIntent(
+            server_a_origin="https://server-a.test",
+            provider_ref=PROVIDER_REF,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            job_ref=JOB_REF,
+            command=_complete_command(),
+        )
+        for store in (object(), SimpleNamespace(clear=object())):
+            with self.subTest(store=store):
+                calls: list[str] = []
+                client = _Protocol(calls, complete=(_complete_response(),))
+                with self.assertRaises(TypeError):
+                    await deliver_retained_terminal_intent(
+                        intent,
+                        event_logging=ProviderEventLogging.load(),
+                        terminal_intents=store,  # type: ignore[arg-type]
+                        provider_client=client,
+                        prior_delivery_commit_possible=False,
+                        wait_before_redelivery=_unexpected_redelivery,
+                        wait_before_retirement_retry=_unexpected_store_retry,
+                    )
+                self.assertEqual(calls, [])
+
+    async def test_foreign_retirement_result_fails_closed_without_retry(self) -> None:
+        intent = TerminalIntent(
+            server_a_origin="https://server-a.test",
+            provider_ref=PROVIDER_REF,
+            provider_attempt_key=PROVIDER_ATTEMPT_KEY,
+            job_ref=JOB_REF,
+            command=_complete_command(),
+        )
+        foreign = object()
+        retired: list[TerminalIntent] = []
+        retry_calls = 0
+
+        class ForeignRetirement:
+            def clear(self, candidate: TerminalIntent, /) -> object:
+                retired.append(candidate)
+                return foreign
+
+        async def retirement_retry(_error: TerminalIntentUnavailable) -> bool:
+            nonlocal retry_calls
+            retry_calls += 1
+            return True
+
+        protocol_calls: list[str] = []
+        client = _Protocol(protocol_calls, complete=(_complete_response(),))
+        with self.assertRaises(FatalRunError) as raised:
+            await deliver_retained_terminal_intent(
+                intent,
+                event_logging=ProviderEventLogging.load(),
+                terminal_intents=ForeignRetirement(),
+                provider_client=client,
+                prior_delivery_commit_possible=False,
+                wait_before_redelivery=_unexpected_redelivery,
+                wait_before_retirement_retry=retirement_retry,
+            )
+
+        self.assertEqual(raised.exception.reason, "terminal_intent_retirement_result")
+        self.assertIsNone(raised.exception.reconciliation)
+        self.assertEqual(retired, [intent])
+        self.assertEqual(retry_calls, 0)
+        self.assertEqual(protocol_calls, ["complete"])
+        self.assertNotIn(repr(foreign), str(raised.exception))
+        self.assertNotIn(repr(foreign), repr(raised.exception))
 
     async def test_malformed_retention_result_is_not_delivered(self) -> None:
         calls: list[str] = []
@@ -537,7 +658,11 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         store = _MemoryStore(calls)
         client = _Protocol(
             calls,
-            complete=(ExecutionAttemptUnavailable(ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE),),
+            complete=(
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+            ),
         )
 
         async def invalid_redelivery() -> object:
@@ -936,7 +1061,11 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 store = _MemoryStore(calls)
                 client = _Protocol(
                     calls,
-                    complete=(response,) if type(command) is PreparedAttemptComplete else (),
+                    complete=(
+                        (response,)
+                        if type(command) is PreparedAttemptComplete
+                        else ()
+                    ),
                     fail=(response,) if type(command) is PreparedAttemptFail else (),
                 )
 

@@ -21,7 +21,9 @@ from magnet_provider.terminal_intent import (
     MAX_TERMINAL_INTENT_BYTES,
     TerminalIntentError,
     TerminalIntentUnavailable,
+    require_terminal_intent_load_store,
     require_terminal_intent_recovery_store,
+    require_terminal_intent_retirement_store,
     require_terminal_intent_runtime_store,
     require_terminal_intent_store,
     terminal_command_sha256,
@@ -44,27 +46,35 @@ _RUNTIME_STORE_PORTS = (
 
 
 class TerminalIntentPortTests(unittest.TestCase):
-    def test_hierarchical_validators_return_exact_stores_without_calls(self) -> None:
+    def test_each_capability_accepts_exact_object_without_invoking_ports(self) -> None:
         ports = {name: Mock() for name in _RUNTIME_STORE_PORTS}
         store = SimpleNamespace(**ports)
 
-        self.assertIs(require_terminal_intent_store(store), store)
-        self.assertIs(require_terminal_intent_recovery_store(store), store)
-        self.assertIs(require_terminal_intent_runtime_store(store), store)
+        for validator in (
+            require_terminal_intent_load_store,
+            require_terminal_intent_retirement_store,
+            require_terminal_intent_store,
+            require_terminal_intent_recovery_store,
+            require_terminal_intent_runtime_store,
+        ):
+            with self.subTest(validator=validator.__name__):
+                self.assertIs(validator(store), store)
         for port in ports.values():
             port.assert_not_called()
 
-    def test_each_protocol_level_enforces_its_added_ports(self) -> None:
-        levels = (
+    def test_each_validator_rejects_each_missing_or_noncallable_required_port(self) -> None:
+        requirements = (
+            (require_terminal_intent_load_store, ("load",)),
+            (require_terminal_intent_retirement_store, ("clear",)),
             (require_terminal_intent_store, ("retain", "clear")),
             (
                 require_terminal_intent_recovery_store,
-                ("acquire_runtime_ownership", "load"),
+                ("acquire_runtime_ownership", "load", "clear"),
             ),
-            (require_terminal_intent_runtime_store, ("close",)),
+            (require_terminal_intent_runtime_store, _RUNTIME_STORE_PORTS),
         )
-        for validator, owned_ports in levels:
-            for port in owned_ports:
+        for validator, required_ports in requirements:
+            for port in required_ports:
                 for invalid in (None, object()):
                     with self.subTest(
                         validator=validator.__name__, port=port, invalid=invalid
@@ -77,19 +87,59 @@ class TerminalIntentPortTests(unittest.TestCase):
                         with self.assertRaises(TypeError):
                             validator(SimpleNamespace(**values))
 
-    def test_lower_level_stores_do_not_satisfy_higher_lifetimes(self) -> None:
-        base = SimpleNamespace(retain=Mock(), clear=Mock())
+    def test_capabilities_are_independently_reusable(self) -> None:
+        load_only = SimpleNamespace(load=Mock())
+        retirement_only = SimpleNamespace(clear=Mock())
+        live = SimpleNamespace(retain=Mock(), clear=Mock())
         recovery = SimpleNamespace(
-            retain=Mock(),
-            clear=Mock(),
             acquire_runtime_ownership=Mock(),
             load=Mock(),
+            clear=Mock(),
         )
 
-        with self.assertRaises(TypeError):
-            require_terminal_intent_recovery_store(base)
-        with self.assertRaises(TypeError):
-            require_terminal_intent_runtime_store(recovery)
+        self.assertIs(require_terminal_intent_load_store(load_only), load_only)
+        for validator in (
+            require_terminal_intent_retirement_store,
+            require_terminal_intent_store,
+            require_terminal_intent_recovery_store,
+            require_terminal_intent_runtime_store,
+        ):
+            with self.subTest(store="load_only", validator=validator.__name__):
+                with self.assertRaises(TypeError):
+                    validator(load_only)
+
+        self.assertIs(
+            require_terminal_intent_retirement_store(retirement_only),
+            retirement_only,
+        )
+        for validator in (
+            require_terminal_intent_store,
+            require_terminal_intent_recovery_store,
+            require_terminal_intent_runtime_store,
+        ):
+            with self.subTest(store="retirement_only", validator=validator.__name__):
+                with self.assertRaises(TypeError):
+                    validator(retirement_only)
+
+        self.assertIs(require_terminal_intent_store(live), live)
+        for validator in (
+            require_terminal_intent_load_store,
+            require_terminal_intent_recovery_store,
+            require_terminal_intent_runtime_store,
+        ):
+            with self.subTest(store="live", validator=validator.__name__):
+                with self.assertRaises(TypeError):
+                    validator(live)
+
+        self.assertIs(require_terminal_intent_recovery_store(recovery), recovery)
+        self.assertFalse(hasattr(recovery, "retain"))
+        for validator in (
+            require_terminal_intent_store,
+            require_terminal_intent_runtime_store,
+        ):
+            with self.subTest(store="recovery", validator=validator.__name__):
+                with self.assertRaises(TypeError):
+                    validator(recovery)
 
     def test_terminal_command_fingerprint_is_exact_and_nonmutating(self) -> None:
         commands = (
@@ -123,6 +173,19 @@ class TerminalIntentPortTests(unittest.TestCase):
 
 
 class FileTerminalIntentStoreTests(unittest.TestCase):
+    def test_concrete_store_satisfies_every_capability_validator(self) -> None:
+        with self._store() as owned:
+            store, _record_path = owned
+            for validator in (
+                require_terminal_intent_load_store,
+                require_terminal_intent_retirement_store,
+                require_terminal_intent_store,
+                require_terminal_intent_recovery_store,
+                require_terminal_intent_runtime_store,
+            ):
+                with self.subTest(validator=validator.__name__):
+                    self.assertIs(validator(store), store)
+
     def test_round_trips_and_retires_each_exact_terminal_command(self) -> None:
         commands = (
             prepare_attempt_complete(
@@ -183,10 +246,10 @@ class FileTerminalIntentStoreTests(unittest.TestCase):
                     ),
                 )
 
-        self.assertEqual((caught.exception.operation, caught.exception.reason), (
-            "retain",
-            "slot_occupied",
-        ))
+        self.assertEqual(
+            (caught.exception.operation, caught.exception.reason),
+            ("retain", "slot_occupied"),
+        )
 
     def test_identity_mismatch_and_unsafe_record_fail_closed(self) -> None:
         with self._store() as owned:
