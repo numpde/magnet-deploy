@@ -57,6 +57,8 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
             "AnalysisLaneStatusBoard": [],
             "AnalysisLaneControlStatusBoard": [],
             "require_analysis_lane_control_status_board": [],
+            "AnalysisLaneHoldStatusBoard": [],
+            "require_analysis_lane_hold_status_board": [],
             "require_analysis_lane_status_board": [],
             "ProviderHoldStatus": [],
         }
@@ -78,6 +80,8 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
                 "AnalysisLaneStatusBoard": ["provider_status.py"],
                 "AnalysisLaneControlStatusBoard": ["provider_status.py"],
                 "require_analysis_lane_control_status_board": ["provider_status.py"],
+                "AnalysisLaneHoldStatusBoard": ["provider_status.py"],
+                "require_analysis_lane_hold_status_board": ["provider_status.py"],
                 "require_analysis_lane_status_board": ["provider_status.py"],
                 "ProviderHoldStatus": ["provider_status.py"],
             },

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import re
-from typing import TypeAlias
+from typing import TypeAlias, TypeGuard, get_args
 
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.attempt_identity import is_bounded_provider_attempt_key
@@ -278,6 +278,14 @@ ReconciliationEvidence: TypeAlias = (
     | InvalidFailResponseEvidence
     | DriftingFailResponseEvidence
 )
+_RECONCILIATION_EVIDENCE_TYPES = get_args(ReconciliationEvidence)
+
+
+def is_reconciliation_evidence(
+    value: object,
+    /,
+) -> TypeGuard[ReconciliationEvidence]:
+    return type(value) in _RECONCILIATION_EVIDENCE_TYPES
 
 
 TerminalIntentOutcome: TypeAlias = (
@@ -319,17 +327,8 @@ class FatalRunError(RuntimeError):
     ) -> None:
         if type(reason) is not str or _SAFE_FAILURE_REASON.fullmatch(reason) is None:
             raise RunOutcomeError("fatal_reason")
-        if reconciliation is not None and type(reconciliation) not in (
-            StartReconciliationNeeded,
-            AnalysisReconciliationNeeded,
-            CompleteReconciliationNeeded,
-            FailReconciliationNeeded,
-            InvalidStartResponseEvidence,
-            DriftingStartResponseEvidence,
-            InvalidCompleteResponseEvidence,
-            DriftingCompleteResponseEvidence,
-            InvalidFailResponseEvidence,
-            DriftingFailResponseEvidence,
+        if reconciliation is not None and not is_reconciliation_evidence(
+            reconciliation
         ):
             raise RunOutcomeError("fatal_reconciliation_type")
         self.reason = reason

@@ -72,8 +72,33 @@ def require_analysis_lane_control_status_board(
     return cast(AnalysisLaneControlStatusBoard, value)
 
 
-class AnalysisLaneStatusBoard(AnalysisLaneControlStatusBoard, Protocol):
+class AnalysisLaneHoldStatusBoard(Protocol):
     stop_event: asyncio.Event
+
+    def set_hold(
+        self,
+        *,
+        implementation_ref: str,
+        status: ProviderHoldStatus,
+    ) -> None: ...
+
+
+def require_analysis_lane_hold_status_board(
+    value: object,
+    /,
+) -> AnalysisLaneHoldStatusBoard:
+    if not isinstance(getattr(value, "stop_event", None), asyncio.Event):
+        raise TypeError("analysis lane hold status stop event is invalid")
+    if not callable(getattr(value, "set_hold", None)):
+        raise TypeError("analysis lane hold status port is invalid")
+    return cast(AnalysisLaneHoldStatusBoard, value)
+
+
+class AnalysisLaneStatusBoard(
+    AnalysisLaneControlStatusBoard,
+    AnalysisLaneHoldStatusBoard,
+    Protocol,
+):
 
     def set_processor_ready(
         self, implementation_ref: str, ready: bool, /
@@ -87,13 +112,6 @@ class AnalysisLaneStatusBoard(AnalysisLaneControlStatusBoard, Protocol):
         self, implementation_ref: str, /
     ) -> None: ...
 
-    def set_hold(
-        self,
-        *,
-        implementation_ref: str,
-        status: ProviderHoldStatus,
-    ) -> None: ...
-
     def publish_fatal(self) -> None: ...
 
 
@@ -101,14 +119,12 @@ def require_analysis_lane_status_board(
     value: object,
     /,
 ) -> AnalysisLaneStatusBoard:
-    if not isinstance(getattr(value, "stop_event", None), asyncio.Event):
-        raise TypeError("analysis lane status stop event is invalid")
     require_analysis_lane_control_status_board(value)
+    require_analysis_lane_hold_status_board(value)
     for port in (
         "set_processor_ready",
         "set_feed_available",
         "revalidate_processor_after_terminal",
-        "set_hold",
         "publish_fatal",
     ):
         if not callable(getattr(value, port, None)):

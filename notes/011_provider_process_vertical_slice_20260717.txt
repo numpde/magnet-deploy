@@ -146,6 +146,8 @@ Current, implemented boundaries:
   three status facts used by selected-Job process control; the complete lane
   board composes that capability with feed, processor, hold, fatal,
   revalidation, and stop authority. No wrapper or copied status state exists.
+- `~/repos/magnet-deploy/magnet_provider/run_outcome.py` owns the exact
+  reconciliation-evidence membership predicate.
 - `~/repos/magnet-deploy/magnet_provider/provider_pacing.py` owns the process
   pacing port, exact Boolean decision, and concrete jittered wait.
 - `~/repos/magnet-deploy/magnet_provider/provider_supervision.py` owns
@@ -161,6 +163,12 @@ Current, implemented boundaries:
   tested by the control owner; lane integration tests prove composition,
   deferred-error precedence, and outcome interpretation only. `_run_selected_job`
   remains in the lane service.
+- `~/repos/magnet-deploy/magnet_provider/analysis_lane_hold.py` owns
+  process-side hold event and status projection, including reconciliation
+  evidence mapping and the event-to-status-to-stop-wait campaign. Feed
+  traversal, selected-Job handling, and terminal recovery decide when to hold;
+  they do not define the projection. The hold owner receives, but never loads,
+  the event-policy snapshot, and emits the event before publishing status.
 - `~/repos/magnet-deploy/magnet_provider/provider_cleanup.py` owns cleanup
   evidence, cancellation shielding, Server A and lane-service teardown,
   response cleanup joining, terminal-store closure, and signal removal.

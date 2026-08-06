@@ -16,6 +16,7 @@ from magnet_provider.provider_status import (
     _replace_status,
     read_provider_status,
     require_analysis_lane_control_status_board,
+    require_analysis_lane_hold_status_board,
     require_analysis_lane_status_board,
 )
 
@@ -76,6 +77,32 @@ class ProviderStatusTests(unittest.TestCase):
         ) as validate_control:
             self.assertIs(require_analysis_lane_status_board(board), board)
         validate_control.assert_called_once_with(board)
+
+    def test_hold_status_validator_accepts_minimal_exact_board(self) -> None:
+        board = SimpleNamespace(stop_event=asyncio.Event(), set_hold=Mock())
+
+        self.assertIs(require_analysis_lane_hold_status_board(board), board)
+        board.set_hold.assert_not_called()
+
+    def test_hold_status_validator_rejects_each_invalid_port(self) -> None:
+        for stop_event in (None, object()):
+            with self.subTest(stop_event=stop_event):
+                with self.assertRaises(TypeError):
+                    require_analysis_lane_hold_status_board(
+                        SimpleNamespace(stop_event=stop_event, set_hold=Mock())
+                    )
+        for set_hold in (None, object()):
+            with self.subTest(set_hold=set_hold):
+                with self.assertRaises(TypeError):
+                    require_analysis_lane_hold_status_board(
+                        SimpleNamespace(stop_event=asyncio.Event(), set_hold=set_hold)
+                    )
+
+    def test_hold_only_board_is_not_a_complete_lane_board(self) -> None:
+        board = SimpleNamespace(stop_event=asyncio.Event(), set_hold=Mock())
+
+        with self.assertRaises(TypeError):
+            require_analysis_lane_status_board(board)
 
     def test_narrow_board_is_not_a_complete_lane_board(self) -> None:
         board = SimpleNamespace(**{name: Mock() for name in _CONTROL_STATUS_PORTS})

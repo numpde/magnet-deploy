@@ -101,7 +101,11 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
                 for base in complete.bases
                 if isinstance(base, ast.Name)
             },
-            {"AnalysisLaneControlStatusBoard", "Protocol"},
+            {
+                "AnalysisLaneControlStatusBoard",
+                "AnalysisLaneHoldStatusBoard",
+                "Protocol",
+            },
         )
         self.assertFalse(
             {

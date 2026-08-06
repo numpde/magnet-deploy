@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import cast, Protocol, TypeAlias
+from typing import cast, Protocol
 
 import magnet_provider.controller as _controller
 import magnet_provider.analysis_lane_control as _lane_control
+import magnet_provider.analysis_lane_hold as _lane_hold
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
@@ -50,7 +51,6 @@ from magnet_provider.provider_pacing import (
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_status import (
     AnalysisLaneStatusBoard,
-    ProviderHoldStatus,
     StatusPublishError,
     require_analysis_lane_status_board,
 )
@@ -67,12 +67,6 @@ from magnet_provider.terminal_intent import (
 )
 
 
-_HoldOutcome: TypeAlias = (
-    _job_feed.JobFeedPageBudgetReached
-    | _run_outcome.ExistingInProgress
-    | _run_outcome.StartConflict
-    | _run_outcome.ReconciliationEvidence
-)
 _ANALYSIS_FAILURE_POLICY_MAX_BYTES = 16 * 1024
 
 
@@ -454,7 +448,7 @@ async def _admit_serially(
                             return 0
                         break
                     case _job_feed.JobFeedPageBudgetReached():
-                        return await _hold(
+                        return await _lane_hold.hold_analysis_lane(
                             status_board,
                             feed_outcome,
                             identity=lane.identity,
@@ -655,7 +649,7 @@ async def _recover_terminal_intent(
                 event_logging=event_logging,
                 reason=error.reason,
             )
-        return await _hold(
+        return await _lane_hold.hold_analysis_lane(
             status_board,
             error.reconciliation,
             identity=identity,
@@ -665,7 +659,7 @@ async def _recover_terminal_intent(
         _run_outcome.CompleteReconciliationNeeded,
         _run_outcome.FailReconciliationNeeded,
     ):
-        return await _hold(
+        return await _lane_hold.hold_analysis_lane(
             status_board,
             outcome,
             identity=identity,
@@ -785,7 +779,7 @@ async def _run_selected_job(
                 return 1
             if control.terminal_retry_error is not None:
                 if error.reconciliation is not None:
-                    _report_hold(
+                    _lane_hold.report_analysis_lane_hold(
                         error.reconciliation,
                         identity=identity,
                         event_logging=event_logging,
@@ -794,7 +788,7 @@ async def _run_selected_job(
             if error.reconciliation is None:
                 raise
             if control.operation_control_error is not None:
-                _report_hold(
+                _lane_hold.report_analysis_lane_hold(
                     error.reconciliation,
                     identity=identity,
                     event_logging=event_logging,
@@ -803,7 +797,7 @@ async def _run_selected_job(
             # The controller has already removed private command/input data
             # from this evidence. Hold it here instead of collapsing a
             # mutation-ambiguous run into an unactionable fatal process.
-            return await _hold(
+            return await _lane_hold.hold_analysis_lane(
                 status_board,
                 error.reconciliation,
                 identity=identity,
@@ -815,7 +809,7 @@ async def _run_selected_job(
                 _run_outcome.FailReconciliationNeeded,
             }:
                 raise _run_outcome.FatalRunError("terminal_retry_outcome")
-            _report_hold(
+            _lane_hold.report_analysis_lane_hold(
                 outcome,
                 identity=identity,
                 event_logging=event_logging,
@@ -827,7 +821,7 @@ async def _run_selected_job(
                 _run_outcome.CompleteReconciliationNeeded,
                 _run_outcome.FailReconciliationNeeded,
             }:
-                _report_hold(
+                _lane_hold.report_analysis_lane_hold(
                     outcome,
                     identity=identity,
                     event_logging=event_logging,
@@ -897,7 +891,7 @@ async def _run_selected_job(
                     return 0
                 return outcome
             case _run_outcome.ExistingInProgress() | _run_outcome.StartConflict():
-                return await _hold(
+                return await _lane_hold.hold_analysis_lane(
                     status_board,
                     outcome,
                     identity=identity,
@@ -909,7 +903,7 @@ async def _run_selected_job(
                 | _run_outcome.FailReconciliationNeeded()
                 | _run_outcome.AnalysisReconciliationNeeded()
             ):
-                return await _hold(
+                return await _lane_hold.hold_analysis_lane(
                     status_board,
                     outcome,
                     identity=identity,
@@ -986,214 +980,6 @@ async def _wait_for_processor_ready(
         if await call_provider_pace(pace, stop_event, poll_interval):
             return False
     return False
-
-
-def _reconciliation_required_event(
-    outcome: _run_outcome.ReconciliationEvidence,
-    identity: AnalysisImplementationIdentity,
-) -> _events.ReconciliationRequired:
-    """Project only the bounded facts owned by the operator event surface.
-
-    Validated response objects and private ``FatalRunError`` details are
-    deliberately excluded. An added evidence type must choose its projection
-    here before the process can report it.
-    """
-
-    match outcome:
-        case _run_outcome.StartReconciliationNeeded() if (
-            type(outcome) is _run_outcome.StartReconciliationNeeded
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="start",
-                reconciliation_evidence="required",
-                protocol_failure_reason=outcome.protocol_failure_reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.AnalysisReconciliationNeeded() if (
-            type(outcome) is _run_outcome.AnalysisReconciliationNeeded
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="analysis",
-                reconciliation_evidence="required",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                reconciliation_reason=outcome.reason.value,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.CompleteReconciliationNeeded() if (
-            type(outcome) is _run_outcome.CompleteReconciliationNeeded
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="complete",
-                reconciliation_evidence="required",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason.value,
-                protocol_failure_reason=outcome.protocol_failure_reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.FailReconciliationNeeded() if (
-            type(outcome) is _run_outcome.FailReconciliationNeeded
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="fail",
-                reconciliation_evidence="required",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason.value,
-                protocol_failure_reason=outcome.protocol_failure_reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.InvalidStartResponseEvidence() if (
-            type(outcome) is _run_outcome.InvalidStartResponseEvidence
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="start",
-                reconciliation_evidence="invalid_response",
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.DriftingStartResponseEvidence() if (
-            type(outcome) is _run_outcome.DriftingStartResponseEvidence
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="start",
-                reconciliation_evidence="drifting_response",
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.InvalidCompleteResponseEvidence() if (
-            type(outcome) is _run_outcome.InvalidCompleteResponseEvidence
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="complete",
-                reconciliation_evidence="invalid_response",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.DriftingCompleteResponseEvidence() if (
-            type(outcome) is _run_outcome.DriftingCompleteResponseEvidence
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="complete",
-                reconciliation_evidence="drifting_response",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.InvalidFailResponseEvidence() if (
-            type(outcome) is _run_outcome.InvalidFailResponseEvidence
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="fail",
-                reconciliation_evidence="invalid_response",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _run_outcome.DriftingFailResponseEvidence() if (
-            type(outcome) is _run_outcome.DriftingFailResponseEvidence
-        ):
-            return _events.ReconciliationRequired(
-                provider_attempt_key=outcome.provider_attempt_key,
-                reconciliation_stage="fail",
-                reconciliation_evidence="drifting_response",
-                execution_attempt_ref=outcome.execution_attempt_ref,
-                terminal_command_sha256=outcome.terminal_command_sha256,
-                reconciliation_reason=outcome.reason,
-                implementation_ref=identity.implementation_ref,
-                analysis_kind_ref=identity.analysis_kind_ref,
-            )
-        case _:
-            raise _run_outcome.FatalRunError("unexpected_reconciliation_evidence")
-
-
-def _report_hold(
-    outcome: _HoldOutcome,
-    *,
-    identity: AnalysisImplementationIdentity,
-    event_logging: ProviderEventLogging,
-) -> ProviderHoldStatus:
-    """Report one closed hold fact and return its health-facing status."""
-
-    match outcome:
-        case _job_feed.JobFeedPageBudgetReached(
-            has_provider_execution_attempt=has_provider_execution_attempt
-        ):
-            event_logging.emit(
-                _events.FeedCapacityReached(
-                    has_provider_execution_attempt=(
-                        has_provider_execution_attempt
-                    )
-                )
-            )
-            return ProviderHoldStatus.FEED_CAPACITY
-        case _run_outcome.ExistingInProgress(start_receipt=receipt):
-            event_logging.emit(
-                _events.AttemptInProgress(
-                    provider_attempt_key=receipt.provider_attempt_key,
-                    execution_attempt_ref=receipt.execution_attempt_ref,
-                    started_at=receipt.started_at,
-                )
-            )
-            return ProviderHoldStatus.ATTEMPT_IN_PROGRESS
-        case _run_outcome.StartConflict(provider_attempt_key=provider_attempt_key):
-            event_logging.emit(
-                _events.AttemptConflict(
-                    provider_attempt_key=provider_attempt_key
-                )
-            )
-            return ProviderHoldStatus.ATTEMPT_CONFLICT
-        case _:
-            event_logging.emit(
-                _reconciliation_required_event(
-                    cast(_run_outcome.ReconciliationEvidence, outcome),
-                    identity,
-                )
-            )
-            return ProviderHoldStatus.RECONCILIATION
-
-
-async def _hold(
-    status_board: AnalysisLaneStatusBoard,
-    outcome: _HoldOutcome,
-    *,
-    identity: AnalysisImplementationIdentity,
-    event_logging: ProviderEventLogging,
-) -> int:
-    stop_event = status_board.stop_event
-    status = _report_hold(
-        outcome,
-        identity=identity,
-        event_logging=event_logging,
-    )
-    status_board.set_hold(
-        implementation_ref=identity.implementation_ref,
-        status=status,
-    )
-    await stop_event.wait()
-    return 1
 
 
 def _retains_exact_replayable_terminal_reconciliation(
