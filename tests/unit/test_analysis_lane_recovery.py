@@ -9,11 +9,17 @@ import unittest
 
 import magnet_provider.analysis_lane_recovery as recovery
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
-from magnet_provider.attempt_outcome import AttemptFailReceipt, prepare_attempt_fail
+from magnet_provider.attempt_outcome import (
+    AttemptCompleteReceipt,
+    AttemptFailReceipt,
+    prepare_attempt_fail,
+)
 from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_pacing import ProviderPacingError
 from magnet_provider.provider_events import (
+    FatalRun,
+    StatusPublishFailed,
     TerminalIntentRecovered,
     TerminalIntentRetired,
     TerminalIntentStoreRecovered,
@@ -100,7 +106,8 @@ class _Store:
         self.claim_outcomes: list[Exception] = []
         self.load_outcomes: list[Exception] = []
         self.calls: list[str] = []
-        self.stop_after_load = False
+        self.claim_result: object = None
+        self.load_result: object = intent
 
     def retain(self, **_kwargs: object) -> object:
         raise AssertionError("retain was not expected")
@@ -108,16 +115,17 @@ class _Store:
     def clear(self, _intent: TerminalIntent) -> None:
         raise AssertionError("clear was not expected")
 
-    def acquire_runtime_ownership(self) -> None:
+    def acquire_runtime_ownership(self) -> object:
         self.calls.append("claim")
         if self.claim_outcomes:
             raise self.claim_outcomes.pop(0)
+        return self.claim_result
 
-    def load(self) -> TerminalIntent | None:
+    def load(self) -> object:
         self.calls.append("load")
         if self.load_outcomes:
             raise self.load_outcomes.pop(0)
-        return self.intent
+        return self.load_result
 
 
 class _Provider:
@@ -131,29 +139,31 @@ class _Provider:
         raise AssertionError("read was not expected")
 
 
-class AnalysisLaneRecoveryTests(unittest.IsolatedAsyncioTestCase):
-    async def _recover(
-        self,
+async def _recover(
         *,
         store: _Store | object | None = None,
         status: _Status | object | None = None,
         provider: object | None = None,
         forced: asyncio.Event | object | None = None,
-        pace: object | None = None,
-        identity: object = _IDENTITY,
-        policy: object = _policy(),
-    ) -> int | None:
-        event_logging = Mock(spec=ProviderEventLogging)
-        with patch.object(ProviderEventLogging, "load", return_value=event_logging):
-            return await recovery.recover_retained_terminal_intent(
-                identity=identity,
-                policy=policy,
-                terminal_intents=_Store() if store is None else store,
-                provider_client=_Provider() if provider is None else provider,
-                status_board=_Status() if status is None else status,
-                forced_shutdown=asyncio.Event() if forced is None else forced,
-                pace=AsyncMock(return_value=False) if pace is None else pace,
-            )
+    pace: object | None = None,
+    identity: object = _IDENTITY,
+    policy: object | None = None,
+    event_logging: Mock | None = None,
+) -> int | None:
+    event_logging = Mock(spec=ProviderEventLogging) if event_logging is None else event_logging
+    with patch.object(ProviderEventLogging, "load", return_value=event_logging):
+        return await recovery.recover_retained_terminal_intent(
+            identity=identity,
+            policy=_policy() if policy is None else policy,
+            terminal_intents=_Store() if store is None else store,
+            provider_client=_Provider() if provider is None else provider,
+            status_board=_Status() if status is None else status,
+            forced_shutdown=asyncio.Event() if forced is None else forced,
+            pace=AsyncMock(return_value=False) if pace is None else pace,
+        )
+
+
+class AnalysisLaneRecoveryBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_validation_and_preexisting_stop_have_no_effects(self) -> None:
         store = _Store()
@@ -320,7 +330,7 @@ class AnalysisLaneRecoveryTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.analysis_lane_recovery._terminal_delivery.deliver_retained_terminal_intent",
             new=deliver,
         ):
-            result = await self._recover(
+            result = await _recover(
                 store=_Store(intent), status=status, forced=forced, pace=pace
             )
         self.assertEqual(result, 1)
@@ -342,7 +352,7 @@ class AnalysisLaneRecoveryTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.analysis_lane_recovery._lane_hold.hold_analysis_lane",
             new=AsyncMock(return_value=1),
         ) as hold:
-            result = await self._recover(store=_Store(intent), status=status)
+            result = await _recover(store=_Store(intent), status=status)
         self.assertEqual(result, 1)
         hold.assert_awaited_once()
 
@@ -351,7 +361,7 @@ class AnalysisLaneRecoveryTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.analysis_lane_recovery._terminal_delivery.deliver_retained_terminal_intent",
             new=AsyncMock(side_effect=FatalRunError("recovery_failed")),
         ):
-            result = await self._recover(store=_Store(intent), status=status)
+            result = await _recover(store=_Store(intent), status=status)
         self.assertEqual(result, 1)
         self.assertEqual(
             status.calls,
@@ -386,4 +396,136 @@ class AnalysisLaneRecoveryTests(unittest.IsolatedAsyncioTestCase):
         ]
         pace = AsyncMock(side_effect=asyncio.CancelledError)
         with self.assertRaises(asyncio.CancelledError):
-            await self._recover(store=store, pace=pace)
+            await _recover(store=store, pace=pace)
+
+
+class AnalysisLaneRecoveryStoreTests(unittest.IsolatedAsyncioTestCase):
+    async def test_non_none_claim_result_fails_before_load(self) -> None:
+        store = _Store()
+        store.claim_result = object()
+        status = _Status()
+        result = await _recover(store=store, status=status)
+        self.assertEqual(result, 1)
+        self.assertEqual(store.calls, ["claim"])
+        self.assertEqual(status.calls, [("fatal", None)])
+
+    async def test_malformed_load_results_fail_closed_without_recovery_effects(self) -> None:
+        class IntentSubclass(TerminalIntent):
+            pass
+
+        class Lookalike:
+            pass
+
+        intent = _intent()
+        subclass = IntentSubclass(
+            intent.server_a_origin,
+            intent.provider_ref,
+            intent.provider_attempt_key,
+            intent.job_ref,
+            intent.command,
+        )
+        for loaded in (object(), subclass, Lookalike()):
+            with self.subTest(loaded=type(loaded).__name__):
+                store = _Store()
+                store.load_result = loaded
+                status = _Status()
+                event_logging = Mock(spec=ProviderEventLogging)
+                with patch.object(ProviderEventLogging, "load", return_value=event_logging):
+                    result = await _recover(
+                        store=store,
+                        status=status,
+                        event_logging=event_logging,
+                    )
+                self.assertEqual(result, 1)
+                self.assertEqual(store.calls, ["claim", "load"])
+                self.assertEqual(status.calls, [("fatal", None)])
+                event_logging.emit.assert_called_once()
+                self.assertIsInstance(event_logging.emit.call_args.args[0], FatalRun)
+                self.assertEqual(event_logging.emit.call_args.args[0].reason, "terminal_intent_load_result")
+
+    async def test_load_cutoff_returns_zero(self) -> None:
+        store = _Store()
+        store.load_outcomes = [
+            TerminalIntentUnavailable(operation="load", reason="record_unreadable")
+        ]
+        result = await _recover(store=store, pace=AsyncMock(return_value=True))
+        self.assertEqual(result, 0)
+        self.assertEqual(store.calls, ["claim", "load"])
+
+
+class AnalysisLaneRecoveryDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authoritative_outcomes_all_retire_identically(self) -> None:
+        outcomes = (
+            AttemptCompleteReceipt(
+                execution_attempt_ref=_ATTEMPT_REF,
+                analysis_result_ref="analysis_result:sha256:" + "4" * 64,
+                committed_at=datetime(2026, 1, 1, tzinfo=UTC),
+                replayed=True,
+            ),
+            AttemptFailReceipt(
+                execution_attempt_ref=_ATTEMPT_REF,
+                committed_at=datetime(2026, 1, 1, tzinfo=UTC),
+                replayed=True,
+            ),
+            JobCancelled(_ATTEMPT_KEY, _ATTEMPT_REF),
+        )
+        for outcome in outcomes:
+            with self.subTest(outcome=type(outcome).__name__):
+                status = _Status()
+                logging = Mock(spec=ProviderEventLogging)
+                with (
+                    patch.object(ProviderEventLogging, "load", return_value=logging),
+                    patch(
+                        "magnet_provider.analysis_lane_recovery._terminal_delivery.deliver_retained_terminal_intent",
+                        new=AsyncMock(return_value=outcome),
+                    ),
+                ):
+                    result = await _recover(
+                        store=_Store(_intent()),
+                        status=status,
+                        event_logging=logging,
+                    )
+                self.assertIsNone(result)
+                self.assertEqual(
+                    [type(call.args[0]) for call in logging.emit.call_args_list],
+                    [TerminalIntentRecovered, TerminalIntentRetired],
+                )
+                self.assertEqual(status.calls[-1], ("terminal", (_IDENTITY.implementation_ref, False)))
+
+
+class AnalysisLaneRecoveryFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_non_retryable_claim_and_load_fail_fatally(self) -> None:
+        for phase in ("claim", "load"):
+            with self.subTest(phase=phase):
+                store = _Store()
+                error = TerminalIntentError(operation=phase, reason="corrupt")
+                if phase == "claim":
+                    store.claim_outcomes = [error]
+                else:
+                    store.load_outcomes = [error]
+                status = _Status()
+                result = await _recover(store=store, status=status)
+                self.assertEqual(result, 1)
+                self.assertIn(("fatal", None), status.calls)
+
+    async def test_fatal_publication_failure_emits_status_publish_failed(self) -> None:
+        status = _Status()
+        status.publish_fatal_error = StatusPublishError()
+        logging = Mock(spec=ProviderEventLogging)
+        with (
+            patch.object(ProviderEventLogging, "load", return_value=logging),
+            patch(
+                "magnet_provider.analysis_lane_recovery._terminal_delivery.deliver_retained_terminal_intent",
+                new=AsyncMock(side_effect=FatalRunError("recovery_failed")),
+            ),
+        ):
+            result = await _recover(
+                store=_Store(_intent()),
+                status=status,
+                event_logging=logging,
+            )
+        self.assertEqual(result, 1)
+        self.assertEqual(
+            [type(call.args[0]) for call in logging.emit.call_args_list],
+            [TerminalIntentRecovered, FatalRun, StatusPublishFailed],
+        )

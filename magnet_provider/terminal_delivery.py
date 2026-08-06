@@ -437,11 +437,7 @@ async def deliver_retained_terminal_intent(
                 reason=reason,
             ),
         ) from None
-    if type(outcome) not in (
-        AttemptCompleteReceipt,
-        AttemptFailReceipt,
-        _run_outcome.JobCancelled,
-    ):
+    if not _run_outcome.is_authoritative_terminal_outcome(outcome):
         return outcome
     while True:
         try:

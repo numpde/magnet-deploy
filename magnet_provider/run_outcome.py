@@ -288,10 +288,23 @@ def is_reconciliation_evidence(
     return type(value) in _RECONCILIATION_EVIDENCE_TYPES
 
 
-TerminalIntentOutcome: TypeAlias = (
+AuthoritativeTerminalOutcome: TypeAlias = (
     AttemptCompleteReceipt
     | AttemptFailReceipt
     | JobCancelled
+)
+_AUTHORITATIVE_TERMINAL_OUTCOME_TYPES = get_args(AuthoritativeTerminalOutcome)
+
+
+def is_authoritative_terminal_outcome(
+    value: object,
+    /,
+) -> TypeGuard[AuthoritativeTerminalOutcome]:
+    return type(value) in _AUTHORITATIVE_TERMINAL_OUTCOME_TYPES
+
+
+TerminalIntentOutcome: TypeAlias = (
+    AuthoritativeTerminalOutcome
     | CompleteReconciliationNeeded
     | FailReconciliationNeeded
 )

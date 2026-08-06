@@ -37,6 +37,8 @@ from magnet_provider.run_outcome import (
     StartReconciliationNeeded,
     TerminalIntentOutcome,
     TerminalReconciliationReason,
+    AuthoritativeTerminalOutcome,
+    is_authoritative_terminal_outcome,
 )
 
 
@@ -150,6 +152,10 @@ class RunOutcomeTests(unittest.TestCase):
             ),
         )
         self.assertEqual(
+            get_args(AuthoritativeTerminalOutcome),
+            (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled),
+        )
+        self.assertEqual(
             get_args(RunOneOutcome),
             (
                 AttemptCompleteReceipt,
@@ -169,6 +175,40 @@ class RunOutcomeTests(unittest.TestCase):
                 AnalysisReconciliationNeeded,
             ),
         )
+
+    def test_authoritative_terminal_membership_is_exact_and_union_derived(self) -> None:
+        complete = AttemptCompleteReceipt(
+            execution_attempt_ref=_ATTEMPT_REF,
+            analysis_result_ref="analysis_result:sha256:" + "4" * 64,
+            committed_at=datetime(2026, 1, 1, tzinfo=UTC),
+            replayed=False,
+        )
+        failed = AttemptFailReceipt(
+            execution_attempt_ref=_ATTEMPT_REF,
+            committed_at=datetime(2026, 1, 1, tzinfo=UTC),
+            replayed=False,
+        )
+        cancelled = JobCancelled(_ATTEMPT_KEY, _ATTEMPT_REF)
+        for value in (complete, failed, cancelled):
+            self.assertTrue(is_authoritative_terminal_outcome(value))
+
+        class CompleteSubclass(AttemptCompleteReceipt):
+            pass
+
+        class Lookalike:
+            pass
+
+        self.assertFalse(
+            is_authoritative_terminal_outcome(
+                CompleteSubclass(
+                    execution_attempt_ref=_ATTEMPT_REF,
+                    analysis_result_ref="analysis_result:sha256:" + "4" * 64,
+                    committed_at=datetime(2026, 1, 1, tzinfo=UTC),
+                    replayed=False,
+                )
+            )
+        )
+        self.assertFalse(is_authoritative_terminal_outcome(Lookalike()))
         self.assertEqual(
             get_args(ReconciliationEvidence),
             (

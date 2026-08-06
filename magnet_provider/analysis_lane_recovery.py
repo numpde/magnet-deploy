@@ -15,7 +15,6 @@ import magnet_provider.provider_pacing as _provider_pacing
 import magnet_provider.run_outcome as _run_outcome
 import magnet_provider.terminal_delivery as _terminal_delivery
 from magnet_provider.analysis_implementation import AnalysisImplementationIdentity
-from magnet_provider.attempt_outcome import AttemptCompleteReceipt, AttemptFailReceipt
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_status import (
@@ -91,7 +90,13 @@ async def recover_retained_terminal_intent(
 
     while True:
         try:
-            terminal_intents.acquire_runtime_ownership()
+            claim_result = terminal_intents.acquire_runtime_ownership()
+            if claim_result is not None:
+                return _terminal_recovery_failed(
+                    status_board,
+                    event_logging=event_logging,
+                    reason="terminal_intent_claim_result",
+                )
             break
         except TerminalIntentUnavailable as error:
             report_store_unavailable("claim", error)
@@ -110,7 +115,14 @@ async def recover_retained_terminal_intent(
 
     while True:
         try:
-            intent = terminal_intents.load()
+            loaded = terminal_intents.load()
+            if loaded is not None and type(loaded) is not TerminalIntent:
+                return _terminal_recovery_failed(
+                    status_board,
+                    event_logging=event_logging,
+                    reason="terminal_intent_load_result",
+                )
+            intent: TerminalIntent | None = loaded
             break
         except TerminalIntentUnavailable as error:
             report_store_unavailable("load", error)
@@ -203,11 +215,7 @@ async def recover_retained_terminal_intent(
             identity=identity,
             event_logging=event_logging,
         )
-    if type(outcome) not in (
-        AttemptCompleteReceipt,
-        AttemptFailReceipt,
-        _run_outcome.JobCancelled,
-    ):
+    if not _run_outcome.is_authoritative_terminal_outcome(outcome):
         raise _run_outcome.FatalRunError("terminal_intent_recovery_outcome")
     event_logging.emit(
         _events.TerminalIntentRetired(

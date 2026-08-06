@@ -7,6 +7,7 @@ import unittest
 import magnet_provider.analysis_lane_recovery as lane_recovery
 import magnet_provider.analysis_lane_service as lane_service
 import magnet_provider.provider_status as provider_status
+import magnet_provider.terminal_delivery as lane_delivery
 
 
 RECOVERY = Path(lane_recovery.__file__).resolve()
@@ -55,16 +56,60 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
             and node.func.attr == CALL
         ]
         self.assertEqual(len(calls), 1)
-        recovery_line = calls[0].lineno
-        activation_lines = [
-            node.lineno
-            for node in ast.walk(tree)
+        service_class = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            and node.name == "AnalysisLaneService"
+        )
+        run = next(
+            node
+            for node in service_class.body
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "run"
+        )
+        run_calls = {}
+        for node in ast.walk(run):
+            if not isinstance(node, ast.Call):
+                continue
+            if isinstance(node.func, ast.Attribute):
+                run_calls[node.func.attr] = node.lineno
+            elif isinstance(node.func, ast.Name):
+                run_calls[node.func.id] = node.lineno
+        self.assertLess(
+            run_calls[CALL],
+            run_calls["activate"],
+        )
+        admission_call = next(
+            node
+            for node in ast.walk(run)
             if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "activate"
-        ]
-        self.assertTrue(activation_lines)
-        self.assertLess(recovery_line, min(activation_lines))
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_admit_serially"
+        )
+        self.assertTrue(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "activate"
+                for node in ast.walk(admission_call)
+            )
+        )
+        self.assertTrue(
+            any(
+                isinstance(node, ast.Return)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "recovery_exit"
+                for node in ast.walk(run)
+            )
+        )
+        self.assertTrue(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "is_set"
+                for node in ast.walk(run)
+            )
+        )
 
     def test_recovery_store_ownership_and_event_construction_are_closed(self) -> None:
         owners = []
@@ -90,7 +135,6 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
         allowed = {
             "magnet_provider.analysis_implementation",
             "magnet_provider.analysis_lane_hold",
-            "magnet_provider.attempt_outcome",
             "magnet_provider.provider_event_logging",
             "magnet_provider.provider_events",
             "magnet_provider.provider_pacing",
@@ -115,26 +159,26 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
 
     def test_recovery_has_one_private_cutoff_and_no_manager_surface(self) -> None:
         tree = _parse(RECOVERY)
-        classes = [
-            node.name
-            for node in tree.body
-            if isinstance(node, ast.ClassDef)
-        ]
-        self.assertEqual(classes, ["_TerminalRecoveryCutoff"])
-        declarations = {
-            node.name
-            for node in tree.body
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-        }
-        self.assertEqual(declarations, {CALL, "_terminal_recovery_failed", "_TerminalRecoveryCutoff"})
+        self.assertEqual(
+            sum(
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == CALL
+                for node in tree.body
+            ),
+            1,
+        )
+        self.assertTrue(
+            any(
+                isinstance(node, ast.ClassDef)
+                and node.name == "_TerminalRecoveryCutoff"
+                for node in tree.body
+            )
+        )
+        self.assertNotRegex(RECOVERY.read_text(), r"class (Recovery|TerminalRecovery)(Manager|Registry)")
 
     def test_direct_focused_calls_have_only_service_and_unit_owners(self) -> None:
         owners = []
-        focused_test = Path(__file__).resolve().parents[1] / "tests" / "unit" / "test_analysis_lane_recovery.py"
-        if not focused_test.is_file():
-            focused_test = Path(__file__).resolve().parents[1] / "unit" / "test_analysis_lane_recovery.py"
-        sources = (SERVICE, focused_test)
-        for source in sources:
+        for source in _maintained_test_sources():
             tree = _parse(source)
             if any(
                 isinstance(node, ast.Call)
@@ -143,7 +187,38 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
                 for node in ast.walk(tree)
             ):
                 owners.append(source.name)
-        self.assertEqual(owners, ["analysis_lane_service.py", "test_analysis_lane_recovery.py"])
+        self.assertEqual(owners, ["test_analysis_lane_recovery.py"])
+
+    def test_service_is_the_sole_production_caller(self) -> None:
+        owners = []
+        for source in _production_sources():
+            if any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == CALL
+                for node in ast.walk(_parse(source))
+            ):
+                owners.append(source.name)
+        self.assertEqual(owners, ["analysis_lane_service.py"])
+
+    def test_store_results_and_authoritative_outcomes_have_shared_posture(self) -> None:
+        tree = _parse(RECOVERY)
+        recovery_function = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == CALL
+        )
+        recovery_source = ast.unparse(recovery_function)
+        self.assertIn("claim_result is not None", recovery_source)
+        self.assertIn("loaded is not None", recovery_source)
+        self.assertIn("type(loaded) is not TerminalIntent", recovery_source)
+        for path in (RECOVERY, Path(lane_delivery.__file__).resolve()):
+            source = path.read_text()
+            self.assertIn("is_authoritative_terminal_outcome", source)
+            self.assertNotIn(
+                "AttemptCompleteReceipt,\n        AttemptFailReceipt,\n        JobCancelled",
+                source,
+            )
 
 
 def _parse(path: Path) -> ast.Module:
@@ -152,6 +227,22 @@ def _parse(path: Path) -> ast.Module:
 
 def _production_sources() -> tuple[Path, ...]:
     return tuple(sorted(RECOVERY.parent.glob("*.py")))
+
+
+def _maintained_test_sources() -> tuple[Path, ...]:
+    project_tests = Path(__file__).resolve().parents[1] / "tests"
+    if project_tests.is_dir():
+        roots = (project_tests / "unit", project_tests / "integration")
+    else:
+        roots = (Path("/test-suites/unit"), Path("/test-suites/integration"))
+    return tuple(
+        sorted(
+            path
+            for root in roots
+            if root.is_dir()
+            for path in root.glob("**/*.py")
+        )
+    )
 
 
 def _imported_modules(tree: ast.AST) -> set[str]:

@@ -483,10 +483,16 @@ replayability claim.
 `analysis_lane_recovery.py` owns the retained-terminal startup campaign before
 runtime activation: terminal-store ownership and loading, outage observation,
 retained-command delivery and retirement, forced-cutoff replay safety, recovery
-holds, and fatal publication. `analysis_lane_service.py` owns only the visible
-ordering of recovery, activation, and feed admission. Startup recovery has its
-own cutoff boundary and does not depend on selected-Job control. Successful
-recovery restores terminal-redelivery readiness before activation.
+holds, and fatal publication. It admits exact store results before observation
+or delivery. `run_outcome.py` owns the sole exact runtime membership predicate
+for authoritative terminal outcomes, used by both delivery and startup
+recovery. `analysis_lane_service.py` owns only the visible ordering of recovery,
+activation, and feed admission. Focused recovery tests own store, pacing,
+delivery-delegation, hold, and fatal semantics; lane-service tests prove only
+vertical ordering and composition. Startup recovery has its own cutoff boundary
+and does not depend on selected-Job control. Successful recovery restores
+terminal-redelivery readiness before activation. The Python runtime architecture
+is frozen after this boundary.
 Every HTTP delivery and wait is bounded; the one command is
 size-bounded, so an arbitrary aggregate timeout would only turn a recoverable
 outage into a manual hold.

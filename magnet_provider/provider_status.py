@@ -71,6 +71,7 @@ class AnalysisLaneControlStatusBoard(
         self, implementation_ref: str, available: bool, /
     ) -> None: ...
 
+
 def require_analysis_lane_control_status_board(
     value: object,
     /,
@@ -143,6 +144,7 @@ class AnalysisLaneStatusBoard(
     def revalidate_processor_after_terminal(
         self, implementation_ref: str, /
     ) -> None: ...
+
 
 def require_analysis_lane_status_board(
     value: object,
