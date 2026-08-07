@@ -193,6 +193,7 @@ help:
 		'Pinned sibling projections:' \
 		'  make upstream-contracts/check NMR_API_V1_DIR="$$HOME/repos/nmr-api-v1"' \
 		'                                Check projection and signature-parser compatibility at the pinned commit.' \
+		'                                Missing pins print a copy-pasteable fetch command; checks never fetch automatically.' \
 		'  make upstream-contracts/write NMR_API_V1_DIR=/abs/path' \
 		'                                Replace contracts/upstream/nmr_api_v1 from the pinned Git commit.' \
 		'  make e01-closure/check MAGNET_DIR="$$HOME/repos/magnet"' \
@@ -290,11 +291,12 @@ upstream-contracts/check upstream-contracts/write:
 	@$(NON_ROOT_GUARD); \
 	action='$(@F)'; \
 	. scripts/operator-input.sh; \
+	. scripts/operator-git.sh; \
 	NMR_API_V1_DIR=''; \
 	resolve_operator_input NMR_API_V1_DIR NMR_API_V1_DIR \
 		"$${NMR_API_V1_DIR_INPUT_ORIGIN:-}" "$${NMR_API_V1_DIR_INPUT:-}"; \
 	if [[ -z "$$NMR_API_V1_DIR" || "$$NMR_API_V1_DIR" != /* ]]; then printf '%s\n' 'NMR_API_V1_DIR must be an absolute checkout path.' >&2; exit 2; fi; \
-	GIT_NO_REPLACE_OBJECTS=1 git -C "$$NMR_API_V1_DIR" cat-file -e '$(NMR_API_V1_REVISION)^{commit}'; \
+	require_pinned_git_revision nmr-api-v1 "$$NMR_API_V1_DIR" '$(NMR_API_V1_REVISION)' origin main || exit $$?; \
 	$(MAKE) --no-print-directory check/test-image; \
 	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 	mkdir -p "$$tmp/source" "$$tmp/rendered"; \
