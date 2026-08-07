@@ -33,7 +33,6 @@ SCHEMA_FILENAMES = (
     "execution_attempt_progress_request.v1.schema.json",
     "execution_attempt_progress_response.v1.schema.json",
     "execution_attempt_read_response.v1.schema.json",
-    "execution_attempt_start_request.v1-a.schema.json",
     "execution_attempt_start_request.v1.schema.json",
     "execution_attempt_start_response.v1.schema.json",
     "hello_request.v1.schema.json",
