@@ -76,7 +76,13 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertIs(type(manifest), dict)
         self.assertEqual(
             set(manifest),
-            {"route_facts", "schema_id", "schemas", "source_revision"},
+            {
+                "provider_http_contract_id",
+                "route_facts",
+                "schema_id",
+                "schemas",
+                "source_revision",
+            },
         )
         self.assertEqual(manifest["schema_id"], "magnet.upstream.nmr_api_v1.v1")
         pin_prefix = "override NMR_API_V1_REVISION := "
