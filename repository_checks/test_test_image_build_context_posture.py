@@ -1,4 +1,4 @@
-"""Keep the deny-by-default test-image script context aligned with Dockerfile COPYs."""
+"""Keep the deny-by-default test-image context aligned with reviewed COPYs."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import unittest
 _ROOT = Path("/reviewed-root")
 _DOCKERFILE = _ROOT / "containers" / "test" / "Dockerfile"
 _DOCKERIGNORE = _ROOT / ".dockerignore"
+_E01_CLOSURE_SOURCE = "models/e_01_jvae_nmrexp/render_magnet_closure.sh"
 
 
 class TestImageBuildContextPostureTests(unittest.TestCase):
@@ -24,11 +25,7 @@ class TestImageBuildContextPostureTests(unittest.TestCase):
             for source in _copy_sources(instruction)
             if source.startswith("scripts/")
         }
-        ignore_lines = {
-            line.strip()
-            for line in dockerignore.splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        }
+        ignore_lines = _dockerignore_lines(dockerignore)
         admitted_scripts = {
             line[1:]
             for line in ignore_lines
@@ -66,6 +63,35 @@ class TestImageBuildContextPostureTests(unittest.TestCase):
                     ]
                 )
             self.fail("\n".join(details))
+
+    def test_operator_git_posture_source_is_admitted_with_models(self) -> None:
+        dockerfile = _DOCKERFILE.read_text(encoding="utf-8")
+        ignore_lines = _dockerignore_lines(
+            _DOCKERIGNORE.read_text(encoding="utf-8")
+        )
+        copied_sources = {
+            source
+            for instruction in _dockerfile_instructions(dockerfile)
+            if instruction.startswith("COPY ")
+            for source in _copy_sources(instruction)
+        }
+
+        self.assertIn("models", copied_sources)
+        admission = f"!{_E01_CLOSURE_SOURCE}"
+        if admission not in ignore_lines:
+            self.fail(
+                "Operator-Git posture source is excluded from the test-image context.\n"
+                f"  required source: {_E01_CLOSURE_SOURCE}\n"
+                f"Add this reviewed allowlist entry to .dockerignore:\n  {admission}"
+            )
+
+
+def _dockerignore_lines(source: str) -> set[str]:
+    return {
+        line.strip()
+        for line in source.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
 
 
 def _dockerfile_instructions(source: str) -> tuple[str, ...]:
