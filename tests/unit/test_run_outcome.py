@@ -50,6 +50,17 @@ _ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 _COMMAND_SHA256 = "sha256:" + "3" * 64
 
 
+def _union_members(alias: object) -> frozenset[object]:
+    """Return one closed union's members without assigning meaning to order."""
+
+    members = get_args(alias)
+    if not members:
+        raise AssertionError(f"expected a concrete union alias: {alias!r}")
+    if len(members) != len(set(members)):
+        raise AssertionError(f"union alias repeats a member: {alias!r}")
+    return frozenset(members)
+
+
 class RunOutcomeTests(unittest.TestCase):
     def test_enum_vocabularies_are_closed(self) -> None:
         self.assertEqual(
@@ -77,7 +88,7 @@ class RunOutcomeTests(unittest.TestCase):
             ],
         )
 
-    def test_carrier_fields_and_union_membership_are_exact(self) -> None:
+    def test_carrier_fields_are_exact(self) -> None:
         expected_fields = {
             ExistingInProgress: ("start_receipt",),
             ExistingTerminal: ("start_receipt",),
@@ -144,57 +155,72 @@ class RunOutcomeTests(unittest.TestCase):
                 self.assertTrue(carrier.__dataclass_params__.frozen)
                 self.assertEqual(carrier.__slots__, names)
 
+    def test_union_membership_is_exact_and_compositional(self) -> None:
+        authoritative_terminal = _union_members(AuthoritativeTerminalOutcome)
         self.assertEqual(
-            get_args(TerminalReconciliationEvidence),
-            (CompleteReconciliationNeeded, FailReconciliationNeeded),
-        )
-        self.assertEqual(
-            get_args(TerminalIntentOutcome),
-            (
-                AttemptCompleteReceipt,
-                AttemptFailReceipt,
-                JobCancelled,
-                CompleteReconciliationNeeded,
-                FailReconciliationNeeded,
+            authoritative_terminal,
+            frozenset(
+                {
+                    AttemptCompleteReceipt,
+                    AttemptFailReceipt,
+                    JobCancelled,
+                }
             ),
         )
+
+        terminal_reconciliation = _union_members(TerminalReconciliationEvidence)
         self.assertEqual(
-            get_args(AuthoritativeTerminalOutcome),
-            (AttemptCompleteReceipt, AttemptFailReceipt, JobCancelled),
-        )
-        self.assertEqual(
-            get_args(ReconciliationEvidence),
-            (
-                StartReconciliationNeeded,
-                AnalysisReconciliationNeeded,
-                CompleteReconciliationNeeded,
-                FailReconciliationNeeded,
-                InvalidStartResponseEvidence,
-                DriftingStartResponseEvidence,
-                InvalidCompleteResponseEvidence,
-                DriftingCompleteResponseEvidence,
-                InvalidFailResponseEvidence,
-                DriftingFailResponseEvidence,
+            terminal_reconciliation,
+            frozenset(
+                {
+                    CompleteReconciliationNeeded,
+                    FailReconciliationNeeded,
+                }
             ),
         )
+
+        # These aliases describe semantic sets. Python may flatten or reorder
+        # nested unions; neither behavior is part of the run-result contract.
         self.assertEqual(
-            get_args(RunOneOutcome),
-            (
-                AttemptCompleteReceipt,
-                AttemptFailReceipt,
-                ExistingInProgress,
-                ExistingTerminal,
-                SelectionNotAdmitted,
-                StaleSelection,
-                InputReadUnavailable,
-                AnalysisProcessorUnavailable,
-                JobCancelled,
-                StartConflict,
-                StartNotDelivered,
-                StartReconciliationNeeded,
-                CompleteReconciliationNeeded,
-                FailReconciliationNeeded,
-                AnalysisReconciliationNeeded,
+            _union_members(TerminalIntentOutcome),
+            authoritative_terminal | terminal_reconciliation,
+        )
+
+        reconciliation = _union_members(ReconciliationEvidence)
+        self.assertEqual(
+            reconciliation,
+            terminal_reconciliation
+            | frozenset(
+                {
+                    StartReconciliationNeeded,
+                    AnalysisReconciliationNeeded,
+                    InvalidStartResponseEvidence,
+                    DriftingStartResponseEvidence,
+                    InvalidCompleteResponseEvidence,
+                    DriftingCompleteResponseEvidence,
+                    InvalidFailResponseEvidence,
+                    DriftingFailResponseEvidence,
+                }
+            ),
+        )
+
+        self.assertEqual(
+            _union_members(RunOneOutcome),
+            authoritative_terminal
+            | terminal_reconciliation
+            | frozenset(
+                {
+                    ExistingInProgress,
+                    ExistingTerminal,
+                    SelectionNotAdmitted,
+                    StaleSelection,
+                    InputReadUnavailable,
+                    AnalysisProcessorUnavailable,
+                    StartConflict,
+                    StartNotDelivered,
+                    StartReconciliationNeeded,
+                    AnalysisReconciliationNeeded,
+                }
             ),
         )
 
@@ -266,12 +292,16 @@ class RunOutcomeTests(unittest.TestCase):
         )
         self.assertFalse(is_terminal_reconciliation_evidence(Lookalike()))
         self.assertEqual(
-            _TERMINAL_RECONCILIATION_EVIDENCE_TYPES,
-            get_args(TerminalReconciliationEvidence),
+            frozenset(_TERMINAL_RECONCILIATION_EVIDENCE_TYPES),
+            _union_members(TerminalReconciliationEvidence),
+        )
+        self.assertEqual(
+            len(_TERMINAL_RECONCILIATION_EVIDENCE_TYPES),
+            len(set(_TERMINAL_RECONCILIATION_EVIDENCE_TYPES)),
         )
         self.assertTrue(
-            set(get_args(AuthoritativeTerminalOutcome)).isdisjoint(
-                get_args(TerminalReconciliationEvidence)
+            _union_members(AuthoritativeTerminalOutcome).isdisjoint(
+                _union_members(TerminalReconciliationEvidence)
             )
         )
 
