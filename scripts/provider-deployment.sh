@@ -2586,7 +2586,8 @@ reconcile_selected_runners() {
     ((${#services[@]} > 0)) || return 0
     local status=0
     run_captured_deployment_compose 2m "$project" "$composition" \
-        up -d --remove-orphans --no-deps --no-build --pull never \
+        up -d --wait --wait-timeout "$provider_startup_wait_seconds" \
+        --remove-orphans --no-deps --no-build --pull never \
         "${services[@]}" || status=$?
     (( status == 0 )) || exit_external_failure "$status" \
         'Cannot continue provider replacement: the provider stopped, but runner reconciliation did not complete.' \

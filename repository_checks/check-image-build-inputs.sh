@@ -860,7 +860,7 @@ assert_file_contains "$up_stdout" "inputs=${input_bundles[0]}" \
     'provider readiness did not identify its retained input generation'
 provider_stop_line=$(first_file_line "$docker_log" 'stop --timeout 600 provider')
 runner_reconciliation_line=$(first_file_line "$docker_log" \
-    'up -d --remove-orphans --no-deps --no-build --pull never runner-e01')
+    'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-e01')
 (( provider_stop_line < runner_reconciliation_line )) ||
     fail 'obsolete owned services were not retired after the provider stopped'
 
@@ -898,7 +898,7 @@ mapfile -t input_bundles < <(
     -f "${input_bundles[0]}/secrets/implementations/other/batch-credentials.d/.keep" ]] ||
     fail "two-implementation replacement did not retain its complete product inputs: $(<"$up_stderr")"
 assert_file_contains "$docker_log" \
-    'up -d --remove-orphans --no-deps --no-build --pull never runner-e01 runner-other' \
+    'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-e01 runner-other' \
     "provider replacement did not reconcile runners in product order: $(<"$docker_log")"
 assert_file_contains "${input_bundles[0]}/compose.yml" \
     "$e01_runner_image_env=$runner_image_id" \
@@ -983,7 +983,7 @@ mapfile -t input_bundles < <(
     -d "${input_bundles[0]}/secrets/implementations/embedded_fixture" ]] ||
     fail "mixed replacement did not retain runnerless provider inputs: $(<"$up_stderr")"
 assert_file_contains "$docker_log" \
-    'up -d --remove-orphans --no-deps --no-build --pull never runner-e01' \
+    'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-e01' \
     'mixed replacement did not reconcile its one declared runner'
 assert_file_excludes "$docker_log" \
     'runner-embedded_fixture' \
@@ -1017,7 +1017,7 @@ mapfile -t input_bundles < <(
 assert_file_excludes "$docker_log" 'models/test_runner/runner' \
     'provider-only replacement inspected runner Compose inputs'
 assert_file_excludes "$docker_log" \
-    'up -d --remove-orphans --no-deps --no-build --pull never runner-' \
+    'up -d --wait --wait-timeout 120 --remove-orphans --no-deps --no-build --pull never runner-' \
     'provider-only replacement attempted runner reconciliation'
 assert_file_contains "$docker_log" \
     'up -d --wait --wait-timeout 120 --no-deps --no-build --pull never --force-recreate provider' \
