@@ -103,6 +103,21 @@ class RunOutcomePostureTests(unittest.TestCase):
     def test_feed_loop_consumes_only_selected_job_disposition(self) -> None:
         lane_tree = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
         admission = _function(lane_tree, "_admit_serially")
+        selected_call = next(
+            node
+            for node in ast.walk(admission)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_run_selected_job"
+        )
+        self.assertTrue(
+            any(
+                keyword.arg == "as_disposition"
+                and isinstance(keyword.value, ast.Constant)
+                and keyword.value.value is True
+                for keyword in selected_call.keywords
+            )
+        )
         controller_attributes = {
             node.attr
             for node in ast.walk(admission)
@@ -110,10 +125,21 @@ class RunOutcomePostureTests(unittest.TestCase):
             and isinstance(node.value, ast.Name)
             and node.value.id == "_controller"
         }
+        self.assertEqual(controller_attributes, {"SelectedJobDisposition"})
+
+        compatibility = _function(lane_tree, "_run_selected_job")
+        compatibility_attributes = {
+            node.attr
+            for node in ast.walk(compatibility)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "_controller"
+        }
         self.assertEqual(
-            controller_attributes,
-            {"run_selected_job", "SelectedJobDisposition"},
+            compatibility_attributes,
+            {"SelectedJobDisposition", "run_selected_job", "_run_selected_job"},
         )
+
         imports = _imported_modules(lane_tree)
         self.assertNotIn("magnet_provider.analysis_lane_control", imports)
         self.assertNotIn("magnet_provider.terminal_delivery", imports)
