@@ -135,6 +135,12 @@ class TerminalIntentStorePostureTests(unittest.TestCase):
         mapping = (
             (_CONTROLLER, "run_one", "terminal_intents", "TerminalIntentStore"),
             (
+                _CONTROLLER,
+                "_retains_exact_replayable_terminal_reconciliation",
+                "terminal_intents",
+                "TerminalIntentLoadStore",
+            ),
+            (
                 _DELIVERY,
                 "deliver_retained_terminal_intent",
                 "terminal_intents",
@@ -173,7 +179,7 @@ class TerminalIntentStorePostureTests(unittest.TestCase):
         )
         for path, function_name, parameter_name, expected in mapping:
             function = _any_function(_parse(path), function_name)
-            with self.subTest(function=function_name):
+            with self.subTest(function=function_name, path=path.name):
                 self.assertEqual(
                     _parameter_annotation(function, parameter_name),
                     expected,
@@ -213,9 +219,9 @@ class TerminalIntentStorePostureTests(unittest.TestCase):
             & _called_attributes_on_name(retained, "terminal_intents")
         )
 
-    def test_replay_inspection_validates_and_invokes_load_only(self) -> None:
+    def test_replay_inspection_validates_and_invokes_load_only_in_owner(self) -> None:
         helper = _any_function(
-            _parse(_SERVICE),
+            _parse(_CONTROLLER),
             "_retains_exact_replayable_terminal_reconciliation",
         )
         self.assertIn(
@@ -225,6 +231,19 @@ class TerminalIntentStorePostureTests(unittest.TestCase):
         self.assertEqual(
             _called_attributes_on_name(helper, "terminal_intents"),
             {"load"},
+        )
+
+        compatibility = _any_function(
+            _parse(_SERVICE),
+            "_retains_exact_replayable_terminal_reconciliation",
+        )
+        self.assertEqual(
+            _called_attributes_on_name(compatibility, "terminal_intents"),
+            set(),
+        )
+        self.assertIn(
+            "_retains_exact_replayable_terminal_reconciliation",
+            _called_attributes(compatibility),
         )
 
     def test_no_terminal_store_wrapper_or_parallel_persistence_object_exists(self) -> None:
@@ -238,7 +257,13 @@ class TerminalIntentStorePostureTests(unittest.TestCase):
         )
         sources = "\n".join(
             path.read_text(encoding="utf-8")
-            for path in (_TERMINAL_INTENT, _DELIVERY, _RECOVERY, _SERVICE)
+            for path in (
+                _TERMINAL_INTENT,
+                _DELIVERY,
+                _RECOVERY,
+                _SERVICE,
+                _CONTROLLER,
+            )
         )
         for fragment in forbidden_fragments:
             with self.subTest(fragment=fragment):
@@ -323,7 +348,6 @@ def _called_attributes_on_name(tree: ast.AST, name: str) -> set[str]:
 
 def _referenced_names(tree: ast.AST) -> set[str]:
     return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
-
 
 
 if __name__ == "__main__":
