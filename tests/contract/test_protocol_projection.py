@@ -291,7 +291,7 @@ class ProtocolProjectionTests(unittest.TestCase):
 
     def test_attempt_payload_limits_match_projected_schemas(self) -> None:
         start = _projected_schema(
-            "execution_attempt_start_request.v1-a.schema.json"
+            "execution_attempt_start_request.v1.schema.json"
         )
         minimum_job_ref = "job:a"
         command = attempt_start_contract.prepare_attempt_start(
