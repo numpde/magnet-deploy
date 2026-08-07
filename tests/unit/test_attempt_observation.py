@@ -31,7 +31,7 @@ EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 def _response(
     *,
     attempt_state: str = "in_progress",
-    job_state: str = "submitted",
+    job_state: str = "open",
 ) -> bytes:
     return canonical_json_bytes(
         {
@@ -76,6 +76,23 @@ async def _never_observe() -> bool:
 
 
 class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_open_and_closed_jobs_keep_in_progress_attempt_active(self) -> None:
+        for job_state in ("open", "closed"):
+            with self.subTest(job_state=job_state):
+                client = _ReadScript((_response(job_state=job_state),))
+                observation = await begin_attempt_observation(
+                    provider_client=client,
+                    execution_attempt_ref=EXECUTION_ATTEMPT_REF,
+                    job_ref=JOB_REF,
+                    report_availability=_accept_availability,
+                    wait_before_observation=_never_observe,
+                    maximum_observation_gap_seconds=45,
+                )
+
+                self.assertIs(type(observation), RunningAttemptObservation)
+                self.assertIsNone(await observation.aclose())
+                self.assertEqual(client.reads, [EXECUTION_ATTEMPT_REF])
+
     async def test_initial_cancellation_closes_without_observer(self) -> None:
         client = _ReadScript((_response(job_state="cancelled"),))
 
@@ -107,12 +124,12 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
             observation,
             AttemptTerminalObserved(
                 attempt_state="succeeded",
-                job_state="submitted",
+                job_state="open",
             ),
         )
         self.assertEqual(
             observation.failure_reason,
-            "attempt_succeeded_job_submitted",
+            "attempt_succeeded_job_open",
         )
 
     async def test_initial_read_loss_reports_unavailable_and_recovered(
@@ -354,6 +371,7 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             (_response(job_state="cancelled"), JobCancellationObserved),
             (_response(), type(None)),
+            (_response(job_state="closed"), type(None)),
             (_response(attempt_state="succeeded"), type(None)),
         )
         for outcome, expected_type in cases:

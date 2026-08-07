@@ -34,7 +34,7 @@ class JobCancellationObserved:
 
 @dataclass(frozen=True, slots=True)
 class AttemptTerminalObserved:
-    """The Attempt or owning Job no longer permits local work."""
+    """The Attempt is terminal in one authoritative lifecycle snapshot."""
 
     attempt_state: str
     job_state: str
@@ -59,7 +59,7 @@ class AttemptObservationError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class _AttemptActiveObserved:
-    """The Attempt remains in progress under a submitted Job."""
+    """The Attempt remains in progress under an open or closed Job."""
 
 
 _AttemptObservation: TypeAlias = (
@@ -305,16 +305,11 @@ async def _read_attempt_observation(
 
 
 def _interpret_snapshot(snapshot: AttemptSnapshot, /) -> _AttemptObservation:
-    if (
-        snapshot.attempt_state == "in_progress"
-        and snapshot.job_state == "submitted"
-    ):
-        return _AttemptActiveObserved()
-    if (
-        snapshot.attempt_state == "in_progress"
-        and snapshot.job_state == "cancelled"
-    ):
-        return JobCancellationObserved()
+    if snapshot.attempt_state == "in_progress":
+        if snapshot.job_state in {"open", "closed"}:
+            return _AttemptActiveObserved()
+        if snapshot.job_state == "cancelled":
+            return JobCancellationObserved()
     return AttemptTerminalObserved(
         attempt_state=snapshot.attempt_state,
         job_state=snapshot.job_state,

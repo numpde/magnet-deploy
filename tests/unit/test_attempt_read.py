@@ -19,7 +19,7 @@ def _response(**changes: object) -> bytes:
     document = {
         "execution_attempt_ref": ATTEMPT_REF,
         "job_ref": JOB_REF,
-        "job_state": "submitted",
+        "job_state": "open",
         "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
         "state": "in_progress",
     }
@@ -29,22 +29,25 @@ def _response(**changes: object) -> bytes:
 
 class AttemptReadResponseTests(unittest.TestCase):
     def test_returns_only_bound_lifecycle_facts(self) -> None:
-        snapshot = parse_attempt_read_response(
-            _response(),
-            expected_execution_attempt_ref=ATTEMPT_REF,
-            expected_job_ref=JOB_REF,
-        )
+        for job_state in ("open", "closed", "cancelled"):
+            with self.subTest(job_state=job_state):
+                snapshot = parse_attempt_read_response(
+                    _response(job_state=job_state),
+                    expected_execution_attempt_ref=ATTEMPT_REF,
+                    expected_job_ref=JOB_REF,
+                )
 
-        self.assertEqual(snapshot.execution_attempt_ref, ATTEMPT_REF)
-        self.assertEqual(snapshot.job_ref, JOB_REF)
-        self.assertEqual(snapshot.attempt_state, "in_progress")
-        self.assertEqual(snapshot.job_state, "submitted")
+                self.assertEqual(snapshot.execution_attempt_ref, ATTEMPT_REF)
+                self.assertEqual(snapshot.job_ref, JOB_REF)
+                self.assertEqual(snapshot.attempt_state, "in_progress")
+                self.assertEqual(snapshot.job_state, job_state)
 
     def test_rejects_untrusted_shape_and_vocabulary(self) -> None:
         cases = (
             (_response(extra="value"), "invalid_response_shape"),
             (_response(schema_id="other.v1"), "wrong_response_schema_id"),
             (_response(state="queued"), "invalid_attempt_state"),
+            (_response(job_state="submitted"), "invalid_job_state"),
             (_response(job_state="running"), "invalid_job_state"),
             (_response(execution_attempt_ref="attempt:bad"), "invalid_execution_attempt_ref"),
             (_response(job_ref=""), "invalid_job_ref"),

@@ -22,7 +22,7 @@ from magnet_provider.protocol_values import (
 from magnet_provider.resource_ref import is_job_ref, is_provider_ref
 
 
-ATTEMPT_START_REQUEST_SCHEMA_ID = "nmr.provider.execution_attempt_start_request.v1-a"
+ATTEMPT_START_REQUEST_SCHEMA_ID = "nmr.provider.execution_attempt_start_request.v1"
 ATTEMPT_START_RESPONSE_SCHEMA_ID = "nmr.provider.execution_attempt_start_response.v1"
 # Published response ceiling for the consumed attempt-start route.
 MAX_ATTEMPT_START_RESPONSE_BYTES = 65_536
