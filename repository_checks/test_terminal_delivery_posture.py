@@ -132,11 +132,31 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
                 )
                 self.assertIn("terminal_delivery.py", callers)
 
-    def test_terminal_delivery_requires_only_terminal_mutation_client(self) -> None:
+    def test_terminal_delivery_capability_is_exact(self) -> None:
         tree = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
-        calls = _called_names(tree)
-        self.assertIn("require_provider_terminal_mutation_client", calls)
-        self.assertNotIn("require_provider_attempt_read_client", calls)
+        delivery_client = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            and node.name == "TerminalDeliveryProviderClient"
+        )
+        base_attributes = {
+            base.attr
+            for base in delivery_client.bases
+            if isinstance(base, ast.Attribute)
+        }
+        self.assertIn("ProviderTerminalMutationClient", base_attributes)
+        self.assertNotIn("ProviderAttemptReadClient", base_attributes)
+
+        validator = next(
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "require_terminal_delivery_provider_client"
+        )
+        validator_calls = _called_attributes(validator)
+        self.assertIn("require_provider_terminal_mutation_client", validator_calls)
+        self.assertNotIn("require_provider_attempt_read_client", validator_calls)
         self.assertFalse(_calls_attribute(tree, "read_execution_attempt"))
         self.assertNotIn(
             "resolve_completion_conflict_as_job_cancellation",

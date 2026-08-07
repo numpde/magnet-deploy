@@ -50,19 +50,41 @@ class ProviderProtocolCapabilityPostureTests(unittest.TestCase):
         self.assertNotIn("ProviderProtocolClient", delivery)
         self.assertNotIn("require_provider_protocol_client", delivery)
         for source, forbidden in (
-            (execution, ("read_job_input", "start_attempt", "read_execution_attempt", "complete_attempt", "fail_attempt")),
-            (observation, ("read_job_input", "start_attempt", "report_attempt_progress", "complete_attempt", "fail_attempt")),
-            (delivery, ("read_job_input", "start_attempt", "report_attempt_progress")),
+            (
+                execution,
+                (
+                    "read_job_input",
+                    "start_attempt",
+                    "read_execution_attempt",
+                    "complete_attempt",
+                    "fail_attempt",
+                ),
+            ),
+            (
+                observation,
+                (
+                    "read_job_input",
+                    "start_attempt",
+                    "report_attempt_progress",
+                    "complete_attempt",
+                    "fail_attempt",
+                ),
+            ),
+            (
+                delivery,
+                ("read_job_input", "start_attempt", "report_attempt_progress"),
+            ),
         ):
             for operation in forbidden:
                 self.assertNotIn(operation, source)
 
-    def test_delivery_composes_mutation_and_read_validators(self) -> None:
+    def test_delivery_requires_only_terminal_mutation_capability(self) -> None:
         source = (ROOT / "terminal_delivery.py").read_text(encoding="utf-8")
         self.assertIn("ProviderTerminalMutationClient", source)
-        self.assertIn("ProviderAttemptReadClient", source)
+        self.assertNotIn("ProviderAttemptReadClient", source)
         self.assertIn("require_provider_terminal_mutation_client", source)
-        self.assertIn("require_provider_attempt_read_client", source)
+        self.assertNotIn("require_provider_attempt_read_client", source)
+        self.assertNotIn("read_execution_attempt", source)
 
 
 def _parse(path: Path) -> ast.Module:
