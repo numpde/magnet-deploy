@@ -39,7 +39,33 @@ class TestImageBuildContextPostureTests(unittest.TestCase):
         self.assertIn("!scripts/", ignore_lines)
         self.assertIn("scripts/*", ignore_lines)
         self.assertTrue(copied_scripts)
-        self.assertEqual(admitted_scripts, copied_scripts)
+
+        missing = sorted(copied_scripts - admitted_scripts)
+        excess = sorted(admitted_scripts - copied_scripts)
+        if missing or excess:
+            details = [
+                "Test-image script build context is inconsistent.",
+                "containers/test/Dockerfile and .dockerignore must name the same explicit scripts.",
+            ]
+            if missing:
+                details.extend(
+                    [
+                        "",
+                        "Dockerfile copies scripts that .dockerignore excludes:",
+                        *[f"  {path}" for path in missing],
+                        "Add the matching !scripts/... entries to .dockerignore.",
+                    ]
+                )
+            if excess:
+                details.extend(
+                    [
+                        "",
+                        ".dockerignore admits scripts that the test Dockerfile does not copy:",
+                        *[f"  {path}" for path in excess],
+                        "Remove the stale allowlist entries or add the intended Dockerfile COPY.",
+                    ]
+                )
+            self.fail("\n".join(details))
 
 
 def _dockerfile_instructions(source: str) -> tuple[str, ...]:
