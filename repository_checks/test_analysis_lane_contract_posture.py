@@ -15,6 +15,7 @@ _PROVIDER_ROOT = Path(magnet_provider.__file__).resolve().parent
 _PRODUCT_ROOT = Path(default_product.__file__).resolve().parent
 _REVIEWED_ROOT = Path("/reviewed-root")
 _LANE_PATH = _PROVIDER_ROOT / "analysis_lane_service.py"
+_CONTROLLER_PATH = _PROVIDER_ROOT / "controller.py"
 
 
 class AnalysisLaneContractPostureTests(unittest.TestCase):
@@ -28,9 +29,7 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
         ) | _function_string_constants(
             feed_tree, "require_provider_job_feed_client"
         )
-        lane_validator = _function(
-            lane_tree, "require_analysis_lane_provider_client"
-        )
+        lane_validator = _function(lane_tree, "require_analysis_lane_provider_client")
         self.assertEqual(
             {
                 node.func.attr
@@ -110,18 +109,19 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
         self.assertIn("AnalysisLaneProviderClient", lane_declarations)
         self.assertNotIn("AnalysisLaneStatusBoard", lane_declarations)
 
-    def test_lane_terminal_membership_uses_shared_exact_authorities(self) -> None:
-        tree = _parse(_LANE_PATH)
+    def test_selected_job_owner_interprets_terminal_membership(self) -> None:
+        controller_tree = _parse(_CONTROLLER_PATH)
+        selected = _function(controller_tree, "_run_selected_job")
         called_attributes = {
             node.func.attr
-            for node in ast.walk(tree)
+            for node in ast.walk(selected)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
         }
         self.assertIn("is_authoritative_terminal_outcome", called_attributes)
         self.assertIn("is_terminal_reconciliation_evidence", called_attributes)
         self.assertFalse(
             _contains_closed_membership_literal(
-                tree,
+                selected,
                 {
                     "AttemptCompleteReceipt",
                     "AttemptFailReceipt",
@@ -131,10 +131,13 @@ class AnalysisLaneContractPostureTests(unittest.TestCase):
         )
         self.assertFalse(
             _contains_closed_membership_literal(
-                tree,
+                selected,
                 {"CompleteReconciliationNeeded", "FailReconciliationNeeded"},
             )
         )
+        lane_source = _LANE_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("is_authoritative_terminal_outcome", lane_source)
+        self.assertNotIn("is_terminal_reconciliation_evidence", lane_source)
 
     def test_lane_contains_no_hold_wire_vocabulary(self) -> None:
         self.assertFalse(
@@ -183,11 +186,15 @@ def _production_sources() -> tuple[Path, ...]:
     return (*core, *models, *product)
 
 
-def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
+def _function(
+    tree: ast.Module,
+    name: str,
+) -> ast.FunctionDef | ast.AsyncFunctionDef:
     matches = [
         node
         for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == name
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == name
     ]
     if len(matches) != 1:
         raise AssertionError(f"expected one function {name}, found {len(matches)}")

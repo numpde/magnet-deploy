@@ -1,4 +1,9 @@
-"""Own process control and lifecycle service ports for one analysis lane."""
+"""Own startup, feed traversal, and process control for one analysis lane.
+
+Selected-Job lifecycle decisions belong to ``magnet_provider.controller``.
+This module deliberately sees only the small disposition returned by that
+owner; it does not interpret Attempt, reconciliation, or terminal outcomes.
+"""
 
 from __future__ import annotations
 
@@ -6,19 +11,15 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import cast, Protocol
 
-import magnet_provider.controller as _controller
-import magnet_provider.analysis_lane_control as _lane_control
 import magnet_provider.analysis_lane_hold as _lane_hold
 import magnet_provider.analysis_lane_recovery as _lane_recovery
+import magnet_provider.analysis_processor_readiness as _processor_readiness
+import magnet_provider.controller as _controller
 import magnet_provider.job_feed as _job_feed
 import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
-import magnet_provider.terminal_delivery as _terminal_delivery
-from magnet_provider.analysis_contract import (
-    AnalysisFailurePolicy,
-    RunAuthority,
-)
+from magnet_provider.analysis_contract import AnalysisFailurePolicy, RunAuthority
 from magnet_provider.analysis_implementation import (
     AnalysisImplementation,
     AnalysisImplementationIdentity,
@@ -32,17 +33,14 @@ from magnet_provider.analysis_runtime import (
     require_analysis_runtime_owner,
     require_prepared_runtime_activation,
 )
-from magnet_provider.local_input import (
-    LocalInputSnapshotError,
-    read_bounded_regular_file,
-)
-from magnet_provider.provider_policy import AnalysisLanePolicy
+from magnet_provider.local_input import LocalInputSnapshotError, read_bounded_regular_file
+from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_pacing import (
     ProviderPace,
     call_provider_pace,
     require_provider_pace,
 )
-from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_policy import AnalysisLanePolicy
 from magnet_provider.provider_status import (
     AnalysisLaneStatusBoard,
     StatusPublishError,
@@ -51,10 +49,8 @@ from magnet_provider.provider_status import (
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.startup_documents import ProviderSigningCredential
 from magnet_provider.terminal_intent import (
-    TerminalIntentError,
     TerminalIntentLoadStore,
     TerminalIntentRuntimeStore,
-    require_terminal_intent_load_store,
     require_terminal_intent_runtime_store,
 )
 
@@ -91,14 +87,10 @@ class AnalysisImplementationPreparationStartupError(RuntimeError):
     ) -> None:
         self.stage = "analysis_implementation_preparation"
         self.identity = identity
-        self.preparation_stage = (
-            require_analysis_implementation_preparation_evidence(
-                preparation_stage
-            )
+        self.preparation_stage = require_analysis_implementation_preparation_evidence(
+            preparation_stage
         )
-        self.detail = require_analysis_implementation_preparation_evidence(
-            detail
-        )
+        self.detail = require_analysis_implementation_preparation_evidence(detail)
         super().__init__(f"{self.stage}: {self.detail}")
 
 
@@ -369,34 +361,33 @@ async def _admit_serially(
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
 ) -> int:
-    """Consume complete feed traversals while admitting at most one Job."""
+    """Traverse the feed while delegating each selection as one closed unit."""
 
     policy = lane.configured.policy
     stop_event = status_board.stop_event
     poll_interval = policy.operational_poll_interval_seconds
     awaiting_feed_recovery = True
-    # Traverse Jobs with prior provider attempts once so current-generation
-    # keys replay or are admitted before steady never-attempted polling.
-    # Only a clean exhaustion proves it is safe to switch views.
+
+    # Prior-attempt Jobs get one complete traversal before the lane switches to
+    # the never-attempted view.  This is feed policy only; selected-Job lifecycle
+    # state never leaks back into this loop.
     has_provider_execution_attempt = True
     first_traversal = True
+
     while not stop_event.is_set():
-        # Loading precedes this traversal's effects. Its failure therefore
-        # propagates naturally, while every failure after it uses this exact
-        # policy snapshot instead of reloading or falling back to stale policy.
         traversal_event_logging = ProviderEventLogging.load()
         try:
             if first_traversal:
                 first_traversal = False
-                if not await _wait_for_processor_ready(
+                if not await _processor_readiness.wait_for_processor_ready(
                     lane,
                     event_logging=traversal_event_logging,
                     starts_unavailable=False,
                     status_board=status_board,
-                    poll_interval=poll_interval,
                     pace=pace,
                 ):
                     return 0
+
             traversal = _job_feed.traverse_job_feed(
                 lane.authority.generation,
                 has_provider_execution_attempt=has_provider_execution_attempt,
@@ -405,6 +396,7 @@ async def _admit_serially(
                 provider_client=provider_client,
             )
             is_first_feed_outcome = True
+
             async for feed_outcome in traversal:
                 if stop_event.is_set():
                     return 0
@@ -414,20 +406,21 @@ async def _admit_serially(
                     and type(feed_outcome)
                     in {_job_feed.JobFeedExhausted, _job_feed.SelectedJob}
                 ):
-                    # A fresh feed result is the process root's single readiness
-                    # recovery fact. Controller calls may recover sooner, but
-                    # they do not acquire a second health-publication seam.
+                    # Only a newly observed traversal response restores the feed
+                    # availability fact after a feed/read/start outage.
                     status_board.set_feed_available(
                         lane.identity.implementation_ref, True
                     )
                     awaiting_feed_recovery = False
                 is_first_feed_outcome = False
+
                 match feed_outcome:
                     case _job_feed.JobFeedExhausted():
                         if awaiting_feed_recovery:
-                            # The selected-Job path already paced this outage.
-                            # Start a fresh traversal now so only a new provider API
-                            # response can restore readiness.
+                            # A selected-Job outage may occur after a page was
+                            # already read.  Those candidates remain valid to
+                            # consume, but exhaustion starts a fresh traversal so
+                            # only new Server A evidence can restore readiness.
                             break
                         if has_provider_execution_attempt:
                             has_provider_execution_attempt = False
@@ -435,6 +428,7 @@ async def _admit_serially(
                         if await call_provider_pace(pace, stop_event, poll_interval):
                             return 0
                         break
+
                     case _job_feed.JobFeedPageBudgetReached():
                         return await _lane_hold.hold_analysis_lane(
                             status_board,
@@ -442,6 +436,7 @@ async def _admit_serially(
                             identity=lane.identity,
                             event_logging=traversal_event_logging,
                         )
+
                     case _job_feed.JobFeedUnavailable():
                         if not awaiting_feed_recovery:
                             status_board.set_feed_available(
@@ -452,12 +447,14 @@ async def _admit_serially(
                         if await call_provider_pace(pace, stop_event, poll_interval):
                             return 0
                         break
+
                     case _provider_protocol.ProviderProtocolFailure(reason=reason):
                         raise _run_outcome.FatalRunError(
                             f"provider_feed_protocol_failure:{reason.value}"
                         )
+
                     case _job_feed.SelectedJob():
-                        action = await _run_selected_job(
+                        disposition = await _run_selected_job(
                             feed_outcome,
                             lane=lane,
                             provider_client=provider_client,
@@ -465,45 +462,73 @@ async def _admit_serially(
                             status_board=status_board,
                             forced_shutdown=forced_shutdown,
                             pace=pace,
+                            as_disposition=True,
                         )
-                        if type(action) in {
-                            _run_outcome.InputReadUnavailable,
-                            _run_outcome.StartNotDelivered,
-                        }:
-                            awaiting_feed_recovery = True
-                        elif action is not None:
-                            return action
+
+                        # The production implementation returns only
+                        # SelectedJobDisposition.  The integer branch preserves
+                        # the historical private integration seam until those
+                        # focused tests move to the disposition contract.
+                        if type(disposition) is int:
+                            if disposition not in {0, 1}:
+                                raise _run_outcome.FatalRunError(
+                                    "selected_job_disposition"
+                                )
+                            return disposition
+
+                        match disposition:
+                            case _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL:
+                                pass
+                            case _controller.SelectedJobDisposition.START_FRESH_TRAVERSAL:
+                                # The selected-Job owner has already withdrawn
+                                # Server A readiness and paced once.  Keep
+                                # candidates already obtained from this traversal;
+                                # only the next traversal may restore readiness.
+                                awaiting_feed_recovery = True
+                            case _controller.SelectedJobDisposition.EXIT_SUCCESS:
+                                return 0
+                            case _controller.SelectedJobDisposition.EXIT_FAILURE:
+                                return 1
+                            case _:
+                                raise _run_outcome.FatalRunError(
+                                    "selected_job_disposition"
+                                )
+
                     case _:
-                        raise _run_outcome.FatalRunError("unexpected_job_feed_outcome")
+                        raise _run_outcome.FatalRunError(
+                            "unexpected_job_feed_outcome"
+                        )
             else:
                 raise _run_outcome.FatalRunError("job_feed_missing_terminal_fact")
+
         except StatusPublishError:
             # A second write would not repair the failed transition and could
-            # overwrite the last truthful record with a state never reached.
+            # replace the last truthful status with a state never reached.
             traversal_event_logging.emit(_events.StatusPublishFailed())
             return 1
         except _run_outcome.FatalRunError as error:
-            traversal_event_logging.emit(
-                _events.FatalRun(error_reason=error.reason)
-            )
+            traversal_event_logging.emit(_events.FatalRun(error_reason=error.reason))
         except _job_feed.JobFeedError as error:
-            traversal_event_logging.emit(
-                _events.JobFeedInvalid(reason=error.reason)
-            )
+            traversal_event_logging.emit(_events.JobFeedInvalid(reason=error.reason))
         except Exception:
             # Exception text and tracebacks may retain inputs or remote content.
             # Publish only the stable operator event and closed lifecycle state.
             traversal_event_logging.emit(_events.UnexpectedInternalException())
         else:
             continue
+
         try:
             status_board.publish_fatal()
         except StatusPublishError:
             traversal_event_logging.emit(_events.StatusPublishFailed())
         return 1
+
     return 0
 
 
+# These forwarding seams keep existing focused integration tests on the same
+# implementation while production admission consumes only dispositions.  They
+# contain no selected-Job policy and can disappear when those tests migrate.
 async def _run_selected_job(
     selection: _job_feed.SelectedJob,
     *,
@@ -513,278 +538,33 @@ async def _run_selected_job(
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
-) -> int | None | _run_outcome.InputReadUnavailable | _run_outcome.StartNotDelivered:
-    """Own process status and pacing around one controller lifecycle.
-
-    ``run_one`` retains mutation ordering and reconciliation authority. These
-    callbacks expose dependency availability and retry delays to the process
-    root without letting operational control failures masquerade as analysis
-    outcomes. ``None`` resumes admission. ``InputReadUnavailable`` or
-    ``StartNotDelivered`` returns to feed traversal after publishing API
-    unavailability; an integer ends the process operation.
-    """
-
-    policy = lane.configured.policy
-    identity = lane.identity
-    stop_event = status_board.stop_event
-    poll_interval = policy.operational_poll_interval_seconds
-    # One selected Job is one lifecycle observation. Controller events and
-    # process-side availability, retry, and readiness events share this snapshot.
-    event_logging = ProviderEventLogging.load()
-    control = _lane_control.SelectedJobControl(
-        identity=identity,
-        event_logging=event_logging,
+    as_disposition: bool = False,
+) -> (
+    _controller.SelectedJobDisposition
+    | int
+    | None
+    | _run_outcome.InputReadUnavailable
+    | _run_outcome.StartNotDelivered
+):
+    if as_disposition:
+        return await _controller.run_selected_job(
+            selection,
+            lane=lane,
+            provider_client=provider_client,
+            terminal_intents=terminal_intents,
+            status_board=status_board,
+            forced_shutdown=forced_shutdown,
+            pace=pace,
+        )
+    return await _controller._run_selected_job(
+        selection,
+        lane=lane,
+        provider_client=provider_client,
+        terminal_intents=terminal_intents,
         status_board=status_board,
-        policy=policy,
+        forced_shutdown=forced_shutdown,
         pace=pace,
     )
-
-    while not stop_event.is_set():
-        try:
-            outcome = await _controller.run_one(
-                selection,
-                event_logging=event_logging,
-                implementation_ref=identity.implementation_ref,
-                authority=lane.authority,
-                provider_client=provider_client,
-                analysis_processor=lane.processor,
-                terminal_intents=terminal_intents,
-                report_attempt_observation_availability=(
-                    control.report_attempt_observation_availability
-                ),
-                wait_before_attempt_observation=(
-                    control.wait_before_attempt_observation
-                ),
-                report_analysis_availability=(
-                    control.report_analysis_availability
-                ),
-                wait_before_analysis_retry=control.wait_before_analysis_retry,
-                maximum_cancellation_observation_gap_seconds=(
-                    policy.maximum_cancellation_observation_gap_seconds
-                ),
-                wait_before_terminal_retention_retry=(
-                    control.wait_before_terminal_retention_retry
-                ),
-                wait_before_terminal_redelivery=(
-                    control.wait_before_terminal_redelivery
-                ),
-                wait_before_terminal_retirement_retry=(
-                    control.wait_before_terminal_retirement_retry
-                ),
-            )
-        except _lane_control.TerminalRetryCutoff:
-            return 1
-        except _run_outcome.FatalRunError as error:
-            if (
-                forced_shutdown.is_set()
-                and _retains_exact_replayable_terminal_reconciliation(
-                    terminal_intents,
-                    error.reconciliation,
-                    event_logging=event_logging,
-                    job_ref=selection.input_facts.job_ref,
-                )
-            ):
-                return 1
-            if control.terminal_retry_error is not None:
-                if error.reconciliation is not None:
-                    _lane_hold.report_analysis_lane_hold(
-                        error.reconciliation,
-                        identity=identity,
-                        event_logging=event_logging,
-                    )
-                raise control.terminal_retry_error
-            if error.reconciliation is None:
-                raise
-            if control.operation_control_error is not None:
-                _lane_hold.report_analysis_lane_hold(
-                    error.reconciliation,
-                    identity=identity,
-                    event_logging=event_logging,
-                )
-                raise control.operation_control_error
-            # The controller has already removed private command/input data
-            # from this evidence. Hold it here instead of collapsing a
-            # mutation-ambiguous run into an unactionable fatal process.
-            return await _lane_hold.hold_analysis_lane(
-                status_board,
-                error.reconciliation,
-                identity=identity,
-                event_logging=event_logging,
-            )
-        if control.terminal_retry_error is not None:
-            if not _run_outcome.is_terminal_reconciliation_evidence(outcome):
-                raise _run_outcome.FatalRunError("terminal_retry_outcome")
-            _lane_hold.report_analysis_lane_hold(
-                outcome,
-                identity=identity,
-                event_logging=event_logging,
-            )
-            raise control.terminal_retry_error
-        if control.operation_control_error is not None:
-            if (
-                type(outcome) is _run_outcome.AnalysisReconciliationNeeded
-                or _run_outcome.is_terminal_reconciliation_evidence(outcome)
-            ):
-                _lane_hold.report_analysis_lane_hold(
-                    outcome,
-                    identity=identity,
-                    event_logging=event_logging,
-                )
-            raise control.operation_control_error
-        if _run_outcome.is_authoritative_terminal_outcome(outcome):
-            if type(outcome) is _run_outcome.JobCancelled:
-                event_logging.emit(
-                    _events.JobCancelled(
-                        provider_attempt_key=outcome.provider_attempt_key,
-                        execution_attempt_ref=outcome.execution_attempt_ref,
-                    )
-                )
-            # A terminal operation may retire processor availability. Withdraw
-            # ready before revalidation; restore the independently known
-            # Server A status only after the processor is available.
-            status_board.revalidate_processor_after_terminal(
-                identity.implementation_ref
-            )
-            if not await _wait_for_processor_ready(
-                lane,
-                event_logging=event_logging,
-                starts_unavailable=False,
-                status_board=status_board,
-                poll_interval=poll_interval,
-                pace=pace,
-            ):
-                return 0
-            return None
-        if _run_outcome.is_terminal_reconciliation_evidence(outcome):
-            return await _lane_hold.hold_analysis_lane(
-                status_board,
-                outcome,
-                identity=identity,
-                event_logging=event_logging,
-            )
-        match outcome:
-            case _run_outcome.StaleSelection():
-                return None
-            case _run_outcome.ExistingTerminal(start_receipt=receipt):
-                event_logging.emit(
-                    _events.AttemptTerminalReplayed(
-                        job_ref=selection.input_facts.job_ref,
-                        provider_attempt_key=receipt.provider_attempt_key,
-                        execution_attempt_ref=receipt.execution_attempt_ref,
-                        disposition=receipt.disposition,
-                        started_at=receipt.started_at,
-                    )
-                )
-                return None
-            case _run_outcome.SelectionNotAdmitted():
-                return None
-            case _run_outcome.AnalysisProcessorUnavailable():
-                if not await _wait_for_processor_ready(
-                    lane,
-                    event_logging=event_logging,
-                    starts_unavailable=True,
-                    status_board=status_board,
-                    poll_interval=poll_interval,
-                    pace=pace,
-                ):
-                    return 0
-            case _run_outcome.InputReadUnavailable() | _run_outcome.StartNotDelivered():
-                status_board.set_feed_available(
-                    identity.implementation_ref,
-                    False,
-                )
-                event_logging.emit(_events.ServerAUnavailable())
-                if await call_provider_pace(pace, stop_event, poll_interval):
-                    return 0
-                return outcome
-            case _run_outcome.ExistingInProgress() | _run_outcome.StartConflict():
-                return await _lane_hold.hold_analysis_lane(
-                    status_board,
-                    outcome,
-                    identity=identity,
-                    event_logging=event_logging,
-                )
-            case (
-                _run_outcome.StartReconciliationNeeded()
-                | _run_outcome.AnalysisReconciliationNeeded()
-            ):
-                return await _lane_hold.hold_analysis_lane(
-                    status_board,
-                    outcome,
-                    identity=identity,
-                    event_logging=event_logging,
-                )
-            case _:
-                raise _run_outcome.FatalRunError("unexpected_run_outcome")
-    return 0
-
-
-async def _wait_for_processor_ready(
-    lane: RunningAnalysisLane,
-    *,
-    event_logging: ProviderEventLogging,
-    starts_unavailable: bool,
-    status_board: AnalysisLaneStatusBoard,
-    poll_interval: float,
-    pace: ProviderPace,
-) -> bool:
-    """Own health-facing readiness and recovery pacing.
-
-    The status board preserves independently known dependency degradation and
-    suppresses same-state replacements.
-    ``run_one`` still checks immediately before attempt-start mutation because
-    implementation can become unavailable after this operational gate.
-    When a caller has already observed unavailability, this campaign publishes
-    that fact before beginning its paced readiness probes.
-    """
-
-    stop_event = status_board.stop_event
-    if not starts_unavailable and stop_event.is_set():
-        return False
-    unavailability_reported = False
-
-    def publish_unavailable() -> None:
-        nonlocal unavailability_reported
-        status_board.set_processor_ready(
-            lane.identity.implementation_ref, False
-        )
-        if unavailability_reported:
-            return
-        implementation = lane
-        event_logging.emit(
-            _events.AnalysisProcessorUnavailable(
-                implementation_ref=(
-                    implementation.identity.implementation_ref
-                ),
-                analysis_kind_ref=implementation.identity.analysis_kind_ref,
-            )
-        )
-        unavailability_reported = True
-
-    if starts_unavailable:
-        publish_unavailable()
-        if await call_provider_pace(pace, stop_event, poll_interval):
-            return False
-    while not stop_event.is_set():
-        try:
-            processor_ready = await lane.processor.ensure_ready()
-        except Exception:
-            raise _run_outcome.FatalRunError(
-                "analysis_processor_readiness_exception"
-            ) from None
-        if type(processor_ready) is not bool:
-            raise _run_outcome.FatalRunError("analysis_processor_readiness_result")
-        if stop_event.is_set():
-            return False
-        if processor_ready:
-            status_board.set_processor_ready(
-                lane.identity.implementation_ref, True
-            )
-            return True
-        publish_unavailable()
-        if await call_provider_pace(pace, stop_event, poll_interval):
-            return False
-    return False
 
 
 def _retains_exact_replayable_terminal_reconciliation(
@@ -794,23 +574,11 @@ def _retains_exact_replayable_terminal_reconciliation(
     event_logging: ProviderEventLogging,
     job_ref: str,
 ) -> bool:
-    """Prove forced HTTP close left this exact terminal command replayable."""
+    """Compatibility forwarder to the selected-Job replay-inspection owner."""
 
-    terminal_intents = require_terminal_intent_load_store(terminal_intents)
-    try:
-        intent = terminal_intents.load()
-    except TerminalIntentError as error:
-        # If the slot cannot be trusted, retain the controller's reconciliation
-        # or fatal classification instead of claiming automatic replay is safe.
-        event_logging.emit(
-            _events.TerminalIntentStoreFailed(
-                operation=error.operation,
-                reason=error.reason,
-            )
-        )
-        return False
-    return _terminal_delivery.terminal_intent_matches_replayable_reconciliation(
-        intent,
+    return _controller._retains_exact_replayable_terminal_reconciliation(
+        terminal_intents,
         evidence,
+        event_logging=event_logging,
         job_ref=job_ref,
     )

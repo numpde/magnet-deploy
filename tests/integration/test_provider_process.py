@@ -1311,6 +1311,7 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
         )
         retained = TerminalIntent(
             server_a_origin="https://api.example.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref="provider:nmr-core",
             provider_attempt_key="magnet-provider.v1:" + "a" * 64,
             job_ref="job:one",
