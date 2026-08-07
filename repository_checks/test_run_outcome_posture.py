@@ -1,4 +1,4 @@
-"""Keep lane orchestration independent of controller result declarations."""
+"""Keep feed orchestration independent of selected-Job outcome details."""
 
 from __future__ import annotations
 
@@ -60,8 +60,6 @@ class RunOutcomePostureTests(unittest.TestCase):
         declarations = {name: [] for name in _OUTCOME_NAMES}
         for source in _production_sources():
             for node in _parse(source).body:
-                # A typed occurrence may deliberately share the carrier's
-                # concise name without redeclaring the run-outcome contract.
                 if (
                     source.name == "provider_events.py"
                     and isinstance(node, ast.ClassDef)
@@ -79,7 +77,7 @@ class RunOutcomePostureTests(unittest.TestCase):
             {name: ["run_outcome.py"] for name in _OUTCOME_NAMES},
         )
 
-    def test_consumers_import_one_private_outcome_module(self) -> None:
+    def test_selected_job_owner_and_lane_import_outcomes_privately(self) -> None:
         for module_name in ("controller.py", "analysis_lane_service.py"):
             with self.subTest(module_name=module_name):
                 tree = _parse(_PROVIDER_ROOT / module_name)
@@ -102,24 +100,49 @@ class RunOutcomePostureTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(hasattr(controller, name))
 
-    def test_lane_service_uses_only_controller_operations(self) -> None:
-        source = _PROVIDER_ROOT / "analysis_lane_service.py"
-        tree = _parse(source)
+    def test_feed_loop_consumes_only_selected_job_disposition(self) -> None:
+        lane_tree = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
+        admission = _function(lane_tree, "_admit_serially")
         controller_attributes = {
             node.attr
-            for node in ast.walk(tree)
+            for node in ast.walk(admission)
             if isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
             and node.value.id == "_controller"
         }
         self.assertEqual(
             controller_attributes,
-            {"run_one"},
+            {"run_selected_job", "SelectedJobDisposition"},
         )
-        imports = _imported_modules(tree)
-        self.assertNotIn("magnet_provider.provider_http", imports)
-        self.assertNotIn("FileTerminalIntentStore", source.read_text(encoding="utf-8"))
-        self.assertNotIn("ProviderHttpClient", source.read_text(encoding="utf-8"))
+        imports = _imported_modules(lane_tree)
+        self.assertNotIn("magnet_provider.analysis_lane_control", imports)
+        self.assertNotIn("magnet_provider.terminal_delivery", imports)
+        source = (_PROVIDER_ROOT / "analysis_lane_service.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("SelectedJobControl(", source)
+        self.assertNotIn("is_authoritative_terminal_outcome", source)
+        self.assertNotIn("is_terminal_reconciliation_evidence", source)
+
+    def test_selected_job_owner_composes_control_and_attempt_transition(self) -> None:
+        tree = _parse(_PROVIDER_ROOT / "controller.py")
+        selected = _function(tree, "_run_selected_job")
+        controller_attributes = {
+            node.attr
+            for node in ast.walk(selected)
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "_lane_control"
+        }
+        self.assertIn("SelectedJobControl", controller_attributes)
+        self.assertTrue(
+            any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "run_one"
+                for node in ast.walk(selected)
+            )
+        )
 
     def test_code_does_not_import_outcomes_from_controller(self) -> None:
         sources = (*_production_sources(), *Path("/test-suites").glob("**/*.py"))
@@ -141,6 +164,19 @@ class RunOutcomePostureTests(unittest.TestCase):
             if module.startswith("magnet_provider.")
         }
         self.assertEqual(imported, _ALLOWED_OUTCOME_DEPENDENCIES)
+
+
+def _function(tree: ast.Module, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
+    matches = [
+        node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == name
+    ]
+    if len(matches) != 1:
+        raise AssertionError(f"expected one function {name}, found {len(matches)}")
+    return matches[0]
+
 
 def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
