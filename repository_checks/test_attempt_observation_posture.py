@@ -23,7 +23,6 @@ _OBSERVATION_NAMES = frozenset(
         "AttemptObservationError",
         "RunningAttemptObservation",
         "begin_attempt_observation",
-        "resolve_completion_conflict_as_job_cancellation",
     }
 )
 _ALLOWED_OBSERVATION_DEPENDENCIES = frozenset(
@@ -51,28 +50,18 @@ class AttemptObservationPostureTests(unittest.TestCase):
             },
         )
 
-    def test_observation_consumers_use_the_owned_operations_once(self) -> None:
+    def test_controller_is_the_only_observation_campaign_consumer(self) -> None:
         controller = _parse(_PROVIDER_ROOT / "controller.py")
         terminal_delivery = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
         controller_attributes = _module_alias_attributes(
             controller, "_attempt_observation"
         )
-        delivery_attributes = _module_alias_attributes(
-            terminal_delivery, "_attempt_observation"
-        )
 
         self.assertEqual(controller_attributes.count("begin_attempt_observation"), 1)
         self.assertNotIn(
-            "resolve_completion_conflict_as_job_cancellation",
-            controller_attributes,
+            "magnet_provider.attempt_observation",
+            _imported_modules(terminal_delivery),
         )
-        self.assertEqual(
-            delivery_attributes.count(
-                "resolve_completion_conflict_as_job_cancellation"
-            ),
-            1,
-        )
-        self.assertNotIn("begin_attempt_observation", delivery_attributes)
         for tree in (controller, terminal_delivery):
             self.assertNotIn(
                 "magnet_provider.attempt_read",

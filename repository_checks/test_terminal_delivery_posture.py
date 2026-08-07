@@ -33,7 +33,6 @@ _MOVED_CONTROLLER_HELPERS = frozenset(
 )
 _ALLOWED_DEPENDENCIES = frozenset(
     {
-        "magnet_provider.attempt_observation",
         "magnet_provider.attempt_outcome",
         "magnet_provider.provider_event_logging",
         "magnet_provider.provider_events",
@@ -47,6 +46,7 @@ _FORBIDDEN_DEPENDENCIES = frozenset(
         "magnet_provider.analysis_contract",
         "magnet_provider.analysis_lane",
         "magnet_provider.analysis_lane_service",
+        "magnet_provider.attempt_observation",
         "magnet_provider.controller",
         "magnet_provider.job_feed",
         "magnet_provider.provider_process",
@@ -132,16 +132,16 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
                 )
                 self.assertIn("terminal_delivery.py", callers)
 
-    def test_completion_conflict_resolution_has_one_consumer(self) -> None:
-        consumers = [
-            source.name
-            for source in _production_sources()
-            if _calls_attribute(
-                _parse(source),
-                "resolve_completion_conflict_as_job_cancellation",
-            )
-        ]
-        self.assertEqual(consumers, ["terminal_delivery.py"])
+    def test_terminal_delivery_requires_only_terminal_mutation_client(self) -> None:
+        tree = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
+        calls = _called_names(tree)
+        self.assertIn("require_provider_terminal_mutation_client", calls)
+        self.assertNotIn("require_provider_attempt_read_client", calls)
+        self.assertFalse(_calls_attribute(tree, "read_execution_attempt"))
+        self.assertNotIn(
+            "resolve_completion_conflict_as_job_cancellation",
+            _called_attributes(tree),
+        )
 
     def test_terminal_delivery_dependencies_are_exact(self) -> None:
         imported = {
