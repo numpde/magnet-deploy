@@ -3,7 +3,7 @@
 This campaign is deliberately separate from the immediate readiness check at
 Attempt admission.  The campaign establishes an operational health fact and may
 wait for recovery; the admission check proves the processor is still ready at
-the last reversible point before ``start_attempt``.
+the last reversible point before the Attempt-start mutation.
 """
 
 from __future__ import annotations
