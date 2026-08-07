@@ -17,20 +17,7 @@ class JobClosureAttemptLifecycleTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         calls: list[str] = []
         analysis_entered = asyncio.Event()
-        closed_observed = asyncio.Event()
-
-        class ClosedJobProtocol(_fixture._ProtocolScript):
-            async def read_execution_attempt(
-                self,
-                execution_attempt_ref: str,
-                /,
-            ) -> object:
-                outcome = await super().read_execution_attempt(
-                    execution_attempt_ref
-                )
-                if len(self.attempt_reads) == 2:
-                    closed_observed.set()
-                return outcome
+        closed_interpreted_as_active = asyncio.Event()
 
         class WaitingSuccessProcessor(_fixture._AnalysisScript):
             async def process(
@@ -44,7 +31,7 @@ class JobClosureAttemptLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.requests.append(request)
                 self.progress_reporters.append(progress)
                 analysis_entered.set()
-                await closed_observed.wait()
+                await closed_interpreted_as_active.wait()
                 return AnalysisSucceeded(
                     _fixture.RESULT_SCHEMA_ID,
                     _fixture.CANONICAL_RESULT,
@@ -58,10 +45,15 @@ class JobClosureAttemptLifecycleTests(unittest.IsolatedAsyncioTestCase):
             if observation_waits == 1:
                 await analysis_entered.wait()
                 return True
+            if observation_waits == 2:
+                # Reaching the second wait means the observer read the closed
+                # snapshot, interpreted in_progress + closed as still active,
+                # and continued its observation campaign.
+                closed_interpreted_as_active.set()
             await asyncio.Future()
             raise AssertionError("unreachable")
 
-        client = ClosedJobProtocol(
+        client = _fixture._ProtocolScript(
             calls,
             attempt_read_outcomes=(
                 _fixture._attempt_read_response(job_state="open"),
@@ -88,7 +80,8 @@ class JobClosureAttemptLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIs(type(result), AttemptCompleteReceipt)
-        self.assertTrue(closed_observed.is_set())
+        self.assertTrue(closed_interpreted_as_active.is_set())
+        self.assertEqual(observation_waits, 2)
         self.assertEqual(
             client.attempt_reads,
             [_fixture.EXECUTION_ATTEMPT_REF, _fixture.EXECUTION_ATTEMPT_REF],
