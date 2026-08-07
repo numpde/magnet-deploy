@@ -1,8 +1,8 @@
 """Own the E01 peers and ephemeral trust for its provider composition proof.
 
-The fixture reuses production request constructors and response identifiers;
-it does not add a test-only port to the provider process or persist generated
-keys in the checkout.
+The fixture reuses production request constructors and validates its authored
+Attempt lifecycle response through the production parser. It does not add a
+test-only port to the provider process or persist generated keys in the checkout.
 """
 
 from __future__ import annotations
@@ -34,7 +34,10 @@ from magnet_provider.attempt_progress import (
     AttemptProgressPhase,
     prepare_attempt_progress,
 )
-from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
+from magnet_provider.attempt_read import (
+    ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+    parse_attempt_read_response,
+)
 from magnet_provider.attempt_start import (
     ATTEMPT_START_RESPONSE_SCHEMA_ID,
     prepare_attempt_start,
@@ -66,6 +69,7 @@ _PROVIDER_REF = "provider:fw-a"
 _EXECUTION_ATTEMPT_REF = "execution_attempt:sha256:" + "2" * 64
 _HELLO_DISPLAY_NAME = "Fixture provider"
 _HELLO_SERVICE_DESCRIPTION = "Fixture service"
+_FIRST_PROGRESS_DEADLINE_SECONDS = 60.0
 _SOURCE_PATH = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/provider/proof/fixtures/"
     "mestrec_peak_table.txt"
@@ -73,6 +77,24 @@ _SOURCE_PATH = Path(
 _SEMANTIC_INPUT_PATH = Path(
     "/reviewed-root/models/e_01_jvae_nmrexp/runner/serve-check-input.json"
 )
+
+
+def _attempt_snapshot_document() -> dict[str, object]:
+    document: dict[str, object] = {
+        "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
+        "job_ref": _JOB_REF,
+        "job_state": "open",
+        "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
+        "state": "in_progress",
+    }
+    snapshot = parse_attempt_read_response(
+        canonical_json_bytes(document),
+        expected_execution_attempt_ref=_EXECUTION_ATTEMPT_REF,
+        expected_job_ref=_JOB_REF,
+    )
+    if (snapshot.attempt_state, snapshot.job_state) != ("in_progress", "open"):
+        raise AssertionError("provider proof Attempt snapshot scenario drift")
+    return document
 
 
 def _initialize(output: Path) -> None:
@@ -459,13 +481,9 @@ class _ServerAHandler(_BaseHandler):
     def _attempt(self) -> dict[str, object]:
         if self.server.state.provider_attempt_key is None:
             raise ValueError("attempt_not_started")
-        return {
-            "execution_attempt_ref": _EXECUTION_ATTEMPT_REF,
-            "job_ref": _JOB_REF,
-            "job_state": "submitted",
-            "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
-            "state": "in_progress",
-        }
+        document = _attempt_snapshot_document()
+        self.server.observe_attempt_snapshot()
+        return document
 
     def _start(self, body: bytes, document: object) -> None:
         if type(document) is not dict:
@@ -579,6 +597,7 @@ class _ServerAHandler(_BaseHandler):
                 "updated_at": "2026-07-17T01:00:01.500000Z",
             }
         )
+        self.server.observe_progress()
 
     def _require_signature(self, *, body: bool) -> None:
         # Upstream-verifier contract tests own cryptographic RFC 9421 parity.
@@ -658,12 +677,44 @@ class _ServerAServer(ThreadingHTTPServer):
         self.completed = False
         self._hello_observed = False
         self._job_completed = False
+        self._first_progress_observed = threading.Event()
+        self._first_progress_deadline_armed = False
         self._observation_lock = threading.Lock()
 
     def fail(self, reason: str) -> None:
-        if self.failure is None:
+        with self._observation_lock:
+            if self.failure is not None:
+                return
             self.failure = reason
         threading.Thread(target=self.shutdown, daemon=True).start()
+
+    def observe_attempt_snapshot(self) -> None:
+        with self._observation_lock:
+            if (
+                self._first_progress_deadline_armed
+                or self.failure is not None
+                or self.completed
+            ):
+                return
+            self._first_progress_deadline_armed = True
+        threading.Thread(
+            target=self._require_first_progress,
+            daemon=True,
+        ).start()
+
+    def observe_progress(self) -> None:
+        self._first_progress_observed.set()
+
+    def _require_first_progress(
+        self,
+        timeout_seconds: float = _FIRST_PROGRESS_DEADLINE_SECONDS,
+    ) -> None:
+        if self._first_progress_observed.wait(timeout_seconds):
+            return
+        with self._observation_lock:
+            closed = self.failure is not None or self.completed
+        if not closed:
+            self.fail("first_progress_not_observed_after_attempt_snapshot")
 
     def observe_hello(self) -> None:
         self._observe(hello=True)
