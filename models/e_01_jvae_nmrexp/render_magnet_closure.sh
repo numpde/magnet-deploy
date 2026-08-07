@@ -10,6 +10,7 @@ readonly EXPECTED_ARTIFACTS_SHA256="c5b260495d97e6e47a06e916c9cc39f8c23130635ca8
 readonly SOURCE_PREFIX="src/magnet"
 
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly REPO_ROOT="$(realpath -e -- "$SCRIPT_DIR/../..")"
 readonly PATHS_FILE="$SCRIPT_DIR/magnet_closure.paths"
 readonly DESTINATION="$SCRIPT_DIR/magnet"
 readonly OLD="$DESTINATION.old"
@@ -20,6 +21,12 @@ die() {
     printf '%s\n' "$*" >&2
     exit 2
 }
+
+readonly OPERATOR_GIT="$REPO_ROOT/scripts/operator-git.sh"
+[[ -f "$OPERATOR_GIT" && ! -L "$OPERATOR_GIT" ]] ||
+    die "expected a regular non-symlink operator Git library: $OPERATOR_GIT"
+# shellcheck source=scripts/operator-git.sh
+source "$OPERATOR_GIT"
 
 check_artifact_manifest_identity() {
     local digest
@@ -148,10 +155,8 @@ if [[ -z ${MAGNET_DIR:-} ]]; then
 fi
 readonly MAGNET_DIR
 [[ "$MAGNET_DIR" == /* ]] || die "MAGNET_DIR must be an absolute checkout path"
-git -C "$MAGNET_DIR" rev-parse --git-dir >/dev/null 2>&1 ||
-    die "not a Git checkout: $MAGNET_DIR"
+require_pinned_git_revision magnet "$MAGNET_DIR" "$REVISION" origin main || exit $?
 check_artifact_manifest_identity
-git_object cat-file -e "$REVISION^{commit}"
 
 render_source_manifest() {
     local closure=$1 output=$2 mode sha path
