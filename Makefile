@@ -67,7 +67,7 @@ export MAGNET_DIR_INPUT
 # meant to expose. Keep the host/container privilege boundary explicit.
 override NON_ROOT_GUARD = if [[ ! "$$(id -u)" =~ ^[1-9][0-9]*$$ || ! "$$(id -g)" =~ ^[1-9][0-9]*$$ ]]; then printf '%s\n' 'Refusing Docker-backed checks as root.' >&2; exit 2; fi
 
-.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/runner-selector check/container-posture test/unit test/contract test/integration check test
+.PHONY: help test-image/base/build check/test-image provider/lock/write provider/lock/check provider/credential/install provider/image/build provider/deployment/init provider/deployment/list provider/deployment/config provider/deployment/config/localhost provider/deployment/up provider/deployment/up/localhost provider/deployment/status provider/logs provider/test/runtime provider/test/resilience provider/deployment/down runner/list runner/lock/write runner/lock/check runner/lock/upgrade runner/image/build runner/logs runner/test/runtime interpreter/model-behavior upstream-contracts/write upstream-contracts/check e01-closure/write e01-closure/check check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/container-posture test/unit test/contract test/integration check test
 
 help:
 	@printf '%s\n' \
@@ -203,6 +203,8 @@ help:
 		'' \
 		'Focused checks (included by make check):' \
 		'  make check/image-build-inputs Verify component IDs and exact Git-backed context capture.' \
+		'  make check/provider-credential-install Verify host credential installation semantics.' \
+		'  make check/operator-git       Verify actionable networkless Git preflight diagnostics.' \
 		'  make check/container-posture  Run repository and container-posture checks.' \
 		'  make test/unit                Run installed-package unit tests.' \
 		'  make test/contract            Run installed-package contract tests.' \
@@ -343,6 +345,9 @@ check/image-build-inputs:
 check/provider-credential-install:
 	@repository_checks/check-provider-credential-install.sh
 
+check/operator-git:
+	@repository_checks/check-operator-git.sh
+
 check/container-posture:
 	@$(NON_ROOT_GUARD); \
 	$(TEST_COMPOSE_RUN_CMD) \
@@ -427,6 +432,6 @@ interpreter/model-behavior:
 		/test-suites/model_behavior/run_e01_interpreter.py \
 		--config-dir /run/interpreter-config --repeats "$$repeats"
 
-check: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/runner-selector check/container-posture test/unit test/contract test/integration
+check: check/product-runner-inputs check/image-build-inputs check/provider-credential-install check/operator-git check/runner-selector check/container-posture test/unit test/contract test/integration
 
 test: check
