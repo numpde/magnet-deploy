@@ -9,6 +9,23 @@ _ALTERNATE_REQUEST_SCHEMA_ID = (
     "nmr.provider.execution_attempt_start_request.v1-a"
 )
 _RESPONSE_SCHEMA_ID = "nmr.provider.execution_attempt_start_response.v1"
+_BAD_REQUEST_TYPE = "urn:nmr-api:problem:bad-request"
+_UNAVAILABLE_TYPE = "urn:nmr-api:problem:service-unavailable"
+
+
+def _problem_response(problem_type: str) -> dict[str, object]:
+    return {
+        "content": {
+            "application/problem+json": {
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "type": {"const": problem_type},
+                    },
+                }
+            }
+        }
+    }
 
 
 def _operation() -> tuple[str, str, dict[str, object]]:
@@ -42,8 +59,8 @@ def _operation() -> tuple[str, str, dict[str, object]]:
                         "Cache-Control": {"schema": {"const": "no-store"}}
                     },
                 },
-                "400": {},
-                "503": {},
+                "400": _problem_response(_BAD_REQUEST_TYPE),
+                "503": _problem_response(_UNAVAILABLE_TYPE),
             },
             "x-nmr-max-response-bytes": 65536,
             "x-nmr-request-schema-id": _REQUEST_SCHEMA_ID,
@@ -108,7 +125,7 @@ def _family_operation() -> tuple[str, str, dict[str, object]]:
 
 
 class RouteProjectionTests(unittest.TestCase):
-    def test_projects_the_consumed_published_operation(self) -> None:
+    def test_projects_the_complete_consumed_operation_contract(self) -> None:
         from render_upstream_projection import _route_fact
 
         route_fact = _route_fact(
@@ -121,11 +138,16 @@ class RouteProjectionTests(unittest.TestCase):
             {
                 "max_response_body_bytes": 65536,
                 "method": "POST",
+                "preferred_request_schema_id": _REQUEST_SCHEMA_ID,
                 "problem_statuses": [400, 503],
+                "problem_types_by_status": {
+                    "400": _BAD_REQUEST_TYPE,
+                    "503": _UNAVAILABLE_TYPE,
+                },
                 "query_parameters": [],
                 "raw_path": "/provider/v1/execution-attempts/start",
                 "request_content_type": "application/json",
-                "request_schema_id": _REQUEST_SCHEMA_ID,
+                "request_schema_ids": [_REQUEST_SCHEMA_ID],
                 "requires_content_digest": True,
                 "response_cache_control": "no-store",
                 "response_content_type": "application/json",
@@ -163,7 +185,7 @@ class RouteProjectionTests(unittest.TestCase):
                 schemas=_schemas(),
             )
 
-    def test_projects_preferred_schema_from_request_family(self) -> None:
+    def test_projects_every_member_and_preference_from_request_family(self) -> None:
         from render_upstream_projection import _route_fact
 
         route_fact = _route_fact(
@@ -173,9 +195,42 @@ class RouteProjectionTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            route_fact["request_schema_id"], _ALTERNATE_REQUEST_SCHEMA_ID
+            route_fact["request_schema_ids"],
+            [_REQUEST_SCHEMA_ID, _ALTERNATE_REQUEST_SCHEMA_ID],
+        )
+        self.assertEqual(
+            route_fact["preferred_request_schema_id"],
+            _ALTERNATE_REQUEST_SCHEMA_ID,
         )
         self.assertEqual(route_fact["request_content_type"], "application/json")
+        self.assertNotIn("request_schema_id", route_fact)
+
+    def test_rejects_problem_without_one_exact_type_identity(self) -> None:
+        from render_upstream_projection import _route_fact
+
+        for name, response in (
+            ("missing content", {}),
+            ("wrong media type", {"content": {"application/json": {}}}),
+            (
+                "missing type const",
+                {
+                    "content": {
+                        "application/problem+json": {
+                            "schema": {"type": "object", "properties": {}}
+                        }
+                    }
+                },
+            ),
+        ):
+            with self.subTest(name=name):
+                operation = deepcopy(_operation())
+                operation[2]["responses"]["400"] = response
+                with self.assertRaisesRegex(ValueError, "problem response has drifted"):
+                    _route_fact(
+                        route_name="execution_attempt_start",
+                        operation=operation,
+                        schemas=_schemas(),
+                    )
 
     def test_rejects_malformed_request_family(self) -> None:
         from render_upstream_projection import _route_fact
