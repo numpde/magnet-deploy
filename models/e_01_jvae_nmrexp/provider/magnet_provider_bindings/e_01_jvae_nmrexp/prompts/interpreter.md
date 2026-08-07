@@ -23,9 +23,46 @@ Interpret the source as a proton-NMR request.
 
 but based on the provided data.
 
+The solvent should be one of:
+
+ - CDCl3
+ - D2O
+ - DMSO-d6
+ - C6D6
+ - CD3COCD3
+ - CD3CN
+ - PhMe-d8
+ - CD2Cl2
+ - not_known
+ - CD3OD
+ - THF-d8
+ - CF3CO2D
+ - mixed
+ - C2D2Cl4
+ - DMF-d7
+ - pyridine-d5
+ - CD3CO2D
+
+Peak multiplicity should be like:
+
+ - null/None/etc.
+ - m
+ - d
+ - s
+ - t
+ - dd
+ - q
+ - ddd
+ - dt
+ - brs
+ - td
+ - br
+
+etc. Not all are listed here, so preserve the provided string if it appears reasonable.
+
 Use canonical element symbols with positive integer counts.
 
-Do NOT include hydrogens in `atom_counts`; this is a requirement
+Do NOT include hydrogens in `atom_counts`. This is a requirement
 of the machine-learning model backend.
 
  - `nmr.peaks` must contain at least one entry.
