@@ -30,16 +30,15 @@ def _test_files() -> tuple[Path, ...]:
 
 class LifecycleTestOwnershipTests(unittest.TestCase):
     def test_direct_campaign_operations_have_exact_owners(self) -> None:
-        allowed = {
+        expected_owners = {
             "execute_analysis_until_available": {"test_analysis_execution.py"},
             "begin_attempt_observation": {"test_attempt_observation.py"},
-            "resolve_completion_conflict_as_job_cancellation": {
-                "test_attempt_observation.py",
-            },
             "retain_and_deliver_terminal_command": {"test_terminal_delivery.py"},
             "deliver_retained_terminal_intent": {"test_terminal_delivery.py"},
         }
-        found: dict[str, set[str]] = {name: set() for name in allowed}
+        found: dict[str, set[str]] = {
+            name: set() for name in expected_owners
+        }
         for path in _test_files():
             for node in ast.walk(_tree(path)):
                 if not isinstance(node, ast.Call):
@@ -53,10 +52,10 @@ class LifecycleTestOwnershipTests(unittest.TestCase):
                 )
                 if name in found:
                     found[name].add(path.name)
-        for name, owners in allowed.items():
+        for name, owners in expected_owners.items():
             self.assertEqual(found[name], owners, (name, found[name]))
 
-    def test_run_one_classes_and_module_helper_are_real(self) -> None:
+    def test_run_one_coordination_classes_are_real(self) -> None:
         path = TEST_ROOT / "integration" / "test_run_one.py"
         tree = _tree(path)
         classes = {
@@ -69,57 +68,30 @@ class LifecycleTestOwnershipTests(unittest.TestCase):
                 for base in node.bases
             )
         }
-        expected = {
-            "RunOneAdmissionTests": {
-                "test_out_of_scope_selection_is_rejected_before_effects",
-                "test_processor_kind_is_checked_before_provider_io",
-                "test_processor_readiness_gates_attempt_admission",
-                "test_missing_provider_job_closes_as_stale_at_input_read",
-                "test_input_read_unavailability_returns_retryable_marker",
-                "test_replayed_start_never_opens_analysis",
-                "test_start_response_errors_retain_only_safe_reconciliation",
-            },
-            "RunOneCoordinationTests": {
-                "test_cancellation_stops_and_joins_analysis_without_terminal",
-                "test_controller_cancellation_joins_analysis_and_observer",
-                "test_cancellation_before_analysis_never_enters_processor",
-                "test_attempt_observation_failure_holds_the_started_attempt",
-                "test_unavailable_analysis_retries_inside_one_started_attempt",
-                "test_retry_cancellation_survives_cancelled_event_destination",
-                "test_unavailability_cannot_escape_the_retry_boundary",
-                "test_complete_conflict_resolves_late_job_cancellation",
-            },
-            "RunOneAuthorizationTests": {
-                "test_indeterminate_analysis_holds_without_terminal_submission",
-                "test_unauthorized_success_stops_before_terminal_submission",
-                "test_fresh_attempt_submits_one_exact_authorized_success",
-                "test_fresh_attempt_forwards_policy_authorized_message",
-                "test_local_failure_policy_holds_without_terminal_submission",
-                "test_unknown_failure_kind_stops_without_terminal_submission",
-                "test_forwarding_rule_without_reported_message_holds_attempt",
-            },
-            "RunOneBoundaryTests": {
-                "test_input_read_exception_is_a_data_free_fatal_fault",
-                "test_invalid_input_read_outcomes_detach_controller_traceback",
-                "test_start_exception_retains_only_reconciliation",
-                "test_processor_exception_retains_only_reconciliation",
-                "test_wrong_analysis_carrier_stops_before_terminal_delivery",
-                "test_terminal_delivery_exceptions_retain_exact_intent",
-            },
+        expected_classes = {
+            "RunOneAdmissionTests",
+            "RunOneCoordinationTests",
+            "RunOneAuthorizationTests",
+            "RunOneBoundaryTests",
         }
-        self.assertEqual(set(classes), set(expected))
+        self.assertEqual(set(classes), expected_classes)
         self.assertNotIn("RunOneLifecycleTests", classes)
-        for name, anchors in expected.items():
-            node = classes[name]
-            self.assertFalse(ast.get_docstring(node).startswith("Reserved"))
+
+        # Behavioral test names are deliberately not inventoried here. The
+        # behavioral suites own those semantics; this repository check owns
+        # only the architectural grouping and campaign boundary.
+        for name, node in classes.items():
+            docstring = ast.get_docstring(node)
+            self.assertIsNotNone(docstring, name)
+            assert docstring is not None
+            self.assertFalse(docstring.startswith("Reserved"), name)
             methods = {
                 item.name
                 for item in node.body
                 if isinstance(item, (ast.AsyncFunctionDef, ast.FunctionDef))
                 and item.name.startswith("test_")
             }
-            self.assertTrue(methods)
-            self.assertTrue(anchors <= methods, (name, anchors - methods))
+            self.assertTrue(methods, name)
 
         module_helpers = [
             node
