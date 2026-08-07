@@ -127,6 +127,7 @@ COPY --chown=65532:65532 config/provider.toml.example /reviewed-root/config/prov
 COPY --chown=65532:65532 scripts/dependency-lock.sh /reviewed-root/scripts/dependency-lock.sh
 COPY --chown=65532:65532 scripts/list-runner-targets.sh /reviewed-root/scripts/list-runner-targets.sh
 COPY --chown=65532:65532 scripts/operator-input.sh /reviewed-root/scripts/operator-input.sh
+COPY --chown=65532:65532 scripts/operator-git.sh /reviewed-root/scripts/operator-git.sh
 COPY --chown=65532:65532 scripts/provider-secret-access.sh /reviewed-root/scripts/provider-secret-access.sh
 COPY --chown=65532:65532 scripts/local-image-reference.sh /reviewed-root/scripts/local-image-reference.sh
 COPY --chown=65532:65532 scripts/resolve-image-identity.sh /reviewed-root/scripts/resolve-image-identity.sh
