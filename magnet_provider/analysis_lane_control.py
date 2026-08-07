@@ -1,4 +1,11 @@
-"""Own process-side callbacks for one selected-Job controller invocation."""
+"""Own deferred process-side control for one selected-Job lifecycle.
+
+The selected-Job owner passes these methods to the focused observation,
+analysis, and terminal-delivery mechanisms.  Some control failures are retained
+instead of raised immediately so an already-started Attempt can first reach the
+safest available lifecycle classification.  The selected-Job owner consumes
+that retained failure; the feed owner never inspects this object.
+"""
 
 from __future__ import annotations
 
@@ -26,7 +33,7 @@ class TerminalRetryCutoff(RuntimeError):
 
 @dataclass(slots=True, eq=False, kw_only=True)
 class SelectedJobControl:
-    """Own process callbacks for one selected-Job controller invocation."""
+    """Retain one selection's health, pacing, and deferred control failures."""
 
     identity: AnalysisImplementationIdentity
     event_logging: ProviderEventLogging = field(repr=False)
@@ -73,6 +80,9 @@ class SelectedJobControl:
         return self._operation_control_error
 
     def _retain_operation_control_error(self, error: Exception) -> None:
+        # Preserve the first local control failure.  Later availability or
+        # pacing effects may still let the Attempt reach reconciliation or a
+        # terminal result, but they must not replace the original process fact.
         if self._operation_control_error is None:
             self._operation_control_error = error
 
@@ -129,6 +139,10 @@ class SelectedJobControl:
             return True
         except Exception as error:
             self._retain_operation_control_error(error)
+            # If recovery publication failed, returning the observed availability
+            # lets analysis finish classification before the owner raises the
+            # retained control failure.  Returning False here would manufacture
+            # analysis indeterminacy from a local status-publication defect.
             return available
 
     async def wait_before_analysis_retry(self) -> bool:
@@ -146,8 +160,9 @@ class SelectedJobControl:
 
     async def wait_before_attempt_observation(self) -> bool:
         try:
-            # None makes this a delay, not a stop-aware admission wait. An
-            # already-started Attempt remains owned throughout graceful drain.
+            # ``None`` makes this a delay rather than a graceful-stop-aware
+            # admission wait.  Once an Attempt has started, graceful drain must
+            # not abandon its ownership campaign.
             return not await call_provider_pace(
                 self.pace,
                 None,
