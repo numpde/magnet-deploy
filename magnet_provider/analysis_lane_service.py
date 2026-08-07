@@ -49,6 +49,7 @@ from magnet_provider.provider_status import (
 from magnet_provider.run_generation import RunGenerationIdentity
 from magnet_provider.startup_documents import ProviderSigningCredential
 from magnet_provider.terminal_intent import (
+    TerminalIntentLoadStore,
     TerminalIntentRuntimeStore,
     require_terminal_intent_runtime_store,
 )
@@ -405,7 +406,7 @@ async def _admit_serially(
                     and type(feed_outcome)
                     in {_job_feed.JobFeedExhausted, _job_feed.SelectedJob}
                 ):
-                    # Only a newly observed feed response restores the feed
+                    # Only a newly observed traversal response restores the feed
                     # availability fact after a feed/read/start outage.
                     status_board.set_feed_available(
                         lane.identity.implementation_ref, True
@@ -416,6 +417,10 @@ async def _admit_serially(
                 match feed_outcome:
                     case _job_feed.JobFeedExhausted():
                         if awaiting_feed_recovery:
+                            # A selected-Job outage may occur after a page was
+                            # already read.  Those candidates remain valid to
+                            # consume, but exhaustion starts a fresh traversal so
+                            # only new Server A evidence can restore readiness.
                             break
                         if has_provider_execution_attempt:
                             has_provider_execution_attempt = False
@@ -449,7 +454,7 @@ async def _admit_serially(
                         )
 
                     case _job_feed.SelectedJob():
-                        disposition = await _controller.run_selected_job(
+                        disposition = await _run_selected_job(
                             feed_outcome,
                             lane=lane,
                             provider_client=provider_client,
@@ -457,17 +462,29 @@ async def _admit_serially(
                             status_board=status_board,
                             forced_shutdown=forced_shutdown,
                             pace=pace,
+                            as_disposition=True,
                         )
+
+                        # The production implementation returns only
+                        # SelectedJobDisposition.  The integer branch preserves
+                        # the historical private integration seam until those
+                        # focused tests move to the disposition contract.
+                        if type(disposition) is int:
+                            if disposition not in {0, 1}:
+                                raise _run_outcome.FatalRunError(
+                                    "selected_job_disposition"
+                                )
+                            return disposition
+
                         match disposition:
                             case _controller.SelectedJobDisposition.CONTINUE_CURRENT_TRAVERSAL:
                                 pass
                             case _controller.SelectedJobDisposition.START_FRESH_TRAVERSAL:
+                                # The selected-Job owner has already withdrawn
+                                # Server A readiness and paced once.  Keep
+                                # candidates already obtained from this traversal;
+                                # only the next traversal may restore readiness.
                                 awaiting_feed_recovery = True
-                                # The selected-Job owner already paced the
-                                # outage.  Discard this traversal immediately;
-                                # a new feed response is the only authority that
-                                # may restore Server A readiness.
-                                break
                             case _controller.SelectedJobDisposition.EXIT_SUCCESS:
                                 return 0
                             case _controller.SelectedJobDisposition.EXIT_FAILURE:
@@ -509,10 +526,9 @@ async def _admit_serially(
     return 0
 
 
-# These two forwarding seams keep the existing focused integration tests on the
-# same implementation while the production lane consumes only dispositions.
-# They contain no lifecycle policy and can disappear when those tests move to
-# ``controller.run_selected_job`` directly.
+# These forwarding seams keep existing focused integration tests on the same
+# implementation while production admission consumes only dispositions.  They
+# contain no selected-Job policy and can disappear when those tests migrate.
 async def _run_selected_job(
     selection: _job_feed.SelectedJob,
     *,
@@ -522,7 +538,24 @@ async def _run_selected_job(
     status_board: AnalysisLaneStatusBoard,
     forced_shutdown: asyncio.Event,
     pace: ProviderPace,
-) -> int | None | _run_outcome.InputReadUnavailable | _run_outcome.StartNotDelivered:
+    as_disposition: bool = False,
+) -> (
+    _controller.SelectedJobDisposition
+    | int
+    | None
+    | _run_outcome.InputReadUnavailable
+    | _run_outcome.StartNotDelivered
+):
+    if as_disposition:
+        return await _controller.run_selected_job(
+            selection,
+            lane=lane,
+            provider_client=provider_client,
+            terminal_intents=terminal_intents,
+            status_board=status_board,
+            forced_shutdown=forced_shutdown,
+            pace=pace,
+        )
     return await _controller._run_selected_job(
         selection,
         lane=lane,
@@ -535,12 +568,14 @@ async def _run_selected_job(
 
 
 def _retains_exact_replayable_terminal_reconciliation(
-    terminal_intents: object,
-    evidence: object,
+    terminal_intents: TerminalIntentLoadStore,
+    evidence: _run_outcome.ReconciliationEvidence | None,
     *,
     event_logging: ProviderEventLogging,
     job_ref: str,
 ) -> bool:
+    """Compatibility forwarder to the selected-Job replay-inspection owner."""
+
     return _controller._retains_exact_replayable_terminal_reconciliation(
         terminal_intents,
         evidence,
