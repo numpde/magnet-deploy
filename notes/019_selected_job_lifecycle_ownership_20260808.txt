@@ -1,0 +1,160 @@
+Selected-Job lifecycle ownership
+================================
+
+Status: implementation design established on agent/selected-job-lifecycle
+Date: 2026-08-08
+
+Purpose
+-------
+
+Make one component authoritative for the complete meaning of processing one
+selected Job.  The lane service owns feed traversal; it must not also interpret
+Attempt, analysis, terminal-delivery, or reconciliation outcomes.
+
+The previous shape split one state machine across two modules.  ``run_one``
+classified detailed lifecycle facts, while ``analysis_lane_service`` combined
+those facts with callback failures, forced-shutdown state, durable terminal
+state, health publication, pacing, and hold policy.  A change was therefore
+correct only when both modules evolved in lock-step.
+
+The new production boundary is:
+
+    feed traversal
+        |
+        v
+    controller.run_selected_job(...)
+        |
+        +-- input read and pre-start readiness
+        +-- Attempt start and replay/ambiguity handling
+        +-- analysis versus cancellation observation
+        +-- terminal retention/delivery
+        +-- reconciliation and hold projection
+        +-- deferred control-failure precedence
+        +-- forced-shutdown replay proof
+        +-- post-terminal readiness
+        |
+        v
+    SelectedJobDisposition
+
+The lane sees only:
+
+    CONTINUE_CURRENT_TRAVERSAL
+    START_FRESH_TRAVERSAL
+    EXIT_SUCCESS
+    EXIT_FAILURE
+
+Those are feed-level facts.  Everything more detailed is consumed by the
+selected-Job owner before control returns to the feed loop.
+
+Effect boundaries
+-----------------
+
+The lifecycle has three monotone effect epochs.  These are the reason for the
+ownership boundary; they are not merely organizational labels.
+
+1. Before Attempt start
+
+   No Attempt mutation is known to have committed.  Processor recovery may wait
+   here, and after recovery the lifecycle rereads Job input before another start
+   decision.  Decoded private input is not retained across an unbounded
+   readiness wait.
+
+   A start delivery proven not committed may return to feed-driven admission.
+   A start that may have committed cannot be retried as fresh work and therefore
+   requires reconciliation.
+
+2. After a fresh Attempt start
+
+   This process owns one live Attempt.  It may not return to fresh feed
+   admission merely because graceful shutdown was requested or an analysis
+   dependency is unavailable.  Analysis retry is allowed only inside the same
+   immutable Attempt while authoritative Attempt observation remains active.
+
+   The analysis and observer tasks are joined before the lifecycle advances, so
+   there is no detached child whose effects outlive its owner.
+
+3. After exact terminal intent retention
+
+   The complete/fail command is now durable replay authority.  Redelivery may
+   repeat only those exact retained bytes.  Forced process cutoff may exit with
+   the obligation unresolved only when the retained record is proven to match
+   the reconciliation evidence that replacement will replay.
+
+Processor readiness
+-------------------
+
+There are deliberately two different readiness checks:
+
+* ``analysis_processor_readiness.wait_for_processor_ready`` is an operational
+  campaign.  It publishes health and may pace until the processor recovers.
+* ``run_one`` performs an immediate readiness check immediately before
+  ``start_attempt``.  That is the last reversible gate before the remote
+  mutation and cannot be replaced by an earlier health observation.
+
+The two checks prove different facts and must not be collapsed.
+
+Deferred control failures
+-------------------------
+
+``SelectedJobControl`` may retain a process-local failure while the Attempt
+transition reaches a safer classification.  For example, a status-publication
+failure must not necessarily prevent an already-decided terminal mutation from
+being classified.
+
+The important rule is that this retained failure is private to the selected-Job
+owner.  It is no longer a second result channel interpreted by the lane service.
+The selected-Job owner applies the existing precedence, reports any safe
+reconciliation evidence, and only then surfaces the control failure.
+
+Fresh feed traversal after selected-Job Server A outage
+-------------------------------------------------------
+
+Input-read unavailability and a start delivery proven not committed withdraw
+Server A readiness and pace once.  The selected-Job owner then returns
+``START_FRESH_TRAVERSAL``.  The lane discards the current traversal immediately.
+Only a response from a newly started feed traversal may restore the feed
+availability fact.
+
+This prevents a stale traversal from being used as evidence that Server A has
+recovered.
+
+Startup terminal recovery remains separate
+------------------------------------------
+
+Startup recovery begins with a durable terminal obligation before processor
+activation and before a selected Job exists in the live lane.  It therefore
+remains a separate lifecycle owner.  It shares terminal-delivery mechanics,
+reconciliation evidence, hold projection, and status projection, but it does
+not share the selected-Job state machine.
+
+Compatibility test seams
+------------------------
+
+The existing phase-level integration tests call ``controller.run_one`` directly,
+and lane-service tests import two private helpers.  Production no longer uses
+those helpers as lifecycle boundaries.  ``analysis_lane_service`` retains only
+zero-policy forwarders so the existing tests exercise the same implementation
+while the test suite is migrated incrementally.
+
+These forwarders must never acquire lifecycle logic.  The repository posture
+checks enforce that ``_admit_serially`` consumes only
+``run_selected_job``/``SelectedJobDisposition`` and that
+``SelectedJobControl`` is constructed by the selected-Job owner, not the lane
+service.
+
+Non-goals
+---------
+
+This change does not add:
+
+* concurrent Job admission;
+* a generic state-machine framework;
+* a callback registry or dependency bag;
+* new retry policy;
+* new terminal persistence;
+* Attempt takeover or lease semantics;
+* a unified startup/live recovery workflow.
+
+The goal is narrower: make the correctness proof for one selected Job local,
+while preserving the existing lower-level mechanisms and their safety
+contracts.
