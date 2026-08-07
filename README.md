@@ -28,19 +28,20 @@ make provider/image/build
 make provider/credential/install DEPLOYMENT=localhost
 ```
 
-The installer discovers API-issued starter credentials from
-`~/repos/nmr-api-v1` by default, validates them with the provider's production
-parser from the exact input-matched provider image, and prompts if more than one
-is compatible. Use `PROFILE` and `PROVIDER_REF` for unattended selection, plus
+The installer discovers API-issued provider credentials under
+`~/repos/nmr-api-v1/secrets/<profile>/providers/<provider-id>/` by default,
+validates each `signing.private.json` with the provider's production parser from
+the exact input-matched provider image, and prompts if more than one is
+compatible. Use `PROFILE` and `PROVIDER_REF` for unattended selection, plus
 `CREDENTIAL_REF` when one provider has multiple issued artifacts. Use
 `NMR_API_V1_DIR` when the sibling checkout is elsewhere. A different installed
 credential is never replaced silently.
 
-Do not copy the aggregate `providers.registration.json` or API runtime secrets:
-the former is imported by the API and the latter never belong in the provider.
-Interpreter credentials are separate: copy the initialized deployment's
-`00-remote.toml.example` to an ignored `*.toml` file in the same directory and
-fill in one usable endpoint under
+Do not copy the sibling provider `registration.json` or API runtime secrets into
+Magnet: the former is imported by the API authority and the latter never belong
+in the provider. Interpreter credentials are separate: copy the initialized
+deployment's `00-remote.toml.example` to an ignored `*.toml` file in the same
+directory and fill in one usable endpoint under
 `secrets/deployments/localhost/implementations/e01/openai-chat-completions.d/`.
 
 Under `config/deployments/localhost/`, review `provider.toml`,
