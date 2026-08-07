@@ -11,6 +11,7 @@ from magnet_provider.canonical_json import (
     canonical_json_bytes,
     parse_canonical_json_bytes,
 )
+from magnet_provider.provider_http_contract import PROVIDER_HTTP_CONTRACT_ID
 
 
 SCHEMA_SOURCE_DIRECTORY = Path("nmr_api/provider/schemas")
@@ -89,6 +90,7 @@ def render(*, source_root: Path, output_parent: Path, source_revision: str) -> P
     )
 
     manifest = {
+        "provider_http_contract_id": PROVIDER_HTTP_CONTRACT_ID,
         "route_facts": route_facts,
         "schema_id": "magnet.upstream.nmr_api_v1.v1",
         "schemas": entries,
@@ -117,7 +119,7 @@ def _render_route_facts(
     openapi = parse_canonical_json_bytes(raw_openapi[:-1])
     if (
         type(openapi) is not dict
-        or openapi.get("x-nmr-contract-id") != "nmr.provider.http.v1"
+        or openapi.get("x-nmr-contract-id") != PROVIDER_HTTP_CONTRACT_ID
     ):
         raise ValueError("upstream provider OpenAPI identity has drifted")
     operations = _operations_by_name(openapi)
