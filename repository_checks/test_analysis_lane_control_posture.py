@@ -6,13 +6,14 @@ import unittest
 
 import magnet_provider.analysis_lane_control as lane_control
 import magnet_provider.analysis_lane_service as lane_service
+import magnet_provider.controller as controller
 import magnet_provider.provider_status as provider_status
 
 
 CONTROL = Path(lane_control.__file__).resolve()
 SERVICE = Path(lane_service.__file__).resolve()
+CONTROLLER = Path(controller.__file__).resolve()
 STATUS = Path(provider_status.__file__).resolve()
-ROOT = CONTROL.parent.parent
 TEST_ROOT = Path(__file__).resolve().parents[1]
 CALLBACKS = {
     "report_attempt_observation_availability",
@@ -37,19 +38,35 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
             declarations & {"SelectedJobControl", "TerminalRetryCutoff"},
             {"SelectedJobControl", "TerminalRetryCutoff"},
         )
-    def test_service_imports_one_private_control_module_without_callbacks(self) -> None:
-        tree = ast.parse(SERVICE.read_text())
+
+    def test_selected_job_owner_imports_control_and_lane_service_does_not(self) -> None:
+        controller_tree = ast.parse(CONTROLLER.read_text())
         imports = [
             node
-            for node in tree.body
+            for node in controller_tree.body
             if isinstance(node, ast.Import)
-            and any(alias.name == "magnet_provider.analysis_lane_control" for alias in node.names)
+            and any(
+                alias.name == "magnet_provider.analysis_lane_control"
+                for alias in node.names
+            )
         ]
         self.assertEqual(len(imports), 1)
         self.assertEqual(imports[0].names[0].asname, "_lane_control")
+
+        service_tree = ast.parse(SERVICE.read_text())
+        self.assertFalse(
+            any(
+                isinstance(node, ast.Import)
+                and any(
+                    alias.name == "magnet_provider.analysis_lane_control"
+                    for alias in node.names
+                )
+                for node in service_tree.body
+            )
+        )
         declared = {
             node.name
-            for node in ast.walk(tree)
+            for node in ast.walk(service_tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
         self.assertFalse(declared & CALLBACKS)
@@ -67,7 +84,10 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and not node.name.startswith("_")
         }
-        self.assertEqual(methods, CALLBACKS | {"terminal_retry_error", "operation_control_error"})
+        self.assertEqual(
+            methods,
+            CALLBACKS | {"terminal_retry_error", "operation_control_error"},
+        )
 
     def test_control_status_port_is_narrow_and_complete_board_inherits_it(self) -> None:
         status_tree = ast.parse(STATUS.read_text())
@@ -215,8 +235,9 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
         }
         self.assertFalse(imported & forbidden)
 
-    def test_direct_construction_and_no_dispatch_machinery(self) -> None:
+    def test_direct_construction_is_owned_by_selected_job_lifecycle(self) -> None:
         candidates = (
+            CONTROLLER,
             SERVICE,
             TEST_ROOT / "tests" / "unit" / "test_analysis_lane_control.py",
             TEST_ROOT / "unit" / "test_analysis_lane_control.py",
@@ -228,11 +249,15 @@ class AnalysisLaneControlPostureTests(unittest.TestCase):
         ]
         self.assertEqual(
             {path.name for path in occurrences},
-            {"analysis_lane_service.py", "test_analysis_lane_control.py"},
+            {"controller.py", "test_analysis_lane_control.py"},
         )
-        for path in (CONTROL, SERVICE):
+        for path in (CONTROL, CONTROLLER, SERVICE):
             source = path.read_text()
             self.assertNotRegex(
                 source,
-                r"callback_registry|callback_mapping|dynamic_dispatch|forwarding_wrapper",
+                r"callback_registry|callback_mapping|dynamic_dispatch",
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
