@@ -180,8 +180,8 @@ def _route_fact(
     schemas: dict[str, dict[str, object]],
 ) -> dict[str, object]:
     method, raw_path, document = operation
-    request_schema_id, request_content_type, request_schema_ids = _request_facts(
-        document
+    preferred_request_schema_id, request_content_type, request_schema_ids = (
+        _request_facts(document)
     )
     response_schema_id = _required_text(document, "x-nmr-response-schema-id")
     maximum_response_body = _positive_int(document, "x-nmr-max-response-bytes")
@@ -212,20 +212,48 @@ def _route_fact(
         raise ValueError(f"upstream {route_name} responses have drifted") from None
     if any(status < 400 or status > 599 for status in problem_statuses):
         raise ValueError(f"upstream {route_name} responses have drifted")
+    problem_types_by_status = {
+        str(status): _problem_type(responses[str(status)])
+        for status in problem_statuses
+    }
     return {
         "max_response_body_bytes": maximum_response_body,
         "method": method,
+        "preferred_request_schema_id": preferred_request_schema_id,
         "problem_statuses": problem_statuses,
+        "problem_types_by_status": problem_types_by_status,
         "query_parameters": query_parameters,
         "raw_path": raw_path,
         "request_content_type": request_content_type,
-        "request_schema_id": request_schema_id,
+        "request_schema_ids": list(request_schema_ids),
         "requires_content_digest": requires_content_digest,
         "response_cache_control": response_cache_control,
         "response_content_type": response_content_type,
         "response_schema_id": response_schema_id,
         "route_name": route_name,
     }
+
+
+def _problem_type(response: object) -> str:
+    if type(response) is not dict:
+        raise ValueError("upstream problem response has drifted")
+    content = response.get("content")
+    if type(content) is not dict or set(content) != {"application/problem+json"}:
+        raise ValueError("upstream problem response has drifted")
+    media = content["application/problem+json"]
+    if type(media) is not dict or type(media.get("schema")) is not dict:
+        raise ValueError("upstream problem response has drifted")
+    schema = media["schema"]
+    assert isinstance(schema, dict)
+    properties = schema.get("properties")
+    if type(properties) is not dict or type(properties.get("type")) is not dict:
+        raise ValueError("upstream problem response has drifted")
+    type_schema = properties["type"]
+    assert isinstance(type_schema, dict)
+    problem_type = type_schema.get("const")
+    if type(problem_type) is not str or not problem_type:
+        raise ValueError("upstream problem response has drifted")
+    return problem_type
 
 
 def _query_parameters(operation: dict[str, object]) -> list[dict[str, object]]:
@@ -267,7 +295,7 @@ def _query_parameters(operation: dict[str, object]) -> list[dict[str, object]]:
 def _request_facts(
     operation: dict[str, object],
 ) -> tuple[str | None, str | None, tuple[str, ...]]:
-    """Validate one published request form and project its selected schema."""
+    """Validate one published request family and retain all admitted identities."""
 
     singular_field = "x-nmr-request-schema-id"
     plural_field = "x-nmr-request-schema-ids"
