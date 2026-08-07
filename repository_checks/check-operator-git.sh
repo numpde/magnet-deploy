@@ -29,11 +29,29 @@ git -C "$checkout" \
 readonly present_revision="$(git -C "$checkout" rev-parse HEAD)"
 readonly missing_revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
-# A locally available pin is silent and requires no remote.
+# A locally available pin is silent and requires no remote. `checkout` is
+# deliberately readonly: sourced libraries must not collide with caller scope.
 require_pinned_git_revision fixture "$checkout" "$present_revision" origin main \
     2> "$work/present.err" || fail 'available pinned revision was rejected'
 [[ ! -s "$work/present.err" ]] ||
     fail 'available pinned revision emitted an operator diagnostic'
+
+# A configured remediation remote is optional. Missing configuration should
+# explain how to inspect remotes rather than printing a doomed fetch command.
+set +e
+require_pinned_git_revision nmr-api-v1 "$checkout" "$missing_revision" origin main \
+    > "$work/no-remote.out" 2> "$work/no-remote.err"
+status=$?
+set -e
+[[ "$status" == 2 ]] || fail "missing remediation remote returned status $status"
+grep -Fqx "The expected Git remote 'origin' is not configured in that checkout." \
+    "$work/no-remote.err" || fail 'missing remote did not identify the configuration problem'
+printf -v quoted_checkout '%q' "$checkout"
+grep -Fqx "  git -C $quoted_checkout remote -v" "$work/no-remote.err" ||
+    fail 'missing remote did not print the inspection command'
+if grep -Fq 'fatal:' "$work/no-remote.err"; then
+    fail 'missing remote leaked a raw Git fatal diagnostic'
+fi
 
 git -C "$checkout" remote add origin https://example.invalid/numpde/fixture.git
 set +e
@@ -47,11 +65,38 @@ grep -Fqx 'Pinned nmr-api-v1 revision is not available in the selected checkout.
     "$work/missing.err" || fail 'missing revision did not identify the failed precondition'
 grep -Fqx 'This operation is intentionally networkless and will not fetch sibling repositories automatically.' \
     "$work/missing.err" || fail 'missing revision did not explain network posture'
-printf -v quoted_checkout '%q' "$checkout"
 grep -Fqx "  git -C $quoted_checkout fetch origin main" "$work/missing.err" ||
     fail 'missing revision did not print the copy-pasteable fetch command'
 if grep -Fq 'fatal:' "$work/missing.err"; then
     fail 'missing revision leaked a raw Git fatal diagnostic'
+fi
+
+# A shallow sibling often has the expected remote but not the pinned history.
+printf '%s\n' second >> "$checkout/fixture.txt"
+git -C "$checkout" add fixture.txt
+git -C "$checkout" \
+    -c user.name='Magnet check' \
+    -c user.email='magnet-check@example.invalid' \
+    commit -qm 'second fixture commit'
+readonly shallow_checkout="$work/shallow sibling"
+git clone -q --depth 1 "file://$checkout" "$shallow_checkout"
+if git -C "$shallow_checkout" cat-file -e "$present_revision^{commit}" \
+    >/dev/null 2>&1; then
+    fail 'shallow fixture unexpectedly contains the older pinned revision'
+fi
+set +e
+require_pinned_git_revision fixture "$shallow_checkout" "$present_revision" origin main \
+    > "$work/shallow.out" 2> "$work/shallow.err"
+status=$?
+set -e
+[[ "$status" == 2 ]] || fail "shallow missing revision returned status $status"
+printf -v quoted_shallow_checkout '%q' "$shallow_checkout"
+grep -Fqx 'This checkout is shallow. If the revision is still unavailable after that fetch:' \
+    "$work/shallow.err" || fail 'shallow checkout did not explain its history limitation'
+grep -Fqx "  git -C $quoted_shallow_checkout fetch --unshallow origin" \
+    "$work/shallow.err" || fail 'shallow checkout did not print the unshallow command'
+if grep -Fq 'fatal:' "$work/shallow.err"; then
+    fail 'shallow checkout leaked a raw Git fatal diagnostic'
 fi
 
 mkdir "$work/not-git"
@@ -77,6 +122,20 @@ grep -Fqx 'magnet checkout directory is unavailable.' "$work/absent.err" ||
     fail 'absent checkout did not identify the missing directory'
 if grep -Fq 'fatal:' "$work/absent.err"; then
     fail 'absent checkout leaked a raw Git fatal diagnostic'
+fi
+
+set +e
+require_pinned_git_revision fixture "$checkout" not-a-commit origin main \
+    > "$work/malformed.out" 2> "$work/malformed.err"
+status=$?
+set -e
+[[ "$status" == 2 ]] || fail "malformed pin returned status $status"
+grep -Fqx 'Pinned fixture revision is not one full lowercase Git commit ID.' \
+    "$work/malformed.err" || fail 'malformed pin did not identify repository configuration error'
+grep -Fqx 'This is a repository configuration error; update the reviewed pin before retrying.' \
+    "$work/malformed.err" || fail 'malformed pin did not give repository-maintainer remediation'
+if grep -Fq 'fatal:' "$work/malformed.err"; then
+    fail 'malformed pin leaked a raw Git fatal diagnostic'
 fi
 
 printf '%s\n' 'operator Git diagnostics are actionable'
