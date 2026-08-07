@@ -1,4 +1,4 @@
-"""Keep Attempt observation singular and independent of its consumers."""
+"""Keep Attempt observation singular across deployed provider runtime code."""
 
 from __future__ import annotations
 
@@ -13,6 +13,13 @@ import magnet_provider_products.default as default_product
 _PROVIDER_ROOT = Path(magnet_provider.__file__).resolve().parent
 _PRODUCT_ROOT = Path(default_product.__file__).resolve().parent
 _REVIEWED_ROOT = Path("/reviewed-root")
+_MODEL_PROVIDER_RUNTIME_ROOTS = tuple(
+    sorted(
+        (_REVIEWED_ROOT / "models").glob(
+            "*/provider/magnet_provider_bindings"
+        )
+    )
+)
 _OBSERVATION_NAMES = frozenset(
     {
         "AttemptObservationAvailability",
@@ -34,9 +41,28 @@ _ALLOWED_OBSERVATION_DEPENDENCIES = frozenset(
 
 
 class AttemptObservationPostureTests(unittest.TestCase):
+    def test_runtime_source_scope_is_provider_owned(self) -> None:
+        labels = tuple(
+            _source_label(source) for source in _provider_runtime_sources()
+        )
+        model_labels = tuple(
+            label for label in labels if label.startswith("models/")
+        )
+
+        self.assertTrue(model_labels)
+        self.assertTrue(
+            all(
+                "/provider/magnet_provider_bindings/" in f"/{label}"
+                for label in model_labels
+            )
+        )
+        self.assertFalse(
+            any("/proof/" in f"/{label}/" for label in labels)
+        )
+
     def test_observation_values_have_one_declaration_owner(self) -> None:
         declarations = {name: [] for name in _OBSERVATION_NAMES}
-        for source in _production_sources():
+        for source in _provider_runtime_sources():
             for node in _parse(source).body:
                 name = _declaration_name(node)
                 if name in declarations:
@@ -113,7 +139,7 @@ class AttemptObservationPostureTests(unittest.TestCase):
 
     def test_attempt_snapshot_has_one_production_reader(self) -> None:
         readers = []
-        for source in _production_sources():
+        for source in _provider_runtime_sources():
             tree = _parse(source)
             if any(
                 isinstance(node, ast.Call)
@@ -127,7 +153,7 @@ class AttemptObservationPostureTests(unittest.TestCase):
 
     def test_attempt_response_parsing_has_one_campaign_consumer(self) -> None:
         consumers = []
-        for source in _production_sources():
+        for source in _provider_runtime_sources():
             tree = _parse(source)
             if any(
                 isinstance(node, ast.Call)
@@ -141,7 +167,7 @@ class AttemptObservationPostureTests(unittest.TestCase):
 
     def test_snapshot_lifecycle_interpretation_has_one_owner(self) -> None:
         interpreters = []
-        for source in _production_sources():
+        for source in _provider_runtime_sources():
             if source == _PROVIDER_ROOT / "attempt_read.py":
                 continue
             tree = _parse(source)
@@ -186,16 +212,19 @@ def _parse(path: Path) -> ast.Module:
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
-def _production_sources() -> tuple[Path, ...]:
-    return tuple(
-        sorted(
-            (
-                *_PROVIDER_ROOT.glob("*.py"),
-                *(_REVIEWED_ROOT / "models").glob("**/*.py"),
-                *_PRODUCT_ROOT.glob("*.py"),
-            )
-        )
-    )
+def _provider_runtime_sources() -> tuple[Path, ...]:
+    # Model proof fixtures are executed only by the disposable test image and
+    # may deliberately call production validators to prove authored peer
+    # responses. Runtime ownership is enforced across the provider package,
+    # selected product package, and model provider-binding packages that enter
+    # the deployable provider image.
+    sources = [
+        *_PROVIDER_ROOT.glob("*.py"),
+        *_PRODUCT_ROOT.glob("*.py"),
+    ]
+    for root in _MODEL_PROVIDER_RUNTIME_ROOTS:
+        sources.extend(root.glob("**/*.py"))
+    return tuple(sorted(sources))
 
 
 def _source_label(source: Path) -> str:
