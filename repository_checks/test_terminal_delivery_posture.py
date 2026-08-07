@@ -64,7 +64,6 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
                 name = _declaration_name(node)
                 if name in declarations:
                     declarations[name].append(source.name)
-
         self.assertEqual(
             declarations,
             {name: ["terminal_delivery.py"] for name in _PUBLIC_NAMES},
@@ -79,8 +78,8 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
         }
         self.assertTrue(_MOVED_CONTROLLER_HELPERS.isdisjoint(declared))
 
-    def test_consumers_import_one_private_module_owner(self) -> None:
-        for module_name in ("controller.py", "analysis_lane_service.py"):
+    def test_lifecycle_owners_import_one_private_delivery_module(self) -> None:
+        for module_name in ("controller.py", "analysis_lane_recovery.py"):
             tree = _parse(_PROVIDER_ROOT / module_name)
             imports = {
                 alias.name: alias.asname
@@ -94,16 +93,10 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
                     "_terminal_delivery",
                 )
 
-    def test_lane_service_uses_controller_only_for_run_one(self) -> None:
-        tree = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
-        controller_attributes = {
-            node.attr
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "_controller"
-        }
-        self.assertEqual(controller_attributes, {"run_one"})
+        lane_imports = _imported_modules(
+            _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
+        )
+        self.assertNotIn("magnet_provider.terminal_delivery", lane_imports)
 
     def test_terminal_response_parsing_has_one_production_owner(self) -> None:
         for parser in (
@@ -174,7 +167,7 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
         self.assertEqual(imported, _ALLOWED_DEPENDENCIES)
         self.assertTrue(_FORBIDDEN_DEPENDENCIES.isdisjoint(imported))
 
-    def test_no_compatibility_reexport_or_forwarder(self) -> None:
+    def test_no_compatibility_reexport_of_delivery_surface(self) -> None:
         controller = _parse(_PROVIDER_ROOT / "controller.py")
         lane_service = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
         for tree in (controller, lane_service):
@@ -264,8 +257,8 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             )
         )
 
-    def test_replayability_predicate_has_one_owner_and_delegates_construction(self) -> None:
-        lane_service = _parse(_PROVIDER_ROOT / "analysis_lane_service.py")
+    def test_replayability_predicate_is_consumed_by_selected_job_owner(self) -> None:
+        controller = _parse(_PROVIDER_ROOT / "controller.py")
         terminal_delivery = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
         declarations = [
             source.name
@@ -277,21 +270,27 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
             )
         ]
         self.assertEqual(declarations, ["terminal_delivery.py"])
-        self.assertTrue(
-            any(
-                isinstance(node, ast.FunctionDef)
-                and node.name == "terminal_intent_matches_replayable_reconciliation"
-                for node in terminal_delivery.body
-            )
-        )
-        service_attrs = {
+
+        controller_attrs = {
             node.attr
-            for node in ast.walk(lane_service)
+            for node in ast.walk(controller)
             if isinstance(node, ast.Attribute)
             and isinstance(node.value, ast.Name)
             and node.value.id == "_terminal_delivery"
         }
-        self.assertIn("terminal_intent_matches_replayable_reconciliation", service_attrs)
+        self.assertIn(
+            "terminal_intent_matches_replayable_reconciliation",
+            controller_attrs,
+        )
+        lane_attrs = {
+            node.attr
+            for node in ast.walk(_parse(_PROVIDER_ROOT / "analysis_lane_service.py"))
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "_terminal_delivery"
+        }
+        self.assertEqual(lane_attrs, set())
+
         predicate = next(
             node
             for node in terminal_delivery.body
