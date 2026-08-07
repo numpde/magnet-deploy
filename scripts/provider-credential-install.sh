@@ -195,24 +195,31 @@ declare -a candidate_credentials=()
 declare -A identity_sources=()
 inspected_candidates=0
 candidate_inventory="$(
-    find -P "$credential_root" -mindepth 3 -maxdepth 3 -type f \
-        -path '*/starter-provider-api-credentials/provider-*.signing.private.json' \
+    find -P "$credential_root" -mindepth 4 -maxdepth 4 -type f \
+        -path '*/providers/*/signing.private.json' \
         -print | sort
 )" || fail "Cannot inspect provider credentials under $credential_root."
 while IFS= read -r candidate; do
     [[ -n "$candidate" ]] || continue
     relative=${candidate#"$credential_root"/}
     candidate_profile=${relative%%/*}
+    candidate_tail=${relative#*/}
     [[ "$candidate_profile" =~ ^[a-z][a-z0-9-]{0,31}$ ]] || continue
+    [[ "$candidate_tail" == providers/*/signing.private.json ]] || continue
+    candidate_provider_id=${candidate_tail#providers/}
+    candidate_provider_id=${candidate_provider_id%/signing.private.json}
+    [[ -n "$candidate_provider_id" && "$candidate_provider_id" != */* ]] || continue
     [[ -z "$profile" || "$candidate_profile" == "$profile" ]] || continue
     ((inspected_candidates += 1))
     (( inspected_candidates <= 32 )) || fail \
         'More than 32 provider credential candidates match the selected profile.' \
-        'Remove obsolete starter artifacts or choose a narrower NMR API checkout.'
+        'Remove obsolete provider artifacts or choose a narrower NMR API checkout.'
     identity="$(inspect_credential "$candidate")"
     IFS=$'\t' read -r parsed_profile parsed_provider parsed_credential <<< "$identity"
     [[ "$parsed_profile" == "$candidate_profile" ]] || fail \
         "Credential profile $parsed_profile does not match source directory $candidate_profile: $candidate"
+    [[ "$parsed_provider" == "provider:$candidate_provider_id" ]] || fail \
+        "Credential provider $parsed_provider does not match source directory provider:$candidate_provider_id: $candidate"
     [[ -z "$provider_ref" || "$parsed_provider" == "$provider_ref" ]] || continue
     [[ -z "$credential_ref" || "$parsed_credential" == "$credential_ref" ]] || continue
     if [[ -v "identity_sources[$identity]" ]]; then
@@ -221,7 +228,7 @@ while IFS= read -r candidate; do
         fi
         fail \
             "Multiple API credential artifacts claim the same identity: $parsed_credential" \
-            'Retire the obsolete starter artifact before installing either file.'
+            'Retire the obsolete provider artifact before installing either file.'
     fi
     identity_sources[$identity]=$candidate
     candidate_paths+=("$candidate")
@@ -233,7 +240,7 @@ done <<< "$candidate_inventory"
 if (( ${#candidate_paths[@]} == 0 )); then
     fail \
         "No compatible provider credential was found under $credential_root." \
-        'Create the API-owned starter credentials or correct PROFILE, PROVIDER_REF, or CREDENTIAL_REF, then retry.'
+        'Create the API-owned provider credentials or correct PROFILE, PROVIDER_REF, or CREDENTIAL_REF, then retry.'
 fi
 selected=0
 if (( ${#candidate_paths[@]} > 1 )); then

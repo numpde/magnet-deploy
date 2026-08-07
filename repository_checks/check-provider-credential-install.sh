@@ -67,9 +67,9 @@ revision="$(git -C "$checkout" rev-parse HEAD)"
 mkdir -p \
     "$checkout/config/deployments/local" \
     "$checkout/secrets/deployments/local" \
-    "$api_checkout/secrets/run/starter-provider-api-credentials"
+    "$api_checkout/secrets/run/providers/fw-a"
 printf '%s\n' 'config' > "$checkout/config/deployments/local/provider.toml"
-candidate="$api_checkout/secrets/run/starter-provider-api-credentials/provider-fw.signing.private.json"
+candidate="$api_checkout/secrets/run/providers/fw-a/signing.private.json"
 printf '%s\n' 'first credential' > "$candidate"
 destination_directory="$checkout/secrets/deployments/local"
 destination="$destination_directory/provider.signing.private.json"
@@ -145,17 +145,18 @@ cmp -s -- "$candidate" "$destination" ||
     fail 'authorized credential replacement retained a staging file'
 replaced_stat="$(stat -c '%i %y %z' -- "$destination")"
 
-second_candidate="${candidate%/*}/provider-fw-rotation.signing.private.json"
-printf '%s\n' 'second compatible credential' > "$second_candidate"
-if setsid --wait "$installer" </dev/null > "$work/duplicate.out" 2> "$work/duplicate.err"; then
-    fail 'duplicate credential identities were selected'
+mkdir -p "$api_checkout/secrets/run/providers/fw-b"
+mismatched_candidate="$api_checkout/secrets/run/providers/fw-b/signing.private.json"
+printf '%s\n' 'misbound credential' > "$mismatched_candidate"
+if setsid --wait "$installer" </dev/null > "$work/misbound.out" 2> "$work/misbound.err"; then
+    fail 'credential stored under the wrong provider directory was selected'
 else
     status=$?
 fi
-[[ "$status" == 2 ]] || fail "duplicate credential identity returned status $status"
-grep -Fq 'claim the same identity' "$work/duplicate.err" ||
-    fail 'duplicate credential identity did not explain the source conflict'
+[[ "$status" == 2 ]] || fail "misbound credential returned status $status"
+grep -Fq 'does not match source directory provider:fw-b' "$work/misbound.err" ||
+    fail 'misbound credential did not identify the provider-directory mismatch'
 [[ "$(stat -c '%i %y %z' -- "$destination")" == "$replaced_stat" ]] ||
-    fail 'duplicate credential identity mutated the installed inode'
+    fail 'misbound credential mutated the installed inode'
 
 printf '%s\n' 'provider credential installation transaction is coherent'
