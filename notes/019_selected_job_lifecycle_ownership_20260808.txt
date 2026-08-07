@@ -87,8 +87,8 @@ There are deliberately two different readiness checks:
 
 * ``analysis_processor_readiness.wait_for_processor_ready`` is an operational
   campaign.  It publishes health and may pace until the processor recovers.
-* ``run_one`` performs an immediate readiness check immediately before
-  ``start_attempt``.  That is the last reversible gate before the remote
+* ``run_one`` performs an immediate readiness check immediately before the
+  Attempt-start mutation.  That is the last reversible gate before the remote
   mutation and cannot be replaced by an earlier health observation.
 
 The two checks prove different facts and must not be collapsed.
@@ -106,17 +106,24 @@ owner.  It is no longer a second result channel interpreted by the lane service.
 The selected-Job owner applies the existing precedence, reports any safe
 reconciliation evidence, and only then surfaces the control failure.
 
-Fresh feed traversal after selected-Job Server A outage
--------------------------------------------------------
+Fresh feed evidence after selected-Job Server A outage
+------------------------------------------------------
 
 Input-read unavailability and a start delivery proven not committed withdraw
 Server A readiness and pace once.  The selected-Job owner then returns
-``START_FRESH_TRAVERSAL``.  The lane discards the current traversal immediately.
-Only a response from a newly started feed traversal may restore the feed
-availability fact.
+``START_FRESH_TRAVERSAL``.  This means that a fresh traversal is required before
+Server A readiness may be restored; it does not invalidate selections that were
+already obtained from the current feed response.
 
-This prevents a stale traversal from being used as evidence that Server A has
-recovered.
+The lane therefore continues consuming already-read selections from the current
+traversal.  If one of them reaches a terminal outcome and the processor is
+revalidated, feed availability remains false.  When that traversal is exhausted,
+the lane starts another traversal.  Only a newly observed feed response may
+restore the feed-availability fact.
+
+This distinction preserves two independent truths: previously read selections
+remain authoritative inputs to admission, while those old bytes are not evidence
+that Server A has recovered from a later input-read or start-delivery outage.
 
 Startup terminal recovery remains separate
 ------------------------------------------
@@ -131,16 +138,22 @@ Compatibility test seams
 ------------------------
 
 The existing phase-level integration tests call ``controller.run_one`` directly,
-and lane-service tests import two private helpers.  Production no longer uses
-those helpers as lifecycle boundaries.  ``analysis_lane_service`` retains only
-zero-policy forwarders so the existing tests exercise the same implementation
-while the test suite is migrated incrementally.
+and lane-service tests import private helpers.  Production lifecycle policy no
+longer lives in those helpers.  ``analysis_lane_service._run_selected_job`` is a
+transitional forwarding seam: direct legacy tests receive the detailed result,
+while feed admission explicitly requests the small disposition projection.
 
-These forwarders must never acquire lifecycle logic.  The repository posture
-checks enforce that ``_admit_serially`` consumes only
-``run_selected_job``/``SelectedJobDisposition`` and that
-``SelectedJobControl`` is constructed by the selected-Job owner, not the lane
-service.
+The seam must not interpret selected-Job outcomes or construct
+``SelectedJobControl``.  Its production path delegates to
+``controller.run_selected_job``; its legacy path delegates to the same
+controller-owned detailed operation.  The repository posture checks make that
+split explicit so it can be removed when the large integration suite is
+migrated without moving lifecycle policy back into the lane service.
+
+Retained terminal replay inspection has the same temporary shape.  The
+lane-service helper is only a typed compatibility forwarder.  Validation,
+loading, failure reporting, and the replayability predicate remain owned by the
+selected-Job controller.
 
 Non-goals
 ---------
