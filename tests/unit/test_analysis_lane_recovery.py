@@ -68,6 +68,7 @@ def _policy() -> AnalysisLanePolicy:
 def _intent() -> TerminalIntent:
     return TerminalIntent(
         server_a_origin="https://server-a.test",
+        provider_http_contract_id="nmr.provider.http.v1",
         provider_ref="provider:test",
         provider_attempt_key=_ATTEMPT_KEY,
         job_ref="job:test",
@@ -421,6 +422,7 @@ class AnalysisLaneRecoveryStoreTests(unittest.IsolatedAsyncioTestCase):
         intent = _intent()
         subclass = IntentSubclass(
             intent.server_a_origin,
+            intent.provider_http_contract_id,
             intent.provider_ref,
             intent.provider_attempt_key,
             intent.job_ref,

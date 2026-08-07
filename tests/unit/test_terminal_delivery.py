@@ -137,6 +137,7 @@ class _MemoryStore:
             raise self.retain_failures.pop(0)
         intent = TerminalIntent(
             server_a_origin="https://server-a.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref=PROVIDER_REF,
             provider_attempt_key=provider_attempt_key,
             job_ref=job_ref,
@@ -202,6 +203,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         for command in (_complete_command(), _fail_command()):
             intent = TerminalIntent(
                 server_a_origin="https://server-a.test",
+                provider_http_contract_id="nmr.provider.http.v1",
                 provider_ref=PROVIDER_REF,
                 provider_attempt_key=PROVIDER_ATTEMPT_KEY,
                 job_ref=JOB_REF,
@@ -233,6 +235,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         command = _complete_command()
         intent = TerminalIntent(
             server_a_origin="https://server-a.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref=PROVIDER_REF,
             provider_attempt_key=PROVIDER_ATTEMPT_KEY,
             job_ref=JOB_REF,
@@ -308,6 +311,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         command = _complete_command()
         intent = TerminalIntent(
             server_a_origin="https://server-a.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref=PROVIDER_REF,
             provider_attempt_key=PROVIDER_ATTEMPT_KEY,
             job_ref=JOB_REF,
@@ -363,6 +367,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         command = _complete_command()
         intent = TerminalIntent(
             server_a_origin="https://server-a.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref=PROVIDER_REF,
             provider_attempt_key=PROVIDER_ATTEMPT_KEY,
             job_ref=JOB_REF,
@@ -396,6 +401,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
         intent_subclass = IntentSubclass(
             "https://server-a.test",
+            "nmr.provider.http.v1",
             PROVIDER_REF,
             PROVIDER_ATTEMPT_KEY,
             JOB_REF,
@@ -454,6 +460,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
             await deliver_retained_terminal_intent(
                 TerminalIntent(
                     server_a_origin="https://server-a.test",
+                    provider_http_contract_id="nmr.provider.http.v1",
                     provider_ref=PROVIDER_REF,
                     provider_attempt_key=PROVIDER_ATTEMPT_KEY,
                     job_ref=JOB_REF,
@@ -476,6 +483,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_retained_delivery_accepts_clear_only_store(self) -> None:
         intent = TerminalIntent(
             server_a_origin="https://server-a.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref=PROVIDER_REF,
             provider_attempt_key=PROVIDER_ATTEMPT_KEY,
             job_ref=JOB_REF,
@@ -509,6 +517,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_retained_delivery_rejects_invalid_clear_before_provider_effects(self) -> None:
         intent = TerminalIntent(
             server_a_origin="https://server-a.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref=PROVIDER_REF,
             provider_attempt_key=PROVIDER_ATTEMPT_KEY,
             job_ref=JOB_REF,
@@ -533,6 +542,7 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_foreign_retirement_result_fails_closed_without_retry(self) -> None:
         intent = TerminalIntent(
             server_a_origin="https://server-a.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref=PROVIDER_REF,
             provider_attempt_key=PROVIDER_ATTEMPT_KEY,
             job_ref=JOB_REF,

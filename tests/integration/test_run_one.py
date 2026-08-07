@@ -588,6 +588,7 @@ class _MemoryTerminalIntentStore:
     ) -> TerminalIntent:
         intent = TerminalIntent(
             server_a_origin="https://server-a.test",
+            provider_http_contract_id="nmr.provider.http.v1",
             provider_ref=PROVIDER_REF,
             provider_attempt_key=provider_attempt_key,
             job_ref=job_ref,
