@@ -18,14 +18,11 @@ from magnet_provider.attempt_outcome import (
     prepare_attempt_complete,
     prepare_attempt_fail,
 )
-from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider.canonical_json import canonical_json_bytes
 from magnet_provider.provider_event_logging import ProviderEventLogging
 from magnet_provider.provider_protocol import (
     ExecutionAttemptCommitCertainty,
     ExecutionAttemptConflict,
-    ExecutionAttemptNotFound,
-    ExecutionAttemptReadUnavailable,
     ExecutionAttemptUnavailable,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
@@ -40,7 +37,6 @@ from magnet_provider.run_outcome import (
     FailReconciliationNeeded,
     InvalidCompleteResponseEvidence,
     InvalidFailResponseEvidence,
-    JobCancelled,
     StartReconciliationNeeded,
     TerminalReconciliationReason,
 )
@@ -120,18 +116,6 @@ def _fail_response(**changes: object) -> bytes:
     return canonical_json_bytes(values | changes)
 
 
-def _attempt_response(*, job_state: str) -> bytes:
-    return canonical_json_bytes(
-        {
-            "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-            "job_ref": JOB_REF,
-            "job_state": job_state,
-            "schema_id": ATTEMPT_READ_RESPONSE_SCHEMA_ID,
-            "state": "in_progress",
-        }
-    )
-
-
 class _MemoryStore:
     def __init__(self, calls: list[str]) -> None:
         self.calls = calls
@@ -181,15 +165,12 @@ class _Protocol:
         *,
         complete: tuple[object, ...] = (),
         fail: tuple[object, ...] = (),
-        reads: tuple[object, ...] = (),
     ) -> None:
         self.calls = calls
         self.complete_outcomes = list(complete)
         self.fail_outcomes = list(fail)
-        self.read_outcomes = list(reads)
         self.complete_commands: list[PreparedAttemptComplete] = []
         self.fail_commands: list[PreparedAttemptFail] = []
-        self.attempt_reads: list[str] = []
 
     async def complete_attempt(self, command: PreparedAttemptComplete, /) -> object:
         self.calls.append("complete")
@@ -203,14 +184,6 @@ class _Protocol:
         self.calls.append("fail")
         self.fail_commands.append(command)
         outcome = self.fail_outcomes.pop(0)
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    async def read_execution_attempt(self, execution_attempt_ref: str, /) -> object:
-        self.calls.append("read")
-        self.attempt_reads.append(execution_attempt_ref)
-        outcome = self.read_outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
@@ -844,15 +817,11 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIs(store.intent, intent)
 
-    async def test_complete_conflict_cancellation_retires_intent(self) -> None:
+    async def test_complete_conflict_remains_reconciliation(self) -> None:
         calls: list[str] = []
         command = _complete_command()
         store = _MemoryStore(calls)
-        client = _Protocol(
-            calls,
-            complete=(ExecutionAttemptConflict(),),
-            reads=(_attempt_response(job_state="cancelled"),),
-        )
+        client = _Protocol(calls, complete=(ExecutionAttemptConflict(),))
 
         result = await retain_and_deliver_terminal_command(
             event_logging=ProviderEventLogging.load(),
@@ -866,23 +835,20 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
             wait_before_retirement_retry=_unexpected_store_retry,
         )
 
-        self.assertEqual(
-            result,
-            JobCancelled(PROVIDER_ATTEMPT_KEY, EXECUTION_ATTEMPT_REF),
+        self.assertIs(type(result), CompleteReconciliationNeeded)
+        self.assertIs(
+            result.reason,
+            TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
         )
-        self.assertEqual(calls, ["retain", "complete", "read", "clear"])
-        self.assertEqual(client.attempt_reads, [EXECUTION_ATTEMPT_REF])
-        self.assertIsNone(store.intent)
+        self.assertEqual(calls, ["retain", "complete"])
+        self.assertIs(store.intent, store.retained[0])
+        self.assertEqual(store.cleared, [])
 
-    async def test_failed_conflict_does_not_resolve_cancellation(self) -> None:
+    async def test_fail_conflict_remains_reconciliation(self) -> None:
         calls: list[str] = []
         command = _fail_command()
         store = _MemoryStore(calls)
-        client = _Protocol(
-            calls,
-            fail=(ExecutionAttemptConflict(),),
-            reads=(_attempt_response(job_state="cancelled"),),
-        )
+        client = _Protocol(calls, fail=(ExecutionAttemptConflict(),))
 
         result = await retain_and_deliver_terminal_command(
             event_logging=ProviderEventLogging.load(),
@@ -901,43 +867,9 @@ class TerminalDeliveryTests(unittest.IsolatedAsyncioTestCase):
             result.reason,
             TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
         )
-        self.assertEqual(client.attempt_reads, [])
-        self.assertIsNotNone(store.intent)
+        self.assertEqual(calls, ["retain", "fail"])
+        self.assertIs(store.intent, store.retained[0])
         self.assertEqual(store.cleared, [])
-
-    async def test_unavailable_conflict_observation_preserves_conflict(self) -> None:
-        for read_outcome in (
-            ExecutionAttemptReadUnavailable(),
-            _attempt_response(job_state="submitted"),
-            ExecutionAttemptNotFound(),
-        ):
-            with self.subTest(read=type(read_outcome).__name__):
-                calls: list[str] = []
-                store = _MemoryStore(calls)
-                client = _Protocol(
-                    calls,
-                    complete=(ExecutionAttemptConflict(),),
-                    reads=(read_outcome,),
-                )
-
-                result = await retain_and_deliver_terminal_command(
-                    event_logging=ProviderEventLogging.load(),
-                    terminal_intents=store,
-                    provider_attempt_key=PROVIDER_ATTEMPT_KEY,
-                    job_ref=JOB_REF,
-                    command=_complete_command(),
-                    provider_client=client,
-                    wait_before_retention_retry=_unexpected_store_retry,
-                    wait_before_redelivery=_unexpected_redelivery,
-                    wait_before_retirement_retry=_unexpected_store_retry,
-                )
-
-                self.assertIs(type(result), CompleteReconciliationNeeded)
-                self.assertIs(
-                    result.reason,
-                    TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
-                )
-                self.assertIsNotNone(store.intent)
 
     async def test_adapter_exception_is_commit_possible_and_retained(self) -> None:
         calls: list[str] = []

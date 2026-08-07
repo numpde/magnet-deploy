@@ -195,29 +195,6 @@ async def begin_attempt_observation(
     return RunningAttemptObservation(task)
 
 
-async def resolve_completion_conflict_as_job_cancellation(
-    *,
-    provider_client: _provider_protocol.ProviderAttemptReadClient,
-    execution_attempt_ref: str,
-    job_ref: str,
-) -> JobCancellationObserved | None:
-    """Resolve only an authoritative late-cancellation cause for completion."""
-
-    provider_client = _provider_protocol.require_provider_attempt_read_client(
-        provider_client
-    )
-    observation = await _read_attempt_observation(
-        provider_client=provider_client,
-        execution_attempt_ref=execution_attempt_ref,
-        job_ref=job_ref,
-    )
-    if observation is None:
-        raise AttemptObservationError("outcome_unavailable")
-    if type(observation) is JobCancellationObserved:
-        return observation
-    return None
-
-
 async def _observe_attempt(
     *,
     provider_client: _provider_protocol.ProviderAttemptReadClient,

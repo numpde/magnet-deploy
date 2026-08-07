@@ -180,7 +180,7 @@ def _progress_response(command: PreparedAttemptProgress) -> bytes:
 def _attempt_read_response(
     *,
     attempt_state: str = "in_progress",
-    job_state: str = "submitted",
+    job_state: str = "open",
 ) -> bytes:
     return canonical_json_bytes(
         {
@@ -719,7 +719,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls, ["input.read", "analysis.ensure_ready"])
                 self.assertIsNone(client.start_command)
 
-
     async def test_unavailable_start_closes_by_commit_certainty(self) -> None:
         cases = (
             (
@@ -760,7 +759,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
 
-
     async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
         cases = (
             ProviderJobNotFound(),
@@ -792,7 +790,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
 
-
     async def test_missing_provider_job_closes_as_stale_at_input_read(self) -> None:
         calls: list[str] = []
         client_outcome = ProviderJobNotFound()
@@ -813,7 +810,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-
     async def test_input_read_unavailability_returns_retryable_marker(self) -> None:
         calls: list[str] = []
         client_outcome = JobInputReadUnavailable()
@@ -832,7 +828,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.start_command)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
 
     async def test_processor_kind_is_checked_before_provider_io(self) -> None:
         for processor_kind, reason in (
@@ -857,7 +852,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls, [])
                 self.assertIsNone(client.start_command)
 
-
     async def test_out_of_scope_selection_is_rejected_before_effects(self) -> None:
         selections = (
             _selection(analysis_kind_ref="other_analysis"),
@@ -878,7 +872,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(type(result), SelectionNotAdmitted)
             self.assertEqual(calls, [])
             self.assertEqual(processor.requests, [])
-
 
     async def test_replayed_start_never_opens_analysis(self) -> None:
         cases = (
@@ -922,7 +915,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls, ["input.read", "attempt.start"])
                 self.assertEqual(processor.requests, [])
                 self.assertIsNone(client.fail_command)
-
 
     async def test_start_response_errors_retain_only_safe_reconciliation(self) -> None:
         cases = (
@@ -1015,8 +1007,6 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.fail_command)
 
 
-
-
 class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
     """Prove execution, observation, cancellation, and campaign coordination."""
 
@@ -1065,7 +1055,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-
     async def test_controller_cancellation_joins_analysis_and_observer(
         self,
     ) -> None:
@@ -1100,7 +1089,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(processor.joined.is_set())
         self.assertTrue(observation_joined.is_set())
 
-
     async def test_cancellation_before_analysis_never_enters_processor(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(
@@ -1125,7 +1113,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
 
     async def test_attempt_observation_failure_holds_the_started_attempt(
         self,
@@ -1154,7 +1141,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             raised.exception.reason,
-            "attempt_observation_failed:attempt_succeeded_job_submitted",
+            "attempt_observation_failed:attempt_succeeded_job_open",
         )
         self.assertIs(
             raised.exception.reconciliation.reason,
@@ -1169,10 +1156,9 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                     0
                 ].provider_attempt_key,
                 "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
-                "exc.reason": "attempt_succeeded_job_submitted",
+                "exc.reason": "attempt_succeeded_job_open",
             },
         )
-
 
     async def test_observation_loss_is_bounded_and_joins_analysis(self) -> None:
         calls: list[str] = []
@@ -1221,7 +1207,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-
     async def test_unavailable_analysis_retries_inside_one_started_attempt(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(
@@ -1269,8 +1254,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.fail_commands, [])
         self.assertEqual(len(client.progress_commands), 3)
 
-
-
     async def test_unavailability_before_preparing_requires_reconciliation(
         self,
     ) -> None:
@@ -1302,9 +1285,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(client.progress_commands, [])
         self.assertEqual(retries, 0)
-
-
-
 
     async def test_retry_cancellation_survives_cancelled_event_destination(self) -> None:
         calls: list[str] = []
@@ -1385,19 +1365,12 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-
-
-
-
-    async def test_complete_conflict_resolves_late_job_cancellation(self) -> None:
+    async def test_complete_conflict_remains_terminal_reconciliation(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(
             calls,
             complete_outcomes=(ExecutionAttemptConflict(),),
-            attempt_read_outcomes=(
-                _attempt_read_response(),
-                _attempt_read_response(job_state="cancelled"),
-            ),
+            attempt_read_outcomes=(_attempt_read_response(),),
         )
 
         result = await _run_one(
@@ -1410,21 +1383,13 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        self.assertEqual(
-            result,
-            JobCancelled(
-                provider_attempt_key=(
-                    client.start_command.provider_attempt_key
-                ),
-                execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-            ),
+        self.assertIs(type(result), CompleteReconciliationNeeded)
+        self.assertIs(
+            result.reason,
+            TerminalReconciliationReason.EXECUTION_ATTEMPT_CONFLICT,
         )
         self.assertIsNotNone(client.complete_command)
-        self.assertEqual(
-            client.attempt_reads,
-            [EXECUTION_ATTEMPT_REF, EXECUTION_ATTEMPT_REF],
-        )
-
+        self.assertEqual(client.attempt_reads, [EXECUTION_ATTEMPT_REF])
 
     async def test_transient_terminal_unavailability_redelivers_exact_intent(
         self,
@@ -1484,8 +1449,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(calls.count("analysis.process"), 1)
                     self.assertEqual(calls.count(f"attempt.{stage}"), 2)
 
-
-
     async def test_unavailability_cannot_escape_the_retry_boundary(self) -> None:
         calls: list[str] = []
         client = _ProtocolScript(calls)
@@ -1532,7 +1495,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
 
     async def test_fresh_attempt_binds_progress_to_its_server_identity(self) -> None:
         calls: list[str] = []
@@ -1621,10 +1583,6 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(event_facts[-1]["receipt.replayed"], False)
 
 
-
-
-
-
 class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
     """Prove scientific outcome authorization and terminal-command choice."""
 
@@ -1660,7 +1618,6 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(processor.requests), 1)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
 
     async def test_fresh_attempt_forwards_policy_authorized_message(
         self,
@@ -1766,7 +1723,6 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(result, "failure_code"))
         self.assertFalse(hasattr(result, "failure_message"))
 
-
     async def test_local_failure_policy_holds_without_terminal_submission(
         self,
     ) -> None:
@@ -1808,7 +1764,6 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertNotIn("private operational detail", logs.output[0])
-
 
     async def test_fresh_attempt_submits_one_exact_authorized_success(self) -> None:
         authority = _authority()
@@ -1881,12 +1836,6 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertFalse(hasattr(result, forbidden))
 
-
-
-
-
-
-
     async def test_unauthorized_success_stops_before_terminal_submission(self) -> None:
         cases = (
             (
@@ -1929,7 +1878,6 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
-
 
     async def test_unknown_failure_kind_stops_without_terminal_submission(self) -> None:
         calls: list[str] = []
@@ -1990,7 +1938,6 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             traceback = traceback.tb_next
         self.assertTrue(found_run_one)
 
-
     async def test_forwarding_rule_without_reported_message_holds_attempt(
         self,
     ) -> None:
@@ -2027,7 +1974,6 @@ class RunOneAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 "error.reason": "analysis_failure_message_missing",
             },
         )
-
 
 
 class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
@@ -2067,7 +2013,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private", str(raised.exception))
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
 
     async def test_start_exception_retains_only_reconciliation(self) -> None:
         calls: list[str] = []
@@ -2139,7 +2084,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
 
-
     async def test_protocol_failure_preserves_mutation_evidence(
         self,
     ) -> None:
@@ -2190,7 +2134,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(caught.__cause__)
                 self.assertIsNone(caught.__context__)
                 self.assertEqual(calls, ["input.read", "attempt.start"])
-
 
     async def test_input_read_exception_is_a_data_free_fatal_fault(self) -> None:
         calls: list[str] = []
@@ -2243,7 +2186,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client.start_command)
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
 
     async def test_invalid_input_read_outcomes_detach_controller_traceback(
         self,
@@ -2307,7 +2249,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(client.start_command)
                 self.assertIsNone(client.complete_command)
                 self.assertIsNone(client.fail_command)
-
 
     async def test_processor_exception_retains_only_reconciliation(self) -> None:
         calls: list[str] = []
@@ -2386,7 +2327,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
 
     async def test_terminal_delivery_exceptions_retain_exact_intent(self) -> None:
         class CompleteExceptionClient(_ProtocolScript):
@@ -2503,8 +2443,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertIsNone(client.complete_command)
 
-
-
     async def test_wrong_analysis_carrier_stops_before_terminal_delivery(
         self,
     ) -> None:
@@ -2562,8 +2500,6 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, ["input.read", "attempt.start", "analysis.process"])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
-
-
 
 
 if __name__ == "__main__":

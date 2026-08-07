@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Protocol, TypeAlias, cast
 
-import magnet_provider.attempt_observation as _attempt_observation
 import magnet_provider.provider_events as _events
 import magnet_provider.provider_protocol as _provider_protocol
 import magnet_provider.run_outcome as _run_outcome
@@ -51,7 +50,6 @@ TerminalRedeliveryWait: TypeAlias = Callable[[], Awaitable[bool]]
 
 class TerminalDeliveryProviderClient(
     _provider_protocol.ProviderTerminalMutationClient,
-    _provider_protocol.ProviderAttemptReadClient,
     Protocol,
 ):
     """Server A capabilities required by complete/fail terminal delivery."""
@@ -62,7 +60,6 @@ def require_terminal_delivery_provider_client(
     /,
 ) -> TerminalDeliveryProviderClient:
     _provider_protocol.require_provider_terminal_mutation_client(value)
-    _provider_protocol.require_provider_attempt_read_client(value)
     return cast(TerminalDeliveryProviderClient, value)
 
 
@@ -242,24 +239,6 @@ async def _deliver_terminal_intent(
             _provider_protocol.ExecutionAttemptNotFound,
             _provider_protocol.ExecutionAttemptConflict,
         ):
-            cancellation = None
-            if type(outcome) is _provider_protocol.ExecutionAttemptConflict:
-                try:
-                    cancellation = await (
-                        _attempt_observation
-                        .resolve_completion_conflict_as_job_cancellation(
-                            provider_client=provider_client,
-                            execution_attempt_ref=execution_attempt_ref,
-                            job_ref=intent.job_ref,
-                        )
-                    )
-                except _attempt_observation.AttemptObservationError:
-                    cancellation = None
-            if type(cancellation) is _attempt_observation.JobCancellationObserved:
-                return _run_outcome.JobCancelled(
-                    provider_attempt_key=provider_attempt_key,
-                    execution_attempt_ref=execution_attempt_ref,
-                )
             return _run_outcome.CompleteReconciliationNeeded(
                 reason=_terminal_delivery_reconciliation_reason(
                     outcome,

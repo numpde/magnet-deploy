@@ -11,7 +11,6 @@ from magnet_provider.attempt_observation import (
     JobCancellationObserved,
     RunningAttemptObservation,
     begin_attempt_observation,
-    resolve_completion_conflict_as_job_cancellation,
 )
 from magnet_provider.attempt_read import ATTEMPT_READ_RESPONSE_SCHEMA_ID
 from magnet_provider.canonical_json import canonical_json_bytes
@@ -364,43 +363,6 @@ class AttemptObservationTests(unittest.IsolatedAsyncioTestCase):
             "availability_callback_exception",
         )
         self.assertIsNone(publication.exception.__context__)
-
-    async def test_completion_conflict_resolves_only_job_cancellation(
-        self,
-    ) -> None:
-        cases = (
-            (_response(job_state="cancelled"), JobCancellationObserved),
-            (_response(), type(None)),
-            (_response(job_state="closed"), type(None)),
-            (_response(attempt_state="succeeded"), type(None)),
-        )
-        for outcome, expected_type in cases:
-            with self.subTest(outcome=expected_type.__name__):
-                resolved = await (
-                    resolve_completion_conflict_as_job_cancellation(
-                        provider_client=_ReadScript((outcome,)),
-                        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                        job_ref=JOB_REF,
-                    )
-                )
-                self.assertIs(type(resolved), expected_type)
-
-    async def test_completion_conflict_failure_is_bounded(self) -> None:
-        cases = (
-            (ExecutionAttemptReadUnavailable(), "outcome_unavailable"),
-            (ExecutionAttemptNotFound(), "attempt_not_found"),
-            (RuntimeError("private conflict read"), "delivery_exception"),
-        )
-        for outcome, expected_reason in cases:
-            with self.subTest(reason=expected_reason):
-                with self.assertRaises(AttemptObservationError) as raised:
-                    await resolve_completion_conflict_as_job_cancellation(
-                        provider_client=_ReadScript((outcome,)),
-                        execution_attempt_ref=EXECUTION_ATTEMPT_REF,
-                        job_ref=JOB_REF,
-                    )
-                self.assertEqual(raised.exception.reason, expected_reason)
-                self.assertIsNone(raised.exception.__context__)
 
 
 if __name__ == "__main__":
