@@ -18,7 +18,7 @@ ATTEMPT_READ_RESPONSE_SCHEMA_ID = (
 )
 MAX_ATTEMPT_READ_RESPONSE_BYTES = 65_536
 
-_JOB_STATES = frozenset({"submitted", "cancelled"})
+_JOB_STATES = frozenset({"open", "closed", "cancelled"})
 _RESPONSE_FIELDS = {
     "execution_attempt_ref",
     "job_ref",
@@ -46,7 +46,7 @@ class AttemptReadResponseDrift(AttemptReadError):
 
 @dataclass(frozen=True, slots=True)
 class AttemptSnapshot:
-    """Point-in-time states; Job cancellation does not rewrite Attempt state."""
+    """Point-in-time states; Job lifecycle does not rewrite Attempt state."""
 
     execution_attempt_ref: str
     job_ref: str
