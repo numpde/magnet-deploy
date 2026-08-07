@@ -58,6 +58,7 @@ scripts/*
 !scripts/dependency-lock.sh
 !scripts/list-runner-targets.sh
 !scripts/operator-input.sh
+!scripts/operator-git.sh
 !scripts/provider-secret-access.sh
 !scripts/local-image-reference.sh
 !scripts/resolve-image-identity.sh
