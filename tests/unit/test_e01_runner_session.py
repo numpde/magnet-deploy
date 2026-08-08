@@ -82,14 +82,28 @@ class E01RunnerWireTests(unittest.TestCase):
                     validate_ready_document(value)
 
     def test_validates_correlated_generation_and_execution_facts(self) -> None:
-        request = _generate_request()
-        self.assertEqual(
-            validate_generate_response(
-                _generation_response(request),
-                request,
-            ),
-            RunnerTerminalOutcome.SUCCEEDED,
-        )
+        for return_token_ids in (False, True):
+            for return_tokens in (False, True):
+                with self.subTest(
+                    return_token_ids=return_token_ids,
+                    return_tokens=return_tokens,
+                ):
+                    request = _generate_request(
+                        return_token_ids=return_token_ids,
+                        return_tokens=return_tokens,
+                    )
+                    response = _generation_response(request)
+                    candidate = response["candidates"][0]
+                    self.assertEqual(
+                        set(candidate),
+                        {"text"}
+                        | ({"token_ids"} if return_token_ids else set())
+                        | ({"tokens"} if return_tokens else set()),
+                    )
+                    self.assertEqual(
+                        validate_generate_response(response, request),
+                        RunnerTerminalOutcome.SUCCEEDED,
+                    )
 
     def test_rejects_invalid_generate_command_or_decode_policy(self) -> None:
         request = _generate_request()
@@ -97,6 +111,8 @@ class E01RunnerWireTests(unittest.TestCase):
         assert type(decode) is dict
         invalid_requests = (
             request | {"request_id": True},
+            request | {"return_token_ids": 1},
+            request | {"return_tokens": None},
             request | {"decode": decode | {"unknown": 1}},
             request | {"decode": decode | {"max_new_tokens": 257}},
             request | {"decode": decode | {"min_new_tokens": 3}},
@@ -160,6 +176,33 @@ class E01RunnerWireTests(unittest.TestCase):
                 response = _generation_response(request)
                 response["candidates"] = candidates
                 with self.assertRaises(RunnerSessionError):
+                    validate_generate_response(response, request)
+
+    def test_rejects_candidate_fields_that_disagree_with_output_selection(
+        self,
+    ) -> None:
+        cases = (
+            (False, False, {"text": "C", "token_ids": [1]}),
+            (False, False, {"text": "C", "tokens": ["C"]}),
+            (True, False, {"text": "C"}),
+            (False, True, {"text": "C"}),
+        )
+        for return_token_ids, return_tokens, candidate in cases:
+            with self.subTest(
+                return_token_ids=return_token_ids,
+                return_tokens=return_tokens,
+                candidate=candidate,
+            ):
+                request = _generate_request(
+                    return_token_ids=return_token_ids,
+                    return_tokens=return_tokens,
+                )
+                response = _generation_response(request)
+                response["candidates"] = [candidate]
+                with self.assertRaisesRegex(
+                    RunnerSessionError,
+                    "invalid_generate_candidate_shape",
+                ):
                     validate_generate_response(response, request)
 
     def test_validates_both_exact_failure_outcomes(self) -> None:
@@ -298,6 +341,8 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(request["request_id"], index)
                 self.assertEqual(request["schema_id"], GENERATE_REQUEST_SCHEMA_ID)
                 self.assertEqual(request["seed"], 5_566_936_247_845_085_088)
+                self.assertIs(request["return_token_ids"], True)
+                self.assertIs(request["return_tokens"], True)
                 self.assertEqual(
                     request["model_input"],
                     {
@@ -407,7 +452,11 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runner_errors, [])
 
 
-def _generate_request() -> dict[str, object]:
+def _generate_request(
+    *,
+    return_token_ids: bool = True,
+    return_tokens: bool = True,
+) -> dict[str, object]:
     return {
         "decode": {
             "do_sample": False,
@@ -422,6 +471,8 @@ def _generate_request() -> dict[str, object]:
         },
         "model_input": {"atom_counts": {"C": 1}, "nmr": {"fixture": True}},
         "request_id": 7,
+        "return_token_ids": return_token_ids,
+        "return_tokens": return_tokens,
         "schema_id": GENERATE_REQUEST_SCHEMA_ID,
         "seed": 42,
     }
@@ -432,12 +483,18 @@ def _generation_response(request: dict[str, object]) -> dict[str, object]:
     assert type(decode) is dict
     candidate_count = decode["num_return_sequences"]
     assert type(candidate_count) is int
+    return_token_ids = request["return_token_ids"]
+    return_tokens = request["return_tokens"]
+    assert type(return_token_ids) is bool
+    assert type(return_tokens) is bool
+    candidate = {"text": "C"}
+    if return_token_ids:
+        candidate["token_ids"] = [1]
+    if return_tokens:
+        candidate["tokens"] = ["C"]
     return {
         "branch": "nmr",
-        "candidates": [
-            {"text": "C", "token_ids": [1], "tokens": ["C"]}
-            for _ in range(candidate_count)
-        ],
+        "candidates": [candidate.copy() for _ in range(candidate_count)],
         "decode": request["decode"],
         "model_input": request["model_input"],
         "request_id": request["request_id"],

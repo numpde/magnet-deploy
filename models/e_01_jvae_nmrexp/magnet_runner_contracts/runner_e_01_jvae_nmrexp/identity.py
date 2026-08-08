@@ -1,6 +1,6 @@
 """Identify the dependency-light E01 runner protocol and container endpoint."""
 
 RUNNER_REF = "e_01_jvae_nmrexp"
-RUNNER_CONTRACT_ID = "magnet.e01.runner.v1"
+RUNNER_CONTRACT_ID = "magnet.e01.runner.v2"
 RUNNER_SOCKET_NAME = "runner.sock"
 RUNNER_SOCKET_PATH = f"/run/magnet/{RUNNER_SOCKET_NAME}"

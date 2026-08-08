@@ -485,13 +485,12 @@ def _generation_response(
             raise ServingExecutionError(
                 "generated token ids contradict the returned visible-token evidence"
             )
-        candidates.append(
-            {
-                "text": candidate.text,
-                "token_ids": candidate.token_ids,
-                "tokens": candidate.tokens,
-            }
-        )
+        projected: dict[str, JsonValue] = {"text": candidate.text}
+        if request_json["return_token_ids"] is True:
+            projected["token_ids"] = candidate.token_ids
+        if request_json["return_tokens"] is True:
+            projected["tokens"] = candidate.tokens
+        candidates.append(projected)
     return _generation_response_document(request_json, candidates=candidates)
 
 
@@ -559,22 +558,29 @@ def _generation_response_ceiling_bytes(
     decode_json = cast(dict[str, JsonValue], request_json["decode"])
     maximum_tokens = cast(int, decode_json["max_new_tokens"])
     candidate_count = cast(int, decode_json["num_return_sequences"])
+    return_token_ids = cast(bool, request_json["return_token_ids"])
+    return_tokens = cast(bool, request_json["return_tokens"])
     visible_content_bytes = (
-        2 * maximum_visible_token_bytes * maximum_tokens * candidate_count
+        (1 + int(return_tokens))
+        * maximum_visible_token_bytes
+        * maximum_tokens
+        * candidate_count
     )
     if visible_content_bytes > MAX_FRAME_BYTES:
-        # `text` and `tokens` each carry the visible token content. This cheap
-        # lower bound avoids allocating a synthetic witness already known not
-        # to fit when reviewing a future, wider tokenizer inventory.
+        # `text` always carries visible content and `tokens` carries a second
+        # copy only when selected. This cheap lower bound avoids allocating a
+        # synthetic witness already known not to fit.
         return MAX_FRAME_BYTES + 1
     # ASCII occupies one canonical byte per character. It represents any
     # loaded token having the same encoded width, including escaped tokens.
     widest_token = "x" * maximum_visible_token_bytes
     maximum_candidate: dict[str, JsonValue] = {
         "text": widest_token * maximum_tokens,
-        "token_ids": [maximum_token_id] * maximum_tokens,
-        "tokens": [widest_token] * maximum_tokens,
     }
+    if return_token_ids:
+        maximum_candidate["token_ids"] = [maximum_token_id] * maximum_tokens
+    if return_tokens:
+        maximum_candidate["tokens"] = [widest_token] * maximum_tokens
     response = _generation_response_document(
         request_json,
         candidates=[maximum_candidate] * candidate_count,

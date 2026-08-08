@@ -25,8 +25,8 @@ from magnet_provider.runner_session import (
     send_runner_document,
 )
 READY_SCHEMA_ID = "magnet.e01.runner.ready.v1"
-GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v1"
-GENERATE_RESPONSE_SCHEMA_ID = "magnet.e01.runner.generate.response.v1"
+GENERATE_REQUEST_SCHEMA_ID = "magnet.e01.runner.generate.request.v2"
+GENERATE_RESPONSE_SCHEMA_ID = "magnet.e01.runner.generate.response.v2"
 GENERATE_REJECTED_SCHEMA_ID = "magnet.e01.runner.generate.rejected.v1"
 GENERATE_FAILED_SCHEMA_ID = "magnet.e01.runner.generate.failed.v1"
 
@@ -176,6 +176,8 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
         "decode",
         "model_input",
         "request_id",
+        "return_token_ids",
+        "return_tokens",
         "schema_id",
         "seed",
     }:
@@ -194,6 +196,11 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
         upper=MAX_SEED,
         reason="invalid_generate_seed",
     )
+    if (
+        type(value["return_token_ids"]) is not bool
+        or type(value["return_tokens"]) is not bool
+    ):
+        raise RunnerSessionError("invalid_generate_output_selection")
     decode = value["decode"]
     if type(decode) is not dict or set(decode) != {
         "do_sample",
@@ -308,33 +315,47 @@ def _validate_generation_success(
     decode = cast(dict[str, JsonValue], request["decode"])
     candidate_count = cast(int, decode["num_return_sequences"])
     maximum_tokens = cast(int, decode["max_new_tokens"])
+    return_token_ids = cast(bool, request["return_token_ids"])
+    return_tokens = cast(bool, request["return_tokens"])
     candidates = response["candidates"]
     if type(candidates) is not list or len(candidates) != candidate_count:
         raise RunnerSessionError("invalid_generate_candidates")
     for candidate in candidates:
-        if type(candidate) is not dict or set(candidate) != {
-            "text",
-            "token_ids",
-            "tokens",
-        }:
+        expected_fields = {"text"}
+        if return_token_ids:
+            expected_fields.add("token_ids")
+        if return_tokens:
+            expected_fields.add("tokens")
+        if type(candidate) is not dict or set(candidate) != expected_fields:
             raise RunnerSessionError("invalid_generate_candidate_shape")
-        token_ids = candidate["token_ids"]
-        tokens = candidate["tokens"]
         text = candidate["text"]
-        if (
-            type(token_ids) is not list
-            or not 1 <= len(token_ids) <= maximum_tokens
-            or any(type(token_id) is not int or token_id < 0 for token_id in token_ids)
-        ):
-            raise RunnerSessionError("invalid_generate_token_ids")
-        if (
-            type(tokens) is not list
-            or len(tokens) > len(token_ids)
-            or any(type(token) is not str for token in tokens)
-            or type(text) is not str
-            or text != "".join(tokens)
-        ):
+        if type(text) is not str:
             raise RunnerSessionError("invalid_generate_tokens")
+        token_ids: list[JsonValue] | None = None
+        if return_token_ids:
+            token_ids_value = candidate["token_ids"]
+            if (
+                type(token_ids_value) is not list
+                or not 1 <= len(token_ids_value) <= maximum_tokens
+                or any(
+                    type(token_id) is not int or token_id < 0
+                    for token_id in token_ids_value
+                )
+            ):
+                raise RunnerSessionError("invalid_generate_token_ids")
+            token_ids = token_ids_value
+        if return_tokens:
+            tokens = candidate["tokens"]
+            maximum_visible_tokens = (
+                len(token_ids) if token_ids is not None else maximum_tokens
+            )
+            if (
+                type(tokens) is not list
+                or len(tokens) > maximum_visible_tokens
+                or any(type(token) is not str for token in tokens)
+                or text != "".join(tokens)
+            ):
+                raise RunnerSessionError("invalid_generate_tokens")
 
 
 def _validate_failure_response(
