@@ -7,11 +7,33 @@ Date: 2026-08-08
 Purpose
 -------
 
-The provider is disposable local compute.  Server A is the durable index of
-provider-owned execution Attempts that remain in progress after local records
-or a predecessor process disappear.  Before any analysis runtime activates,
-the process now drains that inventory by failing each still-current Attempt
-with the provider-owned ``provider_execution_interrupted`` reason.
+When the provider starts, it first finishes any result or failure message saved
+by the previous process. It then asks Server A whether this provider still has
+unfinished Attempts.
+
+For every unfinished Attempt, the provider checks that it is still current and
+marks it as failed with ``provider_execution_interrupted``. It repeats this
+until no unfinished Attempts remain. Only then does it start accepting new
+Jobs. This prevents Attempts abandoned by a crash or lost local state from
+remaining in progress forever and leaving their Jobs stuck.
+
+If Server A is temporarily unavailable, or a saved result or failure cannot be
+sent, the provider waits for the configured retry interval and tries again. The
+cleanup itself cannot be disabled, but its retry interval is deployment
+configuration.
+
+This is safe only when one running provider uses a given provider identity—the
+identity established by its API credential. If two providers use the same
+identity at the same time, either could interfere with work still owned by the
+other. Preventing that would require Server A to issue an ownership token that
+distinguishes one running provider from another.
+
+Existing deployments must add the ``[startup_attempt_recovery]`` configuration
+section described below. Server A and its edge router must provide the
+unfinished-Attempt listing endpoint before this provider version is deployed.
+
+Technical sequence
+------------------
 
 The startup order is deliberately process-wide:
 
