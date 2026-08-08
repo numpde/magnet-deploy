@@ -34,7 +34,7 @@ GENERATE_FAILED_SCHEMA_ID = "magnet.e01.runner.generate.failed.v1"
 # runner. They are not generic runner defaults or scientific acceptance policy.
 MAX_REQUEST_ID = 2**63 - 1
 MAX_SEED = 2**63 - 1
-MAX_CANDIDATES = 24
+MAX_CANDIDATES = 100
 MAX_GENERATED_TOKENS = 256
 
 # This is an allocation-safety capability, not semantic acceptance policy.
