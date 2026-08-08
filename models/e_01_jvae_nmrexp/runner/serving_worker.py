@@ -38,6 +38,7 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     MAX_FRAME_BYTES,
     READY_SCHEMA_ID,
     decode_model_input,
+    generation_candidate_fields,
     receive_document,
     send_document,
     validate_generate_request,
@@ -433,6 +434,7 @@ def _generation_response(
             "that differ from the request"
         )
     candidates: list[JsonValue] = []
+    candidate_fields = generation_candidate_fields(request_json)
     for candidate in generation.candidates:
         if type(candidate) is not GeneratedCandidate:
             raise ServingExecutionError(
@@ -486,9 +488,9 @@ def _generation_response(
                 "generated token ids contradict the returned visible-token evidence"
             )
         projected: dict[str, JsonValue] = {"text": candidate.text}
-        if request_json["return_token_ids"] is True:
+        if "token_ids" in candidate_fields:
             projected["token_ids"] = candidate.token_ids
-        if request_json["return_tokens"] is True:
+        if "tokens" in candidate_fields:
             projected["tokens"] = candidate.tokens
         candidates.append(projected)
     return _generation_response_document(request_json, candidates=candidates)
@@ -558,10 +560,9 @@ def _generation_response_ceiling_bytes(
     decode_json = cast(dict[str, JsonValue], request_json["decode"])
     maximum_tokens = cast(int, decode_json["max_new_tokens"])
     candidate_count = cast(int, decode_json["num_return_sequences"])
-    return_token_ids = cast(bool, request_json["return_token_ids"])
-    return_tokens = cast(bool, request_json["return_tokens"])
+    candidate_fields = generation_candidate_fields(request_json)
     visible_content_bytes = (
-        (1 + int(return_tokens))
+        (1 + int("tokens" in candidate_fields))
         * maximum_visible_token_bytes
         * maximum_tokens
         * candidate_count
@@ -577,9 +578,9 @@ def _generation_response_ceiling_bytes(
     maximum_candidate: dict[str, JsonValue] = {
         "text": widest_token * maximum_tokens,
     }
-    if return_token_ids:
+    if "token_ids" in candidate_fields:
         maximum_candidate["token_ids"] = [maximum_token_id] * maximum_tokens
-    if return_tokens:
+    if "tokens" in candidate_fields:
         maximum_candidate["tokens"] = [widest_token] * maximum_tokens
     response = _generation_response_document(
         request_json,

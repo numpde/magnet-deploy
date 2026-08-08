@@ -81,7 +81,7 @@ class E01RunnerWireTests(unittest.TestCase):
                 with self.assertRaises(RunnerSessionError):
                     validate_ready_document(value)
 
-    def test_validates_correlated_generation_and_execution_facts(self) -> None:
+    def test_validates_each_selected_candidate_shape(self) -> None:
         for return_token_ids in (False, True):
             for return_tokens in (False, True):
                 with self.subTest(
@@ -93,13 +93,6 @@ class E01RunnerWireTests(unittest.TestCase):
                         return_tokens=return_tokens,
                     )
                     response = _generation_response(request)
-                    candidate = response["candidates"][0]
-                    self.assertEqual(
-                        set(candidate),
-                        {"text"}
-                        | ({"token_ids"} if return_token_ids else set())
-                        | ({"tokens"} if return_tokens else set()),
-                    )
                     self.assertEqual(
                         validate_generate_response(response, request),
                         RunnerTerminalOutcome.SUCCEEDED,

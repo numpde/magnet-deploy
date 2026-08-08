@@ -259,6 +259,20 @@ def validate_generate_request(value: JsonValue) -> dict[str, JsonValue]:
     return value
 
 
+def generation_candidate_fields(
+    request: dict[str, JsonValue],
+    /,
+) -> frozenset[str]:
+    """Return the candidate fields selected by one validated request."""
+
+    fields = {"text"}
+    if request["return_token_ids"] is True:
+        fields.add("token_ids")
+    if request["return_tokens"] is True:
+        fields.add("tokens")
+    return frozenset(fields)
+
+
 def _require_bounded_int(
     value: JsonValue,
     *,
@@ -315,24 +329,21 @@ def _validate_generation_success(
     decode = cast(dict[str, JsonValue], request["decode"])
     candidate_count = cast(int, decode["num_return_sequences"])
     maximum_tokens = cast(int, decode["max_new_tokens"])
-    return_token_ids = cast(bool, request["return_token_ids"])
-    return_tokens = cast(bool, request["return_tokens"])
+    expected_candidate_fields = generation_candidate_fields(request)
     candidates = response["candidates"]
     if type(candidates) is not list or len(candidates) != candidate_count:
         raise RunnerSessionError("invalid_generate_candidates")
     for candidate in candidates:
-        expected_fields = {"text"}
-        if return_token_ids:
-            expected_fields.add("token_ids")
-        if return_tokens:
-            expected_fields.add("tokens")
-        if type(candidate) is not dict or set(candidate) != expected_fields:
+        if (
+            type(candidate) is not dict
+            or set(candidate) != expected_candidate_fields
+        ):
             raise RunnerSessionError("invalid_generate_candidate_shape")
         text = candidate["text"]
         if type(text) is not str:
             raise RunnerSessionError("invalid_generate_tokens")
         token_ids: list[JsonValue] | None = None
-        if return_token_ids:
+        if "token_ids" in expected_candidate_fields:
             token_ids_value = candidate["token_ids"]
             if (
                 type(token_ids_value) is not list
@@ -344,7 +355,7 @@ def _validate_generation_success(
             ):
                 raise RunnerSessionError("invalid_generate_token_ids")
             token_ids = token_ids_value
-        if return_tokens:
+        if "tokens" in expected_candidate_fields:
             tokens = candidate["tokens"]
             maximum_visible_tokens = (
                 len(token_ids) if token_ids is not None else maximum_tokens
