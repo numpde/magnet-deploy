@@ -561,16 +561,17 @@ def _generation_response_ceiling_bytes(
     maximum_tokens = cast(int, decode_json["max_new_tokens"])
     candidate_count = cast(int, decode_json["num_return_sequences"])
     candidate_fields = generation_candidate_fields(request_json)
-    visible_content_bytes = (
-        (1 + int("tokens" in candidate_fields))
-        * maximum_visible_token_bytes
+    text_content_bytes = (
+        maximum_visible_token_bytes
         * maximum_tokens
         * candidate_count
     )
+    visible_content_bytes = text_content_bytes
+    if "tokens" in candidate_fields:
+        visible_content_bytes += text_content_bytes
     if visible_content_bytes > MAX_FRAME_BYTES:
-        # `text` always carries visible content and `tokens` carries a second
-        # copy only when selected. This cheap lower bound avoids allocating a
-        # synthetic witness already known not to fit.
+        # This cheap lower bound avoids allocating a synthetic witness already
+        # known not to fit.
         return MAX_FRAME_BYTES + 1
     # ASCII occupies one canonical byte per character. It represents any
     # loaded token having the same encoded width, including escaped tokens.
