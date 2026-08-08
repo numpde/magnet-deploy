@@ -57,6 +57,7 @@ from magnet_provider.provider_hello import (
     parse_provider_hello_response,
 )
 from magnet_provider.provider_event_logging import ProviderEventLogging
+from magnet_provider.provider_http_contract import PROVIDER_HTTP_CONTRACT_ID
 from magnet_provider.job_feed import (
     MAX_JOB_FEED_RESPONSE_BYTES,
     JobFeedPage,
@@ -100,9 +101,9 @@ class _ProblemProfile:
     failure_reason: _provider_protocol.ProviderProtocolFailureReason | None
 
 
-# TODO: Project the semantic status-to-problem-type mapping from the pinned
-# OpenAPI and compare it with this table. Presentation fields and diagnostic
-# membership must not become a second lifecycle-classification authority.
+# The pinned contract projection proves every API-owned (status, problem type)
+# pair against this table. Presentation fields and diagnostic membership remain
+# separate from this provider-local lifecycle classification policy.
 _PROBLEM_PROFILES = {
     400: _ProblemProfile(
         "urn:nmr-api:problem:bad-request",
@@ -220,6 +221,12 @@ class ProviderHttpClient:
         self._nonce_source = (
             (lambda: token_bytes(16)) if nonce_source is None else nonce_source
         )
+
+    @property
+    def contract_id(self) -> str:
+        """Return the provider HTTP contract implemented by this adapter."""
+
+        return PROVIDER_HTTP_CONTRACT_ID
 
     @property
     def origin(self) -> str:

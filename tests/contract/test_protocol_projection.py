@@ -54,6 +54,10 @@ from magnet_provider.resource_ref import MAX_JOB_REF_CHARS
 
 PROJECTION_ROOT = Path("/contracts/upstream/nmr_api_v1")
 REVIEWED_MAKEFILE = Path("/reviewed-root/Makefile")
+_SERVER_PROBLEM_TYPES = {
+    500: "urn:nmr-api:problem:internal-error",
+    503: "urn:nmr-api:problem:service-unavailable",
+}
 
 
 class ProtocolProjectionTests(unittest.TestCase):
@@ -72,7 +76,13 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertIs(type(manifest), dict)
         self.assertEqual(
             set(manifest),
-            {"route_facts", "schema_id", "schemas", "source_revision"},
+            {
+                "provider_http_contract_id",
+                "route_facts",
+                "schema_id",
+                "schemas",
+                "source_revision",
+            },
         )
         self.assertEqual(manifest["schema_id"], "magnet.upstream.nmr_api_v1.v1")
         pin_prefix = "override NMR_API_V1_REVISION := "
@@ -180,11 +190,13 @@ class ProtocolProjectionTests(unittest.TestCase):
                 {
                     "max_response_body_bytes",
                     "method",
+                    "preferred_request_schema_id",
                     "problem_statuses",
+                    "problem_types_by_status",
                     "query_parameters",
                     "raw_path",
                     "request_content_type",
-                    "request_schema_id",
+                    "request_schema_ids",
                     "requires_content_digest",
                     "response_cache_control",
                     "response_content_type",
@@ -195,6 +207,20 @@ class ProtocolProjectionTests(unittest.TestCase):
             )
             self.assertIs(type(document["max_response_body_bytes"]), int)
             self.assertIs(type(document["problem_statuses"]), list)
+            self.assertIs(type(document["problem_types_by_status"]), dict)
+            self.assertEqual(
+                set(document["problem_types_by_status"]),
+                {str(status) for status in document["problem_statuses"]},
+            )
+            self.assertIs(type(document["request_schema_ids"]), list)
+            if document["request_content_type"] is None:
+                self.assertEqual(document["request_schema_ids"], [])
+                self.assertIsNone(document["preferred_request_schema_id"])
+            else:
+                self.assertIn(
+                    document["preferred_request_schema_id"],
+                    document["request_schema_ids"],
+                )
             self.assertIs(type(document["requires_content_digest"]), bool)
             self.assertEqual(document["response_cache_control"], "no-store")
             self.assertEqual(document["route_name"], route_name)
@@ -252,23 +278,34 @@ class ProtocolProjectionTests(unittest.TestCase):
                 document["response_content_type"],
                 provider_http._JSON_CONTENT_TYPE,
             )
+            problem_types = document["problem_types_by_status"]
             # Traefik can synthesize 502/504 without an API problem document.
             # Every API-owned server problem must still enter the same runtime
             # availability channel; that channel may contain edge-only statuses.
+            server_statuses = {
+                status
+                for status in document["problem_statuses"]
+                if status >= 500
+            }
             self.assertTrue(
-                {
-                    status
-                    for status in document["problem_statuses"]
-                    if status >= 500
-                }.issubset(provider_http._UNAVAILABLE_RESPONSE_STATUSES)
+                server_statuses.issubset(provider_http._UNAVAILABLE_RESPONSE_STATUSES)
             )
-            self.assertTrue(
-                {
-                    status
-                    for status in document["problem_statuses"]
-                    if status < 500
-                }.issubset(provider_http._PROBLEM_PROFILES)
-            )
+            for status in server_statuses:
+                self.assertEqual(
+                    problem_types[str(status)],
+                    _SERVER_PROBLEM_TYPES[status],
+                )
+            client_statuses = {
+                status
+                for status in document["problem_statuses"]
+                if status < 500
+            }
+            self.assertTrue(client_statuses.issubset(provider_http._PROBLEM_PROFILES))
+            for status in client_statuses:
+                self.assertEqual(
+                    problem_types[str(status)],
+                    provider_http._PROBLEM_PROFILES[status].problem_type,
+                )
 
     def test_input_read_runtime_boundary_matches_projected_schema(self) -> None:
         raw = (
