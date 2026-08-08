@@ -26,6 +26,7 @@ from magnet_provider.attempt_outcome import (
 )
 from magnet_provider.analysis_kind_ref import MAX_ANALYSIS_KIND_REF_CHARS
 from magnet_provider.canonical_json import parse_canonical_json_bytes
+from magnet_provider import execution_attempt_inventory as inventory_contract
 from magnet_provider.job_feed import (
     JOBS_LIST_RESPONSE_SCHEMA_ID,
     MAX_JOB_FEED_RESPONSE_BYTES,
@@ -245,6 +246,9 @@ class ProtocolProjectionTests(unittest.TestCase):
                 "execution_attempt_start": (
                     "POST", provider_http._ATTEMPT_START_PATH
                 ),
+                "execution_attempts_list": (
+                    "GET", provider_http._ATTEMPT_INVENTORY_PATH
+                ),
                 "execution_attempt_read": ("GET", provider_http._ATTEMPT_READ_PATH),
                 "execution_attempt_progress": (
                     "PUT", provider_http._ATTEMPT_PROGRESS_PATH
@@ -267,6 +271,9 @@ class ProtocolProjectionTests(unittest.TestCase):
                     provider_hello_contract.MAX_PROVIDER_HELLO_RESPONSE_BYTES
                 ),
                 "execution_attempt_start": MAX_ATTEMPT_START_RESPONSE_BYTES,
+                "execution_attempts_list": (
+                    inventory_contract.MAX_EXECUTION_ATTEMPT_INVENTORY_RESPONSE_BYTES
+                ),
                 "execution_attempt_read": MAX_ATTEMPT_READ_RESPONSE_BYTES,
                 "execution_attempt_progress": MAX_ATTEMPT_PROGRESS_RESPONSE_BYTES,
                 "execution_attempt_complete": MAX_ATTEMPT_COMPLETE_RESPONSE_BYTES,
@@ -632,6 +639,9 @@ class ProtocolProjectionTests(unittest.TestCase):
                 job_input_contract._RESPONSE_FIELDS
             ),
             "jobs_list_response.v1.schema.json": job_feed_contract._PAGE_FIELDS,
+            "execution_attempts_list_response.v1.schema.json": (
+                inventory_contract._PAGE_FIELDS
+            ),
         }
         for filename, expected_fields in response_fields.items():
             with self.subTest(schema=filename):
@@ -645,6 +655,20 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertIs(item["additionalProperties"], False)
         self.assertEqual(set(item["required"]), job_feed_contract._ITEM_FIELDS)
         self.assertEqual(set(item["properties"]), job_feed_contract._ITEM_FIELDS)
+
+        inventory = _projected_schema(
+            "execution_attempts_list_response.v1.schema.json"
+        )
+        attempt = inventory["properties"]["attempts"]["items"]
+        self.assertIs(attempt["additionalProperties"], False)
+        self.assertEqual(
+            set(attempt["required"]),
+            inventory_contract._ITEM_FIELDS,
+        )
+        self.assertEqual(
+            set(attempt["properties"]),
+            inventory_contract._ITEM_FIELDS,
+        )
 
     def test_hello_request_values_match_projected_schema(self) -> None:
         request = _projected_schema("hello_request.v1.schema.json")
@@ -720,6 +744,44 @@ class ProtocolProjectionTests(unittest.TestCase):
         self.assertEqual(
             schema["properties"]["jobs"]["maxItems"],
             protocol_values.MAX_JOB_FEED_PAGE_ITEMS,
+        )
+
+    def test_attempt_inventory_runtime_boundary_matches_projected_schema(self) -> None:
+        schema = _projected_schema(
+            "execution_attempts_list_response.v1.schema.json"
+        )
+        self.assertEqual(
+            schema["$id"],
+            inventory_contract.EXECUTION_ATTEMPT_INVENTORY_RESPONSE_SCHEMA_ID,
+        )
+        self.assertEqual(
+            schema["properties"]["attempts"]["maxItems"],
+            inventory_contract.MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
+        )
+        route = parse_canonical_json_bytes(
+            (
+                PROJECTION_ROOT
+                / "route_facts/execution_attempts_list.v1.json"
+            ).read_bytes()[:-1]
+        )
+        query = {item["name"]: item for item in route["query_parameters"]}
+        self.assertEqual(
+            query["state"]["schema"],
+            {"const": "in_progress", "type": "string"},
+        )
+        self.assertEqual(
+            query["limit"]["schema"]["maximum"],
+            inventory_contract.MAX_EXECUTION_ATTEMPT_INVENTORY_ITEMS,
+        )
+        self.assertEqual(
+            query["cursor"]["schema"]["pattern"],
+            f"^{inventory_contract._CURSOR.pattern}(?![\\s\\S])",
+        )
+        attempt = schema["properties"]["attempts"]["items"]["properties"]
+        self.assertEqual(attempt["state"], {"const": "in_progress"})
+        self.assertEqual(
+            attempt["started_at"]["pattern"],
+            f"^{protocol_values._API_UTC_TIMESTAMP.pattern}(?![\\s\\S])",
         )
 
 

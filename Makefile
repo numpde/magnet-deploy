@@ -16,7 +16,7 @@ override TEST_COMPOSE_RUN_CMD := $(TEST_COMPOSE_CMD) run --pull never --rm --no-
 override IMAGE_PLATFORM := linux/amd64
 override TEST_BASE_KEY := $(shell sha256sum containers/test/Dockerfile.base requirements.lock | sha256sum | awk '{print $$1}')
 override TEST_BASE_IMAGE := magnet-deploy/python-test-base:$(TEST_BASE_KEY)
-override NMR_API_V1_REVISION := 73f25efb0771036249b22419d158250c10c43f46
+override NMR_API_V1_REVISION := 85367b7699cd46a7500b57856cd4952343100d4b
 export TEST_BASE_IMAGE IMAGE_PLATFORM
 
 # Command-line inputs are untrusted Make syntax. Capture their literal values

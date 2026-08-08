@@ -46,6 +46,13 @@ from magnet_provider.canonical_json import (
     CanonicalJsonDecodeError,
     parse_canonical_json_bytes,
 )
+from magnet_provider.execution_attempt_inventory import (
+    MAX_EXECUTION_ATTEMPT_INVENTORY_RESPONSE_BYTES,
+    ExecutionAttemptInventoryPage,
+    ExecutionAttemptInventoryUnavailable,
+    parse_execution_attempt_inventory_page,
+    render_execution_attempt_inventory_query,
+)
 import magnet_provider.provider_protocol as _provider_protocol
 from magnet_provider.http_response import best_effort_release_response
 from magnet_provider.job_input import MAX_JOB_INPUT_READ_RESPONSE_BYTES
@@ -73,6 +80,7 @@ _JOB_INPUT_PATH = "/provider/v1/jobs/{job_ref}/input"
 _JOB_FEED_PATH = "/provider/v1/jobs"
 _PROVIDER_HELLO_PATH = "/provider/v1/hello"
 _ATTEMPT_START_PATH = "/provider/v1/execution-attempts/start"
+_ATTEMPT_INVENTORY_PATH = "/provider/v1/execution-attempts"
 _ATTEMPT_READ_PATH = "/provider/v1/execution-attempts/{execution_attempt_ref}"
 _ATTEMPT_COMPLETE_PATH = "/provider/v1/execution-attempts/complete"
 _ATTEMPT_FAIL_PATH = "/provider/v1/execution-attempts/fail"
@@ -344,6 +352,58 @@ class ProviderHttpClient:
             success_limit=MAX_JOB_INPUT_READ_RESPONSE_BYTES,
             unavailable=_provider_protocol.JobInputReadUnavailable(),
             not_found=_provider_protocol.ProviderJobNotFound(),
+        )
+
+    async def read_execution_attempt_inventory_page(
+        self,
+        *,
+        limit: int,
+        cursor: str | None,
+    ) -> (
+        ExecutionAttemptInventoryPage
+        | ExecutionAttemptInventoryUnavailable
+        | _provider_protocol.ProviderProtocolFailure
+    ):
+        """Read one exact provider-owned in-progress Attempt page."""
+
+        query = render_execution_attempt_inventory_query(
+            limit=limit,
+            cursor=cursor,
+        )
+        request = self._signed_request(
+            method="GET",
+            path=_ATTEMPT_INVENTORY_PATH,
+            query=query,
+        )
+        try:
+            status, headers, body = await self._send(
+                request,
+                success_limit=MAX_EXECUTION_ATTEMPT_INVENTORY_RESPONSE_BYTES,
+            )
+        except (httpx.TransportError, TimeoutError):
+            return ExecutionAttemptInventoryUnavailable()
+        if status == 200:
+            if not _has_valid_success_envelope(headers):
+                return _provider_protocol.ProviderProtocolFailure(
+                    (
+                        _provider_protocol.ProviderProtocolFailureReason
+                        .INVALID_SUCCESS_ENVELOPE
+                    ),
+                    (
+                        _provider_protocol.ExecutionAttemptCommitCertainty
+                        .PROVEN_NOT_COMMITTED
+                    ),
+                )
+            return parse_execution_attempt_inventory_page(body, limit=limit)
+        problem = _observe_problem_response(status, headers, body)
+        if _is_unavailable_response(status, problem):
+            return ExecutionAttemptInventoryUnavailable()
+        return _protocol_failure(
+            problem,
+            unexpected_certainty=(
+                _provider_protocol.ExecutionAttemptCommitCertainty
+                .PROVEN_NOT_COMMITTED
+            ),
         )
 
     async def start_attempt(
