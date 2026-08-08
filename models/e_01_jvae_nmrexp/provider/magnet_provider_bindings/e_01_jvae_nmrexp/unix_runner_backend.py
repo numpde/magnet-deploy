@@ -108,10 +108,16 @@ def _generation_result(
                 candidates=tuple(
                     E01GeneratedCandidate(
                         text=cast(str, candidate["text"]),
-                        token_ids=tuple(
-                            cast(list[int], candidate["token_ids"])
+                        token_ids=(
+                            tuple(cast(list[int], candidate["token_ids"]))
+                            if "token_ids" in candidate
+                            else None
                         ),
-                        tokens=tuple(cast(list[str], candidate["tokens"])),
+                        tokens=(
+                            tuple(cast(list[str], candidate["tokens"]))
+                            if "tokens" in candidate
+                            else None
+                        ),
                     )
                     for candidate in candidates
                 ),

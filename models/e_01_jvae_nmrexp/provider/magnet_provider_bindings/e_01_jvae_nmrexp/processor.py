@@ -38,6 +38,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.generation_intent import (
     GenerationIntent,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.generation_backend import (
+    E01GeneratedCandidate,
     E01GenerationBackend,
     E01GenerationFailure,
     E01GenerationIndeterminate,
@@ -61,7 +62,7 @@ from magnet_provider.interpreter import (
 )
 
 
-RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v1"
+RESULT_SCHEMA_ID = "magnet.e01.generation_observation.v2"
 # No smaller E01 product ceiling has been approved. This seam can narrow when
 # product acceptance policy is decided; until then it admits the API field cap.
 MAX_RESULT_BYTES = MAX_CANONICAL_RESULT_BYTES
@@ -275,12 +276,7 @@ def _generation_result(
     document: dict[str, JsonValue] = {
         "branch": "nmr",
         "candidates": [
-            {
-                "index": index,
-                "text": candidate.text,
-                "token_ids": list(candidate.token_ids),
-                "tokens": list(candidate.tokens),
-            }
+            _result_candidate(index, candidate)
             for index, candidate in enumerate(generation.candidates)
         ],
         "decode": generation.decode,
@@ -297,6 +293,22 @@ def _generation_result(
         "seed": generation.seed,
     }
     return AnalysisSucceeded(RESULT_SCHEMA_ID, canonical_json_bytes(document))
+
+
+def _result_candidate(
+    index: int,
+    candidate: E01GeneratedCandidate,
+    /,
+) -> dict[str, JsonValue]:
+    projected: dict[str, JsonValue] = {
+        "index": index,
+        "text": candidate.text,
+    }
+    if candidate.token_ids is not None:
+        projected["token_ids"] = list(candidate.token_ids)
+    if candidate.tokens is not None:
+        projected["tokens"] = list(candidate.tokens)
+    return projected
 
 
 def _report_interpreter_route(

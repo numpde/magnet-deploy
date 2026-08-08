@@ -82,14 +82,20 @@ class E01GenerationBackendTests(unittest.TestCase):
                 with self.assertRaises(TypeError):
                     exception_type("untrusted detail")  # type: ignore[call-arg]
 
-    def test_candidate_requires_exact_consistent_token_facts(self) -> None:
-        candidate = E01GeneratedCandidate(
-            text="C",
-            token_ids=(7,),
-            tokens=("C",),
+    def test_candidate_retains_each_exact_selected_evidence_shape(self) -> None:
+        candidates = (
+            E01GeneratedCandidate("C", None, None),
+            E01GeneratedCandidate("C", (7,), None),
+            E01GeneratedCandidate("C", None, ("C",)),
+            E01GeneratedCandidate("C", (7,), ("C",)),
         )
 
-        self.assertEqual(candidate.text, "C")
+        self.assertEqual(
+            [(item.token_ids, item.tokens) for item in candidates],
+            [(None, None), ((7,), None), (None, ("C",)), ((7,), ("C",))],
+        )
+
+    def test_candidate_rejects_malformed_selected_evidence(self) -> None:
         for arguments in (
             {"text": 1, "token_ids": (7,), "tokens": ("C",)},
             {"text": _Text("C"), "token_ids": (7,), "tokens": ("C",)},
@@ -99,6 +105,7 @@ class E01GenerationBackendTests(unittest.TestCase):
                 "token_ids": _Tuple((7,)),
                 "tokens": ("C",),
             },
+            {"text": "C", "token_ids": (), "tokens": ()},
             {"text": "C", "token_ids": (True,), "tokens": ("C",)},
             {"text": "C", "token_ids": (-1,), "tokens": ("C",)},
             {"text": "C", "token_ids": (7,), "tokens": ["C"]},
@@ -110,6 +117,7 @@ class E01GenerationBackendTests(unittest.TestCase):
             {"text": "C", "token_ids": (7,), "tokens": (1,)},
             {"text": "C", "token_ids": (7,), "tokens": (_Text("C"),)},
             {"text": "C", "token_ids": (7,), "tokens": ("N",)},
+            {"text": "CN", "token_ids": (7,), "tokens": ("C", "N")},
         ):
             with self.subTest(arguments=arguments):
                 with self.assertRaises((TypeError, ValueError)):

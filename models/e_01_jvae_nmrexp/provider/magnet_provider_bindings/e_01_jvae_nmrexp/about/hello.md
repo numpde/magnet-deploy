@@ -1,4 +1,4 @@
-Experimental generative model that proposes 10 candidate molecular structures
+Experimental generative model that proposes candidate molecular structures
 from an unassigned one-dimensional proton NMR spectrum and molecular formula.
 
 Provide free-form text containing the complete molecular formula or atom counts,

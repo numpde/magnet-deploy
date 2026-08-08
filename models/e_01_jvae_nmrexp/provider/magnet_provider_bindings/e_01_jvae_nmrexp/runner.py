@@ -73,8 +73,8 @@ class E01Runner:
             "decode": _decode_policy(generation_intent),
             "model_input": encode_model_input(client_input),
             "request_id": self._next_request_id,
-            "return_token_ids": True,
-            "return_tokens": True,
+            "return_token_ids": False,
+            "return_tokens": False,
             "schema_id": GENERATE_REQUEST_SCHEMA_ID,
             "seed": _seed_for(provider_attempt_key),
         }

@@ -168,7 +168,7 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
         backend = _InMemoryBackend(
             events,
             result=E01GenerationSucceeded(
-                candidates=(E01GeneratedCandidate("C", (7,), ("C",)),),
+                candidates=(E01GeneratedCandidate("C", None, None),),
                 decode={"num_return_sequences": 1},
                 model_input={"atom_counts": {"C": 1, "H": 4}},
                 seed=41,
@@ -224,14 +224,13 @@ class E01RuntimeTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             result.canonical_result,
-            b'{"branch":"nmr","candidates":[{"index":0,"text":"C",'
-            b'"token_ids":[7],"tokens":["C"]}],"decode":'
+            b'{"branch":"nmr","candidates":[{"index":0,"text":"C"}],"decode":'
             b'{"num_return_sequences":1},"interpretation":'
             b'{"attempted_configuration_ids":["memory"],'
             b'"configuration_id":"memory","model":"in-memory"},'
             b'"model_input":{"atom_counts":{"C":1,"H":4}},'
             b'"provider_attempt_key":"runtime-backend-test",'
-            b'"schema_id":"magnet.e01.generation_observation.v1",'
+            b'"schema_id":"magnet.e01.generation_observation.v2",'
             b'"seed":41}',
         )
         self.assertEqual(backend.readiness_calls, 1)

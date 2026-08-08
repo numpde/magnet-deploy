@@ -341,8 +341,8 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(request["request_id"], index)
                 self.assertEqual(request["schema_id"], GENERATE_REQUEST_SCHEMA_ID)
                 self.assertEqual(request["seed"], 5_566_936_247_845_085_088)
-                self.assertIs(request["return_token_ids"], True)
-                self.assertIs(request["return_tokens"], True)
+                self.assertIs(request["return_token_ids"], False)
+                self.assertIs(request["return_tokens"], False)
                 self.assertEqual(
                     request["model_input"],
                     {

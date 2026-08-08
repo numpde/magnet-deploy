@@ -31,6 +31,7 @@ from magnet_provider_bindings.e_01_jvae_nmrexp.processor import (
     E01AnalysisProcessor,
     E01InterpretationCapability,
     RESULT_SCHEMA_ID,
+    _result_candidate,
 )
 from magnet_provider_bindings.e_01_jvae_nmrexp.analysis_failure_policy import (
     E01FailureKind,
@@ -197,6 +198,36 @@ class _RecordingProgress:
 
     async def report(self, phase: AttemptProgressPhase, /) -> None:
         self.phases.append(phase)
+
+
+class E01ResultProjectionTests(unittest.TestCase):
+    def test_selected_token_evidence_is_omitted_not_reconstructed(self) -> None:
+        cases = (
+            (
+                E01GeneratedCandidate("CN", None, None),
+                {"index": 3, "text": "CN"},
+            ),
+            (
+                E01GeneratedCandidate("CN", (1, 2), None),
+                {"index": 3, "text": "CN", "token_ids": [1, 2]},
+            ),
+            (
+                E01GeneratedCandidate("CN", None, ("C", "N")),
+                {"index": 3, "text": "CN", "tokens": ["C", "N"]},
+            ),
+            (
+                E01GeneratedCandidate("CN", (1, 2), ("C", "N")),
+                {
+                    "index": 3,
+                    "text": "CN",
+                    "token_ids": [1, 2],
+                    "tokens": ["C", "N"],
+                },
+            ),
+        )
+        for candidate, expected in cases:
+            with self.subTest(candidate=candidate):
+                self.assertEqual(_result_candidate(3, candidate), expected)
 
 
 class InterpreterEndpointTests(unittest.TestCase):

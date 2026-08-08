@@ -286,6 +286,41 @@ class E01UnixRunnerBackendTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(outcome=outcome):
                 self.assertIs(_generation_result(outcome, response), expected)
 
+    def test_projects_each_selected_evidence_shape_without_invention(self) -> None:
+        cases = (
+            ({"text": "CN"}, E01GeneratedCandidate("CN", None, None)),
+            (
+                {"text": "CN", "token_ids": [1, 2]},
+                E01GeneratedCandidate("CN", (1, 2), None),
+            ),
+            (
+                {"text": "CN", "tokens": ["C", "N"]},
+                E01GeneratedCandidate("CN", None, ("C", "N")),
+            ),
+            (
+                {"text": "CN", "token_ids": [1, 2], "tokens": ["C", "N"]},
+                E01GeneratedCandidate("CN", (1, 2), ("C", "N")),
+            ),
+        )
+        for candidate, expected in cases:
+            with self.subTest(candidate=candidate):
+                response: dict[str, JsonValue] = {
+                    "branch": "nmr",
+                    "candidates": [candidate],
+                    "decode": {"num_return_sequences": 1},
+                    "model_input": {"atom_counts": {"C": 1, "N": 1}},
+                    "request_id": 9,
+                    "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
+                    "seed": 41,
+                }
+
+                result = _generation_result(
+                    RunnerTerminalOutcome.SUCCEEDED,
+                    response,
+                )
+
+                self.assertEqual(result.candidates, (expected,))
+
     async def test_refuses_hidden_queueing_during_generation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             socket_path = os.path.join(directory, "runner.sock")
@@ -527,12 +562,18 @@ def _success_response(request: dict[str, JsonValue]) -> dict[str, JsonValue]:
     assert type(decode) is dict
     candidate_count = decode["num_return_sequences"]
     assert type(candidate_count) is int
+    return_token_ids = request["return_token_ids"]
+    return_tokens = request["return_tokens"]
+    assert type(return_token_ids) is bool
+    assert type(return_tokens) is bool
+    candidate: dict[str, JsonValue] = {"text": "C"}
+    if return_token_ids:
+        candidate["token_ids"] = [1]
+    if return_tokens:
+        candidate["tokens"] = ["C"]
     return {
         "branch": "nmr",
-        "candidates": [
-            {"text": "C", "token_ids": [1], "tokens": ["C"]}
-            for _ in range(candidate_count)
-        ],
+        "candidates": [candidate.copy() for _ in range(candidate_count)],
         "decode": decode,
         "model_input": request["model_input"],
         "request_id": request["request_id"],

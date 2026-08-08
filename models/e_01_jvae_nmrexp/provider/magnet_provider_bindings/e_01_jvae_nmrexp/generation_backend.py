@@ -36,23 +36,33 @@ class E01GenerationIndeterminate(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class E01GeneratedCandidate:
     text: str
-    token_ids: tuple[int, ...]
-    tokens: tuple[str, ...]
+    token_ids: tuple[int, ...] | None
+    tokens: tuple[str, ...] | None
 
     def __post_init__(self) -> None:
         if type(self.text) is not str:
             raise TypeError("candidate text must be exact text")
-        if type(self.token_ids) is not tuple:
-            raise TypeError("candidate token_ids must be a tuple")
-        if any(type(token_id) is not int for token_id in self.token_ids):
-            raise TypeError("candidate token_ids must contain exact integers")
-        if any(token_id < 0 for token_id in self.token_ids):
-            raise ValueError("candidate token_ids must be non-negative integers")
-        if type(self.tokens) is not tuple or any(
-            type(token) is not str for token in self.tokens
+        if self.token_ids is not None:
+            if type(self.token_ids) is not tuple:
+                raise TypeError("candidate token_ids must be a tuple or None")
+            if not self.token_ids:
+                raise ValueError("candidate token_ids must not be empty")
+            if any(type(token_id) is not int for token_id in self.token_ids):
+                raise TypeError("candidate token_ids must contain exact integers")
+            if any(token_id < 0 for token_id in self.token_ids):
+                raise ValueError("candidate token_ids must be non-negative integers")
+        if self.tokens is not None and (
+            type(self.tokens) is not tuple
+            or any(type(token) is not str for token in self.tokens)
         ):
-            raise TypeError("candidate tokens must be a tuple of exact text")
-        if self.text != "".join(self.tokens):
+            raise TypeError("candidate tokens must be a tuple or None")
+        if (
+            self.token_ids is not None
+            and self.tokens is not None
+            and len(self.tokens) > len(self.token_ids)
+        ):
+            raise ValueError("candidate tokens must not outnumber token ids")
+        if self.tokens is not None and self.text != "".join(self.tokens):
             raise ValueError("candidate text must equal its joined tokens")
 
 
