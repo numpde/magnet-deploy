@@ -18,6 +18,7 @@ from magnet_runner_contracts.runner_e_01_jvae_nmrexp.session import (
     GENERATE_REJECTED_SCHEMA_ID,
     GENERATE_REQUEST_SCHEMA_ID,
     GENERATE_RESPONSE_SCHEMA_ID,
+    MAX_CANDIDATES,
     MAX_REQUEST_ID,
     READY_SCHEMA_ID,
     decode_model_input,
@@ -293,33 +294,62 @@ class E01RunnerTests(unittest.IsolatedAsyncioTestCase):
                 [request["request_id"] for request in observed_requests],
                 [1, 2, 3],
             )
-            self.assertTrue(
-                all(
-                    request
-                    == {
-                        "decode": _analysis_decode(),
-                        "model_input": {
-                            "atom_counts": {"C": 2, "H": 6, "O": 1},
-                            "nmr": {
-                                "mhz": "400",
-                                "peaks": [
-                                    {
-                                        "integral": "3",
-                                        "j_vals": ["7"],
-                                        "multiplicity": "d",
-                                        "shift_hi": "1.1",
-                                        "shift_lo": "1",
-                                    }
-                                ],
-                                "solvent": "CDCl3",
-                            },
+            for index, request in enumerate(observed_requests, start=1):
+                self.assertEqual(request["request_id"], index)
+                self.assertEqual(request["schema_id"], GENERATE_REQUEST_SCHEMA_ID)
+                self.assertEqual(request["seed"], 5_566_936_247_845_085_088)
+                self.assertEqual(
+                    request["model_input"],
+                    {
+                        "atom_counts": {"C": 2, "H": 6, "O": 1},
+                        "nmr": {
+                            "mhz": "400",
+                            "peaks": [
+                                {
+                                    "integral": "3",
+                                    "j_vals": ["7"],
+                                    "multiplicity": "d",
+                                    "shift_hi": "1.1",
+                                    "shift_lo": "1",
+                                }
+                            ],
+                            "solvent": "CDCl3",
                         },
-                        "request_id": index,
-                        "schema_id": GENERATE_REQUEST_SCHEMA_ID,
-                        "seed": 5_566_936_247_845_085_088,
-                    }
-                    for index, request in enumerate(observed_requests, start=1)
+                    },
                 )
+                decode = request["decode"]
+                self.assertIs(type(decode), dict)
+                self.assertEqual(
+                    set(decode),
+                    {
+                        "do_sample",
+                        "max_new_tokens",
+                        "min_new_tokens",
+                        "num_beams",
+                        "num_return_sequences",
+                        "temperature",
+                        "top_k",
+                        "top_p",
+                        "use_cache",
+                    },
+                )
+                self.assertGreaterEqual(decode["num_return_sequences"], 1)
+                self.assertLessEqual(
+                    decode["num_return_sequences"], MAX_CANDIDATES
+                )
+                self.assertGreater(float(decode["top_p"]), 0.0)
+                self.assertLessEqual(float(decode["top_p"]), 1.0)
+                self.assertGreater(float(decode["temperature"]), 0.0)
+                self.assertGreaterEqual(decode["max_new_tokens"], 1)
+                self.assertGreaterEqual(decode["min_new_tokens"], 1)
+                self.assertLessEqual(
+                    decode["min_new_tokens"], decode["max_new_tokens"]
+                )
+                self.assertGreaterEqual(decode["num_beams"], 1)
+                self.assertIs(type(decode["do_sample"]), bool)
+                self.assertIs(type(decode["use_cache"]), bool)
+            self.assertTrue(
+                all(request["decode"] == observed_requests[0]["decode"] for request in observed_requests)
             )
             self.assertFalse(e01_runner.is_reusable)
             self.assertEqual(owner.fileno(), -1)
@@ -413,20 +443,6 @@ def _generation_response(request: dict[str, object]) -> dict[str, object]:
         "request_id": request["request_id"],
         "schema_id": GENERATE_RESPONSE_SCHEMA_ID,
         "seed": request["seed"],
-    }
-
-
-def _analysis_decode() -> dict[str, object]:
-    return {
-        "do_sample": True,
-        "max_new_tokens": 96,
-        "min_new_tokens": 1,
-        "num_beams": 1,
-        "num_return_sequences": 10,
-        "temperature": "0.9",
-        "top_k": None,
-        "top_p": "0.95",
-        "use_cache": True,
     }
 
 

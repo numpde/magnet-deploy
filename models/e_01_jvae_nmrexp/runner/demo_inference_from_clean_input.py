@@ -81,9 +81,9 @@ def main(sample_json: Path | None) -> None:
     # Configure generation (tweak if you like)
     cfg = DecodeConfig(
         max_new_tokens=96,
-        num_return_sequences=10,
+        num_return_sequences=24,
         do_sample=True,
-        top_p=0.95,
+        top_p=0.90,
         temperature=0.9,
     )
 

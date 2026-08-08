@@ -104,9 +104,9 @@ def _decode_policy(_intent: GenerationIntent, /) -> dict[str, JsonValue]:
         "max_new_tokens": 96,
         "min_new_tokens": 1,
         "num_beams": 1,
-        "num_return_sequences": 10,
+        "num_return_sequences": 24,
         "temperature": "0.9",
         "top_k": None,
-        "top_p": "0.95",
+        "top_p": "0.9",
         "use_cache": True,
     }
