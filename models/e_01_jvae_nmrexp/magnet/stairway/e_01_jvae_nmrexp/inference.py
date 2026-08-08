@@ -96,11 +96,11 @@ class DecodeConfig:
     max_new_tokens: int = 96
     # Avoid empty candidates from an immediate EOS after the BOS prompt.
     min_new_tokens: int = 1
-    num_return_sequences: int = 24
+    num_return_sequences: int = 10
     num_beams: int = 1
     do_sample: bool = True
     top_k: int | None = None
-    top_p: float = 0.90
+    top_p: float = 0.95
     temperature: float = 0.9
     use_cache: bool = True
 
