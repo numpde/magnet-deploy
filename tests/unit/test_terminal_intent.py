@@ -21,6 +21,7 @@ from magnet_provider.terminal_intent import (
     MAX_TERMINAL_INTENT_BYTES,
     TerminalIntentError,
     TerminalIntentUnavailable,
+    discover_file_terminal_intent_slots,
     require_terminal_intent_load_store,
     require_terminal_intent_recovery_store,
     require_terminal_intent_retirement_store,
@@ -173,6 +174,42 @@ class TerminalIntentPortTests(unittest.TestCase):
 
 
 class FileTerminalIntentStoreTests(unittest.TestCase):
+    def test_discovers_historical_slot_artifacts_without_following_links(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for name in (
+                "active.json",
+                "removed.json",
+                "pending.json.pending",
+                "lock-only.json.lock",
+                "unrelated.txt",
+            ):
+                (directory / name).touch()
+
+            self.assertEqual(
+                discover_file_terminal_intent_slots(
+                    directory,
+                    excluded_names=frozenset({"active.json"}),
+                ),
+                (
+                    directory / "lock-only.json",
+                    directory / "pending.json",
+                    directory / "removed.json",
+                ),
+            )
+            (directory / "unsafe.json").symlink_to(directory / "removed.json")
+            with self.assertRaises(TerminalIntentError) as caught:
+                discover_file_terminal_intent_slots(
+                    directory,
+                    excluded_names=frozenset({"active.json"}),
+                )
+            self.assertEqual(
+                (caught.exception.operation, caught.exception.reason),
+                ("discover", "unsafe_entry"),
+            )
+
     def test_concrete_store_satisfies_every_capability_validator(self) -> None:
         with self._store() as owned:
             store, _record_path = owned

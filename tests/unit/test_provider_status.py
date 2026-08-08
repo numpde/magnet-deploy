@@ -20,6 +20,7 @@ from magnet_provider.provider_status import (
     require_analysis_lane_recovery_status_board,
     require_analysis_lane_status_board,
     require_analysis_lane_terminal_status_board,
+    require_provider_attempt_recovery_status_board,
 )
 
 
@@ -41,6 +42,30 @@ _LANE_STATUS_PORTS = (
 
 
 class ProviderStatusTests(unittest.TestCase):
+    def test_attempt_recovery_status_validator_is_exact_and_effect_free(self) -> None:
+        ports = {
+            name: Mock()
+            for name in (
+                "set_attempt_recovery_server_available",
+                "set_attempt_recovery_terminal_redelivery",
+                "publish_attempt_recovery_reconciliation",
+                "publish_fatal",
+            )
+        }
+        board = SimpleNamespace(stop_event=asyncio.Event(), **ports)
+
+        self.assertIs(require_provider_attempt_recovery_status_board(board), board)
+        for operation in ports.values():
+            operation.assert_not_called()
+        for name in ("stop_event", *ports):
+            with self.subTest(name=name):
+                values = {"stop_event": asyncio.Event(), **ports}
+                values[name] = object()
+                with self.assertRaises(TypeError):
+                    require_provider_attempt_recovery_status_board(
+                        SimpleNamespace(**values)
+                    )
+
     def test_control_status_validator_accepts_minimal_exact_board(self) -> None:
         board = SimpleNamespace(
             **{
@@ -287,6 +312,24 @@ class ProviderStatusTests(unittest.TestCase):
                 "held:reconciliation",
                 "unready:fatal",
                 "stopping",
+            ],
+        )
+
+    def test_attempt_recovery_status_projects_process_health(self) -> None:
+        board = _ready_status_board()
+        with patch("magnet_provider.provider_status._replace_status") as publish:
+            board.set_attempt_recovery_server_available(False)
+            board.set_attempt_recovery_terminal_redelivery(True)
+            board.publish_attempt_recovery_reconciliation()
+            board.publish_fatal()
+
+        self.assertEqual(
+            [item.args[1] for item in publish.call_args_list],
+            [
+                "unready:server_a",
+                "unready:terminal_redelivery",
+                "held:reconciliation",
+                "unready:fatal",
             ],
         )
 

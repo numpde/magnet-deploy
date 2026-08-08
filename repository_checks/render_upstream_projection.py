@@ -188,6 +188,7 @@ def _route_fact(
         _request_facts(document)
     )
     response_schema_id = _required_text(document, "x-nmr-response-schema-id")
+    maximum_query = _nonnegative_int(document, "x-nmr-max-query-bytes")
     maximum_response_body = _positive_int(document, "x-nmr-max-response-bytes")
     requires_content_digest = document.get("x-nmr-requires-content-digest")
     query_parameters = _query_parameters(document)
@@ -221,6 +222,7 @@ def _route_fact(
         for status in problem_statuses
     }
     return {
+        "max_query_bytes": maximum_query,
         "max_response_body_bytes": maximum_response_body,
         "method": method,
         "preferred_request_schema_id": preferred_request_schema_id,

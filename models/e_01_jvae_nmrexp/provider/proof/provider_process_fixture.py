@@ -153,10 +153,13 @@ def _write_provider_config(provider: Path) -> None:
         f'[hello]\ndisplay_name = "{_HELLO_DISPLAY_NAME}"\n'
         f'description = "{_HELLO_SERVICE_DESCRIPTION}"\n'
         "publication_interval_seconds = 60\n\n"
+        "[startup_attempt_recovery]\n"
+        'disposition = "fail_interrupted"\n'
+        "retry_interval_seconds = 12\n\n"
     ).encode("utf-8")
     _write(
         provider / "provider.toml",
-        b'schema_id = "magnet.provider.process.config.v1-2"\n'
+        b'schema_id = "magnet.provider.process.config.v1-3"\n'
         b'product_id = "default"\n\n'
         b"[server_a]\n"
         b'origin = "https://fixture:8443"\n'

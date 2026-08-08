@@ -15,6 +15,7 @@ import fcntl
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import stat
 from typing import cast, Protocol, TypeAlias, TypeGuard
 
@@ -48,6 +49,7 @@ TERMINAL_INTENT_SCHEMA_ID = TERMINAL_INTENT_SCHEMA_ID_V2
 # This closed envelope bound admits it without turning corruption into an
 # unbounded startup read.
 MAX_TERMINAL_INTENT_BYTES = 1_100_000
+MAX_TERMINAL_INTENT_DIRECTORY_ENTRIES = 1_024
 _RECORD_FIELDS_V1 = {
     "command",
     "job_ref",
@@ -60,6 +62,12 @@ _RECORD_FIELDS_V2 = _RECORD_FIELDS_V1 | {"provider_http_contract_id"}
 
 TerminalCommand: TypeAlias = PreparedAttemptComplete | PreparedAttemptFail
 
+_TERMINAL_SLOT_NAME = re.compile(
+    r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*[.]json",
+    re.ASCII,
+)
+_MAX_TERMINAL_SLOT_NAME_CHARACTERS = 128
+
 
 def is_terminal_command(
     value: object,
@@ -68,6 +76,61 @@ def is_terminal_command(
     """Recognize the two exact prepared commands that may be retained."""
 
     return type(value) in (PreparedAttemptComplete, PreparedAttemptFail)
+
+
+def discover_file_terminal_intent_slots(
+    directory: Path,
+    /,
+    *,
+    excluded_names: frozenset[str],
+) -> tuple[Path, ...]:
+    """Discover historical terminal slots in the private state directory."""
+
+    if not isinstance(directory, Path) or not directory.is_absolute():
+        raise TerminalIntentError(operation="discover", reason="invalid_directory")
+    if type(excluded_names) is not frozenset or any(
+        type(name) is not str for name in excluded_names
+    ):
+        raise TerminalIntentError(operation="discover", reason="invalid_exclusions")
+    try:
+        scanner = os.scandir(directory)
+    except FileNotFoundError:
+        return ()
+    except OSError:
+        raise TerminalIntentError(
+            operation="discover", reason="filesystem_unavailable"
+        ) from None
+
+    slot_names: set[str] = set()
+    try:
+        with scanner:
+            for entry_count, entry in enumerate(scanner, start=1):
+                if entry_count > MAX_TERMINAL_INTENT_DIRECTORY_ENTRIES:
+                    raise TerminalIntentError(
+                        operation="discover", reason="too_many_entries"
+                    )
+                name = entry.name
+                for suffix in (".pending", ".lock"):
+                    if name.endswith(suffix):
+                        name = name[: -len(suffix)]
+                        break
+                if name in excluded_names or not name.endswith(".json"):
+                    continue
+                if (
+                    len(name) > _MAX_TERMINAL_SLOT_NAME_CHARACTERS
+                    or _TERMINAL_SLOT_NAME.fullmatch(name) is None
+                    or entry.is_symlink()
+                    or not entry.is_file(follow_symlinks=False)
+                ):
+                    raise TerminalIntentError(
+                        operation="discover", reason="unsafe_entry"
+                    )
+                slot_names.add(name)
+    except OSError:
+        raise TerminalIntentError(
+            operation="discover", reason="filesystem_unavailable"
+        ) from None
+    return tuple(directory / name for name in sorted(slot_names))
 
 
 class TerminalIntentError(RuntimeError):

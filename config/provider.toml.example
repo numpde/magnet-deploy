@@ -1,4 +1,4 @@
-schema_id = "magnet.provider.process.config.v1-2"
+schema_id = "magnet.provider.process.config.v1-3"
 product_id = "default"
 
 [server_a]
@@ -19,6 +19,10 @@ drain_timeout_seconds = 330
 display_name = "Magnet provider"
 description = "Runs reviewed Magnet analysis implementations."
 publication_interval_seconds = 3600
+
+[startup_attempt_recovery]
+disposition = "fail_interrupted"
+retry_interval_seconds = 12
 
 [implementations.e01]
 # This cadence intentionally governs ordinary operational retries throughout

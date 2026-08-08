@@ -194,7 +194,7 @@ class AnalysisLaneService:
         status_board: AnalysisLaneStatusBoard,
         forced_shutdown: asyncio.Event,
     ) -> int:
-        """Recover retained work before activating and serving this lane."""
+        """Activate and serve this lane after process-owned startup recovery."""
 
         pace = require_provider_pace(pace)
         if type(credential) is not ProviderSigningCredential:
@@ -204,23 +204,37 @@ class AnalysisLaneService:
         provider_client = require_analysis_lane_provider_client(provider_client)
         status_board = require_analysis_lane_status_board(status_board)
         stop_event = status_board.stop_event
-        recovery_exit = await _lane_recovery.recover_retained_terminal_intent(
-            identity=self.identity,
-            policy=self.configured.policy,
-            terminal_intents=self.terminal_intents,
-            provider_client=provider_client,
-            status_board=status_board,
-            forced_shutdown=forced_shutdown,
-            pace=pace,
-        )
-        if recovery_exit is not None:
-            return recovery_exit
         if stop_event.is_set():
             return 0
         return await _admit_serially(
             lane=self.activate(credential),
             provider_client=provider_client,
             terminal_intents=self.terminal_intents,
+            status_board=status_board,
+            forced_shutdown=forced_shutdown,
+            pace=pace,
+        )
+
+    async def recover_terminal_intent(
+        self,
+        pace: ProviderPace,
+        *,
+        provider_client: AnalysisLaneProviderClient,
+        status_board: AnalysisLaneStatusBoard,
+        forced_shutdown: asyncio.Event,
+    ) -> int | None:
+        """Recover this lane's one durable terminal obligation."""
+
+        pace = require_provider_pace(pace)
+        if not isinstance(forced_shutdown, asyncio.Event):
+            raise TypeError("forced shutdown event is invalid")
+        provider_client = require_analysis_lane_provider_client(provider_client)
+        status_board = require_analysis_lane_status_board(status_board)
+        return await _lane_recovery.recover_retained_terminal_intent(
+            identity=self.identity,
+            policy=self.configured.policy,
+            terminal_intents=self.terminal_intents,
+            provider_client=provider_client,
             status_board=status_board,
             forced_shutdown=forced_shutdown,
             pace=pace,

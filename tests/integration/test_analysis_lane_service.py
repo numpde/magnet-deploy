@@ -1690,7 +1690,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_lane_executor_runs_recovery_activation_and_service_in_order(self) -> None:
+    async def test_recovery_and_service_seams_preserve_activation_order(self) -> None:
         events: list[str] = []
         arguments = _lane_executor_arguments()
         activate = Mock(
@@ -1707,12 +1707,14 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch("magnet_provider.analysis_lane_service._admit_serially", admit),
         ):
+            recovery_result = await _recover_lane_service(**dict(arguments))
             result = await _run_lane_service(**arguments)
 
+        self.assertIsNone(recovery_result)
         self.assertEqual(result, 7)
         self.assertEqual(events, ["recover", "bind", "admit"])
 
-    async def test_lane_executor_recovery_exit_does_not_construct_owner(self) -> None:
+    async def test_recovery_exit_does_not_construct_owner(self) -> None:
         for recovery_exit in (0, 1):
             with self.subTest(recovery_exit=recovery_exit):
                 resources = _lane_executor_resources()
@@ -1730,7 +1732,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
                         "magnet_provider.analysis_implementation.read_bounded_regular_file"
                     ) as read_binding_document,
                 ):
-                    result = await _run_lane_service(
+                    result = await _recover_lane_service(
                         **_lane_executor_arguments(resources=resources),
                     )
 
@@ -1739,7 +1741,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 admit.assert_not_called()
                 read_binding_document.assert_not_called()
 
-    async def test_lane_executor_observed_stop_does_not_construct_owner(self) -> None:
+    async def test_stop_after_recovery_does_not_construct_owner(self) -> None:
         stop = asyncio.Event()
         resources = _lane_executor_resources()
         arguments = _lane_executor_arguments(
@@ -1759,6 +1761,7 @@ class AnalysisLaneServiceLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ) as activate,
             patch("magnet_provider.analysis_lane_service._admit_serially") as admit,
         ):
+            self.assertIsNone(await _recover_lane_service(**dict(arguments)))
             result = await _run_lane_service(**arguments)
 
         self.assertEqual(result, 0)
@@ -2162,108 +2165,6 @@ class AnalysisLaneIsolationTests(unittest.IsolatedAsyncioTestCase):
         run_one_call.assert_awaited_once()
         pace.assert_not_awaited()
         second_feed.read_job_feed_page.assert_awaited_once()
-
-    async def test_blocked_lane_recovery_does_not_delay_sibling_activation(
-        self,
-    ) -> None:
-        product = _multi_implementation_product()
-        first, second = (item for item in product.implementations)
-        stop = asyncio.Event()
-        forced_shutdown = asyncio.Event()
-        first_recovering = asyncio.Event()
-        second_serving = asyncio.Event()
-
-        first_store, second_store = _NoTerminalIntents(), _NoTerminalIntents()
-        first_resources = AnalysisLaneService(
-            _lane_spec(first, _lane_policy(), Mock()), first_store
-        )
-        second_resources = AnalysisLaneService(
-            _lane_spec(second, _lane_policy(), Mock()), second_store
-        )
-        second_lane = _running_lane_for_static_implementation(
-            second,
-            _TrackingProcessor(second.identity.analysis_kind_ref, ready=True),
-        )
-        provider_client = _CompleteLaneProviderClient()
-
-        async def recover(**arguments: object) -> int | None:
-            self.assertIs(arguments["provider_client"], provider_client)
-            identity = arguments["identity"]
-            if identity is first_resources.identity:
-                self.assertIs(arguments["terminal_intents"], first_store)
-                first_recovering.set()
-                await stop.wait()
-                return 0
-            self.assertIs(
-                identity,
-                second_resources.identity,
-            )
-            self.assertIs(arguments["terminal_intents"], second_store)
-            await first_recovering.wait()
-            return None
-
-        async def admit(**arguments: object) -> int:
-            self.assertFalse(stop.is_set())
-            self.assertIs(arguments["lane"], second_lane)
-            self.assertIs(arguments["terminal_intents"], second_store)
-            second_serving.set()
-            await stop.wait()
-            return 0
-
-        def operation(
-            resources: AnalysisLaneService,
-            status_board: ProviderStatusBoard,
-        ) -> tuple[str, _TestLaneOperation]:
-            async def run(pace: _TestPace) -> int:
-                return await _run_lane_service(
-                    resources=resources,
-                    credential=_signing_credential(),
-                    provider_client=provider_client,
-                    status_board=status_board,
-                    pace=pace,
-                    forced_shutdown=forced_shutdown,
-                )
-
-            return resources.identity.implementation_ref, run
-
-        with tempfile.TemporaryDirectory() as directory:
-            status_board = ProviderStatusBoard(
-                Path(directory) / "status",
-                tuple(
-                    item.identity.implementation_ref
-                    for item in product.implementations
-                ),
-                stop,
-            )
-            operations = (
-                operation(first_resources, status_board),
-                operation(second_resources, status_board),
-            )
-            with patch(
-                "magnet_provider.analysis_lane_recovery.recover_retained_terminal_intent",
-                side_effect=recover,
-            ) as recovery_call, patch(
-                "magnet_provider.analysis_lane_service.AnalysisLaneService.activate",
-                return_value=second_lane,
-            ) as activate, patch(
-                "magnet_provider.analysis_lane_service._admit_serially",
-                side_effect=admit,
-            ) as admit_call:
-                pace = AsyncMock()
-                result = await _run_collection_until(
-                    pace,
-                    operations,
-                    stop,
-                    first_recovering,
-                    second_serving,
-                )
-
-        self.assertEqual(result, 0)
-        self.assertEqual(recovery_call.await_count, 2)
-        activate.assert_called_once_with(ANY)
-        admit_call.assert_awaited_once()
-        pace.assert_not_awaited()
-
 
 class AnalysisLaneForcedLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_forced_retention_retry_reports_proven_not_committed(
@@ -3068,6 +2969,14 @@ async def _run_lane_service(**arguments: object) -> int:
     return await service.run(**arguments)
 
 
+async def _recover_lane_service(**arguments: object) -> int | None:
+    service = arguments.pop("resources")
+    arguments.pop("credential")
+    if not isinstance(service, AnalysisLaneService):
+        raise AssertionError("lane service must retain its exact owner")
+    return await service.recover_terminal_intent(**arguments)
+
+
 def _lane_executor_resources() -> AnalysisLaneService:
     return AnalysisLaneService(
         _lane_spec(E01_IMPLEMENTATION, _lane_policy(), Mock()),
@@ -3167,7 +3076,7 @@ def _signing_credential() -> ProviderSigningCredential:
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-2"
+schema_id = "magnet.provider.process.config.v1-3"
 product_id = "default"
 
 [server_a]
@@ -3181,6 +3090,10 @@ drain_timeout_seconds = 330
 display_name = "Fixture provider"
 description = "Fixture service"
 publication_interval_seconds = 60
+
+[startup_attempt_recovery]
+disposition = "fail_interrupted"
+retry_interval_seconds = 12
 
 [implementations.e01]
 operational_poll_interval_seconds = 5

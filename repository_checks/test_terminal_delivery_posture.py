@@ -220,7 +220,11 @@ class TerminalDeliveryPostureTests(unittest.TestCase):
                 consumers.append(source.name)
         self.assertEqual(
             consumers,
-            ["terminal_delivery.py", "terminal_intent.py"],
+            [
+                "provider_attempt_recovery.py",
+                "terminal_delivery.py",
+                "terminal_intent.py",
+            ],
         )
         terminal_delivery = _parse(_PROVIDER_ROOT / "terminal_delivery.py")
         reconciliation_helper = next(

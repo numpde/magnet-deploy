@@ -94,7 +94,7 @@ class ProviderEventPostureTests(unittest.TestCase):
             set(_DEFAULT_EVENT_LEVELS),
             set(events.PROVIDER_EVENT_TYPES),
         )
-        self.assertEqual(len(events.PROVIDER_EVENT_TYPES), 54)
+        self.assertEqual(len(events.PROVIDER_EVENT_TYPES), 56)
 
         for node in tree.body:
             if not isinstance(node, ast.ClassDef) or node.name not in declarations:

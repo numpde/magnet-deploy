@@ -432,6 +432,16 @@ _EVENT_CASES = (
         f"started_at='{_AT_TEXT}'",
     ),
     (events.ServerAUnavailable(), "provider_event='server_a_unavailable'"),
+    (
+        events.StartupAttemptRecoveryUnavailable(operation="inventory"),
+        "provider_event='startup_attempt_recovery_unavailable'; "
+        "operation='inventory'",
+    ),
+    (
+        events.StartupAttemptRecoveryRecovered(operation="attempt_read"),
+        "provider_event='startup_attempt_recovery_recovered'; "
+        "operation='attempt_read'",
+    ),
     (events.JobFeedUnavailable(), "provider_event='job_feed_unavailable'"),
     (
         events.JobFeedInvalid(reason="page_shape"),
@@ -494,7 +504,7 @@ _EVENT_CASES = (
 
 class ProviderEventCatalogueTests(unittest.TestCase):
     def test_exhaustive_operator_message_golden(self) -> None:
-        self.assertEqual(len(_EVENT_CASES), 54)
+        self.assertEqual(len(_EVENT_CASES), 56)
         self.assertEqual(
             tuple(type(event) for event, _message in _EVENT_CASES),
             events.PROVIDER_EVENT_TYPES,
@@ -514,8 +524,8 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             (event_type.EVENT_FIELD, event_type.EVENT_CODE)
             for event_type in events.PROVIDER_EVENT_TYPES
         }
-        self.assertEqual(len(events.PROVIDER_EVENT_TYPES), 54)
-        self.assertEqual(len(identities), 54)
+        self.assertEqual(len(events.PROVIDER_EVENT_TYPES), 56)
+        self.assertEqual(len(identities), 56)
         self.assertEqual(
             [
                 event_type
@@ -816,6 +826,13 @@ class ProviderEventCatalogueTests(unittest.TestCase):
             ),
             lambda: events.ProcessFailed(stage="config"),
             lambda: events.FatalRun(),
+            lambda: events.ReconciliationRequired(
+                provider_attempt_key="attempt-key",
+                reconciliation_stage="analysis",
+                reconciliation_evidence="required",
+                execution_attempt_ref="execution:one",
+                reconciliation_reason="execution_attempt_not_found",
+            ),
             lambda: events.ReconciliationRequired(
                 provider_attempt_key="attempt-key",
                 reconciliation_stage="analysis",

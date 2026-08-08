@@ -44,6 +44,39 @@ class StatusPublishError(RuntimeError):
     """The sole lifecycle record could not be replaced atomically."""
 
 
+class ProviderAttemptRecoveryStatusBoard(Protocol):
+    stop_event: asyncio.Event
+
+    def set_attempt_recovery_server_available(
+        self, available: bool, /
+    ) -> None: ...
+
+    def set_attempt_recovery_terminal_redelivery(
+        self, active: bool, /
+    ) -> None: ...
+
+    def publish_attempt_recovery_reconciliation(self) -> None: ...
+
+    def publish_fatal(self) -> None: ...
+
+
+def require_provider_attempt_recovery_status_board(
+    value: object,
+    /,
+) -> ProviderAttemptRecoveryStatusBoard:
+    if not isinstance(getattr(value, "stop_event", None), asyncio.Event):
+        raise TypeError("provider startup recovery stop event is invalid")
+    for port in (
+        "set_attempt_recovery_server_available",
+        "set_attempt_recovery_terminal_redelivery",
+        "publish_attempt_recovery_reconciliation",
+        "publish_fatal",
+    ):
+        if not callable(getattr(value, port, None)):
+            raise TypeError("provider startup recovery status ports are invalid")
+    return cast(ProviderAttemptRecoveryStatusBoard, value)
+
+
 class AnalysisLaneTerminalStatusBoard(Protocol):
     def set_terminal_redelivery(
         self, implementation_ref: str, active: bool, /
@@ -132,7 +165,6 @@ class AnalysisLaneStatusBoard(
     AnalysisLaneRecoveryStatusBoard,
     Protocol,
 ):
-
     def set_processor_ready(
         self, implementation_ref: str, ready: bool, /
     ) -> None: ...
@@ -173,6 +205,13 @@ class _AnalysisLaneStatusFacts:
 
 
 @dataclass(slots=True)
+class _ProviderAttemptRecoveryStatusFacts:
+    server_available: bool = True
+    terminal_redelivery: bool = False
+    reconciliation_required: bool = False
+
+
+@dataclass(slots=True)
 class ProviderStatusBoard:
     path: Path
     implementation_refs: tuple[str, ...]
@@ -180,9 +219,11 @@ class ProviderStatusBoard:
     _last_status: str | None = field(init=False, default=None)
     _fatal: bool = field(init=False, default=False)
     _stopping: bool = field(init=False, default=False)
+    _attempt_recovery: _ProviderAttemptRecoveryStatusFacts = field(init=False)
     _facts: dict[str, _AnalysisLaneStatusFacts] = field(init=False)
 
     def __post_init__(self) -> None:
+        self._attempt_recovery = _ProviderAttemptRecoveryStatusFacts()
         self._facts = {
             ref: _AnalysisLaneStatusFacts() for ref in self.implementation_refs
         }
@@ -190,6 +231,24 @@ class ProviderStatusBoard:
     def set_processor_ready(self, implementation_ref: str, ready: bool, /) -> None:
         self._require_boolean(ready)
         self._lane(implementation_ref).processor_ready = ready
+        self._publish_projection()
+
+    def set_attempt_recovery_server_available(
+        self, available: bool, /
+    ) -> None:
+        self._require_boolean(available)
+        self._attempt_recovery.server_available = available
+        self._publish_projection()
+
+    def set_attempt_recovery_terminal_redelivery(
+        self, active: bool, /
+    ) -> None:
+        self._require_boolean(active)
+        self._attempt_recovery.terminal_redelivery = active
+        self._publish_projection()
+
+    def publish_attempt_recovery_reconciliation(self) -> None:
+        self._attempt_recovery.reconciliation_required = True
         self._publish_projection()
 
     def set_feed_available(self, implementation_ref: str, available: bool, /) -> None:
@@ -268,6 +327,12 @@ class ProviderStatusBoard:
     def _project(self) -> str | None:
         if self._fatal:
             return "unready:fatal"
+        if self._attempt_recovery.reconciliation_required:
+            return ProviderHoldStatus.RECONCILIATION.value
+        if self._attempt_recovery.terminal_redelivery:
+            return "unready:terminal_redelivery"
+        if not self._attempt_recovery.server_available:
+            return "unready:server_a"
         statuses = tuple(self._lane_status(ref) for ref in self.implementation_refs)
         if len(statuses) == 1 and statuses[0] == "unready:processor":
             only_facts = self._facts[self.implementation_refs[0]]

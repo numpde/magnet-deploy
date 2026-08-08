@@ -3,11 +3,31 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 import math
 from pathlib import Path
 
 from magnet_provider.protocol_values import MAX_JOB_FEED_PAGE_ITEMS
 from magnet_provider.run_generation import CreatedAtWindow, require_generation_id
+
+
+class StartupAttemptRecoveryDisposition(Enum):
+    FAIL_INTERRUPTED = "fail_interrupted"
+
+
+@dataclass(frozen=True, slots=True)
+class StartupAttemptRecoveryPolicy:
+    disposition: StartupAttemptRecoveryDisposition
+    retry_interval_seconds: float
+
+    def __post_init__(self) -> None:
+        if type(self.disposition) is not StartupAttemptRecoveryDisposition:
+            raise TypeError("startup Attempt recovery disposition is invalid")
+        interval = _positive_seconds(
+            self.retry_interval_seconds,
+            "startup_attempt_recovery.retry_interval_seconds",
+        )
+        object.__setattr__(self, "retry_interval_seconds", interval)
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +41,7 @@ class ProviderSharedPolicy:
     hello_display_name: str
     hello_description: str
     hello_publication_interval_seconds: float
+    startup_attempt_recovery: StartupAttemptRecoveryPolicy
 
     def __post_init__(self) -> None:
         _require_text(self.server_a_origin, "server_a_origin")
@@ -37,6 +58,11 @@ class ProviderSharedPolicy:
             self.hello_publication_interval_seconds,
             "hello_publication_interval_seconds",
         )
+        if (
+            type(self.startup_attempt_recovery)
+            is not StartupAttemptRecoveryPolicy
+        ):
+            raise TypeError("startup_attempt_recovery policy is invalid")
         object.__setattr__(self, "server_a_http_io_timeout_seconds", http_timeout)
         object.__setattr__(self, "shutdown_drain_timeout_seconds", drain_timeout)
         object.__setattr__(

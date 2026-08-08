@@ -139,7 +139,7 @@ help:
 		'                                Initial health requires a ready runner and one protocol-valid NMR API feed response.' \
 		'                                Later feed failures withdraw health; interpreter reachability is checked only when used.' \
 		'                                Both production containers use unless-stopped recovery for process, daemon, or host failure.' \
-		'                                Restart recovers local processes and retained terminal delivery; it cannot take over an orphaned attempt.' \
+		'                                Restart recovers retained terminal delivery, then fails API-indexed orphaned Attempts before new work.' \
 		'  make provider/deployment/config/localhost DEPLOYMENT=<name> LOCALHOST_CA_CERTIFICATE=/absolute/ca.crt' \
 		'                                Render the same deployment with the nmr.localhost host-gateway mapping and CA mount.' \
 		'                                Requires the edge to publish HTTPS on Docker host-gateway; it never joins the edge network.' \

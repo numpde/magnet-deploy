@@ -62,6 +62,7 @@ def _operation() -> tuple[str, str, dict[str, object]]:
                 "400": _problem_response(_BAD_REQUEST_TYPE),
                 "503": _problem_response(_UNAVAILABLE_TYPE),
             },
+            "x-nmr-max-query-bytes": 0,
             "x-nmr-max-response-bytes": 65536,
             "x-nmr-request-schema-id": _REQUEST_SCHEMA_ID,
             "x-nmr-requires-content-digest": True,
@@ -136,6 +137,7 @@ class RouteProjectionTests(unittest.TestCase):
         self.assertEqual(
             route_fact,
             {
+                "max_query_bytes": 0,
                 "max_response_body_bytes": 65536,
                 "method": "POST",
                 "preferred_request_schema_id": _REQUEST_SCHEMA_ID,
@@ -156,12 +158,14 @@ class RouteProjectionTests(unittest.TestCase):
             },
         )
         self.assertIs(type(route_fact["max_response_body_bytes"]), int)
+        self.assertIs(type(route_fact["max_query_bytes"]), int)
         self.assertIs(type(route_fact["requires_content_digest"]), bool)
 
     def test_rejects_incoherent_published_operation_policy(self) -> None:
         from render_upstream_projection import _route_fact
 
         for field, value in (
+            ("x-nmr-max-query-bytes", -1),
             ("x-nmr-max-response-bytes", 0),
             ("x-nmr-requires-content-digest", 1),
             ("x-nmr-request-schema-id", "unknown"),

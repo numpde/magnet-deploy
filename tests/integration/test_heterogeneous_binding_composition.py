@@ -35,7 +35,12 @@ from magnet_provider.analysis_runtime import (
 )
 from magnet_provider.attempt_progress import AttemptProgressPhase
 from magnet_provider.job_input import VerifiedJobInput
-from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_policy import (
+    AnalysisLanePolicy,
+    ProviderSharedPolicy,
+    StartupAttemptRecoveryDisposition,
+    StartupAttemptRecoveryPolicy,
+)
 from magnet_provider.provider_product import (
     ConfiguredProvider,
     DecodedProviderPolicy,
@@ -86,6 +91,10 @@ _SHARED_POLICY = ProviderSharedPolicy(
     hello_display_name="Fixture provider",
     hello_description="Fixture service",
     hello_publication_interval_seconds=60,
+    startup_attempt_recovery=StartupAttemptRecoveryPolicy(
+        disposition=StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
+        retry_interval_seconds=12,
+    ),
 )
 _LANE_POLICY = AnalysisLanePolicy(
     generation_id="fixture-generation",

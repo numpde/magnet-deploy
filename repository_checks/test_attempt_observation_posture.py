@@ -137,7 +137,7 @@ class AttemptObservationPostureTests(unittest.TestCase):
             }
         )
 
-    def test_attempt_snapshot_has_one_production_reader(self) -> None:
+    def test_attempt_snapshot_readers_are_closed_campaign_owners(self) -> None:
         readers = []
         for source in _provider_runtime_sources():
             tree = _parse(source)
@@ -149,7 +149,10 @@ class AttemptObservationPostureTests(unittest.TestCase):
             ):
                 readers.append(_source_label(source))
 
-        self.assertEqual(readers, ["attempt_observation.py"])
+        self.assertEqual(
+            readers,
+            ["attempt_observation.py", "provider_attempt_recovery.py"],
+        )
 
     def test_attempt_response_parsing_has_one_campaign_consumer(self) -> None:
         consumers = []
@@ -163,9 +166,12 @@ class AttemptObservationPostureTests(unittest.TestCase):
             ):
                 consumers.append(_source_label(source))
 
-        self.assertEqual(consumers, ["attempt_observation.py"])
+        self.assertEqual(
+            consumers,
+            ["attempt_observation.py", "provider_attempt_recovery.py"],
+        )
 
-    def test_snapshot_lifecycle_interpretation_has_one_owner(self) -> None:
+    def test_snapshot_lifecycle_interpretation_has_closed_owners(self) -> None:
         interpreters = []
         for source in _provider_runtime_sources():
             if source == _PROVIDER_ROOT / "attempt_read.py":
@@ -179,7 +185,10 @@ class AttemptObservationPostureTests(unittest.TestCase):
             if attributes & {"attempt_state", "job_state"}:
                 interpreters.append(_source_label(source))
 
-        self.assertEqual(interpreters, ["attempt_observation.py"])
+        self.assertEqual(
+            interpreters,
+            ["attempt_observation.py", "provider_attempt_recovery.py"],
+        )
 
     def test_observation_owner_is_dependency_light(self) -> None:
         imported = {

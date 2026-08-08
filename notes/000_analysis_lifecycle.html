@@ -821,7 +821,7 @@
             <tr>
               <td><strong><a href="../magnet_provider/terminal_delivery.py">Terminal delivery</a></strong></td>
               <td>One owner retains, delivers, reconciles, redelivers, and retires exact complete/fail commands.</td>
-              <td>The controller decides the scientific command; the lane service owns startup recovery and process pacing.</td>
+              <td>The controller decides the scientific command; lane recovery owns configured terminal slots, process recovery owns interrupted Attempts, and shared pacing owns timing semantics.</td>
               <td>Keep this as one explicit complete/fail authority; do not turn it into a terminal state-machine framework.</td>
             </tr>
             <tr>
@@ -986,9 +986,10 @@
           Production provider and runner containers use
           <code>restart: unless-stopped</code>, so Docker restores a previously
           active process after process, daemon, or host failure. This recovers
-          locally retained terminal delivery but is not execution takeover: an
-          attempt orphaned before terminal retention remains in progress at
-          Server A and requires reconciliation.
+          locally retained terminal delivery. Before analysis activation, the
+          provider then uses Server A's in-progress Attempt inventory to fail
+          work abandoned before terminal retention. This is cleanup, not
+          execution takeover: it does not resume scientific computation.
         </p>
       </div>
     </section>

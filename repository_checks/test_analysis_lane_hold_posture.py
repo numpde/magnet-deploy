@@ -173,7 +173,7 @@ class AnalysisLaneHoldPostureTests(unittest.TestCase):
             },
         )
 
-    def test_event_construction_and_reconciliation_projection_have_one_owner(self) -> None:
+    def test_event_construction_has_closed_campaign_owners(self) -> None:
         owners = {name: [] for name in HOLD_EVENTS}
         for source in Path(HOLD).parent.glob("*.py"):
             tree = _parse(source)
@@ -186,7 +186,13 @@ class AnalysisLaneHoldPostureTests(unittest.TestCase):
                     owners[node.func.attr].append(source.name)
         self.assertEqual(
             {name: set(values) for name, values in owners.items()},
-            {name: {HOLD.name} for name in HOLD_EVENTS},
+            {
+                **{name: {HOLD.name} for name in HOLD_EVENTS},
+                "ReconciliationRequired": {
+                    HOLD.name,
+                    "provider_attempt_recovery.py",
+                },
+            },
         )
         source = HOLD.read_text()
         for carrier in RECONCILIATION_CARRIERS:

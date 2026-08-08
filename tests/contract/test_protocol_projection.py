@@ -189,6 +189,7 @@ class ProtocolProjectionTests(unittest.TestCase):
             self.assertEqual(
                 set(document),
                 {
+                    "max_query_bytes",
                     "max_response_body_bytes",
                     "method",
                     "preferred_request_schema_id",
@@ -206,6 +207,7 @@ class ProtocolProjectionTests(unittest.TestCase):
                     "schema_id",
                 },
             )
+            self.assertIs(type(document["max_query_bytes"]), int)
             self.assertIs(type(document["max_response_body_bytes"]), int)
             self.assertIs(type(document["problem_statuses"]), list)
             self.assertIs(type(document["problem_types_by_status"]), dict)
@@ -765,6 +767,10 @@ class ProtocolProjectionTests(unittest.TestCase):
             ).read_bytes()[:-1]
         )
         query = {item["name"]: item for item in route["query_parameters"]}
+        self.assertEqual(
+            route["max_query_bytes"],
+            inventory_contract.MAX_EXECUTION_ATTEMPT_INVENTORY_QUERY_BYTES,
+        )
         self.assertEqual(
             query["state"]["schema"],
             {"const": "in_progress", "type": "string"},

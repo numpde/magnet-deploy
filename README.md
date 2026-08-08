@@ -174,7 +174,9 @@ The process-owned `TerminalIntentRuntimeStore` structurally composes the
 complete durable terminal slot without a wrapper. Fresh selected-Job delivery
 receives retention and retirement capability; retained-command redelivery
 receives retirement only; startup recovery receives ownership, load, and
-retirement but never retention; and live replay inspection receives load only.
+retirement; and live replay inspection receives load only. Process-wide
+orphan recovery uses its own retained slot and the same terminal-delivery
+authority to persist an exact interruption failure before first delivery.
 
 `run_outcome.py` is the single exact-type runtime membership authority for both
 authoritative terminal outcomes and terminal reconciliation evidence. Delivery,

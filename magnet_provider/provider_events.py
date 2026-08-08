@@ -755,10 +755,27 @@ class ReconciliationRequired(ProviderEvent):
     protocol_failure_reason: Enum | None = _event_field(
         label="protocol_failure_reason.value", omit_if_none=True, default=None
     )
-    implementation_ref: str = _event_field(label="identity.implementation_ref")
-    analysis_kind_ref: str = _event_field(label="identity.analysis_kind_ref")
+    implementation_ref: str | None = _event_field(
+        label="identity.implementation_ref",
+        omit_if_none=True,
+        default=None,
+    )
+    analysis_kind_ref: str | None = _event_field(
+        label="identity.analysis_kind_ref",
+        omit_if_none=True,
+        default=None,
+    )
 
     def _validate_shape(self) -> None:
+        if (self.implementation_ref is None) is not (
+            self.analysis_kind_ref is None
+        ):
+            raise ProviderEventError("reconciliation_identity_shape")
+        if (
+            self.implementation_ref is None
+            and self.reconciliation_stage not in {"complete", "fail"}
+        ):
+            raise ProviderEventError("reconciliation_identity_shape")
         stage = self.reconciliation_stage
         evidence = self.reconciliation_evidence
         has_execution = self.execution_attempt_ref is not None
@@ -814,6 +831,28 @@ class AttemptTerminalReplayed(ProviderEvent):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ServerAUnavailable(ProviderEvent):
     EVENT_CODE = "server_a_unavailable"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StartupAttemptRecoveryUnavailable(ProviderEvent):
+    EVENT_CODE = "startup_attempt_recovery_unavailable"
+
+    operation: str
+
+    def _validate_shape(self) -> None:
+        if self.operation not in {"inventory", "attempt_read"}:
+            raise ProviderEventError("startup_attempt_recovery_operation")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StartupAttemptRecoveryRecovered(ProviderEvent):
+    EVENT_CODE = "startup_attempt_recovery_recovered"
+
+    operation: str
+
+    def _validate_shape(self) -> None:
+        if self.operation not in {"inventory", "attempt_read"}:
+            raise ProviderEventError("startup_attempt_recovery_operation")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -936,6 +975,8 @@ PROVIDER_EVENT_TYPES: tuple[type[ProviderEvent], ...] = (
     JobCancelled,
     AttemptTerminalReplayed,
     ServerAUnavailable,
+    StartupAttemptRecoveryUnavailable,
+    StartupAttemptRecoveryRecovered,
     JobFeedUnavailable,
     JobFeedInvalid,
     UnexpectedInternalException,

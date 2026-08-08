@@ -35,7 +35,7 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
         ]
         self.assertEqual(owners, ["analysis_lane_recovery.py"])
 
-    def test_service_imports_and_invokes_recovery_before_activation(self) -> None:
+    def test_service_imports_and_exposes_one_recovery_seam(self) -> None:
         tree = _parse(SERVICE)
         imports = [
             alias
@@ -62,52 +62,25 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
             if isinstance(node, ast.ClassDef)
             and node.name == "AnalysisLaneService"
         )
-        run = next(
+        recover = next(
             node
             for node in service_class.body
-            if isinstance(node, ast.AsyncFunctionDef) and node.name == "run"
-        )
-        run_calls = {}
-        for node in ast.walk(run):
-            if not isinstance(node, ast.Call):
-                continue
-            if isinstance(node.func, ast.Attribute):
-                run_calls[node.func.attr] = node.lineno
-            elif isinstance(node.func, ast.Name):
-                run_calls[node.func.id] = node.lineno
-        self.assertLess(
-            run_calls[CALL],
-            run_calls["activate"],
-        )
-        admission_call = next(
-            node
-            for node in ast.walk(run)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "_admit_serially"
+            if isinstance(node, ast.AsyncFunctionDef)
+            and node.name == "recover_terminal_intent"
         )
         self.assertTrue(
             any(
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "activate"
-                for node in ast.walk(admission_call)
+                and node.func.attr == CALL
+                for node in ast.walk(recover)
             )
         )
-        self.assertTrue(
+        self.assertFalse(
             any(
-                isinstance(node, ast.Return)
-                and isinstance(node.value, ast.Name)
-                and node.value.id == "recovery_exit"
-                for node in ast.walk(run)
-            )
-        )
-        self.assertTrue(
-            any(
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "is_set"
-                for node in ast.walk(run)
+                node.name == "run"
+                for node in ast.walk(recover)
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             )
         )
 
@@ -120,7 +93,14 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
                 or _calls_attribute(tree, "acquire_runtime_ownership")
             ):
                 owners.append(source.name)
-        self.assertEqual(owners, ["analysis_lane_recovery.py", "terminal_intent.py"])
+        self.assertEqual(
+            owners,
+            [
+                "analysis_lane_recovery.py",
+                "provider_attempt_recovery.py",
+                "terminal_intent.py",
+            ],
+        )
         for event_name in RECOVERY_EVENTS:
             consumers = [
                 source.name
@@ -128,7 +108,13 @@ class AnalysisLaneRecoveryPostureTests(unittest.TestCase):
                 if _constructs_name(_parse(source), event_name)
             ]
             with self.subTest(event=event_name):
-                self.assertEqual(consumers, ["analysis_lane_recovery.py"])
+                self.assertEqual(
+                    consumers,
+                    [
+                        "analysis_lane_recovery.py",
+                        "provider_attempt_recovery.py",
+                    ],
+                )
 
     def test_recovery_dependencies_are_narrow(self) -> None:
         imported = _imported_modules(_parse(RECOVERY))

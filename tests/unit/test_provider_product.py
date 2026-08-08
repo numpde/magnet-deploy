@@ -12,7 +12,12 @@ from magnet_provider.analysis_implementation import (
     RunnerContractRequirement,
 )
 from magnet_provider.analysis_lane import ConfiguredAnalysisLane
-from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_policy import (
+    AnalysisLanePolicy,
+    ProviderSharedPolicy,
+    StartupAttemptRecoveryDisposition,
+    StartupAttemptRecoveryPolicy,
+)
 from magnet_provider.provider_product import (
     ConfiguredProvider,
     DecodedProviderPolicy,
@@ -78,6 +83,10 @@ def _shared_policy() -> ProviderSharedPolicy:
         hello_display_name="Fixture provider",
         hello_description="Fixture service",
         hello_publication_interval_seconds=60,
+        startup_attempt_recovery=StartupAttemptRecoveryPolicy(
+            disposition=StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
+            retry_interval_seconds=12,
+        ),
     )
 
 

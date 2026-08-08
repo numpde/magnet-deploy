@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from typing import cast
 from unittest.mock import AsyncMock, call, Mock, patch, sentinel
@@ -78,6 +79,7 @@ from magnet_provider.provider_process import (
     main,
     _publish_provider_hello,
     _read_regular_file,
+    _run_provider_lifecycle,
     _run_provider,
     _validate_startup,
 )
@@ -86,7 +88,12 @@ from magnet_provider.provider_hello import (
     PreparedProviderHello,
     ProviderHelloUnavailable,
 )
-from magnet_provider.provider_policy import AnalysisLanePolicy, ProviderSharedPolicy
+from magnet_provider.provider_policy import (
+    AnalysisLanePolicy,
+    ProviderSharedPolicy,
+    StartupAttemptRecoveryDisposition,
+    StartupAttemptRecoveryPolicy,
+)
 from magnet_provider.provider_product import (
     ConfiguredProvider,
     DecodedProviderPolicy,
@@ -450,7 +457,7 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
                         "provider_event": "startup_validated",
                         "product_id": "default",
                         "config_schema_id": (
-                            "magnet.provider.process.config.v1-2"
+                            "magnet.provider.process.config.v1-3"
                         ),
                     },
                 )
@@ -816,6 +823,83 @@ class ProviderStartupInputTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
+    async def test_process_lifecycle_recovers_all_work_before_lane_operations(
+        self,
+    ) -> None:
+        events: list[str] = []
+        services = []
+        for name in ("first", "second"):
+            service = Mock()
+            service.identity = SimpleNamespace(implementation_ref=name)
+            service.recover_terminal_intent = AsyncMock(
+                side_effect=lambda *_args, name=name, **_kwargs: (
+                    events.append(f"recover:{name}")
+                )
+            )
+            service.run = AsyncMock()
+            services.append(service)
+        configured = _process_plan(drain_timeout=330)
+        credential = _signing_credential()
+        provider_client = sentinel.provider_client
+        terminal_intents = sentinel.terminal_intents
+        status_board = ProviderStatusBoard(
+            Path("/unused"), ("first", "second"), asyncio.Event()
+        )
+        forced_shutdown = asyncio.Event()
+        pace = AsyncMock(return_value=False)
+
+        async def recover_attempts(**arguments: object) -> None:
+            events.append("recover:provider")
+            self.assertIs(
+                arguments["policy"],
+                configured.shared.startup_attempt_recovery,
+            )
+            self.assertEqual(
+                arguments["retained_terminal_intents"],
+                (terminal_intents,),
+            )
+            self.assertIs(arguments["provider_client"], provider_client)
+            self.assertIs(arguments["status_board"], status_board)
+            self.assertIs(arguments["forced_shutdown"], forced_shutdown)
+            self.assertIs(arguments["pace"], pace)
+
+        async def run_lanes(
+            supplied_pace: object,
+            *,
+            operations: tuple[tuple[str, object], ...],
+            stop_event: asyncio.Event,
+        ) -> int:
+            events.append("lanes")
+            self.assertIs(supplied_pace, pace)
+            self.assertIs(stop_event, status_board.stop_event)
+            self.assertEqual(tuple(name for name, _ in operations), ("first", "second"))
+            return 7
+
+        with patch(
+            "magnet_provider.provider_attempt_recovery."
+            "recover_interrupted_provider_attempts",
+            side_effect=recover_attempts,
+        ), patch(
+            "magnet_provider.provider_process.run_process_operations",
+            side_effect=run_lanes,
+        ):
+            result = await _run_provider_lifecycle(
+                pace,
+                configured=configured,
+                credential=credential,
+                provider_client=provider_client,
+                services=tuple(services),
+                attempt_recovery_terminal_intents=(terminal_intents,),
+                status_board=status_board,
+                forced_shutdown=forced_shutdown,
+            )
+
+        self.assertEqual(result, 7)
+        self.assertEqual(
+            events,
+            ["recover:first", "recover:second", "recover:provider", "lanes"],
+        )
+
     def test_hello_preparation_reloads_descriptions_in_configured_order(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1110,6 +1194,10 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
             "magnet_provider.analysis_lane_service._admit_serially",
             new_callable=AsyncMock,
             side_effect=primary,
+        ), patch(
+            "magnet_provider.provider_attempt_recovery."
+            "recover_interrupted_provider_attempts",
+            new=AsyncMock(return_value=None),
         ), patch.object(
             loop,
             "add_signal_handler",
@@ -1128,10 +1216,15 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertIs(raised.exception, primary)
-        construct_terminal_store.assert_called_once_with(
-            Path("/var/lib/magnet-provider/terminal-intent.v1.json"),
-            server_a_origin="https://api.example.test",
-            provider_ref="provider:nmr-core",
+        self.assertEqual(
+            [item.args[0] for item in construct_terminal_store.call_args_list],
+            [
+                Path("/var/lib/magnet-provider/terminal-intent.v1.json"),
+                Path(
+                    "/var/lib/magnet-provider/"
+                    ".startup-attempt-recovery-terminal-intent.v1.json"
+                ),
+            ],
         )
         runtime.aclose.assert_awaited_once_with()
         first_signal_removal = next(
@@ -1200,6 +1293,17 @@ class ProviderProcessOwnershipTests(unittest.IsolatedAsyncioTestCase):
                             E01_IMPLEMENTATION.identity,
                             "terminal_intent_store",
                         ),
+                    },
+                ),
+                (
+                    "WARNING",
+                    {
+                        "provider_event": "cleanup_failed",
+                        "operation": (
+                            "provider_attempt_recovery_"
+                            "terminal_intent_store_close"
+                        ),
+                        "reason": "filesystem_unavailable",
                     },
                 ),
             ],
@@ -1423,6 +1527,10 @@ class ProviderLaneServiceCompositionTests(unittest.IsolatedAsyncioTestCase):
         ) as publish, patch(
             "magnet_provider.provider_process.paced_wait",
             new=pace,
+        ), patch(
+            "magnet_provider.provider_attempt_recovery."
+            "recover_interrupted_provider_attempts",
+            new=AsyncMock(return_value=None),
         ):
             with self.assertRaises(_StartupValidationError) as raised:
                 await _run_provider(
@@ -1715,6 +1823,7 @@ class _MultiLaneAssemblyProbe:
         self.stores = (
             _NamedTerminalIntents("first", self.close_events),
             _NamedTerminalIntents("second", self.close_events),
+            _NamedTerminalIntents("process", self.close_events),
         )
         self._remaining_stores = iter(self.stores)
         self.opened_paths: list[str] = []
@@ -1746,22 +1855,26 @@ class _MultiLaneAssemblyProbe:
 
     def assert_evidence(self, test: unittest.TestCase) -> None:
         test.assertEqual(self.opened_paths, self._expected_paths())
-        test.assertEqual(self.lane_start_open_counts, [2])
+        test.assertEqual(self.lane_start_open_counts, [3])
         test.assertEqual(
             self.status_memberships,
             [("fixture", "fixture_two")],
         )
         test.assertEqual(
             self.operation_names,
-            [("fixture", "fixture_two", "hello")],
+            [("provider-lifecycle", "hello")],
         )
-        test.assertEqual(self.close_events, ["second_close", "first_close"])
+        test.assertEqual(
+            self.close_events,
+            ["second_close", "first_close", "process_close"],
+        )
 
     @staticmethod
     def _expected_paths() -> list[str]:
         return [
             "terminal-intent.fixture.v1.json",
             "terminal-intent.fixture-two.v1.json",
+            ".startup-attempt-recovery-terminal-intent.v1.json",
         ]
 
 
@@ -1785,7 +1898,7 @@ class _MultiLaneActivationFailureProbe:
                 f"{item.identity.implementation_ref}_store", self.lifecycle_events
             )
             for item in self.base_implementations
-        )
+        ) + (_NamedTerminalIntents("process", self.lifecycle_events),)
 
     def _runtime(self, implementation: AnalysisImplementation) -> Mock:
         identity = implementation.identity
@@ -1827,9 +1940,14 @@ class _MultiLaneActivationFailureProbe:
         identity: AnalysisImplementationIdentity,
         **_arguments: object,
     ):
-        if identity is self.base_implementations[1].identity:
-            await self.live_serving.wait()
+        self.assert_known_identity(identity)
         return None
+
+    def assert_known_identity(
+        self, identity: AnalysisImplementationIdentity
+    ) -> None:
+        if all(identity is not item.identity for item in self.base_implementations):
+            raise AssertionError("recovery must retain configured identity order")
 
     async def admit(
         self,
@@ -1888,6 +2006,9 @@ class _MultiLaneActivationFailureProbe:
             "ProviderHttpClient": Mock(
                 return_value=_TrackedProviderClient([])
             ),
+            "_prepare_configured_provider_hello": Mock(
+                return_value=sentinel.hello_command
+            ),
             "FileTerminalIntentStore": Mock(side_effect=self.stores),
         }
 
@@ -1915,8 +2036,12 @@ class _MultiLaneActivationFailureProbe:
                 1,
             )
         test.assertEqual(
-            self.lifecycle_events[-2:],
-            ["fixture_two_store_close", "fixture_store_close"],
+            self.lifecycle_events[-3:],
+            [
+                "fixture_two_store_close",
+                "fixture_store_close",
+                "process_close",
+            ],
         )
 
 
@@ -1940,6 +2065,7 @@ class _MultiLaneCutoffProbe:
             item.implementation_ref: _NoTerminalIntents(self.events)
             for item in self.identities
         }
+        self.process_store = _NoTerminalIntents(self.events)
 
     @staticmethod
     def _product_plan() -> tuple[ProviderProduct, ConfiguredProvider]:
@@ -2067,7 +2193,9 @@ class _MultiLaneCutoffProbe:
             "_prepare_configured_provider_hello": Mock(
                 return_value=sentinel.hello_command
             ),
-            "FileTerminalIntentStore": Mock(side_effect=tuple(self.stores.values())),
+            "FileTerminalIntentStore": Mock(
+                side_effect=(*tuple(self.stores.values()), self.process_store)
+            ),
             "_prepare_lane_activation": Mock(side_effect=self.prepare_activation),
         }
 
@@ -2367,11 +2495,16 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
         for name, value in replacements.items()
         if name == "recover_retained_terminal_intent"
     }
+    attempt_recovery = replacements.get(
+        "recover_interrupted_provider_attempts",
+        AsyncMock(return_value=None),
+    )
     process = {
         name: value
         for name, value in replacements.items()
         if name not in service_names
         and name != "recover_retained_terminal_intent"
+        and name != "recover_interrupted_provider_attempts"
         and name != "lane_run"
     }
     with ExitStack() as stack:
@@ -2390,6 +2523,13 @@ def _process_patches_with_status(**replacements: object) -> ExitStack:
             stack.enter_context(
                 patch.multiple("magnet_provider.analysis_lane_recovery", **recovery)
             )
+        stack.enter_context(
+            patch(
+                "magnet_provider.provider_attempt_recovery."
+                "recover_interrupted_provider_attempts",
+                attempt_recovery,
+            )
+        )
         if "lane_run" in replacements:
             replacement = replacements["lane_run"]
 
@@ -2505,6 +2645,10 @@ def _shared_policy(*, drain_timeout: float) -> ProviderSharedPolicy:
         hello_display_name="Fixture provider",
         hello_description="Fixture service",
         hello_publication_interval_seconds=60,
+        startup_attempt_recovery=StartupAttemptRecoveryPolicy(
+            disposition=StartupAttemptRecoveryDisposition.FAIL_INTERRUPTED,
+            retry_interval_seconds=12,
+        ),
     )
 
 
@@ -2569,7 +2713,7 @@ def _credential(
 
 
 _CONFIG = """\
-schema_id = "magnet.provider.process.config.v1-2"
+schema_id = "magnet.provider.process.config.v1-3"
 product_id = "default"
 
 [server_a]
@@ -2583,6 +2727,10 @@ drain_timeout_seconds = 330
 display_name = "Fixture provider"
 description = "Fixture service"
 publication_interval_seconds = 60
+
+[startup_attempt_recovery]
+disposition = "fail_interrupted"
+retry_interval_seconds = 12
 
 [implementations.e01]
 operational_poll_interval_seconds = 5

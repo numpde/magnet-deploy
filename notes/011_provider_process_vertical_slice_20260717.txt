@@ -136,7 +136,7 @@ Current, implemented boundaries:
 - `~/repos/magnet-deploy/models/e_01_jvae_nmrexp/provider/magnet_provider_bindings/e_01_jvae_nmrexp/unix_runner_backend.py` binds the E01
   ready handshake and typed generation call to that owner, translating generic
   runner-session outcomes and raw response envelopes into detached E01 results.
-- `~/repos/magnet-deploy/magnet_provider/process_config_v1_2.py` owns the exact
+- `~/repos/magnet-deploy/magnet_provider/process_config_v1_3.py` owns the exact
   generic process-policy document contract.
 - `~/repos/magnet-deploy/magnet_provider/startup_documents.py` owns the exact
   persisted signing-credential document contract.
@@ -910,11 +910,13 @@ Docker therefore restores a previously active container after a process failure,
 daemon restart, or host reboot, while an explicitly stopped deployment remains
 stopped. The disposable provider and runner proof projects override that policy
 to `restart: "no"` so their first terminal process result remains observable.
-Restart is process recovery, not attempt takeover: the provider replays an exact
-terminal command retained in its host-local volume, but an attempt orphaned
-before terminal retention remains `in_progress` at Server A and is held for
-operator reconciliation. Startup validation remains authoritative; a broken
-image or mounted input is not repaired by repeatedly launching it.
+Restart is process recovery, not attempt takeover: the provider first replays
+exact terminal commands retained in its host-local volume, then uses Server A's
+provider-owned in-progress Attempt inventory to close work orphaned before
+terminal retention with `provider_execution_interrupted`. This requires one
+active runtime to own the provider identity; inventory is not a fencing lease.
+Startup validation remains authoritative; a broken image or mounted input is
+not repaired by repeatedly launching it.
 
 The process atomically replaces one bounded, single-line status record on
 private container tmpfs. Failure to publish is fatal; continuing behind stale

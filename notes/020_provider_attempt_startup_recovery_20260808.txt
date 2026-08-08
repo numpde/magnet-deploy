@@ -1,0 +1,102 @@
+Provider Attempt startup recovery
+=================================
+
+Status: current runtime architecture
+Date: 2026-08-08
+
+Purpose
+-------
+
+The provider is disposable local compute.  Server A is the durable index of
+provider-owned execution Attempts that remain in progress after local records
+or a predecessor process disappear.  Before any analysis runtime activates,
+the process now drains that inventory by failing each still-current Attempt
+with the provider-owned ``provider_execution_interrupted`` reason.
+
+The startup order is deliberately process-wide:
+
+    recover every configured lane terminal slot
+    -> discover and recover retained slots from removed implementations
+    -> recover the dedicated startup-recovery terminal slot
+    -> read one in-progress inventory item
+    -> point-read and bind its current Attempt and Job identity
+    -> durably retain and deliver the exact fail command
+    -> relist from the head until the inventory is empty
+    -> activate lanes and admit feed work
+
+Hello publication remains an independent supervised operation.  Recovery does
+not read Job input, route work to an implementation, inspect Attempt age, or
+recompute scientific output.
+
+Policy authority
+----------------
+
+The required process configuration table is the sole deployment policy input:
+
+    [startup_attempt_recovery]
+    disposition = "fail_interrupted"
+    retry_interval_seconds = 12
+
+The disposition is a closed vocabulary.  It is not an on/off switch: startup
+recovery is unconditional once this process owns the provider identity.  The
+retry interval is operational policy and therefore remains configurable as a
+positive finite duration.  Tests prove the type and valid range rather than
+making one deployment's value a universal constant.
+
+Safety boundary
+---------------
+
+The inventory endpoint is discovery evidence, not a lease or fencing service.
+This design therefore requires exclusive active ownership of one provider
+identity.  Under the current deployment model, one provider process owns that
+identity.  If multiple independent runtimes later share it, Server A must first
+provide a runtime-generation or fencing contract; inventory listing alone must
+not be treated as proof that another runtime is dead. Local deployment locks
+do not fence another deployment or host using the same credential, so operators
+must not reuse one provider identity across concurrently active runtimes.
+
+Every configured implementation's terminal slot is recovered first. The
+process then discovers retained, pending, or lock-backed terminal slots no
+longer named by the configured product and recovers them before consuming the
+inventory. This preserves stronger durable command evidence when an
+implementation is removed or reordered. A separate dot-prefixed process slot
+owns newly constructed interruption failures and cannot collide with a
+binding-owned terminal-state slot.
+
+Ownership
+---------
+
+``execution_attempt_inventory.py`` owns the bounded inventory vocabulary and
+query/response validation.  ``provider_attempt_recovery.py`` owns startup
+cleanup policy and retry observation.  ``terminal_delivery.py`` remains the
+only owner of retain, deliver, reconcile, redeliver, and retire mechanics.
+``provider_process.py`` owns recovery-before-activation composition and closes
+the dedicated process slot during final cleanup.
+
+The process status board projects inventory/read outages as
+``unready:server_a``, a durable retry as ``unready:terminal_redelivery``, and a
+process-level reconciliation as ``held:reconciliation``.  Process-level
+reconciliation events deliberately omit analysis implementation identity.
+
+Publication prerequisite
+------------------------
+
+The provider projection is pinned to the API revision that defines the
+in-progress Attempt inventory route.  Runtime deployment requires that API
+contract, and its edge route, to be published first.  A local pin proves
+compatibility; it does not publish or deploy the upstream authority.
+
+Configuration migration
+-----------------------
+
+Existing deployment configuration is operator-owned and is not rewritten by
+deployment initialization. Before replacing a v1-2 provider, add the required
+``[startup_attempt_recovery]`` table shown above. Startup validation rejects
+the old shape before network or runtime work.
+
+Architecture freeze
+-------------------
+
+This completes the Python runtime lifecycle decomposition.  Further work should
+exercise the existing seams with a genuinely different production backend or
+implementation rather than extracting another lifecycle owner.
