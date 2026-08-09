@@ -564,6 +564,10 @@ async def _reject_unexpected_analysis_retry() -> bool:
     raise AssertionError("analysis retry was not expected")
 
 
+async def _reject_unexpected_start_retry() -> bool:
+    raise AssertionError("Attempt start retry was not expected")
+
+
 async def _wait_until_observation_is_cancelled() -> bool:
     await asyncio.Future()
     raise AssertionError("unreachable")
@@ -630,6 +634,9 @@ async def _run_one(
     wait_before_analysis_retry: Callable[
         [], Awaitable[bool]
     ] = _reject_unexpected_analysis_retry,
+    wait_before_start_retry: Callable[
+        [], Awaitable[bool]
+    ] = _reject_unexpected_start_retry,
     maximum_cancellation_observation_gap_seconds: float = 45,
     terminal_intents: TerminalIntentStore | None = None,
     event_logging: ProviderEventLogging | None = None,
@@ -666,6 +673,7 @@ async def _run_one(
         wait_before_attempt_observation=wait_before_attempt_observation,
         report_analysis_availability=report_analysis_availability,
         wait_before_analysis_retry=wait_before_analysis_retry,
+        wait_before_start_retry=wait_before_start_retry,
         maximum_cancellation_observation_gap_seconds=(
             maximum_cancellation_observation_gap_seconds
         ),
@@ -720,24 +728,78 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls, ["input.read", "analysis.ensure_ready"])
                 self.assertIsNone(client.start_command)
 
-    async def test_unavailable_start_closes_by_commit_certainty(self) -> None:
-        cases = (
-            (
-                ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED,
-                StartNotDelivered,
-            ),
-            (
-                ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE,
-                StartReconciliationNeeded,
+    async def test_proven_undelivered_start_returns_to_admission(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            start_outcomes=(
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                ),
             ),
         )
-        for certainty, expected_type in cases:
-            with self.subTest(certainty=certainty.value):
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
+
+        result = await _run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+        )
+
+        self.assertIs(type(result), StartNotDelivered)
+        self.assertEqual(calls, ["input.read", "attempt.start"])
+        self.assertEqual(processor.requests, [])
+
+    async def test_uncertain_start_replays_exact_command_inside_campaign(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            start_outcomes=(
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+                _start_response(replayed=True),
+            ),
+        )
+        processor = _AnalysisScript(
+            calls,
+            ClassifiedAnalysisFailure(FAILURE_KIND, FAILURE_MESSAGE),
+        )
+        wait_before_start_retry = AsyncMock(return_value=True)
+
+        result = await _run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+            wait_before_start_retry=wait_before_start_retry,
+        )
+
+        self.assertIs(type(result), AttemptFailReceipt)
+        self.assertIs(client.start_commands[0], client.start_commands[1])
+        self.assertEqual(calls[:3], ["input.read", "attempt.start", "attempt.start"])
+        self.assertEqual(len(processor.requests), 1)
+
+    async def test_uncertain_start_replayed_terminal_does_not_run_analysis(
+        self,
+    ) -> None:
+        for state, disposition in (
+            ("succeeded", StartDisposition.REPLAYED_SUCCEEDED),
+            ("failed", StartDisposition.REPLAYED_FAILED),
+        ):
+            with self.subTest(state=state):
                 calls: list[str] = []
-                start_outcome = ExecutionAttemptUnavailable(certainty)
                 client = _ProtocolScript(
                     calls,
-                    start_outcomes=(start_outcome,),
+                    start_outcomes=(
+                        ExecutionAttemptUnavailable(
+                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                        ),
+                        _start_response(state=state, replayed=True),
+                    ),
                 )
                 processor = _AnalysisScript(calls, AnalysisIndeterminate())
 
@@ -746,19 +808,93 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                     authority=_authority(),
                     provider_client=client,
                     analysis_processor=processor,
+                    wait_before_start_retry=AsyncMock(return_value=True),
                 )
 
-                self.assertIs(type(result), expected_type)
-                if type(result) is StartReconciliationNeeded:
-                    self.assertIsNone(result.protocol_failure_reason)
-                    self.assertEqual(
-                        result.provider_attempt_key,
-                        client.start_command.provider_attempt_key,
-                    )
-                self.assertEqual(calls, ["input.read", "attempt.start"])
+                self.assertIs(type(result), ExistingTerminal)
+                self.assertIs(result.start_receipt.disposition, disposition)
+                self.assertIs(client.start_commands[0], client.start_commands[1])
+                self.assertEqual(calls, ["input.read", "attempt.start", "attempt.start"])
                 self.assertEqual(processor.requests, [])
-                self.assertIsNone(client.complete_command)
-                self.assertIsNone(client.fail_command)
+
+    async def test_uncertain_start_conflict_is_not_replay_success(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            start_outcomes=(
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+                ExecutionAttemptConflict(),
+            ),
+        )
+        processor = _AnalysisScript(calls, AnalysisIndeterminate())
+
+        result = await _run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=processor,
+            wait_before_start_retry=AsyncMock(return_value=True),
+        )
+
+        self.assertIs(type(result), StartConflict)
+        self.assertIs(client.start_commands[0], client.start_commands[1])
+        self.assertEqual(processor.requests, [])
+
+    async def test_uncertain_start_not_found_remains_unresolved(self) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            start_outcomes=(
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+                ProviderJobNotFound(),
+            ),
+        )
+
+        result = await _run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=_AnalysisScript(calls, AnalysisIndeterminate()),
+            wait_before_start_retry=AsyncMock(return_value=True),
+        )
+
+        self.assertIs(type(result), StartReconciliationNeeded)
+        self.assertIs(client.start_commands[0], client.start_commands[1])
+
+    async def test_uncertain_start_keeps_replaying_after_proven_noncommit(
+        self,
+    ) -> None:
+        calls: list[str] = []
+        client = _ProtocolScript(
+            calls,
+            start_outcomes=(
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
+                ),
+                _start_response(replayed=True),
+            ),
+        )
+        wait_before_start_retry = AsyncMock(return_value=True)
+
+        await _run_one(
+            _selection(),
+            authority=_authority(),
+            provider_client=client,
+            analysis_processor=_AnalysisScript(calls, AnalysisIndeterminate()),
+            wait_before_start_retry=wait_before_start_retry,
+        )
+
+        self.assertEqual(len(client.start_commands), 3)
+        self.assertTrue(
+            all(command is client.start_commands[0] for command in client.start_commands)
+        )
 
     async def test_authoritative_start_outcomes_close_without_analysis(self) -> None:
         cases = (
@@ -874,7 +1010,7 @@ class RunOneAdmissionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls, [])
             self.assertEqual(processor.requests, [])
 
-    async def test_replayed_start_never_opens_analysis(self) -> None:
+    async def test_fresh_campaign_replay_never_opens_analysis(self) -> None:
         cases = (
             ("in_progress", ExistingInProgress, StartDisposition.REPLAYED_IN_PROGRESS),
             ("succeeded", ExistingTerminal, StartDisposition.REPLAYED_SUCCEEDED),
@@ -2084,6 +2220,59 @@ class RunOneBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(processor.requests, [])
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
+
+    async def test_start_retry_control_failure_retains_reconciliation(self) -> None:
+        for callback, reason in (
+            (AsyncMock(return_value=object()), "start_retry_callback_result"),
+            (
+                AsyncMock(side_effect=RuntimeError("private control diagnostic")),
+                "start_retry_callback_exception",
+            ),
+        ):
+            with self.subTest(reason=reason):
+                calls: list[str] = []
+                client = _ProtocolScript(
+                    calls,
+                    start_outcomes=(
+                        ExecutionAttemptUnavailable(
+                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                        ),
+                    ),
+                )
+                with self.assertRaises(FatalRunError) as raised:
+                    await _run_one(
+                        _selection(),
+                        authority=_authority(),
+                        provider_client=client,
+                        analysis_processor=_AnalysisScript(
+                            calls, AnalysisIndeterminate()
+                        ),
+                        wait_before_start_retry=callback,
+                    )
+
+                self.assertEqual(raised.exception.reason, reason)
+                self.assertIs(
+                    type(raised.exception.reconciliation),
+                    StartReconciliationNeeded,
+                )
+                self.assertNotIn("private", str(raised.exception))
+
+        cancelled = AsyncMock(side_effect=asyncio.CancelledError())
+        with self.assertRaises(asyncio.CancelledError):
+            await _run_one(
+                _selection(),
+                authority=_authority(),
+                provider_client=_ProtocolScript(
+                    [],
+                    start_outcomes=(
+                        ExecutionAttemptUnavailable(
+                            ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                        ),
+                    ),
+                ),
+                analysis_processor=_AnalysisScript([], AnalysisIndeterminate()),
+                wait_before_start_retry=cancelled,
+            )
 
     async def test_protocol_failure_preserves_mutation_evidence(
         self,

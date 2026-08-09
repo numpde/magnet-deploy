@@ -93,10 +93,7 @@ from magnet_provider.attempt_outcome import (
 )
 
 
-from magnet_provider.attempt_start import (
-    AttemptStartReceipt,
-    StartDisposition,
-)
+from magnet_provider.attempt_start import AttemptStartReceipt, StartDisposition
 
 
 from magnet_provider.analysis_implementation import (
@@ -137,6 +134,7 @@ from magnet_provider.run_outcome import (
     InputReadUnavailable,
     JobCancelled,
     SelectionNotAdmitted,
+    StartConflict,
     StartReconciliationNeeded,
     StaleSelection,
     TerminalReconciliationReason,
@@ -166,13 +164,17 @@ from magnet_provider.job_feed import (
 )
 from magnet_provider.provider_protocol import (
     ExecutionAttemptCommitCertainty,
+    ExecutionAttemptConflict,
     ExecutionAttemptUnavailable,
     ProviderProtocolFailure,
     ProviderProtocolFailureReason,
 )
 
 
-from magnet_provider.job_input import AdmittedFeedInputFacts
+from magnet_provider.job_input import (
+    JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+    AdmittedFeedInputFacts,
+)
 
 
 from magnet_provider.local_input import (
@@ -649,6 +651,7 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
                 "wait_before_attempt_observation",
                 "report_analysis_availability",
                 "wait_before_analysis_retry",
+                "wait_before_start_retry",
                 "wait_before_terminal_retention_retry",
                 "wait_before_terminal_redelivery",
                 "wait_before_terminal_retirement_retry",
@@ -1391,6 +1394,84 @@ class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, 0)
         self.assertEqual(pace_calls, [(status_board.stop_event, 5)])
+
+    async def test_uncertain_start_uses_delay_only_pacing_before_conflict_hold(
+        self,
+    ) -> None:
+        lane = _running_lane_for_processor()
+        selection, client = _start_replay_scenario(
+            lane,
+            (
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+                ExecutionAttemptConflict(),
+            ),
+        )
+        pace = AsyncMock(return_value=False)
+        hold = AsyncMock(return_value=1)
+
+        with patch(
+            "magnet_provider.controller._lane_hold.hold_analysis_lane",
+            hold,
+        ):
+            result = await _run_selected_job(
+                selection,
+                lane=lane,
+                provider_client=client,
+                terminal_intents=_NoTerminalIntents(),
+                status_board=_ready_status_board(),
+                forced_shutdown=asyncio.Event(),
+                pace=pace,
+            )
+
+        self.assertEqual(result, 1)
+        self.assertIs(client.start_commands[0], client.start_commands[1])
+        pace.assert_awaited_once_with(None, 5)
+        self.assertIs(type(hold.await_args.args[1]), StartConflict)
+
+    async def test_start_pacing_failure_crosses_after_controller_release(
+        self,
+    ) -> None:
+        lane = _running_lane_for_processor()
+        selection, client = _start_replay_scenario(
+            lane,
+            (
+                ExecutionAttemptUnavailable(
+                    ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+                ),
+            ),
+        )
+        failure = RuntimeError("start pacing failed")
+        report_hold = Mock()
+
+        with patch(
+            "magnet_provider.controller._lane_hold.report_analysis_lane_hold",
+            report_hold,
+        ):
+            with self.assertRaises(RuntimeError) as raised:
+                await _run_selected_job(
+                    selection,
+                    lane=lane,
+                    provider_client=client,
+                    terminal_intents=_NoTerminalIntents(),
+                    status_board=_ready_status_board(),
+                    forced_shutdown=asyncio.Event(),
+                    pace=AsyncMock(side_effect=failure),
+                )
+
+        self.assertIs(raised.exception, failure)
+        self.assertIs(
+            type(report_hold.call_args.args[0]),
+            StartReconciliationNeeded,
+        )
+        traceback = raised.exception.__traceback__
+        while traceback is not None:
+            self.assertNotIn(
+                traceback.tb_frame.f_code.co_name,
+                {"run_one", "_run_one_lifecycle"},
+            )
+            traceback = traceback.tb_next
 
     async def test_graceful_stop_does_not_abort_terminal_redelivery(self) -> None:
         stop_event = asyncio.Event()
@@ -2850,6 +2931,31 @@ def _selection(job_ref: str) -> SelectedJob:
     )
 
 
+def _start_replay_scenario(
+    lane: RunningAnalysisLane,
+    start_outcomes: tuple[object, ...],
+) -> tuple[SelectedJob, "_StartReplayClient"]:
+    canonical_input = b"fixture input"
+    selection = SelectedJob(
+        input_facts=AdmittedFeedInputFacts(
+            job_ref="job:start-replay",
+            input_schema_id="nmr.job.specification.text.v1",
+            input_fingerprint="sha256:" + sha256(canonical_input).hexdigest(),
+            input_byte_length=len(canonical_input),
+        ),
+        analysis_kind_ref=lane.identity.analysis_kind_ref,
+        created_at=datetime(2026, 7, 17, 1, tzinfo=UTC),
+    )
+    return (
+        selection,
+        _StartReplayClient(
+            selection,
+            canonical_input,
+            start_outcomes=start_outcomes,
+        ),
+    )
+
+
 def _selection_for_implementation(
     implementation: AnalysisImplementation,
     job_ref: str,
@@ -2942,6 +3048,49 @@ class _CompleteLaneProviderClient:
 
     async def fail_attempt(self, *_args: object, **_kwargs: object) -> object:
         raise AssertionError("provider client port was not expected")
+
+
+class _StartReplayClient(_CompleteLaneProviderClient):
+    def __init__(
+        self,
+        selection: SelectedJob,
+        canonical_input: bytes,
+        *,
+        start_outcomes: tuple[object, ...],
+    ) -> None:
+        self._selection = selection
+        self._canonical_input = canonical_input
+        self._start_outcomes = iter(start_outcomes)
+        self.start_commands: list[object] = []
+
+    async def read_job_input(
+        self,
+        *,
+        job_ref: str,
+        analysis_kind_ref: str,
+    ) -> bytes:
+        facts = self._selection.input_facts
+        if (
+            job_ref != facts.job_ref
+            or analysis_kind_ref != self._selection.analysis_kind_ref
+        ):
+            raise AssertionError("unexpected Job input read")
+        return canonical_json_bytes(
+            {
+                "canonical_input_base64": b64encode(
+                    self._canonical_input
+                ).decode("ascii"),
+                "input_byte_length": facts.input_byte_length,
+                "input_fingerprint": facts.input_fingerprint,
+                "input_schema_id": facts.input_schema_id,
+                "job_ref": facts.job_ref,
+                "schema_id": JOB_INPUT_READ_RESPONSE_SCHEMA_ID,
+            }
+        )
+
+    async def start_attempt(self, command: object, /) -> object:
+        self.start_commands.append(command)
+        return next(self._start_outcomes)
 
 
 def _lane_executor_arguments(

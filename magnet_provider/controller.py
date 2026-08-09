@@ -15,6 +15,7 @@ cross back into the lane service, so there is one owner of the transition graph.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from enum import StrEnum
 
 import magnet_provider.analysis_contract as _analysis
@@ -190,7 +191,6 @@ async def _run_selected_job(
         policy=policy,
         pace=pace,
     )
-
     while not stop_event.is_set():
         try:
             outcome = await run_one(
@@ -211,6 +211,7 @@ async def _run_selected_job(
                     control.report_analysis_availability
                 ),
                 wait_before_analysis_retry=control.wait_before_analysis_retry,
+                wait_before_start_retry=control.wait_before_start_redelivery,
                 maximum_cancellation_observation_gap_seconds=(
                     policy.maximum_cancellation_observation_gap_seconds
                 ),
@@ -276,7 +277,11 @@ async def _run_selected_job(
 
         if control.operation_control_error is not None:
             if (
-                type(outcome) is _run_outcome.AnalysisReconciliationNeeded
+                type(outcome)
+                in {
+                    _run_outcome.StartReconciliationNeeded,
+                    _run_outcome.AnalysisReconciliationNeeded,
+                }
                 or _run_outcome.is_terminal_reconciliation_evidence(outcome)
             ):
                 _lane_hold.report_analysis_lane_hold(
@@ -424,6 +429,7 @@ async def run_one(
     wait_before_attempt_observation: _attempt_observation.AttemptObservationWait,
     report_analysis_availability: _analysis_execution.AnalysisAvailability,
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
+    wait_before_start_retry: Callable[[], Awaitable[bool]],
     maximum_cancellation_observation_gap_seconds: float,
     wait_before_terminal_retention_retry: (
         _terminal_delivery.TerminalIntentStoreRetryWait
@@ -455,6 +461,7 @@ async def run_one(
         wait_before_attempt_observation=wait_before_attempt_observation,
         report_analysis_availability=report_analysis_availability,
         wait_before_analysis_retry=wait_before_analysis_retry,
+        wait_before_start_retry=wait_before_start_retry,
         maximum_cancellation_observation_gap_seconds=(
             maximum_cancellation_observation_gap_seconds
         ),
@@ -474,6 +481,7 @@ async def run_one(
     del report_attempt_observation_availability
     del wait_before_attempt_observation
     del report_analysis_availability, wait_before_analysis_retry
+    del wait_before_start_retry
     del wait_before_terminal_retention_retry
     del wait_before_terminal_redelivery, wait_before_terminal_retirement_retry
     try:
@@ -507,6 +515,7 @@ async def _run_one_lifecycle(
     wait_before_attempt_observation: _attempt_observation.AttemptObservationWait,
     report_analysis_availability: _analysis_execution.AnalysisAvailability,
     wait_before_analysis_retry: _analysis_execution.AnalysisRetryWait,
+    wait_before_start_retry: Callable[[], Awaitable[bool]],
     maximum_cancellation_observation_gap_seconds: float,
     wait_before_terminal_retention_retry: (
         _terminal_delivery.TerminalIntentStoreRetryWait
@@ -591,35 +600,62 @@ async def _run_one_lifecycle(
         provider_ref=provider_ref,
         provider_attempt_key=provider_attempt_key,
     )
-    try:
-        start_outcome = await provider_client.start_attempt(start_command)
-    except Exception:
-        raise _run_outcome.FatalRunError(
-            "provider_start_delivery_exception",
-            reconciliation=_run_outcome.StartReconciliationNeeded(provider_attempt_key),
-        ) from None
-    if type(start_outcome) is _provider_protocol.ProviderProtocolFailure:
-        start_reconciliation = None
+    start_delivery_uncertain = False
+    while True:
+        try:
+            start_outcome = await provider_client.start_attempt(start_command)
+        except Exception:
+            raise _run_outcome.FatalRunError(
+                "provider_start_delivery_exception",
+                reconciliation=_run_outcome.StartReconciliationNeeded(
+                    provider_attempt_key
+                ),
+            ) from None
+        if type(start_outcome) is _provider_protocol.ProviderProtocolFailure:
+            start_reconciliation = None
+            if (
+                start_delivery_uncertain
+                or start_outcome.commit_certainty
+                is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            ):
+                start_reconciliation = _run_outcome.StartReconciliationNeeded(
+                    provider_attempt_key,
+                    protocol_failure_reason=start_outcome.reason,
+                )
+            raise _run_outcome.FatalRunError(
+                f"provider_start_delivery:{start_outcome.reason.value}",
+                reconciliation=start_reconciliation,
+            ) from None
+        if type(start_outcome) is not _provider_protocol.ExecutionAttemptUnavailable:
+            break
         if (
-            start_outcome.commit_certainty
-            is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
+            not start_delivery_uncertain
+            and start_outcome.commit_certainty
+            is _provider_protocol.ExecutionAttemptCommitCertainty.PROVEN_NOT_COMMITTED
         ):
-            start_reconciliation = _run_outcome.StartReconciliationNeeded(
-                provider_attempt_key,
-                protocol_failure_reason=start_outcome.reason,
+            return _run_outcome.StartNotDelivered()
+        start_delivery_uncertain = True
+        try:
+            retry = await wait_before_start_retry()
+        except Exception:
+            raise _run_outcome.FatalRunError(
+                "start_retry_callback_exception",
+                reconciliation=_run_outcome.StartReconciliationNeeded(
+                    provider_attempt_key
+                ),
+            ) from None
+        if type(retry) is not bool:
+            raise _run_outcome.FatalRunError(
+                "start_retry_callback_result",
+                reconciliation=_run_outcome.StartReconciliationNeeded(
+                    provider_attempt_key
+                ),
             )
-        raise _run_outcome.FatalRunError(
-            f"provider_start_delivery:{start_outcome.reason.value}",
-            reconciliation=start_reconciliation,
-        ) from None
-    if type(start_outcome) is _provider_protocol.ExecutionAttemptUnavailable:
-        if (
-            start_outcome.commit_certainty
-            is _provider_protocol.ExecutionAttemptCommitCertainty.COMMIT_POSSIBLE
-        ):
+        if not retry:
             return _run_outcome.StartReconciliationNeeded(provider_attempt_key)
-        return _run_outcome.StartNotDelivered()
     if type(start_outcome) is _provider_protocol.ProviderJobNotFound:
+        if start_delivery_uncertain:
+            return _run_outcome.StartReconciliationNeeded(provider_attempt_key)
         return _run_outcome.StaleSelection()
     if type(start_outcome) is _provider_protocol.ExecutionAttemptConflict:
         return _run_outcome.StartConflict(provider_attempt_key)
@@ -646,8 +682,9 @@ async def _run_one_lifecycle(
             ),
         ) from None
     if start_receipt.disposition is StartDisposition.REPLAYED_IN_PROGRESS:
-        return _run_outcome.ExistingInProgress(start_receipt)
-    if start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
+        if not start_delivery_uncertain:
+            return _run_outcome.ExistingInProgress(start_receipt)
+    elif start_receipt.disposition is not StartDisposition.FRESH_IN_PROGRESS:
         return _run_outcome.ExistingTerminal(start_receipt)
 
     execution_attempt_ref = start_receipt.execution_attempt_ref

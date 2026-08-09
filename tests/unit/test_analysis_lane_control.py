@@ -215,6 +215,24 @@ class AnalysisLaneControlTests(unittest.IsolatedAsyncioTestCase):
             await cancelled.wait_before_attempt_observation()
         self.assertIsNone(cancelled.operation_control_error)
 
+    async def test_start_redelivery_uses_delay_only_pacing_and_retains_failure(
+        self,
+    ) -> None:
+        control = self.control()
+        self.assertTrue(await control.wait_before_start_redelivery())
+        self.pace.assert_awaited_once_with(None, 5.0)
+
+        failure = self.control(pace=AsyncMock(side_effect=RuntimeError("pace")))
+        self.assertFalse(await failure.wait_before_start_redelivery())
+        self.assertIsInstance(failure.operation_control_error, RuntimeError)
+
+        cancelled = self.control(
+            pace=AsyncMock(side_effect=asyncio.CancelledError())
+        )
+        with self.assertRaises(asyncio.CancelledError):
+            await cancelled.wait_before_start_redelivery()
+        self.assertIsNone(cancelled.operation_control_error)
+
     async def test_terminal_retry_events_deduplicate_and_preserve_cutoff(self) -> None:
         unavailable = TerminalIntentUnavailable(operation="load", reason="busy")
         with patch.object(ProviderEventLogging, "emit", autospec=True) as emit:

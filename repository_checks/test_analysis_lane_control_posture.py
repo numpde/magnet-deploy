@@ -19,6 +19,7 @@ CALLBACKS = {
     "report_attempt_observation_availability",
     "report_analysis_availability",
     "wait_before_analysis_retry",
+    "wait_before_start_redelivery",
     "wait_before_attempt_observation",
     "wait_before_terminal_retention_retry",
     "wait_before_terminal_retirement_retry",

@@ -158,6 +158,17 @@ class SelectedJobControl:
             self._retain_operation_control_error(error)
             return False
 
+    async def wait_before_start_redelivery(self) -> bool:
+        try:
+            return not await call_provider_pace(
+                self.pace,
+                None,
+                self.policy.operational_poll_interval_seconds,
+            )
+        except Exception as error:
+            self._retain_operation_control_error(error)
+            return False
+
     async def wait_before_attempt_observation(self) -> bool:
         try:
             # ``None`` makes this a delay rather than a graceful-stop-aware
