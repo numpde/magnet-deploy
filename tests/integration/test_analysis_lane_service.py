@@ -632,6 +632,42 @@ class AnalysisLaneServiceOwnershipTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AnalysisLaneAdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_observation_gap_stops_without_reconciliation_hold(self) -> None:
+        stop_event = asyncio.Event()
+        forced_shutdown = asyncio.Event()
+        forced_shutdown.set()
+        terminal_events: list[str] = []
+        hold = AsyncMock()
+        report_hold = Mock()
+
+        with patch(
+            "magnet_provider.controller.run_one",
+            AsyncMock(
+                side_effect=FatalRunError("attempt_observation_gap_expired")
+            ),
+        ), patch(
+            "magnet_provider.controller._lane_hold.hold_analysis_lane",
+            hold,
+        ), patch(
+            "magnet_provider.controller._lane_hold.report_analysis_lane_hold",
+            report_hold,
+        ):
+            result = await _run_selected_job(
+                _selection("job:first"),
+                lane=_running_lane_for_processor(),
+                provider_client=object(),
+                terminal_intents=_NoTerminalIntents(terminal_events),
+                status_board=_ready_status_board(stop_event=stop_event),
+                forced_shutdown=forced_shutdown,
+                pace=AsyncMock(),
+            )
+
+        self.assertEqual(result, 0)
+        self.assertTrue(stop_event.is_set())
+        self.assertEqual(terminal_events, [])
+        hold.assert_not_awaited()
+        report_hold.assert_not_called()
+
     async def test_selected_job_composes_one_control_owner(self) -> None:
         lane = _running_lane_for_processor()
         status_board = _ready_status_board()

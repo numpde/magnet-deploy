@@ -106,6 +106,7 @@ _ANALYSIS_EXECUTION_FAILURE_PROJECTION = {
         _run_outcome.AnalysisReconciliationReason.PROCESSOR_EXCEPTION,
     ),
 }
+_ATTEMPT_OBSERVATION_GAP_EXPIRED = "attempt_observation_gap_expired"
 if set(_ANALYSIS_EXECUTION_FAILURE_PROJECTION) != set(
     _analysis_execution.AnalysisExecutionFailureReason
 ):
@@ -228,6 +229,9 @@ async def _run_selected_job(
         except _lane_control.TerminalRetryCutoff:
             return 1
         except _run_outcome.FatalRunError as error:
+            if error.reason == _ATTEMPT_OBSERVATION_GAP_EXPIRED:
+                stop_event.set()
+                return 0
             if (
                 forced_shutdown.is_set()
                 and _retains_exact_replayable_terminal_reconciliation(
@@ -735,16 +739,19 @@ async def _run_one_lifecycle(
             ),
         )
     except _attempt_observation.AttemptObservationError as exc:
-        reason = _run_outcome.AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED
-        # Keep cause and effect distinct: this event gives operators the safe,
-        # closed observation cause; the process root separately publishes the
-        # resulting reconciliation hold.
         event_logging.emit(
             _events.AttemptObservationFailed(
                 provider_attempt_key=provider_attempt_key,
                 execution_attempt_ref=execution_attempt_ref,
                 reason=exc.reason,
             )
+        )
+        if exc.reason == "unavailable_too_long":
+            raise _run_outcome.FatalRunError(
+                _ATTEMPT_OBSERVATION_GAP_EXPIRED
+            ) from None
+        reason = (
+            _run_outcome.AnalysisReconciliationReason.ATTEMPT_OBSERVATION_FAILED
         )
         raise _run_outcome.FatalRunError(
             f"{reason.value}:{exc.reason}",

@@ -1322,7 +1322,7 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         with (
-            self.assertLogs("magnet_provider", level="WARNING"),
+            self.assertLogs("magnet_provider", level="WARNING") as logs,
             self.assertRaises(FatalRunError) as raised,
         ):
             await _run_one(
@@ -1337,12 +1337,24 @@ class RunOneCoordinationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             raised.exception.reason,
-            "attempt_observation_failed:unavailable_too_long",
+            "attempt_observation_gap_expired",
         )
+        self.assertIsNone(raised.exception.reconciliation)
         self.assertEqual(availability, [False])
         self.assertTrue(processor.joined.is_set())
         self.assertIsNone(client.complete_command)
         self.assertIsNone(client.fail_command)
+        self.assertEqual(
+            _structured_event_facts(logs.records[0].getMessage()),
+            {
+                "provider_event": "attempt_observation_failed",
+                "provider_attempt_key": client.start_commands[
+                    0
+                ].provider_attempt_key,
+                "execution_attempt_ref": EXECUTION_ATTEMPT_REF,
+                "exc.reason": "unavailable_too_long",
+            },
+        )
 
     async def test_unavailable_analysis_retries_inside_one_started_attempt(self) -> None:
         calls: list[str] = []
